@@ -295,7 +295,9 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
           />
         ) : (
           <div className="grid grid-cols-4 sm:grid-cols-6 gap-3 pt-1">
-            {RANKS_CATALOG.slice(0, player.unlockedRankIds.length).map((r) => (
+            {RANKS_CATALOG.filter((r) =>
+              player.unlockedRankIds.includes(r.id)
+            ).map((r) => (
               <div
                 key={r.id}
                 className="flex flex-col items-center text-center p-1.5"
@@ -303,6 +305,9 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
                 <RankEmblem rank={r} size="md" />
                 <span className="mt-1.5 text-[11px] font-medium text-[#D1D5DB] leading-tight">
                   {r.name}
+                </span>
+                <span className="text-[10px] font-mono-tabular text-[#6B7280]">
+                  #{String(r.order).padStart(2, '0')}
                 </span>
               </div>
             ))}

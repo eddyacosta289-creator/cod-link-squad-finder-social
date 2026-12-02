@@ -525,7 +525,8 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                 >
                   {rank.name}
                 </span>
-                <span className="mt-0.5 text-[11px] font-mono-tabular text-[#6B7280]">
+                <span className="mt-0.5 text-[10px] font-mono-tabular text-[#8B93A1]">
+                  #{String(rank.order).padStart(2, '0')} ·{' '}
                   {equipped
                     ? 'Equipado'
                     : unlocked

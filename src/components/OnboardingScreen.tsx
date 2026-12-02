@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Crosshair, Shield, UserCheck } from 'lucide-react';
+import { Shield, UserCheck } from 'lucide-react';
 import { OPERATOR_AVATAR_PRESETS } from '../data/seedFeed';
 import { PlayerRole } from '../types/codlink';
+import { CodLinkLogo } from './CodLinkLogo';
 
 interface OnboardingScreenProps {
   onComplete: (input: {
@@ -49,11 +50,16 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
     <div className="min-h-dvh bg-[#0B0D10] text-[#F1F3F5] flex flex-col justify-center px-4 py-8 sm:px-6">
       <div className="w-full max-w-md mx-auto">
         <div className="mb-8">
-          <div className="flex items-center gap-2.5 mb-3">
-            <Crosshair className="w-6 h-6 text-[#E2A43B]" aria-hidden="true" />
-            <span className="font-display text-2xl font-bold tracking-wide text-[#F1F3F5]">
-              COD LINK
-            </span>
+          <div className="flex items-center gap-3.5 mb-4">
+            <CodLinkLogo size="lg" shape="rounded" />
+            <div>
+              <span className="font-display text-2xl sm:text-3xl font-bold tracking-wide text-[#F1F3F5] block leading-none">
+                COD LINK
+              </span>
+              <span className="mt-1 inline-block text-xs font-medium text-[#E2A43B]">
+                Comunidad táctica · COD: Mobile
+              </span>
+            </div>
           </div>
           <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#F1F3F5] text-balance">
             Configura tu perfil de operador

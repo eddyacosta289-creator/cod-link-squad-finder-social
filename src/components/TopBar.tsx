@@ -1,6 +1,7 @@
 import React from 'react';
 import { Coins, Crown } from 'lucide-react';
 import { NavDestination, UserProfile } from '../types/codlink';
+import { CodLinkLogo } from './CodLinkLogo';
 
 interface TopBarProps {
   profile: UserProfile;
@@ -26,13 +27,14 @@ export const TopBar: React.FC<TopBarProps> = ({
   return (
     <header className="sticky top-0 z-30 h-[52px] bg-[#0E1116]/90 backdrop-blur-md border-b border-[#222730]">
       <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-8">
-        {/* Zone 1: Brand Title only */}
+        {/* Zone 1: Logo Oficial COD LINK + Título */}
         <button
           type="button"
           onClick={() => onNavigate('feed')}
-          className="font-display text-xl font-bold tracking-wider text-[#F1F3F5] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2A43B] rounded"
+          className="inline-flex items-center gap-2.5 font-display text-xl font-bold tracking-wider text-[#F1F3F5] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2A43B] rounded-xl pr-1"
         >
-          COD LINK
+          <CodLinkLogo size="sm" shape="rounded" />
+          <span>COD LINK</span>
         </button>
 
         {/* Zone 2: Desktop Single-Line Navigation */}

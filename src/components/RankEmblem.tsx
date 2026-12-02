@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { RankItem } from '../types/codlink';
 
 interface RankEmblemProps {
@@ -16,10 +16,8 @@ const SIZE_MAP = {
 };
 
 /**
- * Renderiza cualquiera de los 12 Íconos de Rangos SIN FONDO (recortado/transparente),
- * integrándose limpiamente sobre tarjetas, feed y vitrinas del Refugio.
- * Si existe el PNG transparente en `pngAssetSlot`, lo muestra automáticamente;
- * de lo contrario dibuja la insignia vectorial transparente equivalente.
+ * Renderiza cualquiera de los 12 Íconos de Rangos SIN FONDO (PNG transparente),
+ * integrándose directamente sobre tarjetas, feed y vitrinas del Refugio.
  */
 export const RankEmblem: React.FC<RankEmblemProps> = ({
   rank,
@@ -27,10 +25,16 @@ export const RankEmblem: React.FC<RankEmblemProps> = ({
   locked = false,
   className = '',
 }) => {
-  const [pngAvailable, setPngAvailable] = useState(false);
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [rank.pngAssetSlot]);
+
   const px = SIZE_MAP[size];
   const primary = locked ? '#4B5563' : rank.primaryColor;
   const secondary = locked ? '#1F2937' : rank.secondaryColor;
+  const usePng = Boolean(rank.pngAssetSlot) && !imgError;
 
   return (
     <div
@@ -40,19 +44,15 @@ export const RankEmblem: React.FC<RankEmblemProps> = ({
       style={{ width: px, height: px }}
       title={`${rank.name} (${rank.tierLabel})`}
     >
-      {/* Soporte automático para PNG transparente sin fondo */}
-      <img
-        src={rank.pngAssetSlot}
-        alt={`Rango ${rank.name}`}
-        referrerPolicy="no-referrer"
-        onLoad={() => setPngAvailable(true)}
-        onError={() => setPngAvailable(false)}
-        className={`w-full h-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)] ${
-          pngAvailable ? 'block' : 'hidden'
-        }`}
-      />
-
-      {!pngAvailable && (
+      {usePng ? (
+        <img
+          src={rank.pngAssetSlot}
+          alt={`Insignia ${rank.name}`}
+          referrerPolicy="no-referrer"
+          onError={() => setImgError(true)}
+          className="w-full h-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)]"
+        />
+      ) : (
         <svg
           viewBox="0 0 64 64"
           fill="none"

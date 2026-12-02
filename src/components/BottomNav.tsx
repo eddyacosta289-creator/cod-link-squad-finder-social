@@ -1,12 +1,12 @@
 import React from 'react';
 import {
   Crosshair,
-  Home,
   Megaphone,
   Shield,
   Users,
 } from 'lucide-react';
 import { NavDestination } from '../types/codlink';
+import { CodLinkLogo } from './CodLinkLogo';
 
 interface BottomNavProps {
   activeNav: NavDestination;
@@ -16,9 +16,9 @@ interface BottomNavProps {
 const MOBILE_TABS: {
   id: NavDestination;
   label: string;
-  icon: React.ComponentType<{ className?: string }>;
+  icon?: React.ComponentType<{ className?: string }>;
 }[] = [
-  { id: 'feed', label: 'Inicio', icon: Home },
+  { id: 'feed', label: 'Inicio' },
   { id: 'armeria', label: 'Armería', icon: Crosshair },
   { id: 'escuadra', label: 'Escuadra', icon: Users },
   { id: 'anuncios', label: 'Anuncios', icon: Megaphone },
@@ -47,7 +47,19 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                 active ? 'text-[#E2A43B]' : 'text-[#8B93A1] hover:text-[#E5E7EB]'
               }`}
             >
-              <Icon className="w-5 h-5" aria-hidden="true" />
+              {tab.id === 'feed' ? (
+                <CodLinkLogo
+                  size="xs"
+                  shape="circle"
+                  className={
+                    active
+                      ? 'ring-2 ring-[#E2A43B]/75'
+                      : 'opacity-85 hover:opacity-100'
+                  }
+                />
+              ) : (
+                Icon && <Icon className="w-5 h-5" aria-hidden="true" />
+              )}
               <span className="text-[11px] font-medium tracking-tight whitespace-nowrap">
                 {tab.label}
               </span>

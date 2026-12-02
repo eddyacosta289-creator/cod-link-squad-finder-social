@@ -13,6 +13,7 @@ import {
 import { AnnouncementsView } from './components/AnnouncementsView';
 import { ArmeriaView } from './components/ArmeriaView';
 import { BottomNav } from './components/BottomNav';
+import { CodLinkLogo } from './components/CodLinkLogo';
 import { EconomyModal } from './components/EconomyModal';
 import { EscuadraView } from './components/EscuadraView';
 import { FeedView } from './components/FeedView';
@@ -662,6 +663,17 @@ export default function App() {
               aria-label="Secciones de COD LINK"
               className="bg-[#14171C] border border-[#232832] rounded-2xl p-2 space-y-1"
             >
+              <div className="px-2.5 py-2 mb-1 border-b border-[#20252E] flex items-center gap-2.5">
+                <CodLinkLogo size="sm" shape="rounded" />
+                <div className="min-w-0">
+                  <p className="font-display text-sm font-bold tracking-wider text-[#F1F3F5] leading-none">
+                    COD LINK
+                  </p>
+                  <p className="mt-0.5 text-[10px] text-[#8B93A1]">
+                    Navegación táctica
+                  </p>
+                </div>
+              </div>
               {DESKTOP_NAV.map((item) => {
                 const Icon = item.icon;
                 const active = !visitedPlayer && activeNav === item.id;
