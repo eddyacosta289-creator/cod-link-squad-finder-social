@@ -159,6 +159,13 @@ export const LINK_COIN_PACKAGES: LinkCoinPackage[] = [
     usdPrice: 14.99,
     label: 'Paquete Comandante',
   },
+  {
+    id: 'pack-4000',
+    coins: 3500,
+    bonusCoins: 500,
+    usdPrice: 39.99,
+    label: 'Paquete Soberano VIP',
+  },
 ];
 
 export const VIP_SUBSCRIPTION_PRICE_USD = 5;

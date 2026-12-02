@@ -59,6 +59,7 @@ export interface GiftItem {
   id: string;
   order: number;
   name: string;
+  isVipExclusive?: boolean;
   acquisition: GiftAcquisitionType;
   coinCost: number;
   usdPrice?: number;
@@ -232,3 +233,14 @@ export interface ArmeriaLoadout {
   attachments: string[];
   tacticalNote: string;
 }
+
+export interface CoinTransferRecord {
+  id: string;
+  recipientId: string;
+  recipientTag: string;
+  amount: number;
+  note: string;
+  grantedBy: string;
+  createdAtLabel: string;
+}
+

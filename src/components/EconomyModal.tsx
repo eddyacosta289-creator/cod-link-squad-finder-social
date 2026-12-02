@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Award,
@@ -13,10 +13,12 @@ import {
   LINK_COIN_PACKAGES,
   VIP_SUBSCRIPTION_PRICE_USD,
 } from '../data/seedFeed';
+import { isFounderGamerTag } from '../services/sessionService';
 import { LinkCoinPackage, UserProfile } from '../types/codlink';
 
 interface EconomyModalProps {
   profile: UserProfile;
+  initialFocus?: 'coins' | 'vip';
   onClose: () => void;
   onCompleteCoinPurchase: (pkg: LinkCoinPackage) => void;
   onActivateVip: () => void;
@@ -28,6 +30,7 @@ type PendingCheckout =
 
 export const EconomyModal: React.FC<EconomyModalProps> = ({
   profile,
+  initialFocus,
   onClose,
   onCompleteCoinPurchase,
   onActivateVip,
@@ -35,8 +38,27 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
   const [checkout, setCheckout] = useState<PendingCheckout | null>(null);
   const [paypalEmail, setPaypalEmail] = useState('operador@paypal.com');
   const [feedback, setFeedback] = useState('');
+  const vipSectionRef = useRef<HTMLDivElement | null>(null);
+  const coinsSectionRef = useRef<HTMLDivElement | null>(null);
 
-  const effectiveVip = Boolean(profile.isVip || profile.isFounder);
+  const isFounderAccount = Boolean(
+    profile.isFounder && isFounderGamerTag(profile.gamerTag)
+  );
+  const effectiveVip = Boolean(profile.isVip || isFounderAccount);
+
+  useEffect(() => {
+    if (initialFocus === 'vip') {
+      vipSectionRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+    } else if (initialFocus === 'coins') {
+      coinsSectionRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    }
+  }, [initialFocus]);
 
   const handleConfirmPaypal = (e: React.FormEvent) => {
     e.preventDefault();
@@ -110,7 +132,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
             </div>
           </div>
           <div className="text-right">
-            {profile.isFounder ? (
+            {isFounderAccount ? (
               <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#FBBF24]">
                 <Award className="w-3.5 h-3.5" />
                 Creador / Fundador
@@ -199,7 +221,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
         ) : (
           <>
             {/* Paquetes de Link Coins abiertos a cualquier usuario */}
-            <div className="mt-5">
+            <div ref={coinsSectionRef} className="mt-5">
               <div className="flex items-center justify-between mb-2.5">
                 <h3 className="text-sm font-semibold text-[#F1F3F5]">
                   Paquetes de Link Coins
@@ -243,8 +265,17 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
             </div>
 
             {/* Suscripción VIP ($5) */}
-            <div className="mt-6 pt-5 border-t border-[#222731]">
-              <div className="p-4 rounded-xl bg-[#191712] border border-[#E2A43B]/40 space-y-3">
+            <div
+              ref={vipSectionRef}
+              className="mt-6 pt-5 border-t border-[#222731]"
+            >
+              <div
+                className={`p-4 rounded-xl bg-[#191712] border space-y-3 ${
+                  initialFocus === 'vip'
+                    ? 'border-[#E2A43B] ring-1 ring-[#E2A43B]/40'
+                    : 'border-[#E2A43B]/40'
+                }`}
+              >
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
@@ -267,19 +298,19 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                     <li className="flex items-center gap-2">
                       <Check className="w-3.5 h-3.5 text-[#E2A43B] shrink-0" />
                       <span>
+                        Desbloquea los 10 Regalos VIP exclusivos (canjeables con Link Coins)
+                      </span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-3.5 h-3.5 text-[#E2A43B] shrink-0" />
+                      <span>
                         Distintivo VIP dorado en Refugio, publicaciones y chats
                       </span>
                     </li>
                     <li className="flex items-center gap-2">
                       <Check className="w-3.5 h-3.5 text-[#E2A43B] shrink-0" />
                       <span>
-                        Prioridad visual en salas de escuadra y eventos
-                      </span>
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <Check className="w-3.5 h-3.5 text-[#E2A43B] shrink-0" />
-                      <span>
-                        Destacado especial en vitrinas sin restringir compras estándar
+                        Prioridad visual en salas de escuadra, eventos y vitrinas
                       </span>
                     </li>
                   </ul>
@@ -293,7 +324,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                   {effectiveVip ? (
                     <span className="min-h-[40px] px-4 py-2 rounded-xl bg-[#172C22] border border-[#2D6249] text-[#6EE7B7] text-xs font-semibold inline-flex items-center gap-1.5">
                       <Check className="w-3.5 h-3.5" />
-                      {profile.isFounder
+                      {isFounderAccount
                         ? 'Incluido con Fundador'
                         : 'VIP Activo'}
                     </span>

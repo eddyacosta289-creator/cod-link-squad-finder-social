@@ -4,6 +4,7 @@ import {
   Award,
   Check,
   Clock,
+  Coins,
   Crown,
   Gift,
   Lock,
@@ -29,12 +30,15 @@ interface VisitedProfileViewProps {
   player: OtherPlayerProfile;
   posts: FeedPost[];
   extraReceivedGifts?: UserGiftRecord[];
+  giftedLinkCoins?: number;
+  canGrantCoins?: boolean;
   friendshipStatus: FriendshipStatus;
   onBack: () => void;
   onSendFriendRequest: (playerId: string) => void;
   onAcceptDemoFriend: (playerId: string) => void;
   onOpenPrivateChat: (player: OtherPlayerProfile) => void;
   onOpenSendGift: (player: OtherPlayerProfile) => void;
+  onOpenFounderCoinTransfer?: (player: OtherPlayerProfile) => void;
 }
 
 function canViewSection(
@@ -69,12 +73,15 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
   player,
   posts,
   extraReceivedGifts = [],
+  giftedLinkCoins = 0,
+  canGrantCoins = false,
   friendshipStatus,
   onBack,
   onSendFriendRequest,
   onAcceptDemoFriend,
   onOpenPrivateChat,
   onOpenSendGift,
+  onOpenFounderCoinTransfer,
 }) => {
   const rank = getRankById(player.equippedRankId);
   const canSeeRank = canViewSection(player.privacy.rank, friendshipStatus);
@@ -165,11 +172,25 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
             </div>
 
             <p className="mt-2.5 text-sm text-[#D1D5DB]">{player.statusText}</p>
+            {giftedLinkCoins > 0 && (
+              <p className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#18261E] border border-[#2C4D3B] text-xs font-mono-tabular font-semibold text-[#6EE7B7]">
+                <Coins className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>
+                  +{giftedLinkCoins.toLocaleString('es-ES')} LC otorgados por Fundador
+                </span>
+              </p>
+            )}
           </div>
         </div>
 
         {/* Acciones sociales SIEMPRE visibles y funcionales (aunque haya apartados ocultos) */}
-        <div className="mt-5 pt-4 border-t border-[#20252E] grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div
+          className={`mt-5 pt-4 border-t border-[#20252E] grid grid-cols-1 ${
+            canGrantCoins && player.id !== 'op-admin'
+              ? 'sm:grid-cols-2 lg:grid-cols-4'
+              : 'sm:grid-cols-3'
+          } gap-2.5`}
+        >
           {friendshipStatus === 'none' && (
             <button
               type="button"
@@ -226,6 +247,19 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
             <Gift className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
             <span>Enviar regalo</span>
           </button>
+
+          {canGrantCoins &&
+            player.id !== 'op-admin' &&
+            onOpenFounderCoinTransfer && (
+              <button
+                type="button"
+                onClick={() => onOpenFounderCoinTransfer(player)}
+                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#1E1A11] hover:bg-[#2A2315] border border-[#E2A43B]/50 text-[#FBBF24] text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <Coins className="w-4 h-4" aria-hidden="true" />
+                <span>Regalar Link Coins</span>
+              </button>
+            )}
         </div>
       </section>
 
@@ -340,7 +374,11 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
               return (
                 <div
                   key={`${rec.giftId}-${rec.fromOrToTag}-${idx}`}
-                  className="p-3 rounded-xl bg-[#0F1216] border border-[#222731] flex items-center gap-3"
+                  className={`p-3 rounded-xl flex items-center gap-3 border ${
+                    gift.isVipExclusive
+                      ? 'bg-[#14130F] border-[#E2A43B]/35'
+                      : 'bg-[#0F1216] border-[#222731]'
+                  }`}
                 >
                   <GiftArtwork gift={gift} size="md" />
                   <div className="min-w-0">

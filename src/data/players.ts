@@ -34,6 +34,13 @@ export const COMMUNITY_PLAYERS: OtherPlayerProfile[] = [
     ],
     receivedGifts: [
       {
+        giftId: 'vip-gift-08',
+        count: 1,
+        direction: 'received',
+        fromOrToTag: 'Eddyboom28',
+        lastDateLabel: 'Hoy',
+      },
+      {
         giftId: 'gift-17',
         count: 2,
         direction: 'received',
@@ -225,10 +232,17 @@ export const COMMUNITY_PLAYERS: OtherPlayerProfile[] = [
     ],
     receivedGifts: [
       {
-        giftId: 'gift-19',
+        giftId: 'vip-gift-10',
         count: 1,
         direction: 'received',
         fromOrToTag: 'Comunidad',
+        lastDateLabel: 'Hoy',
+      },
+      {
+        giftId: 'gift-19',
+        count: 1,
+        direction: 'received',
+        fromOrToTag: 'Reyes_MX',
         lastDateLabel: 'Hoy',
       },
     ],

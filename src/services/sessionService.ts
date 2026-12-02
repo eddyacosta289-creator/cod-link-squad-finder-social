@@ -8,6 +8,7 @@ import {
   AnnouncementItem,
   ArmeriaLoadout,
   ChatMessage,
+  CoinTransferRecord,
   FeedPost,
   PlayerRole,
   PrivacySettings,
@@ -23,6 +24,8 @@ const SQUAD_CHATS_KEY = 'codlink_squad_chats_v1';
 const LOADOUTS_STORAGE_KEY = 'codlink_armeria_loadouts_v1';
 const ANNOUNCEMENTS_STORAGE_KEY = 'codlink_announcements_v1';
 const RECIPIENT_GIFTS_KEY = 'codlink_recipient_gifts_v1';
+const COIN_TRANSFERS_KEY = 'codlink_coin_transfers_v1';
+const PLAYER_COINS_EXTRAS_KEY = 'codlink_player_coins_extras_v1';
 
 export const FOUNDER_GAMER_TAG = 'Eddyboom28';
 
@@ -67,6 +70,9 @@ export function getStoredProfile(): UserProfile | null {
       ...parsed,
       isFounder,
       isVip: isFounder ? true : Boolean(parsed.isVip),
+      linkCoins: isFounder
+        ? Math.max(Number(parsed.linkCoins ?? 0), 50000)
+        : Number(parsed.linkCoins ?? 120),
       privacy: parsed.privacy ?? { ...DEFAULT_PRIVACY },
       friendIds: Array.isArray(parsed.friendIds) ? parsed.friendIds : ['op-reyes'],
       pendingFriendIds: Array.isArray(parsed.pendingFriendIds)
@@ -114,7 +120,7 @@ export function createOneTimeProfile(input: {
     ],
     isVip: isFounder,
     isFounder,
-    linkCoins: isFounder ? 1500 : 120,
+    linkCoins: isFounder ? 50000 : 120,
     receivedGifts: [
       {
         giftId: 'gift-01',
@@ -354,3 +360,39 @@ export function saveRecipientGiftExtras(
   localStorage.setItem(RECIPIENT_GIFTS_KEY, JSON.stringify(extras));
   return extras;
 }
+
+export function getStoredCoinTransfers(): CoinTransferRecord[] {
+  try {
+    const raw = localStorage.getItem(COIN_TRANSFERS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as CoinTransferRecord[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCoinTransfers(
+  records: CoinTransferRecord[]
+): CoinTransferRecord[] {
+  localStorage.setItem(COIN_TRANSFERS_KEY, JSON.stringify(records));
+  return records;
+}
+
+export function getStoredPlayerCoinExtras(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(PLAYER_COINS_EXTRAS_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as Record<string, number>;
+  } catch {
+    return {};
+  }
+}
+
+export function savePlayerCoinExtras(
+  extras: Record<string, number>
+): Record<string, number> {
+  localStorage.setItem(PLAYER_COINS_EXTRAS_KEY, JSON.stringify(extras));
+  return extras;
+}
+

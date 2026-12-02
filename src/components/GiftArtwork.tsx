@@ -26,9 +26,13 @@ interface GiftArtworkProps {
   gift: GiftItem;
   size?: 'sm' | 'md' | 'lg';
   className?: string;
+  hideVipBadge?: boolean;
 }
 
-const GIFT_ICON_MAP: Record<string, React.ComponentType<{ className?: string; style?: React.CSSProperties }>> = {
+const GIFT_ICON_MAP: Record<
+  string,
+  React.ComponentType<{ className?: string; style?: React.CSSProperties }>
+> = {
   'hand-metal': Hand,
   tag: Tag,
   cloud: Cloud,
@@ -51,16 +55,16 @@ const GIFT_ICON_MAP: Record<string, React.ComponentType<{ className?: string; st
 };
 
 /**
- * Renderiza cualquiera de los 19 Regalos Virtuales conservando su FONDO ORIGINAL completo.
- * Si existe la imagen original en `originalAssetSlot`, la renderiza con `object-cover`
- * sin recorte ni eliminación de fondo.
+ * Renderiza cualquiera de los 19 Regalos Estándar o 10 Regalos VIP
+ * conservando su FONDO ORIGINAL completo con object-cover y bordes redondeados.
  */
 export const GiftArtwork: React.FC<GiftArtworkProps> = ({
   gift,
   size = 'md',
   className = '',
+  hideVipBadge = false,
 }) => {
-  const [imgLoaded, setImgLoaded] = useState(false);
+  const [imgError, setImgError] = useState(false);
   const IconComponent = GIFT_ICON_MAP[gift.iconKey] ?? Award;
 
   const boxSize =
@@ -75,20 +79,21 @@ export const GiftArtwork: React.FC<GiftArtworkProps> = ({
 
   return (
     <div
-      className={`relative overflow-hidden shrink-0 flex items-center justify-center border border-white/10 ${boxSize} ${className}`}
+      className={`relative overflow-hidden shrink-0 flex items-center justify-center border ${
+        gift.isVipExclusive ? 'border-[#E2A43B]/60' : 'border-white/15'
+      } ${boxSize} ${className}`}
       style={{ background: gift.originalBgStyle }}
       title={gift.name}
     >
-      <img
-        src={gift.originalAssetSlot}
-        alt={gift.name}
-        referrerPolicy="no-referrer"
-        onLoad={() => setImgLoaded(true)}
-        onError={() => setImgLoaded(false)}
-        className={`w-full h-full object-cover ${imgLoaded ? 'block' : 'hidden'}`}
-      />
-
-      {!imgLoaded && (
+      {!imgError ? (
+        <img
+          src={gift.originalAssetSlot}
+          alt={gift.name}
+          referrerPolicy="no-referrer"
+          onError={() => setImgError(true)}
+          className="w-full h-full object-cover"
+        />
+      ) : (
         <>
           <div
             className="absolute inset-0 opacity-25 pointer-events-none"
@@ -102,6 +107,12 @@ export const GiftArtwork: React.FC<GiftArtworkProps> = ({
             style={{ color: gift.accentColor }}
           />
         </>
+      )}
+
+      {gift.isVipExclusive && !hideVipBadge && (
+        <span className="absolute top-1 right-1 px-1 py-0.5 rounded bg-[#0B0D10]/85 border border-[#E2A43B]/65 text-[8px] font-bold tracking-wide text-[#FBBF24] leading-none pointer-events-none">
+          VIP
+        </span>
       )}
     </div>
   );

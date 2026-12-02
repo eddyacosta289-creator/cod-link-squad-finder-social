@@ -16,6 +16,7 @@ import { BottomNav } from './components/BottomNav';
 import { EconomyModal } from './components/EconomyModal';
 import { EscuadraView } from './components/EscuadraView';
 import { FeedView } from './components/FeedView';
+import { FounderCoinTransferModal } from './components/FounderCoinTransferModal';
 import { OnboardingScreen } from './components/OnboardingScreen';
 import { PrivacySettingsModal } from './components/PrivacySettingsModal';
 import { PrivateChatModal } from './components/PrivateChatModal';
@@ -29,14 +30,19 @@ import {
   clearSessionForSwitch,
   createOneTimeProfile,
   getStoredAnnouncements,
+  getStoredCoinTransfers,
   getStoredLoadouts,
+  getStoredPlayerCoinExtras,
   getStoredPosts,
   getStoredPrivateChats,
   getStoredProfile,
   getStoredRecipientGiftExtras,
   getStoredSquadChats,
+  isFounderGamerTag,
   saveAnnouncements,
+  saveCoinTransfers,
   saveLoadouts,
+  savePlayerCoinExtras,
   savePosts,
   savePrivateChats,
   saveProfile,
@@ -49,6 +55,7 @@ import {
   AnnouncementItem,
   ArmeriaLoadout,
   ChatMessage,
+  CoinTransferRecord,
   FeedPost,
   FriendshipStatus,
   GiftItem,
@@ -106,6 +113,13 @@ export default function App() {
     () => getStoredSquadChats()
   );
 
+  const [coinTransfers, setCoinTransfers] = useState<CoinTransferRecord[]>(
+    () => getStoredCoinTransfers()
+  );
+  const [playerCoinExtras, setPlayerCoinExtras] = useState<
+    Record<string, number>
+  >(() => getStoredPlayerCoinExtras());
+
   const [activeNav, setActiveNav] = useState<NavDestination>('feed');
   const [visitedPlayer, setVisitedPlayer] = useState<OtherPlayerProfile | null>(
     null
@@ -117,8 +131,23 @@ export default function App() {
     giftId?: string;
   } | null>(null);
 
-  const [economyOpen, setEconomyOpen] = useState(false);
+  const [economyModalState, setEconomyModalState] = useState<{
+    open: boolean;
+    focus?: 'coins' | 'vip';
+  }>({ open: false });
+  const [founderTransferModal, setFounderTransferModal] = useState<{
+    open: boolean;
+    recipientId?: string;
+  }>({ open: false });
   const [privacyOpen, setPrivacyOpen] = useState(false);
+
+  const isFounderAccount = Boolean(
+    profile?.isFounder && isFounderGamerTag(profile.gamerTag)
+  );
+
+  const openEconomy = (focus?: 'coins' | 'vip') => {
+    setEconomyModalState({ open: true, focus });
+  };
 
   const handleNavigate = (dest: NavDestination) => {
     setVisitedPlayer(null);
@@ -192,7 +221,7 @@ export default function App() {
     body: string;
     pinnedToFeed: boolean;
   }) => {
-    if (!profile || !profile.isFounder) return;
+    if (!profile || !isFounderAccount) return;
 
     const newItem: AnnouncementItem = {
       id: `ann-${Date.now()}`,
@@ -425,30 +454,32 @@ export default function App() {
 
   const handleSendGiftToPlayer = (
     target: OtherPlayerProfile,
-    gift: GiftItem,
-    paidViaPaypal?: boolean
+    gift: GiftItem
   ): { ok: boolean; message: string } => {
     if (!profile) return { ok: false, message: 'Sesión no disponible.' };
 
-    const isFounder = Boolean(profile.isFounder);
-
-    if (
-      gift.acquisition === 'Link Coins' &&
-      !isFounder &&
-      profile.linkCoins < gift.coinCost
-    ) {
+    // Los 10 Regalos VIP exigen Suscripción VIP ($5/mes) activa (o cuenta Fundador Eddyboom28)
+    if (gift.isVipExclusive && !isFounderAccount && !profile.isVip) {
       return {
         ok: false,
-        message: `Te faltan ${
-          gift.coinCost - profile.linkCoins
-        } Link Coins para enviar ${gift.name}.`,
+        message: `Para enviar ${gift.name} necesitas Suscripción VIP mensual ($5 USD/mes) activa.`,
       };
     }
 
-    const nextCoins =
-      gift.acquisition === 'Link Coins' && !isFounder
-        ? profile.linkCoins - gift.coinCost
-        : profile.linkCoins;
+    const usesLinkCoins = !isFounderAccount && gift.coinCost > 0;
+
+    if (usesLinkCoins && profile.linkCoins < gift.coinCost) {
+      return {
+        ok: false,
+        message: `Te faltan ${(
+          gift.coinCost - profile.linkCoins
+        ).toLocaleString('es-ES')} Link Coins para enviar ${gift.name}.`,
+      };
+    }
+
+    const nextCoins = usesLinkCoins
+      ? profile.linkCoins - gift.coinCost
+      : profile.linkCoins;
 
     const existingIdx = profile.sentGifts.findIndex(
       (item) => item.giftId === gift.id && item.fromOrToTag === target.gamerTag
@@ -506,16 +537,42 @@ export default function App() {
       })
     );
 
-    const payNote = paidViaPaypal
-      ? ' vía PayPal'
-      : isFounder && gift.acquisition !== 'Gratis'
-      ? ' (acceso Fundador)'
-      : '';
+    const payNote =
+      isFounderAccount && gift.coinCost > 0
+        ? ' (acceso libre Fundador)'
+        : gift.coinCost > 0
+        ? ` (-${gift.coinCost.toLocaleString('es-ES')} LC)`
+        : '';
 
     return {
       ok: true,
       message: `Enviaste ${gift.name} a ${target.gamerTag}${payNote}.`,
     };
+  };
+
+  const handleGrantLinkCoins = (
+    recipient: OtherPlayerProfile,
+    amount: number,
+    note: string
+  ) => {
+    if (!profile || !isFounderAccount || amount <= 0) return;
+    const cleanAmount = Math.floor(amount);
+    const nextExtras = savePlayerCoinExtras({
+      ...playerCoinExtras,
+      [recipient.id]: (playerCoinExtras[recipient.id] ?? 0) + cleanAmount,
+    });
+    setPlayerCoinExtras(nextExtras);
+
+    const record: CoinTransferRecord = {
+      id: `tx-${Date.now()}`,
+      recipientId: recipient.id,
+      recipientTag: recipient.gamerTag,
+      amount: cleanAmount,
+      note: note || 'Transferencia directa de Fundador',
+      grantedBy: profile.gamerTag,
+      createdAtLabel: nowTimeLabel(),
+    };
+    setCoinTransfers(saveCoinTransfers([record, ...coinTransfers]));
   };
 
   const handleCompleteCoinPurchase = (pkg: LinkCoinPackage) => {
@@ -558,7 +615,7 @@ export default function App() {
         profile={profile}
         activeNav={activeNav}
         onNavigate={handleNavigate}
-        onOpenEconomy={() => setEconomyOpen(true)}
+        onOpenEconomy={() => openEconomy('coins')}
       />
 
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-24 lg:pb-10">
@@ -636,6 +693,8 @@ export default function App() {
                 player={visitedPlayer}
                 posts={posts}
                 extraReceivedGifts={recipientGiftExtras[visitedPlayer.id] ?? []}
+                giftedLinkCoins={playerCoinExtras[visitedPlayer.id] ?? 0}
+                canGrantCoins={isFounderAccount}
                 friendshipStatus={getFriendshipStatus(visitedPlayer.id)}
                 onBack={() => setVisitedPlayer(null)}
                 onSendFriendRequest={handleSendFriendRequest}
@@ -643,6 +702,12 @@ export default function App() {
                 onOpenPrivateChat={(player) => setPrivateChatTarget(player)}
                 onOpenSendGift={(player) =>
                   setSendGiftModalState({ recipient: player })
+                }
+                onOpenFounderCoinTransfer={(player) =>
+                  setFounderTransferModal({
+                    open: true,
+                    recipientId: player.id,
+                  })
                 }
               />
             ) : (
@@ -655,7 +720,7 @@ export default function App() {
                     onToggleReaction={handleToggleReaction}
                     onAddComment={handleAddComment}
                     onNavigate={handleNavigate}
-                    onOpenEconomy={() => setEconomyOpen(true)}
+                    onOpenEconomy={() => openEconomy('coins')}
                     onVisitPlayer={(player) => setVisitedPlayer(player)}
                     onSendFriendRequest={handleSendFriendRequest}
                     onOpenPrivateChat={(player) => setPrivateChatTarget(player)}
@@ -690,11 +755,17 @@ export default function App() {
                   <RefugioProfile
                     profile={profile}
                     onUpdateProfile={handleUpdateProfile}
-                    onOpenEconomy={() => setEconomyOpen(true)}
+                    onOpenEconomy={(focus) => openEconomy(focus)}
                     onOpenPrivacy={() => setPrivacyOpen(true)}
                     onOpenSendGiftFromShowcase={(giftId) =>
                       setSendGiftModalState({ recipient: null, giftId })
                     }
+                    onOpenFounderTransfer={
+                      isFounderAccount
+                        ? () => setFounderTransferModal({ open: true })
+                        : undefined
+                    }
+                    coinTransfersCount={coinTransfers.length}
                     onVisitPlayer={(player) => setVisitedPlayer(player)}
                     onOpenPrivateChat={(player) => setPrivateChatTarget(player)}
                     onResetSession={handleResetSession}
@@ -753,12 +824,23 @@ export default function App() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setEconomyOpen(true)}
+                  onClick={() => openEconomy('vip')}
                   className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
                 >
                   Tienda
                 </button>
               </div>
+
+              {isFounderAccount && (
+                <button
+                  type="button"
+                  onClick={() => setFounderTransferModal({ open: true })}
+                  className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#1E1A11] hover:bg-[#2A2315] border border-[#E2A43B]/45 text-xs font-semibold text-[#FBBF24] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Coins className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Regalar Link Coins (Admin)</span>
+                </button>
+              )}
             </div>
 
             <div className="bg-[#14171C] border border-[#232832] rounded-2xl p-4 space-y-3">
@@ -784,7 +866,7 @@ export default function App() {
                     Regalos recibidos
                   </span>
                   <span className="font-mono-tabular">
-                    {totalReceivedGifts} · 19 catálogo
+                    {totalReceivedGifts} · 29 catálogo
                   </span>
                 </div>
               </div>
@@ -802,12 +884,24 @@ export default function App() {
 
       <BottomNav activeNav={activeNav} onNavigate={handleNavigate} />
 
-      {economyOpen && (
+      {economyModalState.open && (
         <EconomyModal
           profile={profile}
-          onClose={() => setEconomyOpen(false)}
+          initialFocus={economyModalState.focus}
+          onClose={() => setEconomyModalState({ open: false })}
           onCompleteCoinPurchase={handleCompleteCoinPurchase}
           onActivateVip={handleActivateVip}
+        />
+      )}
+
+      {founderTransferModal.open && isFounderAccount && (
+        <FounderCoinTransferModal
+          profile={profile}
+          initialRecipientId={founderTransferModal.recipientId}
+          playerCoinExtras={playerCoinExtras}
+          transfers={coinTransfers}
+          onTransferCoins={handleGrantLinkCoins}
+          onClose={() => setFounderTransferModal({ open: false })}
         />
       )}
 
@@ -848,7 +942,7 @@ export default function App() {
           initialGiftId={sendGiftModalState.giftId}
           profile={profile}
           onSendGift={handleSendGiftToPlayer}
-          onOpenEconomy={() => setEconomyOpen(true)}
+          onOpenEconomy={(focus) => openEconomy(focus)}
           onClose={() => setSendGiftModalState(null)}
         />
       )}
