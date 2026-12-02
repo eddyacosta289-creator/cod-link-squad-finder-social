@@ -1,0 +1,400 @@
+import React, { useState } from 'react';
+import {
+  Bell,
+  Check,
+  CheckCheck,
+  Coins,
+  Flame,
+  Gift,
+  MessageCircle,
+  MessageSquare,
+  Shield,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
+import { NotificationCategory, NotificationItem } from '../types/codlink';
+import { OperatorAvatar } from './OperatorAvatar';
+
+interface NotificationsModalProps {
+  notifications: NotificationItem[];
+  onMarkAllRead: () => void;
+  onMarkRead: (notifId: string) => void;
+  onAcceptRequest: (notif: NotificationItem) => void;
+  onRejectRequest: (notif: NotificationItem) => void;
+  onOpenPrivateChatFromNotif: (notif: NotificationItem) => void;
+  onOpenSquadFromNotif: (notif: NotificationItem) => void;
+  onOpenFeedFromNotif: (notif: NotificationItem) => void;
+  onOpenRefugioFromNotif: (notif: NotificationItem) => void;
+  onClose: () => void;
+}
+
+const TABS: { id: NotificationCategory; label: string }[] = [
+  { id: 'todas', label: 'Todas' },
+  { id: 'mensajes', label: 'Mensajes' },
+  { id: 'solicitudes', label: 'Solicitudes' },
+  { id: 'actividad', label: 'Actividad y Regalos' },
+];
+
+export const NotificationsModal: React.FC<NotificationsModalProps> = ({
+  notifications,
+  onMarkAllRead,
+  onMarkRead,
+  onAcceptRequest,
+  onRejectRequest,
+  onOpenPrivateChatFromNotif,
+  onOpenSquadFromNotif,
+  onOpenFeedFromNotif,
+  onOpenRefugioFromNotif,
+  onClose,
+}) => {
+  const [activeTab, setActiveTab] = useState<NotificationCategory>('todas');
+
+  const unreadTotal = notifications.filter((n) => !n.read).length;
+
+  const filtered =
+    activeTab === 'todas'
+      ? notifications
+      : notifications.filter((n) => n.category === activeTab);
+
+  const countUnreadByCategory = (cat: NotificationCategory) => {
+    if (cat === 'todas') return unreadTotal;
+    return notifications.filter((n) => n.category === cat && !n.read).length;
+  };
+
+  const renderSubtypeBadge = (notif: NotificationItem) => {
+    switch (notif.subtype) {
+      case 'private_message':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/15 border border-sky-500/35 text-[10px] font-semibold text-sky-300">
+            <MessageCircle className="w-3 h-3" aria-hidden="true" />
+            Mensaje privado
+          </span>
+        );
+      case 'squad_message':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-500/15 border border-indigo-500/35 text-[10px] font-semibold text-indigo-300">
+            <Users className="w-3 h-3" aria-hidden="true" />
+            Chat de escuadra
+          </span>
+        );
+      case 'friend_request':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-[10px] font-semibold text-amber-300">
+            <UserPlus className="w-3 h-3" aria-hidden="true" />
+            Solicitud de amistad
+          </span>
+        );
+      case 'squad_invite':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/35 text-[10px] font-semibold text-emerald-300">
+            <Shield className="w-3 h-3" aria-hidden="true" />
+            Invitación a escuadra
+          </span>
+        );
+      case 'gift':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-semibold text-[#FBBF24]">
+            <Gift className="w-3 h-3" aria-hidden="true" />
+            Regalo
+          </span>
+        );
+      case 'coins':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-semibold text-[#FBBF24]">
+            <Coins className="w-3 h-3" aria-hidden="true" />
+            Link Coins
+          </span>
+        );
+      case 'comment':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#222834] border border-[#323B4B] text-[10px] font-semibold text-[#D1D5DB]">
+            <MessageSquare className="w-3 h-3" aria-hidden="true" />
+            Comentario
+          </span>
+        );
+      case 'reaction':
+      default:
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-orange-500/15 border border-orange-500/35 text-[10px] font-semibold text-orange-300">
+            <Flame className="w-3 h-3" aria-hidden="true" />
+            Actividad
+          </span>
+        );
+    }
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="notifications-modal-title"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4"
+    >
+      <div className="w-full sm:max-w-2xl bg-[#14171C] border-t sm:border border-[#282E3A] rounded-t-3xl sm:rounded-2xl max-h-[92dvh] flex flex-col overflow-hidden">
+        <div className="p-5 sm:p-6 pb-3.5 border-b border-[#222731]">
+          <div className="w-10 h-1 bg-[#2E3543] rounded-full mx-auto mb-3 sm:hidden" />
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#E2A43B]">
+                <Bell className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Centro de Notificaciones</span>
+                {unreadTotal > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-red-500/20 border border-red-500/45 text-[10px] font-bold text-red-300">
+                    {unreadTotal} sin leer
+                  </span>
+                )}
+              </div>
+              <h2
+                id="notifications-modal-title"
+                className="mt-1 font-display text-2xl font-bold text-[#F1F3F5]"
+              >
+                Alertas, mensajes y solicitudes
+              </h2>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {unreadTotal > 0 && (
+                <button
+                  type="button"
+                  onClick={onMarkAllRead}
+                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#1A2029] hover:bg-[#232B37] border border-[#2C3442] text-xs font-semibold text-[#E2A43B] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Marcar todas como leídas</span>
+                  <span className="sm:hidden">Leer todo</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Cerrar notificaciones"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#1E232C] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-4 flex items-center gap-1.5 p-1 rounded-xl bg-[#0D1014] border border-[#222731] overflow-x-auto no-scrollbar">
+            {TABS.map((tab) => {
+              const count = countUnreadByCategory(tab.id);
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 transition-colors ${
+                    active
+                      ? 'bg-[#1F242D] text-[#E2A43B]'
+                      : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  {count > 0 && (
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-tabular leading-none ${
+                        active
+                          ? 'bg-[#E2A43B] text-[#0B0D10] font-bold'
+                          : 'bg-red-500/20 text-red-300 border border-red-500/40'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="p-4 sm:p-6 overflow-y-auto space-y-3 flex-1">
+          {filtered.length === 0 ? (
+            <div className="py-12 px-4 text-center rounded-2xl bg-[#101318] border border-[#222731]">
+              <Bell className="w-8 h-8 text-[#6B7280] mx-auto mb-2" />
+              <p className="text-sm font-semibold text-[#E5E7EB]">
+                Sin notificaciones en esta sección
+              </p>
+              <p className="mt-1 text-xs text-[#9CA3AF]">
+                Cuando recibas mensajes, solicitudes de escuadra o regalos aparecerán aquí.
+              </p>
+            </div>
+          ) : (
+            filtered.map((notif) => {
+              const isRequest =
+                notif.subtype === 'friend_request' ||
+                notif.subtype === 'squad_invite';
+              return (
+                <div
+                  key={notif.id}
+                  onClick={() => {
+                    if (!notif.read && !isRequest) {
+                      onMarkRead(notif.id);
+                    }
+                  }}
+                  className={`p-4 rounded-2xl border transition-colors ${
+                    notif.read
+                      ? 'bg-[#101318] border-[#212630]'
+                      : 'bg-[#161B23] border-[#E2A43B]/45 shadow-[0_0_16px_rgba(226,164,59,0.08)]'
+                  }`}
+                >
+                  <div className="flex items-start gap-3">
+                    <OperatorAvatar
+                      src={notif.actorAvatar}
+                      alt={notif.actorName}
+                      isVip={Boolean(notif.actorIsVip)}
+                      isFounder={Boolean(notif.actorIsFounder)}
+                      size="md"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {renderSubtypeBadge(notif)}
+                          {!notif.read && (
+                            <span
+                              className="w-2 h-2 rounded-full bg-[#E2A43B] inline-block"
+                              title="Sin leer"
+                            />
+                          )}
+                        </div>
+                        <span className="text-[11px] text-[#8B93A1]">
+                          {notif.createdAtLabel}
+                        </span>
+                      </div>
+
+                      <p className="mt-1.5 text-sm font-semibold text-[#F1F3F5]">
+                        {notif.title}
+                      </p>
+                      <p className="mt-0.5 text-xs text-[#B4BCC8] leading-relaxed">
+                        {notif.preview}
+                      </p>
+
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        {notif.subtype === 'private_message' && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenPrivateChatFromNotif(notif);
+                            }}
+                            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Abrir chat y responder</span>
+                          </button>
+                        )}
+
+                        {notif.subtype === 'squad_message' && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenSquadFromNotif(notif);
+                            }}
+                            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <Users className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Ir al chat de escuadra</span>
+                          </button>
+                        )}
+
+                        {isRequest && (
+                          <>
+                            {notif.requestStatus === 'accepted' ? (
+                              <span className="min-h-[34px] px-3 py-1 rounded-xl bg-[#16271F] border border-emerald-500/40 text-xs font-semibold text-[#6EE7B7] inline-flex items-center gap-1.5">
+                                <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>
+                                  {notif.subtype === 'friend_request'
+                                    ? 'Amistad aceptada'
+                                    : 'Unido a la escuadra'}
+                                </span>
+                              </span>
+                            ) : notif.requestStatus === 'rejected' ? (
+                              <span className="min-h-[34px] px-3 py-1 rounded-xl bg-[#1D1F25] border border-[#2F3542] text-xs font-medium text-[#9CA3AF] inline-flex items-center gap-1.5">
+                                <X className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>Solicitud rechazada</span>
+                              </span>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onAcceptRequest(notif);
+                                  }}
+                                  className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                                >
+                                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>Aceptar</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onRejectRequest(notif);
+                                  }}
+                                  className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#1C212A] hover:bg-[#282F3C] border border-[#323947] text-xs font-semibold text-[#D1D5DB] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                                >
+                                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>Rechazar</span>
+                                </button>
+                              </>
+                            )}
+                          </>
+                        )}
+
+                        {(notif.subtype === 'reaction' ||
+                          notif.subtype === 'comment') && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenFeedFromNotif(notif);
+                            }}
+                            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#1A2029] hover:bg-[#232B37] border border-[#2C3442] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <Flame className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+                            <span>Ver en el feed</span>
+                          </button>
+                        )}
+
+                        {(notif.subtype === 'gift' ||
+                          notif.subtype === 'coins') && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenRefugioFromNotif(notif);
+                            }}
+                            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#1A2029] hover:bg-[#232B37] border border-[#2C3442] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <Gift className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+                            <span>Ver en mi Refugio</span>
+                          </button>
+                        )}
+
+                        {!notif.read && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onMarkRead(notif.id);
+                            }}
+                            className="min-h-[36px] px-2.5 py-1.5 rounded-xl text-[11px] font-medium text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#1B2028] cursor-pointer transition-colors ml-auto"
+                          >
+                            Marcar leída
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

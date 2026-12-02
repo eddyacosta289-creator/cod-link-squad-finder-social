@@ -66,6 +66,8 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
 }) => {
   const [editingStatus, setEditingStatus] = useState(false);
   const [statusDraft, setStatusDraft] = useState(profile.statusText);
+  const [editingUid, setEditingUid] = useState(false);
+  const [uidDraft, setUidDraft] = useState(profile.codUid);
   const [copiedUid, setCopiedUid] = useState(false);
   const [giftTab, setGiftTab] = useState<GiftTab>('recibidos');
   const [photoPickerOpen, setPhotoPickerOpen] = useState(false);
@@ -81,9 +83,16 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     : profile.unlockedRankIds;
 
   const handleCopyUid = () => {
+    if (!profile.codUid) return;
     navigator.clipboard?.writeText(profile.codUid).catch(() => {});
     setCopiedUid(true);
     setTimeout(() => setCopiedUid(false), 1800);
+  };
+
+  const handleSaveUid = (e: React.FormEvent) => {
+    e.preventDefault();
+    onUpdateProfile({ ...profile, codUid: uidDraft.trim() });
+    setEditingUid(false);
   };
 
   const handleSaveStatus = (e: React.FormEvent) => {
@@ -192,19 +201,66 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                 <span aria-hidden="true">·</span>
                 <span>Rol: {profile.role}</span>
                 <span aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  onClick={handleCopyUid}
-                  className="inline-flex items-center gap-1 font-mono-tabular text-[#D1D5DB] hover:text-[#E2A43B] transition-colors cursor-pointer"
-                  title="Copiar UID"
-                >
-                  <span>ID {profile.codUid}</span>
-                  {copiedUid ? (
-                    <Check className="w-3.5 h-3.5 text-[#34D399]" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5" />
-                  )}
-                </button>
+                {!editingUid ? (
+                  <div className="inline-flex items-center gap-1.5 flex-wrap">
+                    {profile.codUid ? (
+                      <button
+                        type="button"
+                        onClick={handleCopyUid}
+                        className="inline-flex items-center gap-1 font-mono-tabular text-[#D1D5DB] hover:text-[#E2A43B] transition-colors cursor-pointer"
+                        title="Copiar UID"
+                      >
+                        <span>ID {profile.codUid}</span>
+                        {copiedUid ? (
+                          <Check className="w-3.5 h-3.5 text-[#34D399]" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    ) : (
+                      <span className="text-[#8B93A1]">Sin ID de COD: Mobile</span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUidDraft(profile.codUid);
+                        setEditingUid(true);
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-[11px] font-semibold text-[#E2A43B] cursor-pointer"
+                    >
+                      <Edit3 className="w-3 h-3" />
+                      <span>{profile.codUid ? 'Editar ID' : 'Agregar ID'}</span>
+                    </button>
+                  </div>
+                ) : (
+                  <form
+                    onSubmit={handleSaveUid}
+                    className="inline-flex items-center gap-1.5 flex-wrap"
+                  >
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={uidDraft}
+                      onChange={(e) => setUidDraft(e.target.value)}
+                      placeholder="Ej. 6842-9910-4412"
+                      maxLength={24}
+                      className="min-h-[34px] w-40 px-2.5 py-1 rounded-lg bg-[#0B0D10] border border-[#E2A43B] text-xs font-mono-tabular text-[#F1F3F5] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#E2A43B] text-[#0B0D10] text-xs font-semibold cursor-pointer"
+                    >
+                      Guardar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingUid(false)}
+                      className="min-h-[34px] px-2 py-1 rounded-lg bg-[#1A1F28] text-[#9CA3AF] hover:text-[#F1F3F5] text-xs cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                  </form>
+                )}
               </div>
 
               {/* Estado táctico editable */}
@@ -269,6 +325,15 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           >
             <Lock className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
             <span>Configuración de Privacidad</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onResetSession}
+            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#1E1517] hover:bg-[#2A1B1E] border border-[#4A252B] text-xs font-semibold text-[#FCA5A5] inline-flex items-center gap-2 transition-colors cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" aria-hidden="true" />
+            <span>Cerrar sesión</span>
           </button>
 
           {photoSavedHint && (
@@ -742,14 +807,17 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
         )}
       </section>
 
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#20252E]">
+        <p className="text-xs text-[#8B93A1]">
+          {profile.email ? `Sesión activa: ${profile.email}` : 'Sesión de operador activa'}
+        </p>
         <button
           type="button"
           onClick={onResetSession}
-          className="min-h-[40px] px-3 py-2 rounded-xl text-xs text-[#6B7280] hover:text-[#D1D5DB] flex items-center gap-1.5 transition-colors cursor-pointer"
+          className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1E1517] hover:bg-[#2A1B1E] border border-[#4A252B] text-xs font-semibold text-[#FCA5A5] flex items-center gap-2 transition-colors cursor-pointer"
         >
-          <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Cambiar operador registrado</span>
+          <LogOut className="w-4 h-4" aria-hidden="true" />
+          <span>Cerrar sesión y cambiar de cuenta</span>
         </button>
       </div>
     </div>

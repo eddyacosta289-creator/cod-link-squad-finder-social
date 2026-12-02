@@ -80,6 +80,8 @@ export interface UserGiftRecord {
 
 export interface UserProfile {
   id: string;
+  email?: string;
+  authProvider?: 'password' | 'google';
   gamerTag: string;
   codUid: string;
   role: PlayerRole;
@@ -243,4 +245,37 @@ export interface CoinTransferRecord {
   grantedBy: string;
   createdAtLabel: string;
 }
+
+export type NotificationCategory =
+  | 'todas'
+  | 'mensajes'
+  | 'solicitudes'
+  | 'actividad';
+
+export interface NotificationItem {
+  id: string;
+  category: Exclude<NotificationCategory, 'todas'>;
+  subtype:
+    | 'private_message'
+    | 'squad_message'
+    | 'friend_request'
+    | 'squad_invite'
+    | 'reaction'
+    | 'comment'
+    | 'gift'
+    | 'coins';
+  actorId: string;
+  actorName: string;
+  actorAvatar: string;
+  actorIsVip?: boolean;
+  actorIsFounder?: boolean;
+  title: string;
+  preview: string;
+  createdAtLabel: string;
+  read: boolean;
+  targetPostId?: string;
+  targetChannelId?: string;
+  requestStatus?: 'pending' | 'accepted' | 'rejected';
+}
+
 

@@ -3,13 +3,19 @@ import {
   SEED_PRIVATE_CHATS,
   SEED_SQUAD_MESSAGES,
 } from '../data/players';
-import { SEED_ANNOUNCEMENTS, SEED_POSTS } from '../data/seedFeed';
+import { RANKS_CATALOG } from '../data/ranks';
+import {
+  SEED_ANNOUNCEMENTS,
+  SEED_NOTIFICATIONS,
+  SEED_POSTS,
+} from '../data/seedFeed';
 import {
   AnnouncementItem,
   ArmeriaLoadout,
   ChatMessage,
   CoinTransferRecord,
   FeedPost,
+  NotificationItem,
   PlayerRole,
   PrivacySettings,
   ReactionType,
@@ -18,6 +24,7 @@ import {
 } from '../types/codlink';
 
 const PROFILE_STORAGE_KEY = 'codlink_profile_session_v1';
+const ACCOUNTS_REGISTRY_KEY = 'codlink_accounts_registry_v1';
 const FEED_STORAGE_KEY = 'codlink_feed_posts_v1';
 const PRIVATE_CHATS_KEY = 'codlink_private_chats_v1';
 const SQUAD_CHATS_KEY = 'codlink_squad_chats_v1';
@@ -26,8 +33,10 @@ const ANNOUNCEMENTS_STORAGE_KEY = 'codlink_announcements_v1';
 const RECIPIENT_GIFTS_KEY = 'codlink_recipient_gifts_v1';
 const COIN_TRANSFERS_KEY = 'codlink_coin_transfers_v1';
 const PLAYER_COINS_EXTRAS_KEY = 'codlink_player_coins_extras_v1';
+const NOTIFICATIONS_STORAGE_KEY = 'codlink_notifications_v1';
 
 export const FOUNDER_GAMER_TAG = 'Eddyboom28';
+const ALL_RANK_IDS = RANKS_CATALOG.map((r) => r.id);
 
 export function isFounderGamerTag(gamerTag: string | undefined): boolean {
   return (gamerTag ?? '').trim().toLowerCase() === FOUNDER_GAMER_TAG.toLowerCase();
@@ -41,21 +50,257 @@ export const DEFAULT_PRIVACY: PrivacySettings = {
   gifts: 'todos',
 };
 
-/**
- * Capa de servicios preparada para Supabase (Auth + PostgreSQL).
- * Mantiene persistencia local estable y retrocompatible para sesiones existentes.
- */
-export const supabaseSchemaMap = {
-  authTable: 'auth.users',
-  profilesTable: 'public.profiles',
-  postsTable: 'public.posts',
-  ranksTable: 'public.ranks_catalog',
-  giftsTable: 'public.gifts_catalog',
-  transactionsTable: 'public.wallet_transactions',
-  friendshipsTable: 'public.friendships',
-  privateMessagesTable: 'public.private_messages',
-  squadMessagesTable: 'public.squad_messages',
-} as const;
+export interface LocalAccountRecord {
+  id: string;
+  email: string;
+  gamerTagLower: string;
+  authProvider: 'password' | 'google';
+  passwordSalt?: string;
+  passwordDigest?: string;
+  profile: UserProfile;
+}
+
+export function normalizeUserProfile(raw: UserProfile): UserProfile {
+  const isFounder = isFounderGamerTag(raw.gamerTag);
+  return {
+    ...raw,
+    gamerTag: isFounder ? FOUNDER_GAMER_TAG : raw.gamerTag,
+    isFounder,
+    isVip: isFounder ? true : Boolean(raw.isVip),
+    linkCoins: isFounder
+      ? Math.max(Number(raw.linkCoins ?? 0), 50000)
+      : Number(raw.linkCoins ?? 120),
+    equippedRankId: isFounder
+      ? raw.equippedRankId || 'rank-12'
+      : raw.equippedRankId || 'rank-05',
+    unlockedRankIds: isFounder
+      ? [...ALL_RANK_IDS]
+      : Array.isArray(raw.unlockedRankIds) && raw.unlockedRankIds.length > 0
+      ? raw.unlockedRankIds
+      : ['rank-01', 'rank-02', 'rank-03', 'rank-04', 'rank-05', 'rank-06'],
+    privacy: raw.privacy ?? { ...DEFAULT_PRIVACY },
+    friendIds: Array.isArray(raw.friendIds) ? raw.friendIds : ['op-reyes'],
+    pendingFriendIds: Array.isArray(raw.pendingFriendIds)
+      ? raw.pendingFriendIds
+      : [],
+    receivedGifts: Array.isArray(raw.receivedGifts) ? raw.receivedGifts : [],
+    sentGifts: Array.isArray(raw.sentGifts) ? raw.sentGifts : [],
+    onboardingCompleted: true,
+  };
+}
+
+function generateSaltHex(): string {
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function digestPassword(password: string, salt: string): Promise<string> {
+  const payload = `${salt}:${password}`;
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const encoded = new TextEncoder().encode(payload);
+    const buffer = await crypto.subtle.digest('SHA-256', encoded);
+    return Array.from(new Uint8Array(buffer), (b) =>
+      b.toString(16).padStart(2, '0')
+    ).join('');
+  }
+  let hash = 2166136261;
+  for (let i = 0; i < payload.length; i += 1) {
+    hash ^= payload.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16);
+}
+
+function readAccountsRegistry(): LocalAccountRecord[] {
+  try {
+    const raw = localStorage.getItem(ACCOUNTS_REGISTRY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as LocalAccountRecord[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeAccountsRegistry(records: LocalAccountRecord[]): void {
+  try {
+    localStorage.setItem(ACCOUNTS_REGISTRY_KEY, JSON.stringify(records));
+  } catch {
+    // ignore storage quota failures
+  }
+}
+
+export function hasRegisteredAccounts(): boolean {
+  return readAccountsRegistry().length > 0;
+}
+
+export function upsertRegisteredProfile(
+  profile: UserProfile,
+  authMeta?: { passwordSalt?: string; passwordDigest?: string }
+): UserProfile {
+  const normalized = normalizeUserProfile(profile);
+  const registry = readAccountsRegistry();
+  const cleanEmail = (normalized.email ?? '').trim().toLowerCase();
+  const tagLower = normalized.gamerTag.trim().toLowerCase();
+
+  const existingIdx = registry.findIndex(
+    (acc) =>
+      acc.id === normalized.id ||
+      (cleanEmail && acc.email === cleanEmail) ||
+      acc.gamerTagLower === tagLower
+  );
+
+  if (existingIdx >= 0) {
+    const current = registry[existingIdx];
+    registry[existingIdx] = {
+      ...current,
+      id: normalized.id,
+      email: cleanEmail || current.email,
+      gamerTagLower: tagLower,
+      authProvider: normalized.authProvider ?? current.authProvider,
+      passwordSalt: authMeta?.passwordSalt ?? current.passwordSalt,
+      passwordDigest: authMeta?.passwordDigest ?? current.passwordDigest,
+      profile: normalized,
+    };
+  } else {
+    registry.push({
+      id: normalized.id,
+      email: cleanEmail || `${tagLower}@codlink.local`,
+      gamerTagLower: tagLower,
+      authProvider: normalized.authProvider ?? 'password',
+      passwordSalt: authMeta?.passwordSalt,
+      passwordDigest: authMeta?.passwordDigest,
+      profile: normalized,
+    });
+  }
+
+  writeAccountsRegistry(registry);
+  return normalized;
+}
+
+export async function registerLocalAccount(input: {
+  gamerTag: string;
+  email: string;
+  password: string;
+  codUid: string;
+  role: PlayerRole;
+  avatarUrl: string;
+}): Promise<UserProfile> {
+  const cleanTag = input.gamerTag.trim();
+  const cleanEmail = input.email.trim().toLowerCase();
+  const isFounder = isFounderGamerTag(cleanTag);
+  const registry = readAccountsRegistry();
+
+  if (!isFounder) {
+    if (registry.some((a) => a.email === cleanEmail)) {
+      throw new Error(
+        'Este correo ya está registrado. Cambia a "Entrar" para iniciar sesión.'
+      );
+    }
+    if (registry.some((a) => a.gamerTagLower === cleanTag.toLowerCase())) {
+      throw new Error(
+        'Ese nombre de jugador ya está en uso. Elige otro o entra con tu cuenta.'
+      );
+    }
+  }
+
+  const existingFounder = isFounder
+    ? registry.find((a) => isFounderGamerTag(a.profile.gamerTag))
+    : undefined;
+
+  const salt = generateSaltHex();
+  const digest = await digestPassword(input.password, salt);
+
+  const profile = existingFounder
+    ? normalizeUserProfile({
+        ...existingFounder.profile,
+        email: cleanEmail,
+        authProvider: 'password',
+        codUid: input.codUid.trim() || existingFounder.profile.codUid,
+        role: input.role,
+        avatarUrl: input.avatarUrl || existingFounder.profile.avatarUrl,
+      })
+    : createOneTimeProfile({
+        gamerTag: cleanTag,
+        email: cleanEmail,
+        authProvider: 'password',
+        codUid: input.codUid,
+        role: input.role,
+        avatarUrl: input.avatarUrl,
+      });
+
+  const saved = upsertRegisteredProfile(profile, {
+    passwordSalt: salt,
+    passwordDigest: digest,
+  });
+  return saveProfile(saved);
+}
+
+export async function loginLocalAccount(input: {
+  identifier: string;
+  password: string;
+}): Promise<UserProfile> {
+  const cleanId = input.identifier.trim().toLowerCase();
+  const registry = readAccountsRegistry();
+  let match = registry.find(
+    (a) => a.email === cleanId || a.gamerTagLower === cleanId
+  );
+
+  // Recuperación inmediata para la cuenta oficial de Fundador Eddyboom28
+  if (!match && isFounderGamerTag(cleanId)) {
+    if (input.password.length < 8) {
+      throw new Error(
+        'Ingresa tu contraseña (mínimo 8 caracteres) para activar la cuenta Fundador.'
+      );
+    }
+    const salt = generateSaltHex();
+    const digest = await digestPassword(input.password, salt);
+    const founderProfile = createOneTimeProfile({
+      gamerTag: FOUNDER_GAMER_TAG,
+      email: 'contacto.codlink.83@gmail.com',
+      authProvider: 'password',
+      codUid: '7001-0028-2026',
+      role: 'IGL',
+      avatarUrl:
+        '/src/assets/images/operator_avatar_valkyrie_1795576668685.jpg',
+    });
+    const saved = upsertRegisteredProfile(founderProfile, {
+      passwordSalt: salt,
+      passwordDigest: digest,
+    });
+    return saveProfile(saved);
+  }
+
+  if (!match) {
+    throw new Error('No encontramos una cuenta con ese correo o usuario.');
+  }
+
+  if (match.authProvider === 'google' && !match.passwordDigest) {
+    throw new Error(
+      'Esta cuenta se creó con Google. Pulsa "Continuar con Google".'
+    );
+  }
+
+  if (match.passwordSalt && match.passwordDigest) {
+    const attemptDigest = await digestPassword(
+      input.password,
+      match.passwordSalt
+    );
+    if (attemptDigest !== match.passwordDigest) {
+      throw new Error('Usuario, correo o contraseña incorrectos.');
+    }
+  }
+
+  const normalized = saveProfile(match.profile);
+  return normalized;
+}
 
 export function getStoredProfile(): UserProfile | null {
   try {
@@ -65,20 +310,7 @@ export function getStoredProfile(): UserProfile | null {
     if (!parsed || !parsed.onboardingCompleted || !parsed.gamerTag) {
       return null;
     }
-    const isFounder = isFounderGamerTag(parsed.gamerTag);
-    return {
-      ...parsed,
-      isFounder,
-      isVip: isFounder ? true : Boolean(parsed.isVip),
-      linkCoins: isFounder
-        ? Math.max(Number(parsed.linkCoins ?? 0), 50000)
-        : Number(parsed.linkCoins ?? 120),
-      privacy: parsed.privacy ?? { ...DEFAULT_PRIVACY },
-      friendIds: Array.isArray(parsed.friendIds) ? parsed.friendIds : ['op-reyes'],
-      pendingFriendIds: Array.isArray(parsed.pendingFriendIds)
-        ? parsed.pendingFriendIds
-        : [],
-    } as UserProfile;
+    return normalizeUserProfile(parsed as UserProfile);
   } catch {
     return null;
   }
@@ -86,22 +318,20 @@ export function getStoredProfile(): UserProfile | null {
 
 export function createOneTimeProfile(input: {
   gamerTag: string;
+  email?: string;
+  authProvider?: 'password' | 'google';
   codUid: string;
   role: PlayerRole;
   avatarUrl: string;
 }): UserProfile {
   const cleanTag = input.gamerTag.trim();
-  const cleanUid =
-    input.codUid.trim() ||
-    `${Math.floor(1000 + Math.random() * 9000)}-${Math.floor(
-      1000 + Math.random() * 9000
-    )}-${Math.floor(1000 + Math.random() * 9000)}`;
-
-  // Solo la cuenta oficial del fundador (Eddyboom28) recibe rol Creador / Fundador
+  const cleanUid = input.codUid.trim();
   const isFounder = isFounderGamerTag(cleanTag);
 
   const newProfile: UserProfile = {
-    id: `usr-${Date.now()}`,
+    id: isFounder ? 'op-admin' : `usr-${Date.now()}`,
+    email: input.email?.trim().toLowerCase(),
+    authProvider: input.authProvider ?? 'password',
     gamerTag: isFounder ? FOUNDER_GAMER_TAG : cleanTag,
     codUid: cleanUid,
     role: input.role,
@@ -110,14 +340,9 @@ export function createOneTimeProfile(input: {
       : 'En línea · Disponible para Ranked',
     avatarUrl: input.avatarUrl,
     equippedRankId: isFounder ? 'rank-12' : 'rank-05',
-    unlockedRankIds: [
-      'rank-01',
-      'rank-02',
-      'rank-03',
-      'rank-04',
-      'rank-05',
-      'rank-06',
-    ],
+    unlockedRankIds: isFounder
+      ? [...ALL_RANK_IDS]
+      : ['rank-01', 'rank-02', 'rank-03', 'rank-04', 'rank-05', 'rank-06'],
     isVip: isFounder,
     isFounder,
     linkCoins: isFounder ? 50000 : 120,
@@ -165,13 +390,9 @@ export function createOneTimeProfile(input: {
 }
 
 export function saveProfile(profile: UserProfile): UserProfile {
-  const isFounder = isFounderGamerTag(profile.gamerTag);
-  const sanitized: UserProfile = {
-    ...profile,
-    isFounder,
-    isVip: isFounder ? true : Boolean(profile.isVip),
-  };
+  const sanitized = normalizeUserProfile(profile);
   localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(sanitized));
+  upsertRegisteredProfile(sanitized);
   return sanitized;
 }
 
@@ -396,3 +617,28 @@ export function savePlayerCoinExtras(
   return extras;
 }
 
+export function getStoredNotifications(): NotificationItem[] {
+  try {
+    const raw = localStorage.getItem(NOTIFICATIONS_STORAGE_KEY);
+    if (!raw) {
+      localStorage.setItem(
+        NOTIFICATIONS_STORAGE_KEY,
+        JSON.stringify(SEED_NOTIFICATIONS)
+      );
+      return SEED_NOTIFICATIONS;
+    }
+    const parsed = JSON.parse(raw) as NotificationItem[];
+    return Array.isArray(parsed) && parsed.length > 0
+      ? parsed
+      : SEED_NOTIFICATIONS;
+  } catch {
+    return SEED_NOTIFICATIONS;
+  }
+}
+
+export function saveNotifications(
+  items: NotificationItem[]
+): NotificationItem[] {
+  localStorage.setItem(NOTIFICATIONS_STORAGE_KEY, JSON.stringify(items));
+  return items;
+}

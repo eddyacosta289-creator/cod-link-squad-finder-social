@@ -60,7 +60,7 @@ interface FeedViewProps {
   onVisitPlayer: (player: OtherPlayerProfile) => void;
   onSendFriendRequest: (playerId: string) => void;
   onOpenPrivateChat: (player: OtherPlayerProfile) => void;
-  onOpenSendGift: (player: OtherPlayerProfile) => void;
+  onOpenSendGift: (player: OtherPlayerProfile | null) => void;
 }
 
 const FILTER_TABS: FeedCategory[] = [
@@ -947,67 +947,75 @@ export const FeedView: React.FC<FeedViewProps> = ({
                 </div>
               )}
 
-              {/* Reacciones y comentarios (si el muro es visible) */}
+              {/* Barra de interacciones visibles debajo de cada publicación */}
               {wallAllowed && (
                 <>
-                  <div className="px-4 sm:px-5 py-2.5 flex items-center justify-between gap-2 border-t border-[#1D222B]">
-                    <div className="flex items-center gap-1.5 sm:gap-2">
+                  <div className="px-3.5 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#1D222B] bg-[#11141A]/75">
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                       <button
                         type="button"
                         onClick={() => onToggleReaction(post.id, 'like')}
-                        className={`min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                        aria-pressed={post.userReactions.includes('like')}
+                        className={`min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl border flex items-center gap-1.5 text-xs font-semibold transition-all cursor-pointer ${
                           post.userReactions.includes('like')
-                            ? 'bg-[#E2A43B]/15 text-[#E2A43B]'
-                            : 'text-[#9CA3AF] hover:bg-[#1B2028] hover:text-[#F1F3F5]'
+                            ? 'bg-sky-500/20 border-sky-400/55 text-sky-300 shadow-[0_0_12px_rgba(56,189,248,0.2)]'
+                            : 'bg-[#161A21] border-[#252B36] text-[#B4BCC8] hover:bg-[#1E242E] hover:text-[#F1F3F5]'
                         }`}
                       >
-                        <ThumbsUp className="w-4 h-4" aria-hidden="true" />
-                        <span className="tabular-nums">{post.reactions.like}</span>
+                        <ThumbsUp className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>Me gusta</span>
+                        <span className="font-mono-tabular tabular-nums opacity-90">
+                          {post.reactions.like}
+                        </span>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => onToggleReaction(post.id, 'fire')}
-                        className={`min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                        aria-pressed={post.userReactions.includes('fire')}
+                        className={`min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl border flex items-center gap-1.5 text-xs font-semibold transition-all cursor-pointer ${
                           post.userReactions.includes('fire')
-                            ? 'bg-[#E2A43B]/15 text-[#E2A43B]'
-                            : 'text-[#9CA3AF] hover:bg-[#1B2028] hover:text-[#F1F3F5]'
+                            ? 'bg-gradient-to-r from-orange-500/25 to-amber-500/20 border-orange-500/60 text-orange-300 shadow-[0_0_14px_rgba(249,115,22,0.32)]'
+                            : 'bg-[#161A21] border-[#252B36] text-[#B4BCC8] hover:bg-[#1E242E] hover:text-orange-300'
                         }`}
                       >
-                        <Flame className="w-4 h-4" aria-hidden="true" />
-                        <span className="tabular-nums">{post.reactions.fire}</span>
+                        <Flame className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>Fuego</span>
+                        <span className="font-mono-tabular tabular-nums opacity-90">
+                          {post.reactions.fire}
+                        </span>
                       </button>
 
                       <button
                         type="button"
-                        onClick={() => onToggleReaction(post.id, 'respect')}
-                        className={`min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                          post.userReactions.includes('respect')
-                            ? 'bg-[#E2A43B]/15 text-[#E2A43B]'
-                            : 'text-[#9CA3AF] hover:bg-[#1B2028] hover:text-[#F1F3F5]'
+                        onClick={() =>
+                          setExpandedComments((prev) => ({
+                            ...prev,
+                            [post.id]: !prev[post.id],
+                          }))
+                        }
+                        aria-expanded={commentsVisible}
+                        className={`min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl border flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                          commentsVisible
+                            ? 'bg-[#E2A43B]/15 border-[#E2A43B]/45 text-[#FBBF24]'
+                            : 'bg-[#161A21] border-[#252B36] text-[#B4BCC8] hover:bg-[#1E242E] hover:text-[#F1F3F5]'
                         }`}
                       >
-                        <Trophy className="w-4 h-4" aria-hidden="true" />
-                        <span className="tabular-nums">
-                          {post.reactions.respect}
+                        <MessageSquare className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>Comentarios</span>
+                        <span className="font-mono-tabular tabular-nums opacity-90">
+                          {post.comments.length}
                         </span>
                       </button>
                     </div>
 
                     <button
                       type="button"
-                      onClick={() =>
-                        setExpandedComments((prev) => ({
-                          ...prev,
-                          [post.id]: !prev[post.id],
-                        }))
-                      }
-                      className="min-h-[40px] px-3 py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-medium text-[#9CA3AF] hover:bg-[#1B2028] hover:text-[#F1F3F5] transition-colors cursor-pointer"
+                      onClick={() => onOpenSendGift(otherPlayer ?? null)}
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#1D1912] hover:bg-[#292216] border border-[#E2A43B]/45 text-xs font-semibold text-[#FBBF24] inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
                     >
-                      <MessageSquare className="w-4 h-4" aria-hidden="true" />
-                      <span className="tabular-nums">
-                        {post.comments.length} comentarios
-                      </span>
+                      <Gift className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>Enviar Regalo</span>
                     </button>
                   </div>
 

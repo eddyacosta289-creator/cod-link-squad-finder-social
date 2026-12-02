@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Award,
   Coins,
@@ -18,6 +18,7 @@ import { EconomyModal } from './components/EconomyModal';
 import { EscuadraView } from './components/EscuadraView';
 import { FeedView } from './components/FeedView';
 import { FounderCoinTransferModal } from './components/FounderCoinTransferModal';
+import { NotificationsModal } from './components/NotificationsModal';
 import { OnboardingScreen } from './components/OnboardingScreen';
 import { OperatorAvatar } from './components/OperatorAvatar';
 import { PrivacySettingsModal } from './components/PrivacySettingsModal';
@@ -29,12 +30,13 @@ import { TopBar } from './components/TopBar';
 import { VisitedProfileView } from './components/VisitedProfileView';
 import { getOtherPlayerById } from './data/players';
 import { RANKS_CATALOG, getRankById } from './data/ranks';
+import { logoutSession, syncProfileToServer } from './services/authApi';
 import {
   clearSessionForSwitch,
-  createOneTimeProfile,
   getStoredAnnouncements,
   getStoredCoinTransfers,
   getStoredLoadouts,
+  getStoredNotifications,
   getStoredPlayerCoinExtras,
   getStoredPosts,
   getStoredPrivateChats,
@@ -45,6 +47,7 @@ import {
   saveAnnouncements,
   saveCoinTransfers,
   saveLoadouts,
+  saveNotifications,
   savePlayerCoinExtras,
   savePosts,
   savePrivateChats,
@@ -52,6 +55,7 @@ import {
   saveRecipientGiftExtras,
   saveSquadChats,
   toggleReactionOnPost,
+  upsertRegisteredProfile,
 } from './services/sessionService';
 import {
   AnnouncementCategory,
@@ -64,8 +68,8 @@ import {
   GiftItem,
   LinkCoinPackage,
   NavDestination,
+  NotificationItem,
   OtherPlayerProfile,
-  PlayerRole,
   PostCategory,
   PrivacySettings,
   ReactionType,
@@ -106,6 +110,9 @@ export default function App() {
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>(() =>
     getStoredAnnouncements()
   );
+  const [notifications, setNotifications] = useState<NotificationItem[]>(() =>
+    getStoredNotifications()
+  );
   const [recipientGiftExtras, setRecipientGiftExtras] = useState<
     Record<string, UserGiftRecord[]>
   >(() => getStoredRecipientGiftExtras());
@@ -145,6 +152,14 @@ export default function App() {
     recipientId?: string;
   }>({ open: false });
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+
+  useEffect(() => {
+    const stored = getStoredProfile();
+    if (stored) {
+      syncProfileToServer(stored).catch(() => {});
+    }
+  }, []);
 
   const isFounderAccount = Boolean(
     profile?.isFounder && isFounderGamerTag(profile.gamerTag)
@@ -159,20 +174,31 @@ export default function App() {
     setActiveNav(dest);
   };
 
-  const handleCompleteOnboarding = (input: {
-    gamerTag: string;
-    codUid: string;
-    role: PlayerRole;
-    avatarUrl: string;
-  }) => {
-    const created = createOneTimeProfile(input);
-    setProfile(created);
+  const handleAuthenticated = (authenticatedProfile: UserProfile) => {
+    const saved = saveProfile(authenticatedProfile);
+    upsertRegisteredProfile(saved);
+    setProfile(saved);
+    setVisitedPlayer(null);
     setActiveNav('feed');
   };
 
   const handleUpdateProfile = (next: UserProfile) => {
-    const saved = saveProfile(next);
-    setProfile(saved);
+    const isFounder = Boolean(
+      profile?.isFounder && isFounderGamerTag(profile.gamerTag)
+    );
+    const optimistic = saveProfile({
+      ...next,
+      isFounder,
+      isVip: isFounder ? true : Boolean(next.isVip),
+      gamerTag: profile?.gamerTag ?? next.gamerTag,
+    });
+    upsertRegisteredProfile(optimistic);
+    setProfile(optimistic);
+    syncProfileToServer(optimistic)
+      .then((saved) => {
+        setProfile(saved);
+      })
+      .catch(() => {});
   };
 
   const handleSavePrivacy = (nextPrivacy: PrivacySettings) => {
@@ -597,15 +623,124 @@ export default function App() {
     });
   };
 
-  const handleResetSession = () => {
+  const handleMarkAllNotificationsRead = () => {
+    setNotifications(
+      saveNotifications(notifications.map((n) => ({ ...n, read: true })))
+    );
+  };
+
+  const handleMarkNotificationRead = (notifId: string) => {
+    setNotifications(
+      saveNotifications(
+        notifications.map((n) => (n.id === notifId ? { ...n, read: true } : n))
+      )
+    );
+  };
+
+  const handleAcceptNotificationRequest = (notif: NotificationItem) => {
+    if (!profile) return;
+    if (notif.subtype === 'friend_request') {
+      const nextPending = profile.pendingFriendIds.filter(
+        (id) => id !== notif.actorId
+      );
+      const nextFriends = profile.friendIds.includes(notif.actorId)
+        ? profile.friendIds
+        : [...profile.friendIds, notif.actorId];
+      handleUpdateProfile({
+        ...profile,
+        pendingFriendIds: nextPending,
+        friendIds: nextFriends,
+      });
+    } else if (notif.subtype === 'squad_invite') {
+      const channelId = notif.targetChannelId ?? 'sq-byd';
+      const channelMsgs = squadChats[channelId] ?? [];
+      const confirmMsg: ChatMessage = {
+        id: `sqm-accept-${Date.now()}`,
+        senderId: profile.id,
+        senderName: profile.gamerTag,
+        senderAvatar: profile.avatarUrl,
+        senderRankId: profile.equippedRankId,
+        senderIsVip: Boolean(profile.isVip || profile.isFounder),
+        senderIsFounder: Boolean(profile.isFounder),
+        text: `¡Acepté la invitación de ${notif.actorName}! Listo para desplegar con la escuadra.`,
+        timestampLabel: nowTimeLabel(),
+      };
+      setSquadChats(
+        saveSquadChats({
+          ...squadChats,
+          [channelId]: [...channelMsgs, confirmMsg],
+        })
+      );
+    }
+
+    setNotifications(
+      saveNotifications(
+        notifications.map((n) =>
+          n.id === notif.id
+            ? { ...n, read: true, requestStatus: 'accepted' }
+            : n
+        )
+      )
+    );
+  };
+
+  const handleRejectNotificationRequest = (notif: NotificationItem) => {
+    setNotifications(
+      saveNotifications(
+        notifications.map((n) =>
+          n.id === notif.id
+            ? { ...n, read: true, requestStatus: 'rejected' }
+            : n
+        )
+      )
+    );
+  };
+
+  const handleOpenPrivateChatFromNotif = (notif: NotificationItem) => {
+    handleMarkNotificationRead(notif.id);
+    setNotificationsOpen(false);
+    const target = getOtherPlayerById(notif.actorId);
+    if (target) {
+      setPrivateChatTarget(target);
+    } else {
+      handleNavigate('escuadra');
+    }
+  };
+
+  const handleOpenSquadFromNotif = (notif: NotificationItem) => {
+    handleMarkNotificationRead(notif.id);
+    setNotificationsOpen(false);
+    handleNavigate('escuadra');
+  };
+
+  const handleOpenFeedFromNotif = (notif: NotificationItem) => {
+    handleMarkNotificationRead(notif.id);
+    setNotificationsOpen(false);
+    handleNavigate('feed');
+  };
+
+  const handleOpenRefugioFromNotif = (notif: NotificationItem) => {
+    handleMarkNotificationRead(notif.id);
+    setNotificationsOpen(false);
+    handleNavigate('refugio');
+  };
+
+  const handleResetSession = async () => {
+    await logoutSession();
     clearSessionForSwitch();
     setProfile(null);
     setVisitedPlayer(null);
+    setPrivateChatTarget(null);
+    setSendGiftModalState(null);
+    setEconomyModalState({ open: false });
+    setFounderTransferModal({ open: false });
+    setPrivacyOpen(false);
+    setNotificationsOpen(false);
     setActiveNav('feed');
   };
 
   if (!profile) {
-    return <OnboardingScreen onComplete={handleCompleteOnboarding} />;
+    return <OnboardingScreen onAuthenticated={handleAuthenticated} />;
   }
 
   const equippedRank = getRankById(profile.equippedRankId);
@@ -613,14 +748,17 @@ export default function App() {
     (sum, g) => sum + g.count,
     0
   );
+  const unreadNotificationsCount = notifications.filter((n) => !n.read).length;
 
   return (
     <div className="min-h-dvh bg-[#0B0D10] text-[#F1F3F5] flex flex-col">
       <TopBar
         profile={profile}
         activeNav={activeNav}
+        unreadNotificationsCount={unreadNotificationsCount}
         onNavigate={handleNavigate}
         onOpenEconomy={(focus) => openEconomy(focus)}
+        onOpenNotifications={() => setNotificationsOpen(true)}
       />
 
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-24 lg:pb-10">
@@ -974,6 +1112,21 @@ export default function App() {
           onSendGift={handleSendGiftToPlayer}
           onOpenEconomy={(focus) => openEconomy(focus)}
           onClose={() => setSendGiftModalState(null)}
+        />
+      )}
+
+      {notificationsOpen && (
+        <NotificationsModal
+          notifications={notifications}
+          onMarkAllRead={handleMarkAllNotificationsRead}
+          onMarkRead={handleMarkNotificationRead}
+          onAcceptRequest={handleAcceptNotificationRequest}
+          onRejectRequest={handleRejectNotificationRequest}
+          onOpenPrivateChatFromNotif={handleOpenPrivateChatFromNotif}
+          onOpenSquadFromNotif={handleOpenSquadFromNotif}
+          onOpenFeedFromNotif={handleOpenFeedFromNotif}
+          onOpenRefugioFromNotif={handleOpenRefugioFromNotif}
+          onClose={() => setNotificationsOpen(false)}
         />
       )}
     </div>

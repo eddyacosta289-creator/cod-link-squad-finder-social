@@ -1,17 +1,48 @@
-import React, { useState } from 'react';
-import { Shield, UserCheck } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Eye,
+  EyeOff,
+  Loader2,
+  Lock,
+  LogIn,
+  Mail,
+  Shield,
+  User,
+  UserCheck,
+  UserPlus,
+} from 'lucide-react';
 import { OPERATOR_AVATAR_PRESETS } from '../data/seedFeed';
-import { PlayerRole } from '../types/codlink';
+import {
+  authenticateWithGoogleToken,
+  fetchAuthProviders,
+  loginWithIdentifierPassword,
+  registerWithEmailPassword,
+} from '../services/authApi';
+import { hasRegisteredAccounts } from '../services/sessionService';
+import { PlayerRole, UserProfile } from '../types/codlink';
 import { CodLinkLogo } from './CodLinkLogo';
 
-interface OnboardingScreenProps {
-  onComplete: (input: {
-    gamerTag: string;
-    codUid: string;
-    role: PlayerRole;
-    avatarUrl: string;
-  }) => void;
+declare global {
+  interface Window {
+    google?: {
+      accounts?: {
+        oauth2?: {
+          initTokenClient: (config: {
+            client_id: string;
+            scope: string;
+            callback: (resp: { access_token?: string; error?: string }) => void;
+          }) => { requestAccessToken: () => void };
+        };
+      };
+    };
+  }
 }
+
+interface OnboardingScreenProps {
+  onAuthenticated: (profile: UserProfile) => void;
+}
+
+type AuthMode = 'login' | 'register';
 
 const ROLES: { value: PlayerRole; hint: string }[] = [
   { value: 'Rusher', hint: 'Primera línea y presión rápida' },
@@ -21,35 +52,255 @@ const ROLES: { value: PlayerRole; hint: string }[] = [
   { value: 'Flex', hint: 'Adaptación según mapa y modo' },
 ];
 
+interface PasswordStrength {
+  score: number;
+  label: string;
+  barColor: string;
+  textColor: string;
+}
+
+function evaluatePasswordStrength(pw: string): PasswordStrength {
+  if (!pw) {
+    return {
+      score: 0,
+      label: 'Mínimo 8 caracteres',
+      barColor: 'bg-[#2C3340]',
+      textColor: 'text-[#8B93A1]',
+    };
+  }
+  let score = 0;
+  if (pw.length >= 8) score += 1;
+  if (pw.length >= 12) score += 1;
+  if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score += 1;
+  if (/\d/.test(pw) || /[^A-Za-z0-9]/.test(pw)) score += 1;
+
+  if (pw.length < 8) {
+    return {
+      score: 1,
+      label: 'Muy débil · Faltan caracteres (mín. 8)',
+      barColor: 'bg-[#EF4444]',
+      textColor: 'text-[#FCA5A5]',
+    };
+  }
+  if (score <= 2) {
+    return {
+      score: 2,
+      label: 'Seguridad media · Agrega mayúsculas o símbolos',
+      barColor: 'bg-[#F59E0B]',
+      textColor: 'text-[#FCD34D]',
+    };
+  }
+  if (score === 3) {
+    return {
+      score: 3,
+      label: 'Contraseña segura',
+      barColor: 'bg-[#10B981]',
+      textColor: 'text-[#6EE7B7]',
+    };
+  }
+  return {
+    score: 4,
+    label: 'Contraseña muy segura',
+    barColor: 'bg-[#10B981]',
+    textColor: 'text-[#6EE7B7]',
+  };
+}
+
+function loadGisScript(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (window.google?.accounts?.oauth2) {
+      resolve();
+      return;
+    }
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[data-codlink-gis="true"]'
+    );
+    if (existing) {
+      existing.addEventListener('load', () => resolve(), { once: true });
+      existing.addEventListener(
+        'error',
+        () => reject(new Error('No se pudo cargar Google Identity Services.')),
+        { once: true }
+      );
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.dataset.codlinkGis = 'true';
+    script.onload = () => resolve();
+    script.onerror = () =>
+      reject(new Error('No se pudo cargar Google Identity Services.'));
+    document.head.appendChild(script);
+  });
+}
+
 export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
-  onComplete,
+  onAuthenticated,
 }) => {
+  const [mode, setMode] = useState<AuthMode>(() =>
+    hasRegisteredAccounts() ? 'login' : 'register'
+  );
+  const [identifier, setIdentifier] = useState('');
   const [gamerTag, setGamerTag] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [codUid, setCodUid] = useState('');
   const [role, setRole] = useState<PlayerRole>('Rusher');
   const [avatarUrl, setAvatarUrl] = useState(OPERATOR_AVATAR_PRESETS[0].url);
   const [error, setError] = useState('');
+  const [googleNotice, setGoogleNotice] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [googleConfig, setGoogleConfig] = useState<{
+    googleConfigured: boolean;
+    googleClientId: string;
+  }>({ googleConfigured: false, googleClientId: '' });
 
-  const handleSubmit = (e: React.FormEvent) => {
+  useEffect(() => {
+    fetchAuthProviders()
+      .then((cfg) => setGoogleConfig(cfg))
+      .catch(() => {});
+  }, []);
+
+  const strength = useMemo(
+    () => evaluatePasswordStrength(password),
+    [password]
+  );
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = gamerTag.trim();
-    if (trimmed.length < 3) {
-      setError('Ingresa tu Gamer Tag (mínimo 3 caracteres).');
+    setError('');
+    setGoogleNotice('');
+
+    if (mode === 'register') {
+      const trimmedTag = gamerTag.trim();
+      const cleanEmail = email.trim().toLowerCase();
+
+      if (trimmedTag.length < 3) {
+        setError('Ingresa tu usuario / Gamer Tag (mínimo 3 caracteres).');
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        setError('Ingresa un correo electrónico válido.');
+        return;
+      }
+      if (password.length < 8 || !password.trim()) {
+        setError('Crea una contraseña segura de al menos 8 caracteres.');
+        return;
+      }
+
+      setSubmitting(true);
+      try {
+        const profile = await registerWithEmailPassword({
+          gamerTag: trimmedTag,
+          email: cleanEmail,
+          password,
+          codUid: codUid.trim(),
+          role,
+          avatarUrl,
+        });
+        onAuthenticated(profile);
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : 'Error al crear la cuenta.'
+        );
+      } finally {
+        setSubmitting(false);
+      }
+    } else {
+      const cleanId = identifier.trim();
+      if (!cleanId) {
+        setError('Ingresa tu correo electrónico o tu nombre de usuario.');
+        return;
+      }
+      if (!password) {
+        setError('Ingresa tu contraseña para entrar.');
+        return;
+      }
+
+      setSubmitting(true);
+      try {
+        const profile = await loginWithIdentifierPassword({
+          identifier: cleanId,
+          password,
+        });
+        onAuthenticated(profile);
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Usuario, correo o contraseña incorrectos.'
+        );
+      } finally {
+        setSubmitting(false);
+      }
+    }
+  };
+
+  const handleGoogleContinue = async () => {
+    setError('');
+    setGoogleNotice('');
+
+    if (!googleConfig.googleConfigured || !googleConfig.googleClientId) {
+      setGoogleNotice(
+        'El acceso directo con Google requiere configurar GOOGLE_CLIENT_ID en los Secrets del proyecto. Puedes usar la pestaña "Entrar" o "Crear cuenta" con tu correo/usuario y contraseña ahora mismo.'
+      );
       return;
     }
-    setError('');
-    onComplete({
-      gamerTag: trimmed,
-      codUid: codUid.trim(),
-      role,
-      avatarUrl,
-    });
+
+    setGoogleLoading(true);
+    try {
+      await loadGisScript();
+      const oauth2 = window.google?.accounts?.oauth2;
+      if (!oauth2) {
+        throw new Error('El módulo de Google Sign-In no está disponible.');
+      }
+
+      const client = oauth2.initTokenClient({
+        client_id: googleConfig.googleClientId,
+        scope: 'openid email profile',
+        callback: async (resp) => {
+          try {
+            if (resp.error || !resp.access_token) {
+              setError('No se completó el acceso con Google.');
+              return;
+            }
+            const profile = await authenticateWithGoogleToken({
+              accessToken: resp.access_token,
+              codUid: codUid.trim(),
+              role,
+            });
+            onAuthenticated(profile);
+          } catch (err) {
+            setError(
+              err instanceof Error
+                ? err.message
+                : 'No se pudo iniciar sesión con Google.'
+            );
+          } finally {
+            setGoogleLoading(false);
+          }
+        },
+      });
+
+      client.requestAccessToken();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo iniciar el acceso con Google.'
+      );
+      setGoogleLoading(false);
+    }
   };
 
   return (
     <div className="min-h-dvh bg-[#0B0D10] text-[#F1F3F5] flex flex-col justify-center px-4 py-8 sm:px-6">
       <div className="w-full max-w-md mx-auto">
-        <div className="mb-8">
+        <div className="mb-6">
           <div className="flex items-center gap-3.5 mb-4">
             <CodLinkLogo size="lg" shape="rounded" />
             <div>
@@ -62,148 +313,378 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
             </div>
           </div>
           <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#F1F3F5] text-balance">
-            Configura tu perfil de operador
+            {mode === 'login'
+              ? 'Entrar a COD LINK'
+              : 'Crea tu cuenta de operador'}
           </h1>
           <p className="mt-2 text-sm text-[#9CA3AF] leading-relaxed">
-            Este registro inicial se guarda una sola vez. Al terminar entrarás directo al feed de la comunidad y a tu Refugio.
+            {mode === 'login'
+              ? 'Tu sesión permanece activa automáticamente una vez dentro, incluso al recargar o volver más tarde.'
+              : 'Regístrate una sola vez con tu usuario, correo y contraseña segura. Al entrar irás directo al feed.'}
           </p>
         </div>
 
-        <form
-          onSubmit={handleSubmit}
-          className="bg-[#14171C] border border-[#242932] rounded-2xl p-5 sm:p-6 space-y-5"
-        >
-          {/* Selección de avatar */}
-          <div>
-            <label className="block text-sm font-medium text-[#E5E7EB] mb-2.5">
-              Aspecto inicial de operador
-            </label>
-            <div className="grid grid-cols-2 gap-3">
-              {OPERATOR_AVATAR_PRESETS.map((preset) => {
-                const selected = avatarUrl === preset.url;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => setAvatarUrl(preset.url)}
-                    className={`min-h-[44px] flex items-center gap-3 p-2.5 rounded-xl border text-left transition-colors ${
-                      selected
-                        ? 'bg-[#1D222A] border-[#E2A43B] text-[#F1F3F5]'
-                        : 'bg-[#0F1216] border-[#242932] text-[#9CA3AF] hover:border-[#374151]'
-                    }`}
-                  >
-                    <img
-                      src={preset.url}
-                      alt={preset.label}
-                      referrerPolicy="no-referrer"
-                      className="w-11 h-11 rounded-lg object-cover shrink-0 bg-[#1F242D]"
-                    />
-                    <span className="text-xs font-semibold leading-tight">
-                      {preset.label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Gamer Tag */}
-          <div>
-            <label
-              htmlFor="gamer-tag"
-              className="block text-sm font-medium text-[#E5E7EB] mb-1.5"
+        <div className="bg-[#14171C] border border-[#242932] rounded-2xl p-5 sm:p-6 space-y-5">
+          {/* Pestañas simples: Entrar / Crear cuenta */}
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#0B0D10] border border-[#222731]">
+            <button
+              type="button"
+              onClick={() => {
+                setMode('login');
+                setError('');
+                setGoogleNotice('');
+              }}
+              className={`min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                mode === 'login'
+                  ? 'bg-[#E2A43B] text-[#0B0D10]'
+                  : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
+              }`}
             >
-              Gamer Tag en COD: Mobile
-            </label>
-            <input
-              id="gamer-tag"
-              type="text"
-              value={gamerTag}
-              onChange={(e) => setGamerTag(e.target.value)}
-              placeholder="Ej. Shadow_LATAM"
-              maxLength={24}
-              autoComplete="username"
-              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#0B0D10] border border-[#262C36] text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B] transition-colors"
-            />
+              <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Entrar</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('register');
+                setError('');
+                setGoogleNotice('');
+              }}
+              className={`min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                mode === 'register'
+                  ? 'bg-[#E2A43B] text-[#0B0D10]'
+                  : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
+              }`}
+            >
+              <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Crear cuenta</span>
+            </button>
           </div>
 
-          {/* UID opcional */}
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label
-                htmlFor="cod-uid"
-                className="text-sm font-medium text-[#E5E7EB]"
+          {/* Botón rápido de Google */}
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              onClick={handleGoogleContinue}
+              disabled={googleLoading || submitting}
+              className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-white hover:bg-[#F3F4F6] active:scale-[0.99] text-[#111827] font-semibold text-sm flex items-center justify-center gap-2.5 transition-all cursor-pointer disabled:opacity-60"
+            >
+              {googleLoading ? (
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <svg
+                  className="w-4 h-4 shrink-0"
+                  viewBox="0 0 48 48"
+                  aria-hidden="true"
+                >
+                  <path
+                    fill="#EA4335"
+                    d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                  />
+                  <path
+                    fill="#4285F4"
+                    d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                  />
+                </svg>
+              )}
+              <span>Continuar con Google</span>
+            </button>
+
+            {googleNotice && (
+              <p
+                role="status"
+                className="text-xs text-[#FCD34D] bg-[#241D11] border border-[#E2A43B]/40 rounded-xl px-3 py-2.5 leading-relaxed"
               >
-                UID de jugador
-              </label>
-              <span className="text-xs text-[#6B7280]">Opcional</span>
-            </div>
-            <input
-              id="cod-uid"
-              type="text"
-              inputMode="numeric"
-              value={codUid}
-              onChange={(e) => setCodUid(e.target.value)}
-              placeholder="Ej. 6842-9910-4412"
-              maxLength={22}
-              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#0B0D10] border border-[#262C36] text-sm font-mono-tabular text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B] transition-colors"
-            />
+                {googleNotice}
+              </p>
+            )}
           </div>
 
-          {/* Rol principal */}
-          <div>
-            <label className="block text-sm font-medium text-[#E5E7EB] mb-2">
-              Rol principal
-            </label>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {ROLES.map((item) => {
-                const active = role === item.value;
-                return (
-                  <button
-                    key={item.value}
-                    type="button"
-                    onClick={() => setRole(item.value)}
-                    title={item.hint}
-                    className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap ${
-                      active
-                        ? 'bg-[#E2A43B] border-[#E2A43B] text-[#0B0D10]'
-                        : 'bg-[#0F1216] border-[#262C36] text-[#D1D5DB] hover:border-[#3A4252]'
-                    }`}
+          <div className="relative flex items-center py-0.5">
+            <div className="flex-grow border-t border-[#232933]" />
+            <span className="mx-3 text-[11px] uppercase tracking-wider text-[#6B7280] font-semibold">
+              {mode === 'login' ? 'o entra con tu cuenta' : 'o crea tu cuenta'}
+            </span>
+            <div className="flex-grow border-t border-[#232933]" />
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {mode === 'login' ? (
+              <div>
+                <label
+                  htmlFor="login-identifier"
+                  className="block text-sm font-medium text-[#E5E7EB] mb-1.5"
+                >
+                  Correo electrónico o usuario
+                </label>
+                <div className="relative">
+                  <User
+                    className="w-4 h-4 text-[#6B7280] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id="login-identifier"
+                    type="text"
+                    value={identifier}
+                    onChange={(e) => setIdentifier(e.target.value)}
+                    placeholder="Ej. Eddyboom28 o operador@correo.com"
+                    maxLength={120}
+                    autoComplete="username"
+                    className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl bg-[#0B0D10] border border-[#262C36] text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B] transition-colors"
+                  />
+                </div>
+              </div>
+            ) : (
+              <>
+                <div>
+                  <label className="block text-sm font-medium text-[#E5E7EB] mb-2">
+                    Aspecto inicial de operador
+                  </label>
+                  <div className="grid grid-cols-2 gap-3">
+                    {OPERATOR_AVATAR_PRESETS.map((preset) => {
+                      const selected = avatarUrl === preset.url;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => setAvatarUrl(preset.url)}
+                          className={`min-h-[44px] flex items-center gap-3 p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                            selected
+                              ? 'bg-[#1D222A] border-[#E2A43B] text-[#F1F3F5]'
+                              : 'bg-[#0F1216] border-[#242932] text-[#9CA3AF] hover:border-[#374151]'
+                          }`}
+                        >
+                          <img
+                            src={preset.url}
+                            alt={preset.label}
+                            referrerPolicy="no-referrer"
+                            className="w-10 h-10 rounded-lg object-cover shrink-0 bg-[#1F242D]"
+                          />
+                          <span className="text-xs font-semibold leading-tight">
+                            {preset.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="gamer-tag"
+                    className="block text-sm font-medium text-[#E5E7EB] mb-1.5"
                   >
-                    {item.value}
-                  </button>
-                );
-              })}
+                    Usuario / Gamer Tag en COD: Mobile
+                  </label>
+                  <input
+                    id="gamer-tag"
+                    type="text"
+                    value={gamerTag}
+                    onChange={(e) => setGamerTag(e.target.value)}
+                    placeholder="Ej. Shadow_LATAM o Eddyboom28"
+                    maxLength={24}
+                    autoComplete="username"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#0B0D10] border border-[#262C36] text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B] transition-colors"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="auth-email"
+                    className="block text-sm font-medium text-[#E5E7EB] mb-1.5"
+                  >
+                    Correo electrónico
+                  </label>
+                  <div className="relative">
+                    <Mail
+                      className="w-4 h-4 text-[#6B7280] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                      aria-hidden="true"
+                    />
+                    <input
+                      id="auth-email"
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="operador@correo.com"
+                      maxLength={120}
+                      autoComplete="email"
+                      className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl bg-[#0B0D10] border border-[#262C36] text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B] transition-colors"
+                    />
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* Contraseña */}
+            <div>
+              <label
+                htmlFor="auth-password"
+                className="block text-sm font-medium text-[#E5E7EB] mb-1.5"
+              >
+                Contraseña {mode === 'register' ? 'segura' : ''}
+              </label>
+              <div className="relative">
+                <Lock
+                  className="w-4 h-4 text-[#6B7280] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  id="auth-password"
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={
+                    mode === 'register'
+                      ? 'Mínimo 8 caracteres'
+                      : 'Tu contraseña'
+                  }
+                  maxLength={128}
+                  autoComplete={
+                    mode === 'register' ? 'new-password' : 'current-password'
+                  }
+                  className="w-full min-h-[44px] pl-10 pr-11 py-2.5 rounded-xl bg-[#0B0D10] border border-[#262C36] text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B] transition-colors"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={
+                    showPassword
+                      ? 'Ocultar contraseña'
+                      : 'Mostrar contraseña'
+                  }
+                  className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#1B2028] cursor-pointer"
+                >
+                  {showPassword ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
+
+              {mode === 'register' && (
+                <div className="mt-2 space-y-1.5">
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {[1, 2, 3, 4].map((seg) => (
+                      <div
+                        key={seg}
+                        className={`h-1.5 rounded-full transition-colors ${
+                          strength.score >= seg
+                            ? strength.barColor
+                            : 'bg-[#222731]'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <p className={`text-[11px] font-medium ${strength.textColor}`}>
+                    {strength.label}
+                  </p>
+                </div>
+              )}
             </div>
-            <p className="mt-2 text-xs text-[#9CA3AF]">
-              {ROLES.find((r) => r.value === role)?.hint}
-            </p>
-          </div>
 
-          {error && (
-            <p
-              role="alert"
-              className="text-xs font-medium text-[#FCA5A5] bg-[#7F1D1D]/30 border border-[#991B1B]/50 rounded-lg px-3 py-2"
+            {mode === 'register' && (
+              <>
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label
+                      htmlFor="cod-uid"
+                      className="text-sm font-medium text-[#E5E7EB]"
+                    >
+                      ID de COD Mobile
+                    </label>
+                    <span className="text-xs text-[#9CA3AF]">Opcional</span>
+                  </div>
+                  <input
+                    id="cod-uid"
+                    type="text"
+                    inputMode="numeric"
+                    value={codUid}
+                    onChange={(e) => setCodUid(e.target.value)}
+                    placeholder="Ej. 6842-9910-4412 (puedes llenarlo después)"
+                    maxLength={24}
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#0B0D10] border border-[#262C36] text-sm font-mono-tabular text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B] transition-colors"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-[#E5E7EB] mb-2">
+                    Rol principal
+                  </label>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {ROLES.map((item) => {
+                      const active = role === item.value;
+                      return (
+                        <button
+                          key={item.value}
+                          type="button"
+                          onClick={() => setRole(item.value)}
+                          title={item.hint}
+                          className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                            active
+                              ? 'bg-[#E2A43B] border-[#E2A43B] text-[#0B0D10]'
+                              : 'bg-[#0F1216] border-[#262C36] text-[#D1D5DB] hover:border-[#3A4252]'
+                          }`}
+                        >
+                          {item.value}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-1.5 text-xs text-[#9CA3AF]">
+                    {ROLES.find((r) => r.value === role)?.hint}
+                  </p>
+                </div>
+              </>
+            )}
+
+            {error && (
+              <p
+                role="alert"
+                className="text-xs font-medium text-[#FCA5A5] bg-[#7F1D1D]/30 border border-[#991B1B]/50 rounded-lg px-3 py-2"
+              >
+                {error}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={submitting || googleLoading}
+              className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] active:scale-[0.99] text-[#0B0D10] font-semibold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-60"
             >
-              {error}
-            </p>
-          )}
-
-          <button
-            type="submit"
-            className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] active:scale-[0.99] text-[#0B0D10] font-semibold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer"
-          >
-            <UserCheck className="w-4 h-4" aria-hidden="true" />
-            <span>Crear perfil y entrar</span>
-          </button>
+              {submitting ? (
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              ) : mode === 'register' ? (
+                <UserCheck className="w-4 h-4" aria-hidden="true" />
+              ) : (
+                <LogIn className="w-4 h-4" aria-hidden="true" />
+              )}
+              <span>
+                {mode === 'register'
+                  ? 'Crear cuenta y entrar'
+                  : 'Entrar al feed'}
+              </span>
+            </button>
+          </form>
 
           <div className="pt-2 border-t border-[#20252E] flex items-center gap-2 text-xs text-[#6B7280]">
-            <Shield className="w-3.5 h-3.5 shrink-0 text-[#9CA3AF]" aria-hidden="true" />
+            <Shield
+              className="w-3.5 h-3.5 shrink-0 text-[#9CA3AF]"
+              aria-hidden="true"
+            />
             <span>
-              Registro de operador estándar. Puedes adquirir Link Coins o VIP ($5) dentro de la comunidad.
+              Tu sesión queda guardada de forma permanente hasta que pulses Cerrar sesión en Mi Refugio.
             </span>
           </div>
-        </form>
+        </div>
       </div>
     </div>
   );
