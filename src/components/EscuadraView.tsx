@@ -120,24 +120,30 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
     setRecruitOpen(false);
   };
 
-  const activePrivateThreadsCount = COMMUNITY_PLAYERS.filter(
+  const otherPlayers = COMMUNITY_PLAYERS.filter(
+    (p) => p.gamerTag.toLowerCase() !== profile.gamerTag.toLowerCase()
+  );
+
+  const activePrivateThreadsCount = otherPlayers.filter(
     (p) => (privateChats[p.id]?.length ?? 0) > 0
   ).length;
 
-  const filteredPrivatePlayers = COMMUNITY_PLAYERS.filter((player) => {
-    if (onlyFriends && !profile.friendIds.includes(player.id)) return false;
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase();
-    return (
-      player.gamerTag.toLowerCase().includes(q) ||
-      player.role.toLowerCase().includes(q)
-    );
-  }).sort((a, b) => {
-    const aLen = privateChats[a.id]?.length ?? 0;
-    const bLen = privateChats[b.id]?.length ?? 0;
-    if (aLen !== bLen) return bLen - aLen;
-    return 0;
-  });
+  const filteredPrivatePlayers = otherPlayers
+    .filter((player) => {
+      if (onlyFriends && !profile.friendIds.includes(player.id)) return false;
+      if (!searchQuery.trim()) return true;
+      const q = searchQuery.toLowerCase();
+      return (
+        player.gamerTag.toLowerCase().includes(q) ||
+        player.role.toLowerCase().includes(q)
+      );
+    })
+    .sort((a, b) => {
+      const aLen = privateChats[a.id]?.length ?? 0;
+      const bLen = privateChats[b.id]?.length ?? 0;
+      if (aLen !== bLen) return bLen - aLen;
+      return 0;
+    });
 
   return (
     <div className="space-y-4">

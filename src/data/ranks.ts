@@ -1,19 +1,17 @@
+import rankImg01 from '../assets/12 rangos y logo/01.recluta.png';
+import rankImg02 from '../assets/12 rangos y logo/02.cadete.png';
+import rankImg03 from '../assets/12 rangos y logo/03.veterano.png';
+import rankImg04 from '../assets/12 rangos y logo/04.vanguardia.png';
+import rankImg05 from '../assets/12 rangos y logo/05.tirador.png';
+import rankImg06 from '../assets/12 rangos y logo/06.reactor.png';
+import rankImg07 from '../assets/12 rangos y logo/07.estrella.de.plata.png';
+import rankImg08 from '../assets/12 rangos y logo/08.halcon.tactico.png';
+import rankImg09 from '../assets/12 rangos y logo/09.comandante.dorado.png';
+import rankImg10 from '../assets/12 rangos y logo/10.espectro.png';
+import rankImg11 from '../assets/12 rangos y logo/11.rey.esmeralda.png';
+import rankImg12 from '../assets/12 rangos y logo/12.soberano.png';
+
 import { RankItem } from '../types/codlink';
-
-const rankPngModules = import.meta.glob<string>('../assets/**/*.png', {
-  eager: true,
-  import: 'default',
-});
-
-function resolveRankPng(filename: string): string {
-  const needle = `/${filename.toLowerCase()}`;
-  for (const [path, url] of Object.entries(rankPngModules)) {
-    if (path.toLowerCase().endsWith(needle)) {
-      return url;
-    }
-  }
-  return '';
-}
 
 /**
  * Catálogo oficial de los 12 Íconos de Rangos (01 al 12).
@@ -29,7 +27,7 @@ export const RANKS_CATALOG: RankItem[] = [
     minPoints: 1,
     primaryColor: '#A8794A',
     secondaryColor: '#5E4226',
-    pngAssetSlot: resolveRankPng('01.recluta.png'),
+    pngAssetSlot: rankImg01,
     shape: 'chevron-1',
   },
   {
@@ -40,7 +38,7 @@ export const RANKS_CATALOG: RankItem[] = [
     minPoints: 1001,
     primaryColor: '#8E9AAF',
     secondaryColor: '#4A5568',
-    pngAssetSlot: resolveRankPng('02.cadete.png'),
+    pngAssetSlot: rankImg02,
     shape: 'chevron-2',
   },
   {
@@ -51,7 +49,7 @@ export const RANKS_CATALOG: RankItem[] = [
     minPoints: 2001,
     primaryColor: '#4E9F76',
     secondaryColor: '#23533C',
-    pngAssetSlot: resolveRankPng('03.veterano.png'),
+    pngAssetSlot: rankImg03,
     shape: 'wing-bronze',
   },
   {
@@ -62,7 +60,7 @@ export const RANKS_CATALOG: RankItem[] = [
     minPoints: 2701,
     primaryColor: '#63B389',
     secondaryColor: '#2B6146',
-    pngAssetSlot: resolveRankPng('04.vanguardia.png'),
+    pngAssetSlot: rankImg04,
     shape: 'wing-silver',
   },
   {
@@ -73,7 +71,7 @@ export const RANKS_CATALOG: RankItem[] = [
     minPoints: 3001,
     primaryColor: '#4A90D9',
     secondaryColor: '#1E4674',
-    pngAssetSlot: resolveRankPng('05.tirador.png'),
+    pngAssetSlot: rankImg05,
     shape: 'shield-cobalt',
   },
   {
@@ -84,7 +82,7 @@ export const RANKS_CATALOG: RankItem[] = [
     minPoints: 3901,
     primaryColor: '#6BA9E8',
     secondaryColor: '#25558C',
-    pngAssetSlot: resolveRankPng('06.reactor.png'),
+    pngAssetSlot: rankImg06,
     shape: 'shield-steel',
   },
   {
@@ -95,7 +93,7 @@ export const RANKS_CATALOG: RankItem[] = [
     minPoints: 4501,
     primaryColor: '#CBD5E1',
     secondaryColor: '#475569',
-    pngAssetSlot: resolveRankPng('07.estrella.de.plata.png'),
+    pngAssetSlot: rankImg07,
     shape: 'crest-amber',
   },
   {
@@ -106,7 +104,7 @@ export const RANKS_CATALOG: RankItem[] = [
     minPoints: 5301,
     primaryColor: '#E5A93B',
     secondaryColor: '#8B5E12',
-    pngAssetSlot: resolveRankPng('08.halcon.tactico.png'),
+    pngAssetSlot: rankImg08,
     shape: 'crest-crimson',
   },
   {
@@ -117,7 +115,7 @@ export const RANKS_CATALOG: RankItem[] = [
     minPoints: 6001,
     primaryColor: '#F59E0B',
     secondaryColor: '#78350F',
-    pngAssetSlot: resolveRankPng('09.comandante.dorado.png'),
+    pngAssetSlot: rankImg09,
     shape: 'star-emerald',
   },
   {
@@ -128,7 +126,7 @@ export const RANKS_CATALOG: RankItem[] = [
     minPoints: 7201,
     primaryColor: '#A78BFA',
     secondaryColor: '#4C1D95',
-    pngAssetSlot: resolveRankPng('10.espectro.png'),
+    pngAssetSlot: rankImg10,
     shape: 'star-platinum',
   },
   {
@@ -139,7 +137,7 @@ export const RANKS_CATALOG: RankItem[] = [
     minPoints: 8001,
     primaryColor: '#34D399',
     secondaryColor: '#065F46',
-    pngAssetSlot: resolveRankPng('11.rey.esmeralda.png'),
+    pngAssetSlot: rankImg11,
     shape: 'crown-legend',
   },
   {
@@ -150,14 +148,10 @@ export const RANKS_CATALOG: RankItem[] = [
     minPoints: 12000,
     primaryColor: '#FBBF24',
     secondaryColor: '#B45309',
-    pngAssetSlot: resolveRankPng('12.soberano.png'),
+    pngAssetSlot: rankImg12,
     shape: 'apex-mythic',
   },
 ];
-
-export const RANK_PNG_COUNT = RANKS_CATALOG.filter((r) =>
-  Boolean(r.pngAssetSlot)
-).length;
 
 export function getRankById(rankId: string): RankItem {
   return RANKS_CATALOG.find((r) => r.id === rankId) ?? RANKS_CATALOG[0];

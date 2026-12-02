@@ -5,6 +5,7 @@ import {
   Clock,
   Copy,
   Crosshair,
+  Crown,
   Eye,
   Flame,
   Gift,
@@ -26,6 +27,7 @@ import {
 } from 'lucide-react';
 import { getOtherPlayerById } from '../data/players';
 import { getRankById } from '../data/ranks';
+import { isFounderGamerTag } from '../services/sessionService';
 import {
   FeedCategory,
   FeedPost,
@@ -53,7 +55,7 @@ interface FeedViewProps {
   onToggleReaction: (postId: string, reaction: ReactionType) => void;
   onAddComment: (postId: string, text: string) => void;
   onNavigate: (dest: NavDestination) => void;
-  onOpenEconomy: () => void;
+  onOpenEconomy: (focus?: 'coins' | 'vip') => void;
   onVisitPlayer: (player: OtherPlayerProfile) => void;
   onSendFriendRequest: (playerId: string) => void;
   onOpenPrivateChat: (player: OtherPlayerProfile) => void;
@@ -281,12 +283,14 @@ export const FeedView: React.FC<FeedViewProps> = ({
 
           <button
             type="button"
-            onClick={onOpenEconomy}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#151920] hover:bg-[#1B2029] border border-[#252B36] flex items-center gap-2.5 shrink-0 transition-colors cursor-pointer"
+            onClick={() => onOpenEconomy('vip')}
+            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#1A160E] hover:bg-[#241E12] border border-[#E2A43B]/45 flex items-center gap-2 shrink-0 transition-colors cursor-pointer"
           >
-            <Trophy className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
-            <span className="text-xs font-medium text-[#D1D5DB] whitespace-nowrap">
-              Link Coins y VIP ($5)
+            <Crown className="w-4 h-4 text-[#FBBF24]" aria-hidden="true" />
+            <span className="text-xs font-semibold text-[#FBBF24] whitespace-nowrap">
+              {profile.isVip || profile.isFounder
+                ? 'VIP y Link Coins'
+                : 'Suscribirse VIP ($5/mes)'}
             </span>
           </button>
 
@@ -386,7 +390,11 @@ export const FeedView: React.FC<FeedViewProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5 flex-wrap">
-              {POST_CATEGORIES.map((cat) => (
+              {POST_CATEGORIES.filter(
+                (cat) =>
+                  cat !== 'Anuncio' ||
+                  Boolean(profile.isFounder && isFounderGamerTag(profile.gamerTag))
+              ).map((cat) => (
                 <button
                   key={cat}
                   type="button"

@@ -1,16 +1,8 @@
 import React, { useState } from 'react';
 import { Crosshair } from 'lucide-react';
+import officialLogoImg from '../assets/12 rangos y logo/logo.cod.link.jpg';
 
-const logoModules = import.meta.glob<string>(
-  '../assets/**/logo.cod.link.{jpg,jpeg,png,webp}',
-  {
-    eager: true,
-    import: 'default',
-  }
-);
-
-export const COD_LINK_LOGO_URL: string =
-  Object.values(logoModules)[0] ?? '';
+export const COD_LINK_LOGO_URL: string = officialLogoImg;
 
 interface CodLinkLogoProps {
   size?: 'xs' | 'sm' | 'md' | 'lg';

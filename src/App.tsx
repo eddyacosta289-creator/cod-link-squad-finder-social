@@ -616,7 +616,7 @@ export default function App() {
         profile={profile}
         activeNav={activeNav}
         onNavigate={handleNavigate}
-        onOpenEconomy={() => openEconomy('coins')}
+        onOpenEconomy={(focus) => openEconomy(focus)}
       />
 
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-24 lg:pb-10">
@@ -732,7 +732,7 @@ export default function App() {
                     onToggleReaction={handleToggleReaction}
                     onAddComment={handleAddComment}
                     onNavigate={handleNavigate}
-                    onOpenEconomy={() => openEconomy('coins')}
+                    onOpenEconomy={(focus) => openEconomy(focus)}
                     onVisitPlayer={(player) => setVisitedPlayer(player)}
                     onSendFriendRequest={handleSendFriendRequest}
                     onOpenPrivateChat={(player) => setPrivateChatTarget(player)}
