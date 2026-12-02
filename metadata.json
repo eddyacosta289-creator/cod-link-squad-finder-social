@@ -1,0 +1,6 @@
+{
+  "name": "COD LINK",
+  "description": "Comunidad táctica mobile-first para jugadores de Call of Duty: Mobile con feed social, perfil Refugio, vitrinas de rangos y regalos, y economía Link Coins.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

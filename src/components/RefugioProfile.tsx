@@ -1,0 +1,660 @@
+import React, { useState } from 'react';
+import {
+  Award,
+  Camera,
+  Check,
+  Coins,
+  Copy,
+  Crown,
+  Edit3,
+  Gift,
+  Lock,
+  LogOut,
+  MessageCircle,
+  Send,
+  Shield,
+  Users,
+} from 'lucide-react';
+import { GIFTS_CATALOG, getGiftById } from '../data/gifts';
+import { getOtherPlayerById } from '../data/players';
+import { RANKS_CATALOG, getRankById } from '../data/ranks';
+import { OPERATOR_AVATAR_PRESETS } from '../data/seedFeed';
+import {
+  OtherPlayerProfile,
+  PlayerRole,
+  UserProfile,
+} from '../types/codlink';
+import { GiftArtwork } from './GiftArtwork';
+import { RankEmblem } from './RankEmblem';
+
+interface RefugioProfileProps {
+  profile: UserProfile;
+  onUpdateProfile: (next: UserProfile) => void;
+  onOpenEconomy: () => void;
+  onOpenPrivacy: () => void;
+  onOpenSendGiftFromShowcase: (giftId?: string) => void;
+  onVisitPlayer: (player: OtherPlayerProfile) => void;
+  onOpenPrivateChat: (player: OtherPlayerProfile) => void;
+  onResetSession: () => void;
+}
+
+const ROLES: PlayerRole[] = ['Rusher', 'Sniper', 'IGL', 'Soporte', 'Flex'];
+
+type GiftTab = 'recibidos' | 'enviados' | 'catalogo';
+
+const PRIVACY_LABEL = {
+  todos: 'Todos',
+  amigos: 'Solo amigos',
+  solo_yo: 'Solo yo',
+};
+
+export const RefugioProfile: React.FC<RefugioProfileProps> = ({
+  profile,
+  onUpdateProfile,
+  onOpenEconomy,
+  onOpenPrivacy,
+  onOpenSendGiftFromShowcase,
+  onVisitPlayer,
+  onOpenPrivateChat,
+  onResetSession,
+}) => {
+  const [editingStatus, setEditingStatus] = useState(false);
+  const [statusDraft, setStatusDraft] = useState(profile.statusText);
+  const [copiedUid, setCopiedUid] = useState(false);
+  const [giftTab, setGiftTab] = useState<GiftTab>('recibidos');
+  const [photoPickerOpen, setPhotoPickerOpen] = useState(false);
+  const [photoSavedHint, setPhotoSavedHint] = useState(false);
+
+  const equippedRank = getRankById(profile.equippedRankId);
+  const isFounder = Boolean(profile.isFounder);
+  const effectiveVip = Boolean(profile.isVip || isFounder);
+  const effectiveUnlockedRankIds = isFounder
+    ? RANKS_CATALOG.map((r) => r.id)
+    : profile.unlockedRankIds;
+
+  const handleCopyUid = () => {
+    navigator.clipboard?.writeText(profile.codUid).catch(() => {});
+    setCopiedUid(true);
+    setTimeout(() => setCopiedUid(false), 1800);
+  };
+
+  const handleSaveStatus = (e: React.FormEvent) => {
+    e.preventDefault();
+    const nextText = statusDraft.trim() || 'En línea · Disponible para Ranked';
+    onUpdateProfile({ ...profile, statusText: nextText });
+    setEditingStatus(false);
+  };
+
+  const handleEquipRank = (rankId: string) => {
+    if (!effectiveUnlockedRankIds.includes(rankId)) return;
+    onUpdateProfile({ ...profile, equippedRankId: rankId });
+  };
+
+  const handleRoleChange = (role: PlayerRole) => {
+    onUpdateProfile({ ...profile, role });
+  };
+
+  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        onUpdateProfile({ ...profile, avatarUrl: reader.result });
+        setPhotoPickerOpen(false);
+        setPhotoSavedHint(true);
+        setTimeout(() => setPhotoSavedHint(false), 2500);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSelectPresetAvatar = (url: string) => {
+    onUpdateProfile({ ...profile, avatarUrl: url });
+    setPhotoPickerOpen(false);
+    setPhotoSavedHint(true);
+    setTimeout(() => setPhotoSavedHint(false), 2500);
+  };
+
+  const totalReceivedCount = profile.receivedGifts.reduce(
+    (sum, item) => sum + item.count,
+    0
+  );
+  const totalSentCount = profile.sentGifts.reduce(
+    (sum, item) => sum + item.count,
+    0
+  );
+
+  const friendsProfiles = profile.friendIds
+    .map((id) => getOtherPlayerById(id))
+    .filter((p): p is OtherPlayerProfile => Boolean(p));
+
+  return (
+    <div className="space-y-6">
+      {/* Tarjeta principal del Refugio */}
+      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div className="flex items-start gap-4 min-w-0">
+            <div className="relative shrink-0">
+              <img
+                src={profile.avatarUrl}
+                alt={profile.gamerTag}
+                referrerPolicy="no-referrer"
+                className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border border-[#2D3440] bg-[#1C212A]"
+              />
+              {/* Rango equipado sin fondo */}
+              <div className="absolute -bottom-2 -right-2">
+                <RankEmblem rank={equippedRank} size="md" />
+              </div>
+              <button
+                type="button"
+                onClick={() => setPhotoPickerOpen((v) => !v)}
+                aria-label="Cambiar foto de perfil"
+                title="Cambiar foto de perfil"
+                className="absolute -top-2 -right-2 w-8 h-8 rounded-xl bg-[#1C222C] hover:bg-[#262E3B] border border-[#323A48] text-[#E2A43B] flex items-center justify-center shadow-md cursor-pointer"
+              >
+                <Camera className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="min-w-0 pt-0.5 flex-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-wide text-[#F1F3F5] truncate">
+                  {profile.gamerTag}
+                </h1>
+                {isFounder && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/50 text-xs font-semibold text-[#FBBF24]">
+                    <Award className="w-3.5 h-3.5" aria-hidden="true" />
+                    Creador / Fundador
+                  </span>
+                )}
+                {effectiveVip && (
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#FBBF24]">
+                    <Crown className="w-3.5 h-3.5" aria-hidden="true" />
+                    VIP
+                  </span>
+                )}
+              </div>
+
+              <div className="mt-1 flex items-center gap-2 text-xs text-[#9CA3AF] flex-wrap">
+                <span className="font-medium text-[#E2A43B]">
+                  {equippedRank.name}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>Rol: {profile.role}</span>
+                <span aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  onClick={handleCopyUid}
+                  className="inline-flex items-center gap-1 font-mono-tabular text-[#D1D5DB] hover:text-[#E2A43B] transition-colors cursor-pointer"
+                  title="Copiar UID"
+                >
+                  <span>ID {profile.codUid}</span>
+                  {copiedUid ? (
+                    <Check className="w-3.5 h-3.5 text-[#34D399]" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
+
+              {/* Estado táctico editable */}
+              <div className="mt-3">
+                {!editingStatus ? (
+                  <div className="flex items-center gap-2">
+                    <p className="text-sm text-[#D1D5DB]">
+                      {profile.statusText}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStatusDraft(profile.statusText);
+                        setEditingStatus(true);
+                      }}
+                      aria-label="Editar estado"
+                      className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-[#8B93A1] hover:text-[#F1F3F5] hover:bg-[#1E232B] cursor-pointer"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <form
+                    onSubmit={handleSaveStatus}
+                    className="flex items-center gap-2 max-w-md"
+                  >
+                    <input
+                      type="text"
+                      value={statusDraft}
+                      onChange={(e) => setStatusDraft(e.target.value)}
+                      maxLength={60}
+                      className="flex-1 min-h-[40px] px-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#E2A43B] text-xs sm:text-sm text-[#F1F3F5] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#E2A43B] text-[#0B0D10] text-xs font-semibold cursor-pointer"
+                    >
+                      Guardar
+                    </button>
+                  </form>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Botones de Foto de perfil + Configuración de Privacidad */}
+        <div className="mt-4 flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setPhotoPickerOpen((v) => !v)}
+            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-2 transition-colors cursor-pointer"
+          >
+            <Camera className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+            <span>Cambiar foto de perfil</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenPrivacy}
+            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-2 transition-colors cursor-pointer"
+          >
+            <Lock className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+            <span>Configuración de Privacidad</span>
+          </button>
+
+          {photoSavedHint && (
+            <span className="text-xs text-[#6EE7B7] font-medium">
+              Foto actualizada en todo COD LINK
+            </span>
+          )}
+        </div>
+
+        {/* Panel desplegable de cambio de foto */}
+        {photoPickerOpen && (
+          <div className="mt-3 p-4 rounded-xl bg-[#0F1216] border border-[#252B36] space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-[#F1F3F5]">
+                Personalizar foto de operador
+              </p>
+              <button
+                type="button"
+                onClick={() => setPhotoPickerOpen(false)}
+                className="text-xs text-[#9CA3AF] hover:text-[#F1F3F5] cursor-pointer"
+              >
+                Cerrar
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <label className="min-h-[42px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors">
+                <Camera className="w-4 h-4" aria-hidden="true" />
+                <span>Subir imagen desde dispositivo</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleAvatarUpload}
+                  className="sr-only"
+                />
+              </label>
+
+              {OPERATOR_AVATAR_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => handleSelectPresetAvatar(preset.url)}
+                  className="min-h-[42px] px-3 py-1.5 rounded-xl bg-[#161B22] hover:bg-[#1E242E] border border-[#2A313E] flex items-center gap-2 text-xs text-[#E5E7EB] cursor-pointer"
+                >
+                  <img
+                    src={preset.url}
+                    alt={preset.label}
+                    referrerPolicy="no-referrer"
+                    className="w-6 h-6 rounded object-cover"
+                  />
+                  <span>{preset.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Selector rápido de Rol */}
+        <div className="mt-5 pt-4 border-t border-[#20252E] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-xs text-[#8B93A1] mr-1">Rol activo:</span>
+            {ROLES.map((r) => (
+              <button
+                key={r}
+                type="button"
+                onClick={() => handleRoleChange(r)}
+                className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  profile.role === r
+                    ? 'bg-[#252B36] text-[#E2A43B] border border-[#E2A43B]/40'
+                    : 'bg-[#0F1216] text-[#9CA3AF] border border-[#222731] hover:text-[#F1F3F5]'
+                }`}
+              >
+                {r}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Resumen de Economía Virtual: Link Coins + VIP $5 */}
+        <div className="mt-5 pt-4 border-t border-[#20252E] grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="p-3.5 rounded-xl bg-[#0F1216] border border-[#222731] flex items-center justify-between gap-3">
+            <div>
+              <p className="text-xs text-[#8B93A1]">Link Coins disponibles</p>
+              <p className="mt-0.5 text-xl font-bold font-mono-tabular text-[#F1F3F5] flex items-center gap-1.5">
+                <Coins className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+                {profile.linkCoins.toLocaleString('es-ES')}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenEconomy}
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
+            >
+              Comprar
+            </button>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-[#0F1216] border border-[#222731] flex items-center justify-between gap-3">
+            <div>
+              <p className="text-xs text-[#8B93A1]">Membresía comunitaria</p>
+              <p className="mt-0.5 text-base font-semibold text-[#F1F3F5] flex items-center gap-1.5">
+                <Crown
+                  className={`w-4 h-4 ${
+                    effectiveVip ? 'text-[#FBBF24]' : 'text-[#6B7280]'
+                  }`}
+                  aria-hidden="true"
+                />
+                {isFounder
+                  ? 'VIP incluido (Fundador)'
+                  : effectiveVip
+                  ? 'Estado VIP activo'
+                  : 'Operador estándar'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenEconomy}
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#1D222B] hover:bg-[#262C37] border border-[#313846] text-[#F1F3F5] text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
+            >
+              {effectiveVip ? 'Ver VIP' : 'VIP $5'}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Amistades del Refugio */}
+      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div className="flex items-center gap-2">
+            <Users className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+            <h2 className="font-display text-xl font-bold tracking-wide text-[#F1F3F5]">
+              Amistades en COD LINK
+            </h2>
+          </div>
+          <span className="text-xs text-[#9CA3AF]">
+            Visibilidad: {PRIVACY_LABEL[profile.privacy.friends]}
+          </span>
+        </div>
+
+        {friendsProfiles.length === 0 ? (
+          <p className="text-xs text-[#8B93A1]">
+            Aún no tienes amigos agregados. Agrega operadores desde el feed para verlos aquí.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {friendsProfiles.map((friend) => (
+              <div
+                key={friend.id}
+                className="p-3 rounded-xl bg-[#0F1216] border border-[#222731] flex items-center justify-between gap-3"
+              >
+                <button
+                  type="button"
+                  onClick={() => onVisitPlayer(friend)}
+                  className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
+                >
+                  <img
+                    src={friend.avatarUrl}
+                    alt={friend.gamerTag}
+                    referrerPolicy="no-referrer"
+                    className="w-10 h-10 rounded-xl object-cover shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-[#F1F3F5] group-hover:text-[#E2A43B] truncate">
+                      {friend.gamerTag}
+                    </p>
+                    <p className="text-xs text-[#8B93A1] truncate">
+                      {friend.role}
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onOpenPrivateChat(friend)}
+                  aria-label={`Mensaje privado a ${friend.gamerTag}`}
+                  className="min-w-[40px] min-h-[40px] rounded-xl bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-[#E2A43B] flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* VITRINA 1: 12 ÍCONOS DE RANGOS (SIN FONDO / TRANSPARENTES) */}
+      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-5">
+          <div>
+            <div className="flex items-center gap-2">
+              <Shield className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+              <h2 className="font-display text-xl font-bold tracking-wide text-[#F1F3F5]">
+                Vitrina de Rangos e Insignias
+              </h2>
+            </div>
+            <p className="mt-1 text-xs sm:text-sm text-[#9CA3AF]">
+              12 insignias recortadas sin fondo. Privacidad: Rango ({PRIVACY_LABEL[profile.privacy.rank]}) · Insignias ({PRIVACY_LABEL[profile.privacy.badges]}).
+            </p>
+          </div>
+          <span className="text-xs font-mono-tabular text-[#D1D5DB] whitespace-nowrap">
+            {effectiveUnlockedRankIds.length} / {RANKS_CATALOG.length}{' '}
+            desbloqueados
+          </span>
+        </div>
+
+        <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-y-5 gap-x-3 pt-2">
+          {RANKS_CATALOG.map((rank) => {
+            const unlocked = effectiveUnlockedRankIds.includes(rank.id);
+            const equipped = profile.equippedRankId === rank.id;
+            return (
+              <button
+                key={rank.id}
+                type="button"
+                disabled={!unlocked}
+                onClick={() => handleEquipRank(rank.id)}
+                className={`group flex flex-col items-center text-center p-2 rounded-xl transition-colors ${
+                  unlocked
+                    ? 'cursor-pointer hover:bg-[#1A1F27]'
+                    : 'cursor-not-allowed'
+                } ${
+                  equipped ? 'ring-1 ring-[#E2A43B] bg-[#E2A43B]/5' : ''
+                }`}
+              >
+                <RankEmblem rank={rank} size="lg" locked={!unlocked} />
+                <span
+                  className={`mt-2 text-xs font-semibold leading-tight ${
+                    equipped
+                      ? 'text-[#E2A43B]'
+                      : unlocked
+                      ? 'text-[#E5E7EB]'
+                      : 'text-[#6B7280]'
+                  }`}
+                >
+                  {rank.name}
+                </span>
+                <span className="mt-0.5 text-[11px] font-mono-tabular text-[#6B7280]">
+                  {equipped
+                    ? 'Equipado'
+                    : unlocked
+                    ? `${rank.minPoints}+ pts`
+                    : 'Bloqueado'}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* VITRINA 2: 19 ÍCONOS DE REGALOS (CON FONDO ORIGINAL CONSERVADO) */}
+      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <Gift className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+              <h2 className="font-display text-xl font-bold tracking-wide text-[#F1F3F5]">
+                Vitrina de Regalos Virtuales
+              </h2>
+            </div>
+            <p className="mt-1 text-xs sm:text-sm text-[#9CA3AF]">
+              19 íconos con su fondo original completo. Visibilidad: {PRIVACY_LABEL[profile.privacy.gifts]}.
+            </p>
+          </div>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <span className="text-xs font-mono-tabular text-[#D1D5DB] whitespace-nowrap">
+              {totalReceivedCount} recibidos · {totalSentCount} enviados
+            </span>
+            <button
+              type="button"
+              onClick={() => onOpenSendGiftFromShowcase()}
+              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>Enviar regalo</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1 p-1 rounded-xl bg-[#0E1116] border border-[#20252E] w-full sm:w-fit mb-5">
+          {(
+            [
+              { id: 'recibidos', label: `Recibidos (${totalReceivedCount})` },
+              { id: 'enviados', label: `Enviados (${totalSentCount})` },
+              { id: 'catalogo', label: 'Catálogo (19)' },
+            ] as { id: GiftTab; label: string }[]
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setGiftTab(t.id)}
+              className={`flex-1 sm:flex-initial min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                giftTab === t.id
+                  ? 'bg-[#1E242D] text-[#F1F3F5]'
+                  : 'text-[#8B93A1] hover:text-[#E5E7EB]'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {giftTab === 'recibidos' && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+            {profile.receivedGifts.map((rec) => {
+              const gift = getGiftById(rec.giftId);
+              if (!gift) return null;
+              return (
+                <div
+                  key={rec.giftId}
+                  className="p-3 rounded-xl bg-[#0F1216] border border-[#222731] flex items-center gap-3"
+                >
+                  <GiftArtwork gift={gift} size="md" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-[#F1F3F5] truncate">
+                      {gift.name}
+                    </p>
+                    <p className="text-xs text-[#9CA3AF] truncate">
+                      De {rec.fromOrToTag} · {rec.lastDateLabel}
+                    </p>
+                    <p className="mt-0.5 text-xs font-mono-tabular text-[#E2A43B]">
+                      x{rec.count}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {giftTab === 'enviados' && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+            {profile.sentGifts.map((rec) => {
+              const gift = getGiftById(rec.giftId);
+              if (!gift) return null;
+              return (
+                <div
+                  key={rec.giftId}
+                  className="p-3 rounded-xl bg-[#0F1216] border border-[#222731] flex items-center gap-3"
+                >
+                  <GiftArtwork gift={gift} size="md" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-[#F1F3F5] truncate">
+                      {gift.name}
+                    </p>
+                    <p className="text-xs text-[#9CA3AF] truncate">
+                      Para {rec.fromOrToTag} · {rec.lastDateLabel}
+                    </p>
+                    <p className="mt-0.5 text-xs font-mono-tabular text-[#D1D5DB]">
+                      x{rec.count}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {giftTab === 'catalogo' && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3">
+            {GIFTS_CATALOG.map((gift) => (
+              <button
+                key={gift.id}
+                type="button"
+                onClick={() => onOpenSendGiftFromShowcase(gift.id)}
+                className="p-3 rounded-xl bg-[#0F1216] hover:bg-[#161B22] border border-[#222731] hover:border-[#E2A43B]/50 flex flex-col items-center text-center transition-colors cursor-pointer"
+              >
+                <GiftArtwork gift={gift} size="lg" />
+                <p className="mt-2.5 text-xs font-semibold text-[#F1F3F5] leading-tight">
+                  {gift.name}
+                </p>
+                <p className="mt-1 text-[11px] font-mono-tabular text-[#9CA3AF]">
+                  {gift.acquisition === 'Gratis'
+                    ? 'Gratis'
+                    : gift.acquisition === 'Link Coins'
+                    ? `${gift.coinCost} LC`
+                    : `$${gift.usdPrice?.toFixed(2)} PayPal`}
+                </p>
+                <span className="mt-1.5 text-[11px] font-semibold text-[#E2A43B]">
+                  Enviar
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={onResetSession}
+          className="min-h-[40px] px-3 py-2 rounded-xl text-xs text-[#6B7280] hover:text-[#D1D5DB] flex items-center gap-1.5 transition-colors cursor-pointer"
+        >
+          <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>Cambiar operador registrado</span>
+        </button>
+      </div>
+    </div>
+  );
+};

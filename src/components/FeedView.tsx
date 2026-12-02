@@ -1,0 +1,1095 @@
+import React, { useState } from 'react';
+import {
+  Award,
+  Check,
+  Clock,
+  Copy,
+  Crosshair,
+  Eye,
+  Flame,
+  Gift,
+  ImagePlus,
+  Lock,
+  Megaphone,
+  MessageCircle,
+  MessageSquare,
+  Pin,
+  Plus,
+  Send,
+  Shield,
+  ThumbsUp,
+  Trophy,
+  UserCheck,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
+import { getOtherPlayerById } from '../data/players';
+import { getRankById } from '../data/ranks';
+import {
+  FeedCategory,
+  FeedPost,
+  FriendshipStatus,
+  NavDestination,
+  OtherPlayerProfile,
+  PostCategory,
+  PrivacyLevel,
+  ReactionType,
+  UserProfile,
+  VictoryHighlight,
+} from '../types/codlink';
+import { RankEmblem } from './RankEmblem';
+
+interface FeedViewProps {
+  profile: UserProfile;
+  posts: FeedPost[];
+  onCreatePost: (input: {
+    category: PostCategory;
+    content: string;
+    matchSummary?: string;
+    victoryMeta?: VictoryHighlight;
+    imageUrl?: string;
+  }) => void;
+  onToggleReaction: (postId: string, reaction: ReactionType) => void;
+  onAddComment: (postId: string, text: string) => void;
+  onNavigate: (dest: NavDestination) => void;
+  onOpenEconomy: () => void;
+  onVisitPlayer: (player: OtherPlayerProfile) => void;
+  onSendFriendRequest: (playerId: string) => void;
+  onOpenPrivateChat: (player: OtherPlayerProfile) => void;
+  onOpenSendGift: (player: OtherPlayerProfile) => void;
+}
+
+const FILTER_TABS: FeedCategory[] = [
+  'Todo',
+  'Comunidad',
+  'Victoria',
+  'Armería',
+  'Anuncio',
+];
+
+const POST_CATEGORIES: PostCategory[] = [
+  'Comunidad',
+  'Victoria',
+  'Armería',
+  'Anuncio',
+];
+
+const VICTORY_MODES = [
+  'MJ Ranked',
+  'Battle Royale',
+  'Buscar y Destruir',
+  'Dominio',
+  'Punto Caliente',
+  'Duelo por Equipos',
+];
+
+const PRESET_CAPTURES = [
+  {
+    label: 'Victoria Dominio',
+    url: '/src/assets/images/feed_victory_nuketown_1795576669186.jpg',
+  },
+  {
+    label: 'Banco Armería',
+    url: '/src/assets/images/feed_loadout_sniper_1795576669143.jpg',
+  },
+];
+
+const PRIVACY_LABEL: Record<PrivacyLevel, string> = {
+  todos: 'Todos',
+  amigos: 'Solo amigos',
+  solo_yo: 'Solo yo',
+};
+
+function canSeeAuthorWall(
+  level: PrivacyLevel,
+  friendshipStatus: FriendshipStatus
+): boolean {
+  if (level === 'todos') return true;
+  if (level === 'amigos') return friendshipStatus === 'friends';
+  return false;
+}
+
+export const FeedView: React.FC<FeedViewProps> = ({
+  profile,
+  posts,
+  onCreatePost,
+  onToggleReaction,
+  onAddComment,
+  onNavigate,
+  onOpenEconomy,
+  onVisitPlayer,
+  onSendFriendRequest,
+  onOpenPrivateChat,
+  onOpenSendGift,
+}) => {
+  const [activeFilter, setActiveFilter] = useState<FeedCategory>('Todo');
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [newCategory, setNewCategory] = useState<PostCategory>('Comunidad');
+  const [newContent, setNewContent] = useState('');
+  const [newImageUrl, setNewImageUrl] = useState<string | undefined>(undefined);
+
+  // Campos dedicados de Muro de Victorias
+  const [victoryMode, setVictoryMode] = useState(VICTORY_MODES[0]);
+  const [victoryKills, setVictoryKills] = useState('');
+  const [victoryResult, setVictoryResult] = useState('');
+  const [victoryMap, setVictoryMap] = useState('');
+  const [victoryIsMvp, setVictoryIsMvp] = useState(true);
+
+  const [expandedComments, setExpandedComments] = useState<
+    Record<string, boolean>
+  >({});
+  const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>(
+    {}
+  );
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
+
+  const baseFilteredPosts =
+    activeFilter === 'Todo'
+      ? posts
+      : posts.filter((post) => post.category === activeFilter);
+
+  const filteredPosts =
+    activeFilter === 'Todo' || activeFilter === 'Anuncio'
+      ? [...baseFilteredPosts].sort(
+          (a, b) => Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned))
+        )
+      : baseFilteredPosts;
+
+  const getFriendshipStatus = (playerId: string): FriendshipStatus => {
+    if (profile.friendIds.includes(playerId)) return 'friends';
+    if (profile.pendingFriendIds.includes(playerId)) return 'pending';
+    return 'none';
+  };
+
+  const openVictoryForm = () => {
+    setNewCategory('Victoria');
+    setComposerOpen(true);
+  };
+
+  const handlePublish = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newContent.trim()) return;
+
+    const isVictory = newCategory === 'Victoria';
+    const cleanKills = victoryKills.trim();
+    const cleanResult = victoryResult.trim() || 'Victoria';
+    const cleanMap = victoryMap.trim() || 'Partida oficial';
+
+    const victoryMeta: VictoryHighlight | undefined = isVictory
+      ? {
+          mode: victoryMode,
+          result: cleanResult,
+          kdaOrKills: cleanKills || (victoryIsMvp ? 'MVP' : 'Victoria'),
+          mapName: cleanMap,
+          isMvp: victoryIsMvp,
+        }
+      : undefined;
+
+    const matchSummary = isVictory
+      ? [victoryMode, cleanKills, victoryIsMvp ? 'MVP' : '']
+          .filter(Boolean)
+          .join(' · ')
+      : undefined;
+
+    onCreatePost({
+      category: newCategory,
+      content: newContent.trim(),
+      matchSummary,
+      victoryMeta,
+      imageUrl: newImageUrl,
+    });
+
+    setNewContent('');
+    setVictoryKills('');
+    setVictoryResult('');
+    setVictoryMap('');
+    setVictoryIsMvp(true);
+    setNewImageUrl(undefined);
+    setComposerOpen(false);
+  };
+
+  const handleImageFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setNewImageUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleCommentSubmit = (postId: string, e: React.FormEvent) => {
+    e.preventDefault();
+    const draft = (commentDrafts[postId] ?? '').trim();
+    if (!draft) return;
+    onAddComment(postId, draft);
+    setCommentDrafts((prev) => ({ ...prev, [postId]: '' }));
+    setExpandedComments((prev) => ({ ...prev, [postId]: true }));
+  };
+
+  const handleCopyArmeriaCode = (postId: string, code: string) => {
+    navigator.clipboard?.writeText(code).catch(() => {});
+    setCopiedCodeId(postId);
+    setTimeout(() => {
+      setCopiedCodeId((prev) => (prev === postId ? null : prev));
+    }, 2000);
+  };
+
+  const equippedRank = getRankById(profile.equippedRankId);
+
+  return (
+    <div className="space-y-4">
+      {/* Accesos rápidos a módulos */}
+      <section aria-label="Accesos rápidos">
+        <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-1">
+          <button
+            type="button"
+            onClick={() => onNavigate('refugio')}
+            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#151920] hover:bg-[#1B2029] border border-[#252B36] flex items-center gap-2.5 shrink-0 transition-colors cursor-pointer"
+          >
+            <Shield className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+            <span className="text-xs font-semibold text-[#F1F3F5] whitespace-nowrap">
+              Mi Refugio y Privacidad
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('armeria')}
+            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#151920] hover:bg-[#1B2029] border border-[#252B36] flex items-center gap-2.5 shrink-0 transition-colors cursor-pointer"
+          >
+            <Crosshair className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+            <span className="text-xs font-semibold text-[#F1F3F5] whitespace-nowrap">
+              Armería · Mis Clases
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('escuadra')}
+            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#151920] hover:bg-[#1B2029] border border-[#252B36] flex items-center gap-2.5 shrink-0 transition-colors cursor-pointer"
+          >
+            <Users className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+            <span className="text-xs font-semibold text-[#F1F3F5] whitespace-nowrap">
+              Escuadra y Privados
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenEconomy}
+            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#151920] hover:bg-[#1B2029] border border-[#252B36] flex items-center gap-2.5 shrink-0 transition-colors cursor-pointer"
+          >
+            <Trophy className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+            <span className="text-xs font-medium text-[#D1D5DB] whitespace-nowrap">
+              Link Coins y VIP ($5)
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('anuncios')}
+            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#151920] hover:bg-[#1B2029] border border-[#252B36] flex items-center gap-2.5 shrink-0 transition-colors cursor-pointer"
+          >
+            <Megaphone className="w-4 h-4 text-[#9CA3AF]" aria-hidden="true" />
+            <span className="text-xs font-medium text-[#D1D5DB] whitespace-nowrap">
+              Anuncios
+            </span>
+          </button>
+        </div>
+      </section>
+
+      {/* Compositor de publicación + Botón rápido + Subir Victoria */}
+      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-4">
+        {!composerOpen ? (
+          <div className="space-y-3">
+            <div className="flex items-center gap-3">
+              <img
+                src={profile.avatarUrl}
+                alt={profile.gamerTag}
+                referrerPolicy="no-referrer"
+                className="w-10 h-10 rounded-xl object-cover shrink-0 bg-[#1F242D]"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setNewCategory('Comunidad');
+                  setComposerOpen(true);
+                }}
+                className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0D1014] hover:bg-[#11151B] border border-[#252B35] text-left text-sm text-[#8B93A1] transition-colors cursor-pointer"
+              >
+                ¿Qué partida o clase compartes hoy, {profile.gamerTag}?
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#1E232C]">
+              <button
+                type="button"
+                onClick={openVictoryForm}
+                className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Plus className="w-4 h-4" aria-hidden="true" />
+                <span>+ Subir Victoria</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigate('armeria')}
+                className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#1A1F28] hover:bg-[#222936] border border-[#2A313E] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Crosshair className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+                <span>Publicar clase en Armería</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handlePublish} className="space-y-3.5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <img
+                  src={profile.avatarUrl}
+                  alt={profile.gamerTag}
+                  referrerPolicy="no-referrer"
+                  className="w-9 h-9 rounded-xl object-cover shrink-0"
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-sm font-semibold text-[#F1F3F5] truncate">
+                      {profile.gamerTag}
+                    </span>
+                    <RankEmblem rank={equippedRank} size="xs" />
+                    {profile.isFounder && (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
+                        <Award className="w-3 h-3" aria-hidden="true" />
+                        Creador / Fundador
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-[#8B93A1]">
+                    {profile.role} · Muro visible para:{' '}
+                    {PRIVACY_LABEL[profile.privacy.wall]}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setComposerOpen(false)}
+                aria-label="Cerrar editor de publicación"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#1E232C] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {POST_CATEGORIES.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setNewCategory(cat)}
+                  className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                    newCategory === cat
+                      ? 'bg-[#E2A43B] text-[#0B0D10]'
+                      : 'bg-[#0D1014] text-[#9CA3AF] border border-[#242A34] hover:text-[#F1F3F5]'
+                  }`}
+                >
+                  {cat === 'Victoria' ? 'Muro de Victorias' : cat}
+                </button>
+              ))}
+            </div>
+
+            {newCategory === 'Victoria' && (
+              <div className="p-3.5 rounded-xl bg-[#0F1216] border border-[#E2A43B]/30 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label
+                      htmlFor="victory-mode"
+                      className="block text-[11px] font-medium text-[#D1D5DB] mb-1"
+                    >
+                      Modo de juego
+                    </label>
+                    <select
+                      id="victory-mode"
+                      value={victoryMode}
+                      onChange={(e) => setVictoryMode(e.target.value)}
+                      className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs text-[#F1F3F5] focus:outline-none focus:border-[#E2A43B]"
+                    >
+                      {VICTORY_MODES.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="victory-map"
+                      className="block text-[11px] font-medium text-[#D1D5DB] mb-1"
+                    >
+                      Mapa (opcional)
+                    </label>
+                    <input
+                      id="victory-map"
+                      type="text"
+                      value={victoryMap}
+                      onChange={(e) => setVictoryMap(e.target.value)}
+                      placeholder="Ej. Standoff, Firing Range, Isolated"
+                      maxLength={32}
+                      className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+                  <div>
+                    <label
+                      htmlFor="victory-kills"
+                      className="block text-[11px] font-medium text-[#D1D5DB] mb-1"
+                    >
+                      Bajas / Kills (opcional)
+                    </label>
+                    <input
+                      id="victory-kills"
+                      type="text"
+                      value={victoryKills}
+                      onChange={(e) => setVictoryKills(e.target.value)}
+                      placeholder="Ej. 29/5 · 29 Bajas"
+                      maxLength={24}
+                      className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="victory-result"
+                      className="block text-[11px] font-medium text-[#D1D5DB] mb-1"
+                    >
+                      Posición / Marcador
+                    </label>
+                    <input
+                      id="victory-result"
+                      type="text"
+                      value={victoryResult}
+                      onChange={(e) => setVictoryResult(e.target.value)}
+                      placeholder="Ej. #1 / 100 o 150-132"
+                      maxLength={24}
+                      className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setVictoryIsMvp((v) => !v)}
+                    className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                      victoryIsMvp
+                        ? 'bg-[#E2A43B]/20 border-[#E2A43B] text-[#FBBF24]'
+                        : 'bg-[#0B0D10] border-[#252B35] text-[#9CA3AF]'
+                    }`}
+                  >
+                    <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{victoryIsMvp ? 'Insignia MVP activa' : 'Marcar MVP'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <textarea
+              value={newContent}
+              onChange={(e) => setNewContent(e.target.value)}
+              rows={3}
+              placeholder={
+                newCategory === 'Victoria'
+                  ? 'Título o comentario de la partida (ej. Remontada en el último punto con escuadra completa)...'
+                  : 'Escribe tu reporte de partida, búsqueda de escuadra o novedad...'
+              }
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#0B0D10] border border-[#252B35] text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B] resize-none"
+            />
+
+            {newImageUrl && (
+              <div className="relative rounded-xl overflow-hidden border border-[#252B35] bg-[#0B0D10]">
+                <img
+                  src={newImageUrl}
+                  alt="Vista previa adjunta"
+                  referrerPolicy="no-referrer"
+                  className="w-full max-h-56 object-cover"
+                />
+                <button
+                  type="button"
+                  onClick={() => setNewImageUrl(undefined)}
+                  aria-label="Quitar imagen adjunta"
+                  className="absolute top-2 right-2 w-8 h-8 rounded-lg bg-[#0B0D10]/85 text-[#F1F3F5] flex items-center justify-center hover:bg-black cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <label className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#0D1014] hover:bg-[#171B22] border border-[#252B35] text-xs font-medium text-[#D1D5DB] flex items-center gap-1.5 cursor-pointer transition-colors">
+                  <ImagePlus className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+                  <span>Subir captura</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleImageFileChange}
+                    className="sr-only"
+                  />
+                </label>
+
+                {PRESET_CAPTURES.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => setNewImageUrl(preset.url)}
+                    className="min-h-[40px] px-2.5 py-1.5 rounded-xl bg-[#0D1014] hover:bg-[#171B22] border border-[#252B35] text-xs text-[#9CA3AF] hover:text-[#F1F3F5] transition-colors cursor-pointer"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="submit"
+                disabled={!newContent.trim()}
+                className="min-h-[42px] px-5 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-40 disabled:pointer-events-none text-[#0B0D10] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {newCategory === 'Victoria' ? 'Publicar Victoria' : 'Publicar'}
+              </button>
+            </div>
+          </form>
+        )}
+      </section>
+
+      {/* Filtros de feed */}
+      <div
+        role="tablist"
+        aria-label="Filtrar publicaciones"
+        className="flex items-center gap-1 p-1 rounded-xl bg-[#12151A] border border-[#212630] overflow-x-auto no-scrollbar"
+      >
+        {FILTER_TABS.map((tab) => {
+          const active = activeFilter === tab;
+          return (
+            <button
+              key={tab}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveFilter(tab)}
+              className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                active
+                  ? 'bg-[#1F242D] text-[#F1F3F5]'
+                  : 'text-[#8B93A1] hover:text-[#E5E7EB]'
+              }`}
+            >
+              {tab === 'Victoria' ? 'Muro de Victorias' : tab}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Lista de publicaciones */}
+      <div className="space-y-4">
+        {filteredPosts.map((post) => {
+          const isOwnPost = post.authorId === profile.id;
+          const authorRank = getRankById(
+            isOwnPost ? profile.equippedRankId : post.authorRankId
+          );
+          const displayAvatar = isOwnPost
+            ? profile.avatarUrl
+            : post.authorAvatar;
+          const displayName = isOwnPost ? profile.gamerTag : post.authorName;
+          const otherPlayer = !isOwnPost
+            ? getOtherPlayerById(post.authorId)
+            : undefined;
+          const displayFounder = isOwnPost
+            ? Boolean(profile.isFounder)
+            : Boolean(post.authorIsFounder || otherPlayer?.isFounder);
+          const displayVip = isOwnPost
+            ? Boolean(profile.isVip || profile.isFounder)
+            : Boolean(post.authorIsVip || displayFounder);
+          const friendshipStatus: FriendshipStatus = otherPlayer
+            ? getFriendshipStatus(otherPlayer.id)
+            : 'none';
+
+          const wallAllowed = isOwnPost
+            ? true
+            : otherPlayer
+            ? canSeeAuthorWall(otherPlayer.privacy.wall, friendshipStatus)
+            : true;
+
+          const commentsVisible = Boolean(expandedComments[post.id]);
+          const imageFailed = Boolean(failedImages[post.id]);
+          const isVictory = post.category === 'Victoria';
+          const isArmeriaCopied = copiedCodeId === post.id;
+
+          return (
+            <article
+              key={post.id}
+              className={`bg-[#14171C] border rounded-2xl overflow-hidden ${
+                post.isPinned || isVictory
+                  ? 'border-[#E2A43B]/35'
+                  : 'border-[#232832]'
+              }`}
+            >
+              {/* Banner de anuncio oficial fijado */}
+              {post.isPinned && wallAllowed && (
+                <div className="px-4 sm:px-5 py-2 bg-[#1A1610] border-b border-[#E2A43B]/25 flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#FBBF24]">
+                    <Pin className="w-3.5 h-3.5" aria-hidden="true" />
+                    Anuncio oficial fijado
+                  </span>
+                  <span className="text-[11px] text-[#D1D5DB]">
+                    Creador / Fundador
+                  </span>
+                </div>
+              )}
+
+              {/* Banner superior visual para tarjetas del Muro de Victorias */}
+              {isVictory && wallAllowed && (
+                <div className="px-4 sm:px-5 py-2.5 bg-[#1B1812] border-b border-[#E2A43B]/25 flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#FBBF24]">
+                    <Trophy className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>
+                      {post.victoryMeta?.mode ?? 'Muro de Victorias'}
+                    </span>
+                    {post.victoryMeta?.mapName && (
+                      <span className="text-[#D1D5DB] font-normal">
+                        · {post.victoryMeta.mapName}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 text-xs font-mono-tabular">
+                    <span className="font-semibold text-[#F1F3F5]">
+                      {post.victoryMeta?.result ?? post.matchSummary ?? 'VICTORIA'}
+                    </span>
+                    {post.victoryMeta?.kdaOrKills && (
+                      <span className="text-[#E2A43B]">
+                        · {post.victoryMeta.kdaOrKills}
+                      </span>
+                    )}
+                    {post.victoryMeta?.isMvp && (
+                      <span className="px-2 py-0.5 rounded bg-[#E2A43B] text-[#0B0D10] text-[10px] font-bold">
+                        MVP
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div className="p-4 sm:p-5">
+                {/* Cabecera del autor */}
+                <div className="flex items-start justify-between gap-3">
+                  <button
+                    type="button"
+                    disabled={!otherPlayer}
+                    onClick={() => otherPlayer && onVisitPlayer(otherPlayer)}
+                    className={`flex items-center gap-3 min-w-0 text-left ${
+                      otherPlayer ? 'cursor-pointer group' : 'cursor-default'
+                    }`}
+                  >
+                    <img
+                      src={displayAvatar}
+                      alt={displayName}
+                      referrerPolicy="no-referrer"
+                      className="w-11 h-11 rounded-xl object-cover shrink-0 bg-[#1F242D] border border-[#282E39]"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-sm font-semibold text-[#F1F3F5] group-hover:text-[#E2A43B] transition-colors truncate">
+                          {displayName}
+                        </span>
+                        <RankEmblem rank={authorRank} size="xs" />
+                        {displayFounder && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
+                            <Award className="w-3 h-3" aria-hidden="true" />
+                            Creador / Fundador
+                          </span>
+                        )}
+                        {displayVip && (
+                          <span className="text-xs font-semibold text-[#E2A43B]">
+                            · VIP
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="mt-0.5 flex items-center gap-1.5 text-xs text-[#8B93A1] flex-wrap">
+                        <span className="font-medium text-[#D1D5DB]">
+                          {post.category}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>{post.createdAtLabel}</span>
+                        {isOwnPost && profile.privacy.wall !== 'todos' && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="inline-flex items-center gap-1 text-[#E2A43B]">
+                              <Lock className="w-3 h-3" />
+                              {PRIVACY_LABEL[profile.privacy.wall]}
+                            </span>
+                          </>
+                        )}
+                        {!isVictory && post.matchSummary && wallAllowed && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-[#E2A43B]">
+                              {post.matchSummary}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                </div>
+
+                {/* Contenido respetando privacidad de Muro */}
+                {!wallAllowed && otherPlayer ? (
+                  <div className="mt-3.5 p-3.5 rounded-xl bg-[#0F1216] border border-[#222731] flex items-start gap-2.5">
+                    <Lock
+                      className="w-4 h-4 text-[#E2A43B] shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <div>
+                      <p className="text-xs font-semibold text-[#E5E7EB]">
+                        Publicación privada de {displayName}
+                      </p>
+                      <p className="mt-0.5 text-xs text-[#9CA3AF]">
+                        {otherPlayer.privacy.wall === 'solo_yo'
+                          ? 'Este operador configuró su muro como privado (Solo yo).'
+                          : 'Este muro es solo para amigos. Envíale solicitud de amistad para ver sus publicaciones.'}
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <p className="mt-3.5 text-sm sm:text-[15px] text-[#E5E7EB] leading-relaxed whitespace-pre-line">
+                      {post.content}
+                    </p>
+
+                    {/* Tarjeta embebida si la publicación proviene de Armería */}
+                    {post.armeriaMeta && (
+                      <div className="mt-3.5 p-3.5 rounded-xl bg-[#0F1216] border border-[#252B36] space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-semibold text-[#F1F3F5]">
+                            {post.armeriaMeta.weaponName}
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-[#E2A43B]/15 text-[#E2A43B] text-xs font-bold">
+                            {post.armeriaMeta.mode}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {post.armeriaMeta.attachments.map((att, idx) => (
+                            <span
+                              key={`${att}-${idx}`}
+                              className="px-2 py-1 rounded-lg bg-[#151921] border border-[#232934] text-[11px] text-[#D1D5DB]"
+                            >
+                              {att}
+                            </span>
+                          ))}
+                        </div>
+                        <div className="flex items-center justify-between gap-2 pt-1">
+                          <span className="text-xs font-mono-tabular text-[#E2A43B]">
+                            {post.armeriaMeta.gunsmithCode}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopyArmeriaCode(
+                                post.id,
+                                post.armeriaMeta!.gunsmithCode
+                              )
+                            }
+                            className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                              isArmeriaCopied
+                                ? 'bg-[#172C22] text-[#6EE7B7]'
+                                : 'bg-[#E2A43B] text-[#0B0D10]'
+                            }`}
+                          >
+                            {isArmeriaCopied ? (
+                              <>
+                                <Check className="w-3.5 h-3.5" />
+                                <span>¡Código copiado!</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5" />
+                                <span>Copiar código</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {/* Acciones sociales en publicaciones de otros jugadores */}
+                {otherPlayer && (
+                  <div className="mt-3.5 pt-3 border-t border-[#1E232C] grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+                    {friendshipStatus === 'none' && (
+                      <button
+                        type="button"
+                        onClick={() => onSendFriendRequest(otherPlayer.id)}
+                        className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#1A2029] hover:bg-[#232B37] border border-[#2C3442] text-xs font-medium text-[#F1F3F5] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <UserPlus
+                          className="w-3.5 h-3.5 text-[#E2A43B]"
+                          aria-hidden="true"
+                        />
+                        <span className="truncate">Agregar amigo</span>
+                      </button>
+                    )}
+                    {friendshipStatus === 'pending' && (
+                      <span className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#191D24] border border-[#2C3340] text-xs font-medium text-[#E2A43B] inline-flex items-center justify-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span className="truncate">Solicitud enviada</span>
+                      </span>
+                    )}
+                    {friendshipStatus === 'friends' && (
+                      <span className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#16241D] border border-[#274636] text-xs font-medium text-[#6EE7B7] inline-flex items-center justify-center gap-1.5">
+                        <UserCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span className="truncate">Amigos</span>
+                      </span>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => onVisitPlayer(otherPlayer)}
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#161A21] hover:bg-[#1E242E] border border-[#252B36] text-xs font-medium text-[#D1D5DB] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5 text-[#9CA3AF]" aria-hidden="true" />
+                      <span className="truncate">Visitar perfil</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onOpenPrivateChat(otherPlayer)}
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#161A21] hover:bg-[#1E242E] border border-[#252B36] text-xs font-medium text-[#D1D5DB] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <MessageCircle
+                        className="w-3.5 h-3.5 text-[#E2A43B]"
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">Mensaje</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onOpenSendGift(otherPlayer)}
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#161A21] hover:bg-[#1E242E] border border-[#252B36] text-xs font-medium text-[#D1D5DB] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Gift className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+                      <span className="truncate">Regalar</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Imagen del post (si está permitido ver el muro) */}
+              {wallAllowed && post.imageUrl && (
+                <div className="relative border-y border-[#20252E] bg-[#0B0D10]">
+                  {!imageFailed ? (
+                    <>
+                      <img
+                        src={post.imageUrl}
+                        alt={post.imageAlt || `Captura de ${displayName}`}
+                        referrerPolicy="no-referrer"
+                        onError={() =>
+                          setFailedImages((prev) => ({
+                            ...prev,
+                            [post.id]: true,
+                          }))
+                        }
+                        className="w-full max-h-[380px] object-cover"
+                      />
+                      {isVictory && post.victoryMeta && (
+                        <div className="absolute inset-x-0 bottom-0 p-3.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex items-end justify-between gap-2">
+                          <div>
+                            <p className="text-xs font-semibold text-[#FBBF24]">
+                              {post.victoryMeta.mode}
+                            </p>
+                            <p className="text-sm font-bold text-[#F1F3F5]">
+                              {post.victoryMeta.result}
+                            </p>
+                          </div>
+                          <span className="font-mono-tabular text-xs font-semibold text-[#F1F3F5] bg-[#0B0D10]/75 px-2.5 py-1 rounded-lg">
+                            {post.victoryMeta.kdaOrKills}
+                          </span>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="h-44 flex flex-col items-center justify-center gap-2 bg-[#101318] text-[#6B7280]">
+                      <Trophy className="w-6 h-6 text-[#E2A43B]/60" />
+                      <span className="text-xs">{post.category}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Reacciones y comentarios (si el muro es visible) */}
+              {wallAllowed && (
+                <>
+                  <div className="px-4 sm:px-5 py-2.5 flex items-center justify-between gap-2 border-t border-[#1D222B]">
+                    <div className="flex items-center gap-1.5 sm:gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onToggleReaction(post.id, 'like')}
+                        className={`min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                          post.userReactions.includes('like')
+                            ? 'bg-[#E2A43B]/15 text-[#E2A43B]'
+                            : 'text-[#9CA3AF] hover:bg-[#1B2028] hover:text-[#F1F3F5]'
+                        }`}
+                      >
+                        <ThumbsUp className="w-4 h-4" aria-hidden="true" />
+                        <span className="tabular-nums">{post.reactions.like}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => onToggleReaction(post.id, 'fire')}
+                        className={`min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                          post.userReactions.includes('fire')
+                            ? 'bg-[#E2A43B]/15 text-[#E2A43B]'
+                            : 'text-[#9CA3AF] hover:bg-[#1B2028] hover:text-[#F1F3F5]'
+                        }`}
+                      >
+                        <Flame className="w-4 h-4" aria-hidden="true" />
+                        <span className="tabular-nums">{post.reactions.fire}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => onToggleReaction(post.id, 'respect')}
+                        className={`min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                          post.userReactions.includes('respect')
+                            ? 'bg-[#E2A43B]/15 text-[#E2A43B]'
+                            : 'text-[#9CA3AF] hover:bg-[#1B2028] hover:text-[#F1F3F5]'
+                        }`}
+                      >
+                        <Trophy className="w-4 h-4" aria-hidden="true" />
+                        <span className="tabular-nums">
+                          {post.reactions.respect}
+                        </span>
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedComments((prev) => ({
+                          ...prev,
+                          [post.id]: !prev[post.id],
+                        }))
+                      }
+                      className="min-h-[40px] px-3 py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-medium text-[#9CA3AF] hover:bg-[#1B2028] hover:text-[#F1F3F5] transition-colors cursor-pointer"
+                    >
+                      <MessageSquare className="w-4 h-4" aria-hidden="true" />
+                      <span className="tabular-nums">
+                        {post.comments.length} comentarios
+                      </span>
+                    </button>
+                  </div>
+
+                  {commentsVisible && (
+                    <div className="px-4 sm:px-5 pb-4 pt-3 border-t border-[#1D222B] bg-[#101318] space-y-3">
+                      {post.comments.length > 0 ? (
+                        <div className="space-y-2.5">
+                          {post.comments.map((comment) => {
+                            const isOwnComment =
+                              comment.authorId === profile.id ||
+                              comment.authorName === profile.gamerTag;
+                            const cRank = getRankById(
+                              isOwnComment
+                                ? profile.equippedRankId
+                                : comment.authorRankId
+                            );
+                            const cAvatar = isOwnComment
+                              ? profile.avatarUrl
+                              : comment.authorAvatar;
+                            const cIsFounder = isOwnComment
+                              ? Boolean(profile.isFounder)
+                              : Boolean(comment.authorIsFounder);
+                            return (
+                              <div
+                                key={comment.id}
+                                className="flex items-start gap-2.5"
+                              >
+                                <img
+                                  src={cAvatar}
+                                  alt={comment.authorName}
+                                  referrerPolicy="no-referrer"
+                                  className="w-8 h-8 rounded-lg object-cover shrink-0 mt-0.5"
+                                />
+                                <div className="flex-1 min-w-0 bg-[#161A21] border border-[#232934] rounded-xl px-3 py-2">
+                                  <div className="flex items-center gap-1.5 text-xs flex-wrap">
+                                    <span className="font-semibold text-[#F1F3F5]">
+                                      {isOwnComment
+                                        ? profile.gamerTag
+                                        : comment.authorName}
+                                    </span>
+                                    <RankEmblem rank={cRank} size="xs" />
+                                    {cIsFounder && (
+                                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
+                                        <Award className="w-2.5 h-2.5" aria-hidden="true" />
+                                        Creador / Fundador
+                                      </span>
+                                    )}
+                                    <span className="text-[#6B7280]">·</span>
+                                    <span className="text-[#6B7280]">
+                                      {comment.createdAtLabel}
+                                    </span>
+                                  </div>
+                                  <p className="mt-1 text-xs sm:text-sm text-[#D1D5DB] leading-relaxed">
+                                    {comment.text}
+                                  </p>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-[#6B7280]">
+                          Sé el primero en responder a esta publicación.
+                        </p>
+                      )}
+
+                      <form
+                        onSubmit={(e) => handleCommentSubmit(post.id, e)}
+                        className="flex items-center gap-2"
+                      >
+                        <input
+                          type="text"
+                          value={commentDrafts[post.id] ?? ''}
+                          onChange={(e) =>
+                            setCommentDrafts((prev) => ({
+                              ...prev,
+                              [post.id]: e.target.value,
+                            }))
+                          }
+                          placeholder="Escribe un comentario..."
+                          className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                        />
+                        <button
+                          type="submit"
+                          aria-label="Enviar comentario"
+                          className="min-w-[40px] min-h-[40px] rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                        >
+                          <Send className="w-4 h-4" />
+                        </button>
+                      </form>
+                    </div>
+                  )}
+                </>
+              )}
+            </article>
+          );
+        })}
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,403 @@
+import React from 'react';
+import {
+  ArrowLeft,
+  Award,
+  Check,
+  Clock,
+  Crown,
+  Gift,
+  Lock,
+  MessageCircle,
+  Shield,
+  UserCheck,
+  UserPlus,
+  Users,
+} from 'lucide-react';
+import { getGiftById } from '../data/gifts';
+import { RANKS_CATALOG, getRankById } from '../data/ranks';
+import {
+  FeedPost,
+  FriendshipStatus,
+  OtherPlayerProfile,
+  PrivacyLevel,
+  UserGiftRecord,
+} from '../types/codlink';
+import { GiftArtwork } from './GiftArtwork';
+import { RankEmblem } from './RankEmblem';
+
+interface VisitedProfileViewProps {
+  player: OtherPlayerProfile;
+  posts: FeedPost[];
+  extraReceivedGifts?: UserGiftRecord[];
+  friendshipStatus: FriendshipStatus;
+  onBack: () => void;
+  onSendFriendRequest: (playerId: string) => void;
+  onAcceptDemoFriend: (playerId: string) => void;
+  onOpenPrivateChat: (player: OtherPlayerProfile) => void;
+  onOpenSendGift: (player: OtherPlayerProfile) => void;
+}
+
+function canViewSection(
+  level: PrivacyLevel,
+  friendshipStatus: FriendshipStatus
+): boolean {
+  if (level === 'todos') return true;
+  if (level === 'amigos') return friendshipStatus === 'friends';
+  return false;
+}
+
+const LockedNotice: React.FC<{
+  title: string;
+  level: PrivacyLevel;
+}> = ({ title, level }) => (
+  <div className="p-4 rounded-xl bg-[#0F1216] border border-[#222731] flex items-start gap-3">
+    <Lock className="w-4 h-4 text-[#E2A43B] shrink-0 mt-0.5" aria-hidden="true" />
+    <div>
+      <p className="text-sm font-semibold text-[#E5E7EB]">
+        {title} restringido
+      </p>
+      <p className="mt-0.5 text-xs text-[#9CA3AF]">
+        {level === 'solo_yo'
+          ? 'Este operador configuró este apartado como privado (Solo yo).'
+          : 'Este apartado es solo para amigos. Envía o completa la amistad para desbloquearlo.'}
+      </p>
+    </div>
+  </div>
+);
+
+export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
+  player,
+  posts,
+  extraReceivedGifts = [],
+  friendshipStatus,
+  onBack,
+  onSendFriendRequest,
+  onAcceptDemoFriend,
+  onOpenPrivateChat,
+  onOpenSendGift,
+}) => {
+  const rank = getRankById(player.equippedRankId);
+  const canSeeRank = canViewSection(player.privacy.rank, friendshipStatus);
+  const canSeeBadges = canViewSection(player.privacy.badges, friendshipStatus);
+  const canSeeFriends = canViewSection(player.privacy.friends, friendshipStatus);
+  const canSeeWall = canViewSection(player.privacy.wall, friendshipStatus);
+  const canSeeGifts = canViewSection(player.privacy.gifts, friendshipStatus);
+
+  const playerPosts = posts.filter((p) => p.authorId === player.id);
+
+  // Combinar los regalos base del jugador con los nuevos enviados en la sesión
+  const mergedReceivedGifts: UserGiftRecord[] = [...player.receivedGifts];
+  for (const extra of extraReceivedGifts) {
+    const idx = mergedReceivedGifts.findIndex(
+      (g) => g.giftId === extra.giftId && g.fromOrToTag === extra.fromOrToTag
+    );
+    if (idx >= 0) {
+      mergedReceivedGifts[idx] = {
+        ...mergedReceivedGifts[idx],
+        count: mergedReceivedGifts[idx].count + extra.count,
+        lastDateLabel: extra.lastDateLabel,
+      };
+    } else {
+      mergedReceivedGifts.unshift(extra);
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      {/* Barra de retorno */}
+      <div className="flex items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={onBack}
+          className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#14171C] hover:bg-[#1B2028] border border-[#242A34] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-2 cursor-pointer transition-colors"
+        >
+          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+          <span>Volver</span>
+        </button>
+
+        <span className="text-xs text-[#8B93A1]">
+          Visitando Refugio de operador
+        </span>
+      </div>
+
+      {/* Cabecera del perfil visitado */}
+      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6">
+        <div className="flex items-start gap-4">
+          <div className="relative shrink-0">
+            <img
+              src={player.avatarUrl}
+              alt={player.gamerTag}
+              referrerPolicy="no-referrer"
+              className="w-20 h-20 rounded-2xl object-cover border border-[#2D3440]"
+            />
+            {canSeeRank && (
+              <div className="absolute -bottom-2 -right-2">
+                <RankEmblem rank={rank} size="md" />
+              </div>
+            )}
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#F1F3F5] truncate">
+                {player.gamerTag}
+              </h1>
+              {player.isFounder && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#E2A43B]/20 border border-[#E2A43B]/50 text-[11px] font-bold text-[#FBBF24]">
+                  <Award className="w-3 h-3" aria-hidden="true" />
+                  Creador / Fundador
+                </span>
+              )}
+              {(player.isVip || player.isFounder) && (
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#FBBF24]">
+                  <Crown className="w-3.5 h-3.5" aria-hidden="true" />
+                  VIP
+                </span>
+              )}
+            </div>
+
+            <div className="mt-1 flex items-center gap-2 text-xs text-[#9CA3AF] flex-wrap">
+              <span>{canSeeRank ? rank.name : 'Rango privado'}</span>
+              <span aria-hidden="true">·</span>
+              <span>Rol: {player.role}</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono-tabular">ID {player.codUid}</span>
+            </div>
+
+            <p className="mt-2.5 text-sm text-[#D1D5DB]">{player.statusText}</p>
+          </div>
+        </div>
+
+        {/* Acciones sociales SIEMPRE visibles y funcionales (aunque haya apartados ocultos) */}
+        <div className="mt-5 pt-4 border-t border-[#20252E] grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          {friendshipStatus === 'none' && (
+            <button
+              type="button"
+              onClick={() => onSendFriendRequest(player.id)}
+              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              <UserPlus className="w-4 h-4" aria-hidden="true" />
+              <span>Enviar solicitud de amistad</span>
+            </button>
+          )}
+
+          {friendshipStatus === 'pending' && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled
+                className="flex-1 min-h-[44px] px-3 py-2.5 rounded-xl bg-[#1F242D] border border-[#313846] text-[#E2A43B] text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+              >
+                <Clock className="w-4 h-4" aria-hidden="true" />
+                <span>Solicitud enviada</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onAcceptDemoFriend(player.id)}
+                title="Simular aceptación de amistad para probar visibilidad"
+                className="min-h-[44px] px-2.5 py-2 rounded-xl bg-[#18261E] hover:bg-[#1F3327] border border-[#2C4D3B] text-[#6EE7B7] text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+              >
+                Aceptar
+              </button>
+            </div>
+          )}
+
+          {friendshipStatus === 'friends' && (
+            <div className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#17251E] border border-[#294A39] text-[#6EE7B7] text-xs font-semibold inline-flex items-center justify-center gap-2">
+              <UserCheck className="w-4 h-4" aria-hidden="true" />
+              <span>Amigos</span>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => onOpenPrivateChat(player)}
+            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#1B2028] hover:bg-[#232934] border border-[#2E3543] text-[#F1F3F5] text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          >
+            <MessageCircle className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+            <span>Enviar mensaje privado</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenSendGift(player)}
+            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#1B2028] hover:bg-[#232934] border border-[#2E3543] text-[#F1F3F5] text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          >
+            <Gift className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+            <span>Enviar regalo</span>
+          </button>
+        </div>
+      </section>
+
+      {/* Apartado Rango e Insignias */}
+      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 space-y-4">
+        <div className="flex items-center gap-2">
+          <Shield className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+          <h2 className="font-display text-xl font-bold text-[#F1F3F5]">
+            Rango e Insignias
+          </h2>
+        </div>
+
+        {!canSeeRank ? (
+          <LockedNotice title="Rango actual" level={player.privacy.rank} />
+        ) : (
+          <div className="p-3.5 rounded-xl bg-[#0F1216] border border-[#222731] flex items-center gap-3.5">
+            <RankEmblem rank={rank} size="md" />
+            <div>
+              <p className="text-sm font-semibold text-[#F1F3F5]">
+                {rank.name}
+              </p>
+              <p className="text-xs text-[#9CA3AF]">
+                Categoría {rank.tierLabel} · {rank.minPoints}+ pts
+              </p>
+            </div>
+          </div>
+        )}
+
+        {!canSeeBadges ? (
+          <LockedNotice
+            title="Vitrina de insignias"
+            level={player.privacy.badges}
+          />
+        ) : (
+          <div className="grid grid-cols-4 sm:grid-cols-6 gap-3 pt-1">
+            {RANKS_CATALOG.slice(0, player.unlockedRankIds.length).map((r) => (
+              <div
+                key={r.id}
+                className="flex flex-col items-center text-center p-1.5"
+              >
+                <RankEmblem rank={r} size="md" />
+                <span className="mt-1.5 text-[11px] font-medium text-[#D1D5DB] leading-tight">
+                  {r.name}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Apartado Amistades */}
+      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Users className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+            <h2 className="font-display text-xl font-bold text-[#F1F3F5]">
+              Amistades
+            </h2>
+          </div>
+          {canSeeFriends && (
+            <span className="text-xs font-mono-tabular text-[#9CA3AF]">
+              {player.friendsList.length} amigos
+            </span>
+          )}
+        </div>
+
+        {!canSeeFriends ? (
+          <LockedNotice
+            title="Lista de amistades"
+            level={player.privacy.friends}
+          />
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {player.friendsList.map((f) => (
+              <div
+                key={f.id}
+                className="p-3 rounded-xl bg-[#0F1216] border border-[#222731] flex items-center justify-between"
+              >
+                <span className="text-sm font-medium text-[#F1F3F5]">
+                  {f.gamerTag}
+                </span>
+                <span className="text-xs text-[#8B93A1]">{f.role}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Apartado Vitrina de Regalos */}
+      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 space-y-3">
+        <div className="flex items-center gap-2">
+          <Gift className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+          <h2 className="font-display text-xl font-bold text-[#F1F3F5]">
+            Vitrina de Regalos
+          </h2>
+        </div>
+
+        {!canSeeGifts ? (
+          <LockedNotice
+            title="Vitrina de regalos"
+            level={player.privacy.gifts}
+          />
+        ) : mergedReceivedGifts.length === 0 ? (
+          <p className="text-xs text-[#8B93A1]">
+            Aún no tiene regalos exhibidos. ¡Puedes enviarle el primero!
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {mergedReceivedGifts.map((rec, idx) => {
+              const gift = getGiftById(rec.giftId);
+              if (!gift) return null;
+              return (
+                <div
+                  key={`${rec.giftId}-${rec.fromOrToTag}-${idx}`}
+                  className="p-3 rounded-xl bg-[#0F1216] border border-[#222731] flex items-center gap-3"
+                >
+                  <GiftArtwork gift={gift} size="md" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-[#F1F3F5] truncate">
+                      {gift.name}
+                    </p>
+                    <p className="text-xs text-[#9CA3AF]">
+                      De {rec.fromOrToTag} · x{rec.count}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Apartado Muro / Publicaciones */}
+      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 space-y-3">
+        <div className="flex items-center gap-2">
+          <Check className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+          <h2 className="font-display text-xl font-bold text-[#F1F3F5]">
+            Muro y Publicaciones
+          </h2>
+        </div>
+
+        {!canSeeWall ? (
+          <LockedNotice
+            title="Muro de publicaciones"
+            level={player.privacy.wall}
+          />
+        ) : playerPosts.length === 0 ? (
+          <p className="text-xs text-[#8B93A1]">
+            Sin publicaciones recientes en su muro.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {playerPosts.map((post) => (
+              <div
+                key={post.id}
+                className="p-3.5 rounded-xl bg-[#0F1216] border border-[#222731]"
+              >
+                <div className="flex items-center gap-1.5 text-xs text-[#9CA3AF]">
+                  <span className="font-semibold text-[#E2A43B]">
+                    {post.category}
+                  </span>
+                  <span>·</span>
+                  <span>{post.createdAtLabel}</span>
+                </div>
+                <p className="mt-1.5 text-sm text-[#E5E7EB] leading-relaxed">
+                  {post.content}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+};

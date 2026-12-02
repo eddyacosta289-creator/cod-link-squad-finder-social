@@ -1,0 +1,234 @@
+export type PlayerRole = 'Rusher' | 'Sniper' | 'IGL' | 'Soporte' | 'Flex';
+
+export type NavDestination =
+  | 'feed'
+  | 'armeria'
+  | 'escuadra'
+  | 'anuncios'
+  | 'refugio';
+
+export type FeedCategory =
+  | 'Todo'
+  | 'Comunidad'
+  | 'Victoria'
+  | 'Armería'
+  | 'Anuncio';
+
+export type PostCategory = Exclude<FeedCategory, 'Todo'>;
+
+export type PrivacyLevel = 'todos' | 'amigos' | 'solo_yo';
+
+export interface PrivacySettings {
+  badges: PrivacyLevel;
+  rank: PrivacyLevel;
+  friends: PrivacyLevel;
+  wall: PrivacyLevel;
+  gifts: PrivacyLevel;
+}
+
+export type FriendshipStatus = 'none' | 'pending' | 'friends';
+
+export interface RankItem {
+  id: string;
+  order: number;
+  name: string;
+  tierLabel: string;
+  minPoints: number;
+  primaryColor: string;
+  secondaryColor: string;
+  /** Ruta preparada para archivo PNG recortado sin fondo */
+  pngAssetSlot: string;
+  shape:
+    | 'chevron-1'
+    | 'chevron-2'
+    | 'wing-bronze'
+    | 'wing-silver'
+    | 'shield-cobalt'
+    | 'shield-steel'
+    | 'crest-amber'
+    | 'crest-crimson'
+    | 'star-emerald'
+    | 'star-platinum'
+    | 'crown-legend'
+    | 'apex-mythic';
+}
+
+export type GiftAcquisitionType = 'Gratis' | 'Link Coins' | 'PayPal';
+
+export interface GiftItem {
+  id: string;
+  order: number;
+  name: string;
+  acquisition: GiftAcquisitionType;
+  coinCost: number;
+  usdPrice?: number;
+  /** Conserva el fondo original completo de cada ícono de regalo */
+  originalBgStyle: string;
+  accentColor: string;
+  iconKey: string;
+  originalAssetSlot: string;
+}
+
+export interface UserGiftRecord {
+  giftId: string;
+  count: number;
+  direction: 'received' | 'sent';
+  fromOrToTag: string;
+  lastDateLabel: string;
+}
+
+export interface UserProfile {
+  id: string;
+  gamerTag: string;
+  codUid: string;
+  role: PlayerRole;
+  statusText: string;
+  avatarUrl: string;
+  equippedRankId: string;
+  unlockedRankIds: string[];
+  isVip: boolean;
+  isFounder?: boolean;
+  linkCoins: number;
+  receivedGifts: UserGiftRecord[];
+  sentGifts: UserGiftRecord[];
+  privacy: PrivacySettings;
+  friendIds: string[];
+  pendingFriendIds: string[];
+  onboardingCompleted: boolean;
+  createdAt: string;
+}
+
+export interface OtherPlayerProfile {
+  id: string;
+  gamerTag: string;
+  codUid: string;
+  role: PlayerRole;
+  statusText: string;
+  avatarUrl: string;
+  equippedRankId: string;
+  unlockedRankIds: string[];
+  isVip: boolean;
+  isFounder?: boolean;
+  friendsList: { id: string; gamerTag: string; role: PlayerRole }[];
+  receivedGifts: UserGiftRecord[];
+  privacy: PrivacySettings;
+}
+
+export interface FeedComment {
+  id: string;
+  authorId?: string;
+  authorName: string;
+  authorAvatar: string;
+  authorRankId: string;
+  authorIsVip: boolean;
+  authorIsFounder?: boolean;
+  text: string;
+  createdAtLabel: string;
+}
+
+export type ReactionType = 'like' | 'fire' | 'respect';
+
+export interface VictoryHighlight {
+  mode: string;
+  result: string;
+  kdaOrKills: string;
+  mapName: string;
+  isMvp: boolean;
+}
+
+export interface FeedPost {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorAvatar: string;
+  authorRankId: string;
+  authorIsVip: boolean;
+  authorIsFounder?: boolean;
+  isPinned?: boolean;
+  category: PostCategory;
+  content: string;
+  imageUrl?: string;
+  imageAlt?: string;
+  matchSummary?: string;
+  victoryMeta?: VictoryHighlight;
+  armeriaMeta?: {
+    weaponName: string;
+    mode: 'MJ' | 'BR';
+    gunsmithCode: string;
+    attachments: string[];
+  };
+  createdAtLabel: string;
+  reactions: {
+    like: number;
+    fire: number;
+    respect: number;
+  };
+  userReactions: ReactionType[];
+  comments: FeedComment[];
+}
+
+export type AnnouncementCategory = 'Novedad' | 'Evento' | 'Torneo' | 'Regalos';
+
+export interface AnnouncementItem {
+  id: string;
+  title: string;
+  category: AnnouncementCategory;
+  body: string;
+  authorName: string;
+  authorIsFounder: boolean;
+  pinnedToFeed: boolean;
+  createdAtLabel: string;
+}
+
+export interface LinkCoinPackage {
+  id: string;
+  coins: number;
+  bonusCoins: number;
+  usdPrice: number;
+  label: string;
+}
+
+export interface SquadInviteMeta {
+  mode: 'MJ Ranked' | 'Battle Royale' | 'Buscar y Destruir' | 'Torneo / Scrim';
+  neededRole: PlayerRole | 'Cualquier rol';
+  slotsOpen: number;
+  joinedTags: string[];
+}
+
+export interface ChatMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  senderAvatar: string;
+  senderRankId: string;
+  senderIsVip: boolean;
+  senderIsFounder?: boolean;
+  text: string;
+  timestampLabel: string;
+  squadInvite?: SquadInviteMeta;
+}
+
+export interface SquadChannel {
+  id: string;
+  name: string;
+  modeLabel: string;
+  activeMembers: number;
+  description: string;
+}
+
+export interface ArmeriaLoadout {
+  id: string;
+  weaponName: string;
+  weaponClass: string;
+  mode: 'MJ' | 'BR';
+  gunsmithCode: string;
+  authorId: string;
+  authorName: string;
+  authorAvatar?: string;
+  authorRankId: string;
+  authorIsVip: boolean;
+  authorIsFounder?: boolean;
+  imageUrl: string;
+  attachments: string[];
+  tacticalNote: string;
+}
