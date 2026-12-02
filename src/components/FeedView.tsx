@@ -40,6 +40,7 @@ import {
   UserProfile,
   VictoryHighlight,
 } from '../types/codlink';
+import { OperatorAvatar } from './OperatorAvatar';
 import { RankEmblem } from './RankEmblem';
 
 interface FeedViewProps {
@@ -312,11 +313,14 @@ export const FeedView: React.FC<FeedViewProps> = ({
         {!composerOpen ? (
           <div className="space-y-3">
             <div className="flex items-center gap-3">
-              <img
+              <OperatorAvatar
                 src={profile.avatarUrl}
                 alt={profile.gamerTag}
-                referrerPolicy="no-referrer"
-                className="w-10 h-10 rounded-xl object-cover shrink-0 bg-[#1F242D]"
+                isVip={Boolean(profile.isVip)}
+                isFounder={Boolean(
+                  profile.isFounder && isFounderGamerTag(profile.gamerTag)
+                )}
+                size="md"
               />
               <button
                 type="button"
@@ -354,11 +358,14 @@ export const FeedView: React.FC<FeedViewProps> = ({
           <form onSubmit={handlePublish} className="space-y-3.5">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
-                <img
+                <OperatorAvatar
                   src={profile.avatarUrl}
                   alt={profile.gamerTag}
-                  referrerPolicy="no-referrer"
-                  className="w-9 h-9 rounded-xl object-cover shrink-0"
+                  isVip={Boolean(profile.isVip)}
+                  isFounder={Boolean(
+                    profile.isFounder && isFounderGamerTag(profile.gamerTag)
+                  )}
+                  size="sm"
                 />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
@@ -701,11 +708,12 @@ export const FeedView: React.FC<FeedViewProps> = ({
                       otherPlayer ? 'cursor-pointer group' : 'cursor-default'
                     }`}
                   >
-                    <img
+                    <OperatorAvatar
                       src={displayAvatar}
                       alt={displayName}
-                      referrerPolicy="no-referrer"
-                      className="w-11 h-11 rounded-xl object-cover shrink-0 bg-[#1F242D] border border-[#282E39]"
+                      isVip={displayVip}
+                      isFounder={displayFounder}
+                      size="md"
                     />
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
@@ -1020,18 +1028,29 @@ export const FeedView: React.FC<FeedViewProps> = ({
                               ? profile.avatarUrl
                               : comment.authorAvatar;
                             const cIsFounder = isOwnComment
-                              ? Boolean(profile.isFounder)
-                              : Boolean(comment.authorIsFounder);
+                              ? Boolean(
+                                  profile.isFounder &&
+                                    isFounderGamerTag(profile.gamerTag)
+                                )
+                              : Boolean(
+                                  comment.authorIsFounder ||
+                                    isFounderGamerTag(comment.authorName)
+                                );
+                            const cIsVip = isOwnComment
+                              ? Boolean(profile.isVip || cIsFounder)
+                              : Boolean(comment.authorIsVip || cIsFounder);
                             return (
                               <div
                                 key={comment.id}
                                 className="flex items-start gap-2.5"
                               >
-                                <img
+                                <OperatorAvatar
                                   src={cAvatar}
                                   alt={comment.authorName}
-                                  referrerPolicy="no-referrer"
-                                  className="w-8 h-8 rounded-lg object-cover shrink-0 mt-0.5"
+                                  isVip={cIsVip}
+                                  isFounder={cIsFounder}
+                                  size="xs"
+                                  className="mt-0.5"
                                 />
                                 <div className="flex-1 min-w-0 bg-[#161A21] border border-[#232934] rounded-xl px-3 py-2">
                                   <div className="flex items-center gap-1.5 text-xs flex-wrap">

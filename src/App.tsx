@@ -19,6 +19,7 @@ import { EscuadraView } from './components/EscuadraView';
 import { FeedView } from './components/FeedView';
 import { FounderCoinTransferModal } from './components/FounderCoinTransferModal';
 import { OnboardingScreen } from './components/OnboardingScreen';
+import { OperatorAvatar } from './components/OperatorAvatar';
 import { PrivacySettingsModal } from './components/PrivacySettingsModal';
 import { PrivateChatModal } from './components/PrivateChatModal';
 import { RankEmblem } from './components/RankEmblem';
@@ -26,6 +27,7 @@ import { RefugioProfile } from './components/RefugioProfile';
 import { SendGiftModal } from './components/SendGiftModal';
 import { TopBar } from './components/TopBar';
 import { VisitedProfileView } from './components/VisitedProfileView';
+import { getOtherPlayerById } from './data/players';
 import { RANKS_CATALOG, getRankById } from './data/ranks';
 import {
   clearSessionForSwitch,
@@ -127,6 +129,8 @@ export default function App() {
   );
   const [privateChatTarget, setPrivateChatTarget] =
     useState<OtherPlayerProfile | null>(null);
+  const [privateChatInitialDraft, setPrivateChatInitialDraft] =
+    useState<string>('');
   const [sendGiftModalState, setSendGiftModalState] = useState<{
     recipient: OtherPlayerProfile | null;
     giftId?: string;
@@ -625,11 +629,12 @@ export default function App() {
           <aside className="hidden lg:block sticky top-[72px] space-y-4">
             <div className="bg-[#14171C] border border-[#232832] rounded-2xl p-4">
               <div className="flex items-center gap-3">
-                <img
+                <OperatorAvatar
                   src={profile.avatarUrl}
                   alt={profile.gamerTag}
-                  referrerPolicy="no-referrer"
-                  className="w-12 h-12 rounded-xl object-cover shrink-0 border border-[#2C3340]"
+                  isVip={Boolean(profile.isVip)}
+                  isFounder={isFounderAccount}
+                  size="lg"
                 />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
@@ -903,6 +908,13 @@ export default function App() {
           onClose={() => setEconomyModalState({ open: false })}
           onCompleteCoinPurchase={handleCompleteCoinPurchase}
           onActivateVip={handleActivateVip}
+          onContactFounderReceipt={(prefillText) => {
+            const admin = getOtherPlayerById('op-admin');
+            if (admin) {
+              setPrivateChatInitialDraft(prefillText);
+              setPrivateChatTarget(admin);
+            }
+          }}
         />
       )}
 
@@ -931,20 +943,26 @@ export default function App() {
           currentUser={profile}
           friendshipStatus={getFriendshipStatus(privateChatTarget.id)}
           messages={privateChats[privateChatTarget.id] ?? []}
+          initialDraft={privateChatInitialDraft}
           onSendMessage={(text) =>
             handleSendPrivateMessage(privateChatTarget.id, text)
           }
           onVisitProfile={() => {
             const target = privateChatTarget;
+            setPrivateChatInitialDraft('');
             setPrivateChatTarget(null);
             setVisitedPlayer(target);
           }}
           onOpenSendGift={() => {
             const target = privateChatTarget;
+            setPrivateChatInitialDraft('');
             setPrivateChatTarget(null);
             setSendGiftModalState({ recipient: target });
           }}
-          onClose={() => setPrivateChatTarget(null)}
+          onClose={() => {
+            setPrivateChatInitialDraft('');
+            setPrivateChatTarget(null);
+          }}
         />
       )}
 

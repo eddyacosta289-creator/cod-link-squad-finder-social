@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Award, Gift, Lock, MessageCircle, Send, User, X } from 'lucide-react';
 import { getRankById } from '../data/ranks';
+import { isFounderGamerTag } from '../services/sessionService';
 import {
   ChatMessage,
   FriendshipStatus,
   OtherPlayerProfile,
   UserProfile,
 } from '../types/codlink';
+import { OperatorAvatar } from './OperatorAvatar';
 import { RankEmblem } from './RankEmblem';
 
 interface PrivateChatModalProps {
@@ -14,6 +16,7 @@ interface PrivateChatModalProps {
   currentUser: UserProfile;
   friendshipStatus: FriendshipStatus;
   messages: ChatMessage[];
+  initialDraft?: string;
   onSendMessage: (text: string) => void;
   onVisitProfile: () => void;
   onOpenSendGift: () => void;
@@ -31,14 +34,23 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
   currentUser,
   friendshipStatus,
   messages,
+  initialDraft = '',
   onSendMessage,
   onVisitProfile,
   onOpenSendGift,
   onClose,
 }) => {
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(initialDraft);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const targetRank = getRankById(targetPlayer.equippedRankId);
+  const currentIsFounder = Boolean(
+    currentUser.isFounder && isFounderGamerTag(currentUser.gamerTag)
+  );
+  const currentIsVip = Boolean(currentUser.isVip || currentIsFounder);
+
+  useEffect(() => {
+    setDraft(initialDraft);
+  }, [initialDraft, targetPlayer.id]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -67,11 +79,12 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
             onClick={onVisitProfile}
             className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
           >
-            <img
+            <OperatorAvatar
               src={targetPlayer.avatarUrl}
               alt={targetPlayer.gamerTag}
-              referrerPolicy="no-referrer"
-              className="w-10 h-10 rounded-xl object-cover shrink-0 border border-[#2C3340]"
+              isVip={targetPlayer.isVip}
+              isFounder={Boolean(targetPlayer.isFounder)}
+              size="md"
             />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 flex-wrap">
@@ -155,11 +168,12 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                   }`}
                 >
                   {!isMine && (
-                    <img
+                    <OperatorAvatar
                       src={targetPlayer.avatarUrl}
                       alt={targetPlayer.gamerTag}
-                      referrerPolicy="no-referrer"
-                      className="w-7 h-7 rounded-lg object-cover shrink-0"
+                      isVip={targetPlayer.isVip}
+                      isFounder={Boolean(targetPlayer.isFounder)}
+                      size="xs"
                     />
                   )}
                   <div
@@ -179,11 +193,12 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                     </p>
                   </div>
                   {isMine && (
-                    <img
+                    <OperatorAvatar
                       src={currentUser.avatarUrl}
                       alt={currentUser.gamerTag}
-                      referrerPolicy="no-referrer"
-                      className="w-7 h-7 rounded-lg object-cover shrink-0"
+                      isVip={currentIsVip}
+                      isFounder={currentIsFounder}
+                      size="xs"
                     />
                   )}
                 </div>

@@ -26,6 +26,7 @@ import {
   UserProfile,
 } from '../types/codlink';
 import { GiftArtwork } from './GiftArtwork';
+import { OperatorAvatar } from './OperatorAvatar';
 import { RankEmblem } from './RankEmblem';
 
 interface RefugioProfileProps {
@@ -143,11 +144,12 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
           <div className="flex items-start gap-4 min-w-0">
             <div className="relative shrink-0">
-              <img
+              <OperatorAvatar
                 src={profile.avatarUrl}
                 alt={profile.gamerTag}
-                referrerPolicy="no-referrer"
-                className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border border-[#2D3440] bg-[#1C212A]"
+                isVip={effectiveVip}
+                isFounder={isFounder}
+                size="profile"
               />
               {/* Rango equipado sin fondo */}
               <div className="absolute -bottom-2 -right-2">
@@ -445,11 +447,12 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                   onClick={() => onVisitPlayer(friend)}
                   className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
                 >
-                  <img
+                  <OperatorAvatar
                     src={friend.avatarUrl}
                     alt={friend.gamerTag}
-                    referrerPolicy="no-referrer"
-                    className="w-10 h-10 rounded-xl object-cover shrink-0"
+                    isVip={friend.isVip}
+                    isFounder={Boolean(friend.isFounder)}
+                    size="md"
                   />
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-[#F1F3F5] group-hover:text-[#E2A43B] truncate">

@@ -3,6 +3,7 @@ import { Award, Coins, Crown } from 'lucide-react';
 import { isFounderGamerTag } from '../services/sessionService';
 import { NavDestination, UserProfile } from '../types/codlink';
 import { CodLinkLogo } from './CodLinkLogo';
+import { OperatorAvatar } from './OperatorAvatar';
 
 interface TopBarProps {
   profile: UserProfile;
@@ -124,13 +125,14 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="button"
             onClick={() => onNavigate('refugio')}
             aria-label="Abrir mi Refugio"
-            className="w-9 h-9 rounded-xl overflow-hidden border border-[#2E3542] hover:border-[#E2A43B] transition-colors shrink-0 cursor-pointer"
+            className="rounded-xl hover:opacity-90 transition-opacity shrink-0 cursor-pointer"
           >
-            <img
+            <OperatorAvatar
               src={profile.avatarUrl}
               alt={profile.gamerTag}
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
+              isVip={Boolean(profile.isVip)}
+              isFounder={isFounderAccount}
+              size="sm"
             />
           </button>
         </div>

@@ -16,12 +16,14 @@ import {
   getOtherPlayerById,
 } from '../data/players';
 import { getRankById } from '../data/ranks';
+import { isFounderGamerTag } from '../services/sessionService';
 import {
   ChatMessage,
   OtherPlayerProfile,
   SquadInviteMeta,
   UserProfile,
 } from '../types/codlink';
+import { OperatorAvatar } from './OperatorAvatar';
 import { RankEmblem } from './RankEmblem';
 
 interface EscuadraViewProps {
@@ -347,6 +349,16 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
               const targetPlayer = !isMine
                 ? getOtherPlayerById(msg.senderId)
                 : undefined;
+              const senderIsFounder = isMine
+                ? Boolean(profile.isFounder && isFounderGamerTag(profile.gamerTag))
+                : Boolean(
+                    msg.senderIsFounder ||
+                      targetPlayer?.isFounder ||
+                      isFounderGamerTag(msg.senderName)
+                  );
+              const senderIsVip = isMine
+                ? Boolean(profile.isVip || senderIsFounder)
+                : Boolean(msg.senderIsVip || senderIsFounder);
 
               const invite = msg.squadInvite;
               const hasJoined = invite?.joinedTags.includes(profile.gamerTag);
@@ -361,11 +373,12 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                       targetPlayer ? 'cursor-pointer' : 'cursor-default'
                     }`}
                   >
-                    <img
+                    <OperatorAvatar
                       src={avatar}
                       alt={msg.senderName}
-                      referrerPolicy="no-referrer"
-                      className="w-9 h-9 rounded-xl object-cover border border-[#282E3A]"
+                      isVip={senderIsVip}
+                      isFounder={senderIsFounder}
+                      size="sm"
                     />
                   </button>
                   <div
@@ -557,11 +570,12 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                       onClick={() => onVisitPlayer(player)}
                       className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
                     >
-                      <img
+                      <OperatorAvatar
                         src={player.avatarUrl}
                         alt={player.gamerTag}
-                        referrerPolicy="no-referrer"
-                        className="w-11 h-11 rounded-xl object-cover shrink-0 border border-[#2B3240]"
+                        isVip={player.isVip}
+                        isFounder={Boolean(player.isFounder)}
+                        size="md"
                       />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 flex-wrap">

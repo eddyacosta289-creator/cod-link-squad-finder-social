@@ -24,6 +24,7 @@ import {
   UserGiftRecord,
 } from '../types/codlink';
 import { GiftArtwork } from './GiftArtwork';
+import { OperatorAvatar } from './OperatorAvatar';
 import { RankEmblem } from './RankEmblem';
 
 interface VisitedProfileViewProps {
@@ -131,11 +132,12 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
       <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6">
         <div className="flex items-start gap-4">
           <div className="relative shrink-0">
-            <img
+            <OperatorAvatar
               src={player.avatarUrl}
               alt={player.gamerTag}
-              referrerPolicy="no-referrer"
-              className="w-20 h-20 rounded-2xl object-cover border border-[#2D3440]"
+              isVip={player.isVip}
+              isFounder={Boolean(player.isFounder)}
+              size="xl"
             />
             {canSeeRank && (
               <div className="absolute -bottom-2 -right-2">

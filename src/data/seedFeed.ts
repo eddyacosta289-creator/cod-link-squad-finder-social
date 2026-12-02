@@ -169,6 +169,9 @@ export const LINK_COIN_PACKAGES: LinkCoinPackage[] = [
 ];
 
 export const VIP_SUBSCRIPTION_PRICE_USD = 5;
+export const OFFICIAL_PAYPAL_EMAIL = 'tu-correo@paypal.com';
+export const OFFICIAL_PAYPAL_URL =
+  'https://www.paypal.com/myaccount/transfer/homepage/pay';
 
 export const SEED_ANNOUNCEMENTS: AnnouncementItem[] = [
   {
