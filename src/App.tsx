@@ -21,6 +21,7 @@ import { FounderCoinTransferModal } from './components/FounderCoinTransferModal'
 import { NotificationsModal } from './components/NotificationsModal';
 import { OnboardingScreen } from './components/OnboardingScreen';
 import { OperatorAvatar } from './components/OperatorAvatar';
+import { PasswordRecoveryModal } from './components/PasswordRecoveryModal';
 import { PrivacySettingsModal } from './components/PrivacySettingsModal';
 import { PrivateChatModal } from './components/PrivateChatModal';
 import { RankEmblem } from './components/RankEmblem';
@@ -30,7 +31,13 @@ import { TopBar } from './components/TopBar';
 import { VisitedProfileView } from './components/VisitedProfileView';
 import { getOtherPlayerById } from './data/players';
 import { RANKS_CATALOG, getRankById } from './data/ranks';
-import { logoutSession, syncProfileToServer } from './services/authApi';
+import { supabase } from './lib/supabase';
+import {
+  fetchPublicProfilesVisibilityMap,
+  logoutSession,
+  restoreSupabaseSession,
+  syncProfileToServer,
+} from './services/authApi';
 import {
   clearSessionForSwitch,
   getStoredAnnouncements,
@@ -154,12 +161,63 @@ export default function App() {
   }>({ open: false });
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [passwordRecoveryModalOpen, setPasswordRecoveryModalOpen] =
+    useState(false);
+  const [publicVisibilityMap, setPublicVisibilityMap] = useState<
+    Record<string, 'publico' | 'privado'>
+  >({});
 
   useEffect(() => {
-    const stored = getStoredProfile();
-    if (stored) {
-      syncProfileToServer(stored).catch(() => {});
+    let active = true;
+
+    const hash = typeof window !== 'undefined' ? window.location.hash : '';
+    if (hash.includes('type=recovery')) {
+      setPasswordRecoveryModalOpen(true);
     }
+
+    restoreSupabaseSession()
+      .then((supaProfile) => {
+        if (!active) return;
+        if (supaProfile) {
+          setProfile(supaProfile);
+        } else {
+          const stored = getStoredProfile();
+          if (stored) {
+            syncProfileToServer(stored).catch(() => {});
+          }
+        }
+      })
+      .catch(() => {});
+
+    fetchPublicProfilesVisibilityMap()
+      .then((map) => {
+        if (active && Object.keys(map).length > 0) {
+          setPublicVisibilityMap(map);
+        }
+      })
+      .catch(() => {});
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event) => {
+      if (!active) return;
+      if (event === 'PASSWORD_RECOVERY') {
+        setPasswordRecoveryModalOpen(true);
+      } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+        restoreSupabaseSession()
+          .then((supaProfile) => {
+            if (active && supaProfile) {
+              setProfile(supaProfile);
+            }
+          })
+          .catch(() => {});
+      }
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
   }, []);
 
   const isFounderAccount = Boolean(
@@ -748,7 +806,22 @@ export default function App() {
   };
 
   if (!profile) {
-    return <OnboardingScreen onAuthenticated={handleAuthenticated} />;
+    return (
+      <>
+        <OnboardingScreen onAuthenticated={handleAuthenticated} />
+        {passwordRecoveryModalOpen && (
+          <PasswordRecoveryModal
+            onComplete={(recovered) => {
+              setPasswordRecoveryModalOpen(false);
+              if (recovered) {
+                handleAuthenticated(recovered);
+              }
+            }}
+            onClose={() => setPasswordRecoveryModalOpen(false)}
+          />
+        )}
+      </>
+    );
   }
 
   const equippedRank = getRankById(profile.equippedRankId);
@@ -853,7 +926,18 @@ export default function App() {
           <div className="min-w-0">
             {visitedPlayer ? (
               <VisitedProfileView
-                player={visitedPlayer}
+                player={
+                  publicVisibilityMap[visitedPlayer.gamerTag.toLowerCase()] ===
+                  'privado'
+                    ? {
+                        ...visitedPlayer,
+                        privacy: {
+                          ...visitedPlayer.privacy,
+                          contactMode: 'privado',
+                        },
+                      }
+                    : visitedPlayer
+                }
                 posts={posts}
                 extraReceivedGifts={recipientGiftExtras[visitedPlayer.id] ?? []}
                 giftedLinkCoins={playerCoinExtras[visitedPlayer.id] ?? 0}
@@ -1135,6 +1219,18 @@ export default function App() {
           onOpenFeedFromNotif={handleOpenFeedFromNotif}
           onOpenRefugioFromNotif={handleOpenRefugioFromNotif}
           onClose={() => setNotificationsOpen(false)}
+        />
+      )}
+
+      {passwordRecoveryModalOpen && (
+        <PasswordRecoveryModal
+          onComplete={(recovered) => {
+            setPasswordRecoveryModalOpen(false);
+            if (recovered) {
+              setProfile(recovered);
+            }
+          }}
+          onClose={() => setPasswordRecoveryModalOpen(false)}
         />
       )}
     </div>

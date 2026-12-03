@@ -547,8 +547,8 @@ export const AccountSettingsPanel: React.FC<AccountSettingsPanelProps> = ({
           <span>
             Cuenta, recuperación y privacidad guardadas en almacenamiento persistente (
             {persistence.supabaseConfigured
-              ? 'localStorage + Supabase'
-              : 'localStorage · Listo para Supabase'}
+              ? 'Supabase + localStorage'
+              : 'localStorage'}
             ).
           </span>
         </span>

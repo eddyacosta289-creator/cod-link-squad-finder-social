@@ -201,7 +201,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
 
       setSubmitting(true);
       try {
-        const profile = await registerWithEmailPassword({
+        const result = await registerWithEmailPassword({
           gamerTag: trimmedTag,
           email: cleanEmail,
           password,
@@ -209,7 +209,16 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
           role,
           avatarUrl,
         });
-        onAuthenticated(profile);
+        if (result.profile) {
+          onAuthenticated(result.profile);
+        } else if (result.requiresEmailConfirmation) {
+          setMode('login');
+          setIdentifier(result.email);
+          setPassword('');
+          setGoogleNotice(
+            `Cuenta creada para ${result.email}. Revisa tu correo para confirmar tu cuenta y luego pulsa "Entrar al feed".`
+          );
+        }
       } catch (err) {
         setError(
           err instanceof Error ? err.message : 'Error al crear la cuenta.'

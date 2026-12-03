@@ -1,3 +1,9 @@
+import {
+  SUPABASE_URL,
+  SupabaseContactVisibility,
+  SupabaseProfileRow,
+  supabase,
+} from '../lib/supabase';
 import { UserProfile } from '../types/codlink';
 
 export interface PersistenceBackendStatus {
@@ -7,57 +13,110 @@ export interface PersistenceBackendStatus {
 }
 
 export function getPersistenceBackendStatus(): PersistenceBackendStatus {
-  const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim();
-  const anonKey = (
-    import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
-  )?.trim();
-  const supabaseConfigured = Boolean(url && anonKey);
-
   return {
     primary: 'localStorage',
-    supabaseConfigured,
-    supabaseUrl: supabaseConfigured ? url : undefined,
+    supabaseConfigured: Boolean(SUPABASE_URL),
+    supabaseUrl: SUPABASE_URL,
   };
 }
 
-/**
- * Sincroniza de forma segura la metadata no sensible del perfil hacia Supabase REST
- * (tabla `codlink_profiles`) cuando `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY`
- * están configurados en el entorno; si no, opera 100% con localStorage + servidor local.
- */
+export function toSupabaseVisibility(
+  contactMode: UserProfile['privacy']['contactMode'] | undefined
+): SupabaseContactVisibility {
+  return contactMode === 'privado' ? 'private' : 'public';
+}
+
+export function fromSupabaseVisibility(
+  visibility: string | null | undefined
+): 'publico' | 'privado' {
+  return visibility === 'private' ? 'privado' : 'publico';
+}
+
+function isMissingColumnOrSchemaError(err: { code?: string; message?: string } | null): boolean {
+  if (!err) return false;
+  return (
+    err.code === 'PGRST204' ||
+    err.code === '42703' ||
+    err.code === '42P01' ||
+    /column .* does not exist|schema cache/i.test(err.message ?? '')
+  );
+}
+
+export async function upsertProfileRowInSupabase(
+  userId: string,
+  profile: UserProfile
+): Promise<boolean> {
+  if (!userId) return false;
+
+  const fullPayload: SupabaseProfileRow = {
+    id: userId,
+    email: profile.email ?? null,
+    username: profile.gamerTag,
+    cod_uid: profile.codUid || null,
+    role: profile.role,
+    avatar_url: profile.avatarUrl,
+    status_text: profile.statusText,
+    equipped_rank_id: profile.equippedRankId,
+    is_vip: Boolean(profile.isVip || profile.isFounder),
+    is_founder: Boolean(profile.isFounder),
+    link_coins: profile.linkCoins,
+    contact_visibility: toSupabaseVisibility(profile.privacy.contactMode),
+    recovery_phone: profile.phone ?? null,
+    recovery_email: profile.recoveryEmail ?? null,
+    updated_at: new Date().toISOString(),
+  };
+
+  const { error } = await supabase
+    .from('profiles')
+    .upsert(fullPayload, { onConflict: 'id' });
+
+  if (!error) return true;
+
+  // Respaldo compatible si la tabla `profiles` usa esquema mínimo o `gamer_tag`
+  if (isMissingColumnOrSchemaError(error)) {
+    const corePayload = {
+      id: userId,
+      email: profile.email ?? null,
+      username: profile.gamerTag,
+      cod_uid: profile.codUid || null,
+      contact_visibility: toSupabaseVisibility(profile.privacy.contactMode),
+      recovery_phone: profile.phone ?? null,
+      recovery_email: profile.recoveryEmail ?? null,
+      updated_at: new Date().toISOString(),
+    };
+    const retryCore = await supabase
+      .from('profiles')
+      .upsert(corePayload, { onConflict: 'id' });
+    if (!retryCore.error) return true;
+
+    const altPayload = {
+      id: userId,
+      email: profile.email ?? null,
+      gamer_tag: profile.gamerTag,
+      cod_uid: profile.codUid || null,
+      contact_visibility: toSupabaseVisibility(profile.privacy.contactMode),
+      recovery_phone: profile.phone ?? null,
+      recovery_email: profile.recoveryEmail ?? null,
+    };
+    const retryAlt = await supabase
+      .from('profiles')
+      .upsert(altPayload, { onConflict: 'id' });
+    return !retryAlt.error;
+  }
+
+  return false;
+}
+
 export async function syncProfileToSupabaseIfConfigured(
   profile: UserProfile
 ): Promise<boolean> {
-  const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim();
-  const anonKey = (
-    import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
-  )?.trim();
-
-  if (!url || !anonKey) return false;
-
   try {
-    const cleanBase = url.replace(/\/+$/, '');
-    const res = await fetch(`${cleanBase}/rest/v1/codlink_profiles`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        apikey: anonKey,
-        Authorization: `Bearer ${anonKey}`,
-        Prefer: 'resolution=merge-duplicates',
-      },
-      body: JSON.stringify({
-        id: profile.id,
-        gamer_tag: profile.gamerTag,
-        email: profile.email ?? null,
-        recovery_email: profile.recoveryEmail ?? null,
-        phone: profile.phone ?? null,
-        cod_uid: profile.codUid,
-        role: profile.role,
-        privacy: profile.privacy,
-        updated_at: new Date().toISOString(),
-      }),
-    });
-    return res.ok;
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    const userId = session?.user?.id;
+    if (!userId) return false;
+    return await upsertProfileRowInSupabase(userId, profile);
   } catch {
     return false;
   }

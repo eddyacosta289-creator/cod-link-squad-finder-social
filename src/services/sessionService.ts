@@ -128,7 +128,7 @@ async function digestPassword(password: string, salt: string): Promise<string> {
   return (hash >>> 0).toString(16);
 }
 
-function readAccountsRegistry(): LocalAccountRecord[] {
+export function readAccountsRegistry(): LocalAccountRecord[] {
   try {
     const raw = localStorage.getItem(ACCOUNTS_REGISTRY_KEY);
     if (!raw) return [];
@@ -151,6 +151,43 @@ export function hasRegisteredAccounts(): boolean {
   return readAccountsRegistry().length > 0;
 }
 
+export function findLocalAccountByIdentifier(
+  identifier: string
+): LocalAccountRecord | undefined {
+  const cleanId = identifier.trim().toLowerCase();
+  if (!cleanId) return undefined;
+  return readAccountsRegistry().find(
+    (a) =>
+      a.email === cleanId ||
+      a.recoveryEmailLower === cleanId ||
+      a.gamerTagLower === cleanId
+  );
+}
+
+export function findLocalRecoveryEmailByPhone(
+  phoneDigits: string,
+  accountHint?: string
+): string | undefined {
+  const registry = readAccountsRegistry();
+  const matched = findLocalAccountByPhone(registry, phoneDigits);
+  if (matched) {
+    return matched.recoveryEmailLower || matched.email;
+  }
+  const cleanHint = (accountHint ?? '').trim().toLowerCase();
+  if (cleanHint) {
+    const byHint = registry.find(
+      (a) =>
+        a.email === cleanHint ||
+        a.recoveryEmailLower === cleanHint ||
+        a.gamerTagLower === cleanHint
+    );
+    if (byHint) {
+      return byHint.recoveryEmailLower || byHint.email;
+    }
+  }
+  return undefined;
+}
+
 export function normalizePhoneDigits(raw: string | undefined): string {
   return (raw ?? '').replace(/\D/g, '');
 }
@@ -165,7 +202,7 @@ export function sanitizePhoneDisplay(raw: string | undefined): string {
   return cleaned;
 }
 
-function maskEmail(email: string): string {
+export function maskEmail(email: string): string {
   const [local, domain = ''] = email.split('@');
   if (!local) return '***';
   return `${local.slice(0, Math.min(2, local.length))}***@${domain}`;

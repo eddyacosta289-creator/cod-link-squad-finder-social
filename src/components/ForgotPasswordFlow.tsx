@@ -27,7 +27,7 @@ interface ForgotPasswordFlowProps {
   onGoToRegister?: () => void;
 }
 
-type RecoveryStep = 'method' | 'otp' | 'new_password' | 'success';
+type RecoveryStep = 'method' | 'email_sent' | 'otp' | 'new_password' | 'success';
 
 interface PasswordStrength {
   score: number;
@@ -157,7 +157,11 @@ export const ForgotPasswordFlow: React.FC<ForgotPasswordFlowProps> = ({
       setChallenge(res);
       setOtpInput('');
       setResendCooldown(30);
-      setStep('otp');
+      if (res.deliveryMode === 'supabase_email') {
+        setStep('email_sent');
+      } else {
+        setStep('otp');
+      }
     } catch (err) {
       const typedErr = err as { code?: string; needsAccountHint?: boolean };
       if (typedErr?.needsAccountHint) {
@@ -247,7 +251,13 @@ export const ForgotPasswordFlow: React.FC<ForgotPasswordFlowProps> = ({
   };
 
   const stepIndex =
-    step === 'method' ? 1 : step === 'otp' ? 2 : step === 'new_password' ? 3 : 4;
+    step === 'method'
+      ? 1
+      : step === 'email_sent' || step === 'otp'
+      ? 2
+      : step === 'new_password'
+      ? 3
+      : 4;
 
   return (
     <div className="space-y-5">
@@ -462,6 +472,72 @@ export const ForgotPasswordFlow: React.FC<ForgotPasswordFlowProps> = ({
             <span>Enviar código de verificación</span>
           </button>
         </form>
+      )}
+
+      {step === 'email_sent' && challenge && (
+        <div className="py-2 space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-[#10B981]/15 border border-[#10B981]/40 text-[#34D399] mx-auto flex items-center justify-center">
+            <Mail className="w-6 h-6" aria-hidden="true" />
+          </div>
+
+          <div className="text-center space-y-1.5">
+            <h2 className="font-display text-xl font-bold text-[#F1F3F5]">
+              Correo de restablecimiento enviado
+            </h2>
+            <p className="text-xs text-[#9CA3AF] leading-relaxed max-w-sm mx-auto">
+              {challenge.channel === 'phone'
+                ? 'Localizamos tu correo de recuperación asociado al teléfono y enviamos un enlace seguro de restablecimiento a '
+                : 'Enviamos un enlace seguro para restablecer tu contraseña a '}
+              <span className="font-semibold text-[#F1F3F5]">
+                {challenge.maskedDestination}
+              </span>
+              . Abre el correo y sigue el enlace para elegir tu nueva contraseña.
+            </p>
+          </div>
+
+          {error && (
+            <p
+              role="alert"
+              className="text-xs font-medium text-[#FCA5A5] bg-[#7F1D1D]/30 border border-[#991B1B]/50 rounded-lg px-3 py-2"
+            >
+              {error}
+            </p>
+          )}
+
+          <button
+            type="button"
+            onClick={() => onBackToLogin(challenge.targetEmail || emailInput.trim() || undefined)}
+            className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] active:scale-[0.99] text-[#0B0D10] font-semibold text-sm inline-flex items-center justify-center gap-2 transition-all cursor-pointer"
+          >
+            <span>Regresar al inicio de sesión</span>
+          </button>
+
+          <div className="flex items-center justify-between gap-2 pt-1 text-xs">
+            <button
+              type="button"
+              onClick={() => {
+                setStep('method');
+                setError('');
+              }}
+              className="text-[#9CA3AF] hover:text-[#F1F3F5] cursor-pointer"
+            >
+              Cambiar correo / teléfono
+            </button>
+            <button
+              type="button"
+              disabled={resendCooldown > 0 || loading}
+              onClick={() => handleRequestCode()}
+              className="inline-flex items-center gap-1 font-semibold text-[#E2A43B] hover:text-[#FBBF24] disabled:opacity-50 cursor-pointer disabled:cursor-default"
+            >
+              <RefreshCw className="w-3 h-3" aria-hidden="true" />
+              <span>
+                {resendCooldown > 0
+                  ? `Reenviar en ${resendCooldown}s`
+                  : 'Reenviar correo'}
+              </span>
+            </button>
+          </div>
+        </div>
       )}
 
       {step === 'otp' && challenge && (
