@@ -25,6 +25,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { MEDIA_ASSETS } from '../data/assetRegistry';
 import { getOtherPlayerById } from '../data/players';
 import { getRankById } from '../data/ranks';
 import { isFounderGamerTag } from '../services/sessionService';
@@ -90,11 +91,11 @@ const VICTORY_MODES = [
 const PRESET_CAPTURES = [
   {
     label: 'Victoria Dominio',
-    url: '/src/assets/images/feed_victory_nuketown_1795576669186.jpg',
+    url: MEDIA_ASSETS.feedVictoryNuketown,
   },
   {
     label: 'Banco Armería',
-    url: '/src/assets/images/feed_loadout_sniper_1795576669143.jpg',
+    url: MEDIA_ASSETS.feedLoadoutSniper,
   },
 ];
 

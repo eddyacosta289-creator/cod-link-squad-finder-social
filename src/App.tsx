@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { type ComponentType, useEffect, useState } from 'react';
 import {
   Award,
   Coins,
@@ -82,7 +82,7 @@ import {
 const DESKTOP_NAV: {
   id: NavDestination;
   label: string;
-  icon: React.ComponentType<{ className?: string }>;
+  icon: ComponentType<{ className?: string }>;
 }[] = [
   { id: 'feed', label: 'Feed Social', icon: Home },
   { id: 'armeria', label: 'Armería Meta', icon: Crosshair },

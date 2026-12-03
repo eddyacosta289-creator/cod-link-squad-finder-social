@@ -15,7 +15,7 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
-import binancePayQr from '../assets/binance-pay-qr.png';
+import { MEDIA_ASSETS } from '../data/assetRegistry';
 import {
   LINK_COIN_PACKAGES,
   OFFICIAL_PAYPAL_EMAIL,
@@ -24,6 +24,8 @@ import {
 } from '../data/seedFeed';
 import { isFounderGamerTag } from '../services/sessionService';
 import { LinkCoinPackage, UserProfile } from '../types/codlink';
+
+const binancePayQr = MEDIA_ASSETS.binancePayQr;
 
 interface EconomyModalProps {
   profile: UserProfile;

@@ -9,6 +9,7 @@ import {
   Plus,
   X,
 } from 'lucide-react';
+import { MEDIA_ASSETS } from '../data/assetRegistry';
 import { getOtherPlayerById } from '../data/players';
 import { getRankById } from '../data/ranks';
 import {
@@ -52,8 +53,7 @@ const ATTACHMENT_SLOTS = [
   'Empuñadura / Culata / Mira',
 ];
 
-const DEFAULT_GUNSMITH_IMAGE =
-  '/src/assets/images/feed_loadout_sniper_1795576669143.jpg';
+const DEFAULT_GUNSMITH_IMAGE = MEDIA_ASSETS.feedLoadoutSniper;
 
 export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
   profile,

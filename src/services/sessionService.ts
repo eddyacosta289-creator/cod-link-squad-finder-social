@@ -1,3 +1,4 @@
+import { MEDIA_ASSETS } from '../data/assetRegistry';
 import {
   ARMERIA_META_LOADOUTS,
   SEED_PRIVATE_CHATS,
@@ -268,8 +269,7 @@ export async function loginLocalAccount(input: {
       authProvider: 'password',
       codUid: '7001-0028-2026',
       role: 'IGL',
-      avatarUrl:
-        '/src/assets/images/operator_avatar_valkyrie_1795576668685.jpg',
+      avatarUrl: MEDIA_ASSETS.avatarValkyrie,
     });
     const saved = upsertRegisteredProfile(founderProfile, {
       passwordSalt: salt,
