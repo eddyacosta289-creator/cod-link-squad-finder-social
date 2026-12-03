@@ -48,6 +48,7 @@ export async function upsertProfileRowInSupabase(
 ): Promise<boolean> {
   if (!userId) return false;
 
+  const nowIso = new Date().toISOString();
   const fullPayload: SupabaseProfileRow = {
     id: userId,
     email: profile.email ?? null,
@@ -63,7 +64,9 @@ export async function upsertProfileRowInSupabase(
     contact_visibility: toSupabaseVisibility(profile.privacy.contactMode),
     recovery_phone: profile.phone ?? null,
     recovery_email: profile.recoveryEmail ?? null,
-    updated_at: new Date().toISOString(),
+    is_online: true,
+    last_seen: nowIso,
+    updated_at: nowIso,
   };
 
   const { error } = await supabase
@@ -82,7 +85,7 @@ export async function upsertProfileRowInSupabase(
       contact_visibility: toSupabaseVisibility(profile.privacy.contactMode),
       recovery_phone: profile.phone ?? null,
       recovery_email: profile.recoveryEmail ?? null,
-      updated_at: new Date().toISOString(),
+      updated_at: nowIso,
     };
     const retryCore = await supabase
       .from('profiles')

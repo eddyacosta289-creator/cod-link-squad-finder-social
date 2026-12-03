@@ -93,6 +93,7 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
     pendingFriendIds: Array.isArray(raw.pendingFriendIds)
       ? raw.pendingFriendIds
       : [],
+    blockedIds: Array.isArray(raw.blockedIds) ? raw.blockedIds : [],
     receivedGifts: Array.isArray(raw.receivedGifts) ? raw.receivedGifts : [],
     sentGifts: Array.isArray(raw.sentGifts) ? raw.sentGifts : [],
     onboardingCompleted: true,
@@ -894,6 +895,7 @@ export function createOneTimeProfile(input: {
     privacy: { ...DEFAULT_PRIVACY },
     friendIds: ['op-reyes'],
     pendingFriendIds: [],
+    blockedIds: [],
     onboardingCompleted: true,
     createdAt: new Date().toISOString(),
   };

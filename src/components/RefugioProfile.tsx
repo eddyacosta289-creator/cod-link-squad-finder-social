@@ -37,9 +37,12 @@ import { RankEmblem } from './RankEmblem';
 
 interface RefugioProfileProps {
   profile: UserProfile;
+  onlineFriendsCount: number;
+  extraPlayersById?: Record<string, OtherPlayerProfile>;
   onUpdateProfile: (next: UserProfile) => void;
   onOpenEconomy: (focus?: 'coins' | 'vip') => void;
   onOpenPrivacy: () => void;
+  onOpenOnlineFriends: () => void;
   onOpenSendGiftFromShowcase: (giftId?: string) => void;
   onOpenFounderTransfer?: () => void;
   coinTransfersCount?: number;
@@ -60,9 +63,12 @@ const PRIVACY_LABEL = {
 
 export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   profile,
+  onlineFriendsCount,
+  extraPlayersById = {},
   onUpdateProfile,
   onOpenEconomy,
   onOpenPrivacy,
+  onOpenOnlineFriends,
   onOpenSendGiftFromShowcase,
   onOpenFounderTransfer,
   coinTransfersCount = 0,
@@ -169,8 +175,10 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     0
   );
 
+  const blockedSet = new Set(profile.blockedIds ?? []);
   const friendsProfiles = profile.friendIds
-    .map((id) => getOtherPlayerById(id))
+    .filter((id) => !blockedSet.has(id))
+    .map((id) => extraPlayersById[id] ?? getOtherPlayerById(id))
     .filter((p): p is OtherPlayerProfile => Boolean(p));
 
   return (
@@ -424,6 +432,18 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
 
           <button
             type="button"
+            onClick={onOpenOnlineFriends}
+            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#16231C] hover:bg-[#1C2D24] border border-emerald-500/45 text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-2 transition-colors cursor-pointer"
+          >
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+            <span>Amigos conectados</span>
+            <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/20 text-[#6EE7B7] font-mono-tabular font-bold text-[11px]">
+              {onlineFriendsCount}
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={onOpenPrivacy}
             className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-2 transition-colors cursor-pointer"
           >
@@ -595,9 +615,19 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
               Amistades en COD LINK
             </h2>
           </div>
-          <span className="text-xs text-[#9CA3AF]">
-            Visibilidad: {PRIVACY_LABEL[profile.privacy.friends]}
-          </span>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <button
+              type="button"
+              onClick={onOpenOnlineFriends}
+              className="min-h-[34px] px-3 py-1 rounded-lg bg-[#16231C] hover:bg-[#1C2D24] border border-emerald-500/40 text-xs font-semibold text-[#6EE7B7] inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <span className="w-2 h-2 rounded-full bg-emerald-400" />
+              <span>Amigos conectados ({onlineFriendsCount})</span>
+            </button>
+            <span className="text-xs text-[#9CA3AF]">
+              Visibilidad: {PRIVACY_LABEL[profile.privacy.friends]}
+            </span>
+          </div>
         </div>
 
         {friendsProfiles.length === 0 ? (

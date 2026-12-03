@@ -47,6 +47,9 @@ import { RankEmblem } from './RankEmblem';
 interface FeedViewProps {
   profile: UserProfile;
   posts: FeedPost[];
+  onlinePlayersCount: number;
+  blockedIds?: string[];
+  onOpenConnectedPlayers: () => void;
   onCreatePost: (input: {
     category: PostCategory;
     content: string;
@@ -117,6 +120,9 @@ function canSeeAuthorWall(
 export const FeedView: React.FC<FeedViewProps> = ({
   profile,
   posts,
+  onlinePlayersCount,
+  blockedIds = [],
+  onOpenConnectedPlayers,
   onCreatePost,
   onToggleReaction,
   onAddComment,
@@ -149,10 +155,15 @@ export const FeedView: React.FC<FeedViewProps> = ({
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
 
+  const visiblePosts =
+    blockedIds.length > 0
+      ? posts.filter((post) => !blockedIds.includes(post.authorId))
+      : posts;
+
   const baseFilteredPosts =
     activeFilter === 'Todo'
-      ? posts
-      : posts.filter((post) => post.category === activeFilter);
+      ? visiblePosts
+      : visiblePosts.filter((post) => post.category === activeFilter);
 
   const filteredPosts =
     activeFilter === 'Todo' || activeFilter === 'Anuncio'
@@ -247,6 +258,30 @@ export const FeedView: React.FC<FeedViewProps> = ({
 
   return (
     <div className="space-y-4">
+      {/* Cabecera de Inicio con botón en vivo "Conectados" */}
+      <section className="bg-[#14171C] border border-[#232832] rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-xl sm:text-2xl font-bold text-[#F1F3F5] leading-tight">
+            Inicio · Feed Táctico
+          </h1>
+          <p className="text-xs text-[#9CA3AF]">
+            Actividad de escuadras, victorias y clases meta en tiempo real.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={onOpenConnectedPlayers}
+          className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#16231C] hover:bg-[#1C2D24] border border-emerald-500/45 text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-2 transition-colors cursor-pointer shrink-0"
+        >
+          <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.85)]" />
+          <span>Conectados</span>
+          <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/20 text-[#6EE7B7] font-mono-tabular font-bold text-[11px]">
+            {onlinePlayersCount}
+          </span>
+        </button>
+      </section>
+
       {/* Accesos rápidos a módulos */}
       <section aria-label="Accesos rápidos">
         <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-1">
@@ -640,6 +675,12 @@ export const FeedView: React.FC<FeedViewProps> = ({
             : true;
 
           const commentsVisible = Boolean(expandedComments[post.id]);
+          const visibleComments =
+            blockedIds.length > 0
+              ? post.comments.filter(
+                  (c) => !c.authorId || !blockedIds.includes(c.authorId)
+                )
+              : post.comments;
           const imageFailed = Boolean(failedImages[post.id]);
           const isVictory = post.category === 'Victoria';
           const isArmeriaCopied = copiedCodeId === post.id;
@@ -1005,7 +1046,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                         <MessageSquare className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                         <span>Comentarios</span>
                         <span className="font-mono-tabular tabular-nums opacity-90">
-                          {post.comments.length}
+                          {visibleComments.length}
                         </span>
                       </button>
                     </div>
@@ -1022,9 +1063,9 @@ export const FeedView: React.FC<FeedViewProps> = ({
 
                   {commentsVisible && (
                     <div className="px-4 sm:px-5 pb-4 pt-3 border-t border-[#1D222B] bg-[#101318] space-y-3">
-                      {post.comments.length > 0 ? (
+                      {visibleComments.length > 0 ? (
                         <div className="space-y-2.5">
-                          {post.comments.map((comment) => {
+                          {visibleComments.map((comment) => {
                             const isOwnComment =
                               comment.authorId === profile.id ||
                               comment.authorName === profile.gamerTag;

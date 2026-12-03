@@ -25,6 +25,8 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
 
 export type SupabaseContactVisibility = 'public' | 'private';
 
+export type SupabaseFriendshipStatus = 'pending' | 'accepted' | 'blocked';
+
 export interface SupabaseProfileRow {
   id: string;
   email?: string | null;
@@ -41,6 +43,19 @@ export interface SupabaseProfileRow {
   contact_visibility?: SupabaseContactVisibility | null;
   recovery_phone?: string | null;
   recovery_email?: string | null;
+  is_online?: boolean | null;
+  last_seen?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface SupabaseFriendshipRow {
+  id: string;
+  requester_id?: string | null;
+  addressee_id?: string | null;
+  user_id?: string | null;
+  friend_id?: string | null;
+  status: SupabaseFriendshipStatus;
   created_at?: string | null;
   updated_at?: string | null;
 }

@@ -103,6 +103,7 @@ export interface UserProfile {
   privacy: PrivacySettings;
   friendIds: string[];
   pendingFriendIds: string[];
+  blockedIds?: string[];
   onboardingCompleted: boolean;
   createdAt: string;
 }
@@ -118,9 +119,19 @@ export interface OtherPlayerProfile {
   unlockedRankIds: string[];
   isVip: boolean;
   isFounder?: boolean;
+  isOnline?: boolean;
+  lastSeen?: string;
   friendsList: { id: string; gamerTag: string; role: PlayerRole }[];
   receivedGifts: UserGiftRecord[];
   privacy: PrivacySettings;
+}
+
+export interface NormalizedFriendship {
+  id: string;
+  requesterId: string;
+  addresseeId: string;
+  status: 'pending' | 'accepted' | 'blocked';
+  updatedAt?: string;
 }
 
 export interface FeedComment {

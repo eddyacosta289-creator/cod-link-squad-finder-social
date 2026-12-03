@@ -1,0 +1,534 @@
+import { MEDIA_ASSETS } from '../data/assetRegistry';
+import {
+  SUPABASE_ANON_KEY,
+  SUPABASE_URL,
+  SupabaseFriendshipRow,
+  SupabaseProfileRow,
+  supabase,
+} from '../lib/supabase';
+import {
+  NormalizedFriendship,
+  OtherPlayerProfile,
+  PlayerRole,
+} from '../types/codlink';
+import { isFounderGamerTag } from './sessionService';
+import { fromSupabaseVisibility } from './storageAdapter';
+
+export interface SocialRealtimeSnapshot {
+  onlinePublicPlayers: OtherPlayerProfile[];
+  onlineFriends: OtherPlayerProfile[];
+  acceptedFriendIds: string[];
+  outgoingPendingIds: string[];
+  incomingPendingIds: string[];
+  blockedByMeIds: string[];
+  mutuallyBlockedIds: string[];
+  playersById: Record<string, OtherPlayerProfile>;
+  friendships: NormalizedFriendship[];
+}
+
+const VALID_ROLES: PlayerRole[] = [
+  'Rusher',
+  'Sniper',
+  'IGL',
+  'Soporte',
+  'Flex',
+];
+
+function sanitizeRole(raw: string | null | undefined): PlayerRole {
+  return VALID_ROLES.includes(raw as PlayerRole)
+    ? (raw as PlayerRole)
+    : 'Rusher';
+}
+
+export function mapSupabaseRowToOtherPlayer(
+  row: SupabaseProfileRow
+): OtherPlayerProfile | null {
+  const id = (row.id ?? '').trim();
+  if (!id) return null;
+  const tag = String(
+    row.username || row.gamer_tag || row.email?.split('@')[0] || 'Operador'
+  ).trim();
+  const isFounder = Boolean(row.is_founder) || isFounderGamerTag(tag);
+
+  return {
+    id,
+    gamerTag: isFounder ? 'Eddyboom28' : tag,
+    codUid: String(row.cod_uid ?? ''),
+    role: sanitizeRole(row.role),
+    statusText: String(
+      row.status_text ||
+        (row.is_online
+          ? 'Conectado en COD LINK · Disponible'
+          : 'Operador de COD LINK')
+    ),
+    avatarUrl: String(
+      row.avatar_url ||
+        (isFounder ? MEDIA_ASSETS.avatarValkyrie : MEDIA_ASSETS.avatarGhost)
+    ),
+    equippedRankId: String(
+      row.equipped_rank_id || (isFounder ? 'rank-12' : 'rank-05')
+    ),
+    unlockedRankIds: isFounder
+      ? [
+          'rank-01',
+          'rank-02',
+          'rank-03',
+          'rank-04',
+          'rank-05',
+          'rank-06',
+          'rank-07',
+          'rank-08',
+          'rank-09',
+          'rank-10',
+          'rank-11',
+          'rank-12',
+        ]
+      : ['rank-01', 'rank-02', 'rank-03', 'rank-04', 'rank-05'],
+    isVip: isFounder ? true : Boolean(row.is_vip),
+    isFounder,
+    isOnline: Boolean(row.is_online),
+    lastSeen: row.last_seen ?? undefined,
+    friendsList: [],
+    receivedGifts: [],
+    privacy: {
+      badges: 'todos',
+      rank: 'todos',
+      friends: 'todos',
+      wall: 'todos',
+      gifts: 'todos',
+      contactMode: fromSupabaseVisibility(row.contact_visibility),
+    },
+  };
+}
+
+function normalizeFriendshipRow(
+  row: SupabaseFriendshipRow
+): NormalizedFriendship | null {
+  const requesterId = (row.requester_id || row.user_id || '').trim();
+  const addresseeId = (row.addressee_id || row.friend_id || '').trim();
+  if (!requesterId || !addresseeId) return null;
+  const status =
+    row.status === 'accepted' || row.status === 'blocked'
+      ? row.status
+      : 'pending';
+  return {
+    id: String(row.id),
+    requesterId,
+    addresseeId,
+    status,
+    updatedAt: row.updated_at ?? row.created_at ?? undefined,
+  };
+}
+
+export async function updateOnlinePresence(
+  userId: string,
+  isOnline: boolean,
+  options?: { keepalive?: boolean; accessToken?: string }
+): Promise<void> {
+  if (!userId) return;
+  const nowIso = new Date().toISOString();
+
+  if (options?.keepalive && options.accessToken && typeof fetch === 'function') {
+    try {
+      const cleanBase = SUPABASE_URL.replace(/\/+$/, '');
+      fetch(
+        `${cleanBase}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`,
+        {
+          method: 'PATCH',
+          keepalive: true,
+          headers: {
+            'Content-Type': 'application/json',
+            apikey: SUPABASE_ANON_KEY,
+            Authorization: `Bearer ${options.accessToken}`,
+            Prefer: 'return=minimal',
+          },
+          body: JSON.stringify({
+            is_online: isOnline,
+            last_seen: nowIso,
+            updated_at: nowIso,
+          }),
+        }
+      ).catch(() => {});
+      return;
+    } catch {
+      // Fallback below
+    }
+  }
+
+  try {
+    await supabase
+      .from('profiles')
+      .update({
+        is_online: isOnline,
+        last_seen: nowIso,
+        updated_at: nowIso,
+      })
+      .eq('id', userId);
+  } catch {
+    // Ignore schema/network errors
+  }
+}
+
+export async function setCurrentSessionOffline(): Promise<void> {
+  try {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    if (!session?.user?.id) return;
+    await updateOnlinePresence(session.user.id, false);
+  } catch {
+    // ignore
+  }
+}
+
+async function fetchFriendshipsForUser(
+  userId: string
+): Promise<NormalizedFriendship[]> {
+  try {
+    const [reqRes, addRes] = await Promise.all([
+      supabase.from('friendships').select('*').eq('requester_id', userId).limit(300),
+      supabase.from('friendships').select('*').eq('addressee_id', userId).limit(300),
+    ]);
+
+    if (!reqRes.error || !addRes.error) {
+      const combined = [
+        ...((reqRes.data as SupabaseFriendshipRow[]) ?? []),
+        ...((addRes.data as SupabaseFriendshipRow[]) ?? []),
+      ];
+      const byId = new Map<string, NormalizedFriendship>();
+      for (const row of combined) {
+        const norm = normalizeFriendshipRow(row);
+        if (norm) byId.set(norm.id, norm);
+      }
+      return Array.from(byId.values());
+    }
+
+    // Fallback si la tabla usa columnas user_id / friend_id
+    const [uRes, fRes] = await Promise.all([
+      supabase.from('friendships').select('*').eq('user_id', userId).limit(300),
+      supabase.from('friendships').select('*').eq('friend_id', userId).limit(300),
+    ]);
+    if (!uRes.error || !fRes.error) {
+      const combined = [
+        ...((uRes.data as SupabaseFriendshipRow[]) ?? []),
+        ...((fRes.data as SupabaseFriendshipRow[]) ?? []),
+      ];
+      const byId = new Map<string, NormalizedFriendship>();
+      for (const row of combined) {
+        const norm = normalizeFriendshipRow(row);
+        if (norm) byId.set(norm.id, norm);
+      }
+      return Array.from(byId.values());
+    }
+
+    return [];
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchSocialRealtimeSnapshot(
+  currentUserId: string
+): Promise<SocialRealtimeSnapshot> {
+  const empty: SocialRealtimeSnapshot = {
+    onlinePublicPlayers: [],
+    onlineFriends: [],
+    acceptedFriendIds: [],
+    outgoingPendingIds: [],
+    incomingPendingIds: [],
+    blockedByMeIds: [],
+    mutuallyBlockedIds: [],
+    playersById: {},
+    friendships: [],
+  };
+
+  if (!currentUserId) return empty;
+
+  try {
+    const [profilesRes, friendships] = await Promise.all([
+      supabase.from('profiles').select('*').limit(300),
+      fetchFriendshipsForUser(currentUserId),
+    ]);
+
+    const playersById: Record<string, OtherPlayerProfile> = {};
+    const profileRows =
+      !profilesRes.error && Array.isArray(profilesRes.data)
+        ? (profilesRes.data as SupabaseProfileRow[])
+        : [];
+
+    for (const row of profileRows) {
+      const mapped = mapSupabaseRowToOtherPlayer(row);
+      if (mapped) {
+        playersById[mapped.id] = mapped;
+      }
+    }
+
+    const mutuallyBlockedSet = new Set<string>();
+    const blockedByMeSet = new Set<string>();
+    const acceptedSet = new Set<string>();
+    const outgoingPendingSet = new Set<string>();
+    const incomingPendingSet = new Set<string>();
+
+    for (const rel of friendships) {
+      const otherId =
+        rel.requesterId === currentUserId ? rel.addresseeId : rel.requesterId;
+      if (!otherId || otherId === currentUserId) continue;
+
+      if (rel.status === 'blocked') {
+        mutuallyBlockedSet.add(otherId);
+        if (rel.requesterId === currentUserId) {
+          blockedByMeSet.add(otherId);
+        }
+      }
+    }
+
+    for (const rel of friendships) {
+      const otherId =
+        rel.requesterId === currentUserId ? rel.addresseeId : rel.requesterId;
+      if (!otherId || otherId === currentUserId) continue;
+      if (mutuallyBlockedSet.has(otherId)) continue;
+
+      if (rel.status === 'accepted') {
+        acceptedSet.add(otherId);
+      } else if (rel.status === 'pending') {
+        if (rel.requesterId === currentUserId) {
+          outgoingPendingSet.add(otherId);
+        } else {
+          incomingPendingSet.add(otherId);
+        }
+      }
+    }
+
+    const onlinePublicPlayers = Object.values(playersById)
+      .filter((p) => {
+        if (p.id === currentUserId) return false;
+        if (mutuallyBlockedSet.has(p.id)) return false;
+        if (!p.isOnline) return false;
+        return p.privacy.contactMode !== 'privado';
+      })
+      .sort((a, b) => a.gamerTag.localeCompare(b.gamerTag, 'es'));
+
+    const onlineFriends = Object.values(playersById)
+      .filter((p) => {
+        if (p.id === currentUserId) return false;
+        if (mutuallyBlockedSet.has(p.id)) return false;
+        if (!acceptedSet.has(p.id)) return false;
+        return Boolean(p.isOnline);
+      })
+      .sort((a, b) => a.gamerTag.localeCompare(b.gamerTag, 'es'));
+
+    return {
+      onlinePublicPlayers,
+      onlineFriends,
+      acceptedFriendIds: Array.from(acceptedSet),
+      outgoingPendingIds: Array.from(outgoingPendingSet),
+      incomingPendingIds: Array.from(incomingPendingSet),
+      blockedByMeIds: Array.from(blockedByMeSet),
+      mutuallyBlockedIds: Array.from(mutuallyBlockedSet),
+      playersById,
+      friendships,
+    };
+  } catch {
+    return empty;
+  }
+}
+
+async function findPairFriendshipRows(
+  userA: string,
+  userB: string
+): Promise<NormalizedFriendship[]> {
+  const all = await fetchFriendshipsForUser(userA);
+  return all.filter(
+    (rel) =>
+      (rel.requesterId === userA && rel.addresseeId === userB) ||
+      (rel.requesterId === userB && rel.addresseeId === userA)
+  );
+}
+
+export async function sendFriendRequestInSupabase(
+  currentUserId: string,
+  targetUserId: string
+): Promise<{ status: 'pending' | 'accepted' }> {
+  if (!currentUserId || !targetUserId || currentUserId === targetUserId) {
+    return { status: 'pending' };
+  }
+
+  const existing = await findPairFriendshipRows(currentUserId, targetUserId);
+  const blocked = existing.find((r) => r.status === 'blocked');
+  if (blocked) {
+    throw new Error('No puedes enviar solicitud a un usuario bloqueado.');
+  }
+
+  const alreadyAccepted = existing.find((r) => r.status === 'accepted');
+  if (alreadyAccepted) {
+    return { status: 'accepted' };
+  }
+
+  const incoming = existing.find(
+    (r) => r.requesterId === targetUserId && r.status === 'pending'
+  );
+  if (incoming) {
+    await supabase
+      .from('friendships')
+      .update({ status: 'accepted', updated_at: new Date().toISOString() })
+      .eq('id', incoming.id);
+    return { status: 'accepted' };
+  }
+
+  const outgoing = existing.find(
+    (r) => r.requesterId === currentUserId && r.status === 'pending'
+  );
+  if (outgoing) {
+    return { status: 'pending' };
+  }
+
+  const nowIso = new Date().toISOString();
+  const { error } = await supabase.from('friendships').insert({
+    requester_id: currentUserId,
+    addressee_id: targetUserId,
+    status: 'pending',
+    created_at: nowIso,
+    updated_at: nowIso,
+  });
+
+  if (error && (error.code === 'PGRST204' || error.code === '42703')) {
+    await supabase.from('friendships').insert({
+      user_id: currentUserId,
+      friend_id: targetUserId,
+      status: 'pending',
+    });
+  }
+
+  return { status: 'pending' };
+}
+
+export async function acceptFriendRequestInSupabase(
+  currentUserId: string,
+  targetUserId: string
+): Promise<void> {
+  if (!currentUserId || !targetUserId) return;
+  const existing = await findPairFriendshipRows(currentUserId, targetUserId);
+  const pending = existing.find((r) => r.status === 'pending');
+  const nowIso = new Date().toISOString();
+
+  if (pending) {
+    await supabase
+      .from('friendships')
+      .update({ status: 'accepted', updated_at: nowIso })
+      .eq('id', pending.id);
+    return;
+  }
+
+  if (!existing.some((r) => r.status === 'accepted')) {
+    const { error } = await supabase.from('friendships').insert({
+      requester_id: currentUserId,
+      addressee_id: targetUserId,
+      status: 'accepted',
+      created_at: nowIso,
+      updated_at: nowIso,
+    });
+    if (error && (error.code === 'PGRST204' || error.code === '42703')) {
+      await supabase.from('friendships').insert({
+        user_id: currentUserId,
+        friend_id: targetUserId,
+        status: 'accepted',
+      });
+    }
+  }
+}
+
+export async function removeFriendshipInSupabase(
+  currentUserId: string,
+  targetUserId: string
+): Promise<void> {
+  if (!currentUserId || !targetUserId) return;
+  const existing = await findPairFriendshipRows(currentUserId, targetUserId);
+  for (const rel of existing) {
+    if (rel.status !== 'blocked') {
+      await supabase.from('friendships').delete().eq('id', rel.id);
+    }
+  }
+}
+
+export async function blockUserInSupabase(
+  currentUserId: string,
+  targetUserId: string
+): Promise<void> {
+  if (!currentUserId || !targetUserId || currentUserId === targetUserId) return;
+  const existing = await findPairFriendshipRows(currentUserId, targetUserId);
+  const nowIso = new Date().toISOString();
+
+  let updatedForwardBlock = false;
+  for (const rel of existing) {
+    if (rel.requesterId === currentUserId && !updatedForwardBlock) {
+      const { error } = await supabase
+        .from('friendships')
+        .update({ status: 'blocked', updated_at: nowIso })
+        .eq('id', rel.id);
+      if (!error) {
+        updatedForwardBlock = true;
+      }
+    } else {
+      await supabase.from('friendships').delete().eq('id', rel.id);
+    }
+  }
+
+  if (!updatedForwardBlock) {
+    const { error } = await supabase.from('friendships').insert({
+      requester_id: currentUserId,
+      addressee_id: targetUserId,
+      status: 'blocked',
+      created_at: nowIso,
+      updated_at: nowIso,
+    });
+    if (error && (error.code === 'PGRST204' || error.code === '42703')) {
+      await supabase.from('friendships').insert({
+        user_id: currentUserId,
+        friend_id: targetUserId,
+        status: 'blocked',
+      });
+    }
+  }
+}
+
+export async function unblockUserInSupabase(
+  currentUserId: string,
+  targetUserId: string
+): Promise<void> {
+  if (!currentUserId || !targetUserId) return;
+  const existing = await findPairFriendshipRows(currentUserId, targetUserId);
+  for (const rel of existing) {
+    if (rel.status === 'blocked' && rel.requesterId === currentUserId) {
+      await supabase.from('friendships').delete().eq('id', rel.id);
+    }
+  }
+}
+
+export function subscribeToSocialPresence(
+  currentUserId: string,
+  onChange: () => void
+): () => void {
+  if (!currentUserId) return () => {};
+
+  const channel = supabase
+    .channel(`codlink-social-${currentUserId}`)
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'profiles' },
+      () => {
+        onChange();
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'friendships' },
+      () => {
+        onChange();
+      }
+    )
+    .subscribe();
+
+  return () => {
+    supabase.removeChannel(channel);
+  };
+}

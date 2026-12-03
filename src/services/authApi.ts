@@ -23,6 +23,10 @@ import {
   verifyLocalRecoveryOtp,
 } from './sessionService';
 import {
+  setCurrentSessionOffline,
+  updateOnlinePresence,
+} from './presenceService';
+import {
   fromSupabaseVisibility,
   syncProfileToSupabaseIfConfigured,
   upsertProfileRowInSupabase,
@@ -432,6 +436,8 @@ export async function restoreSupabaseSession(): Promise<UserProfile | null> {
     const merged = buildUserProfileFromSupabase(session.user, row, fallback);
     if (!row) {
       upsertProfileRowInSupabase(session.user.id, merged).catch(() => {});
+    } else {
+      updateOnlinePresence(session.user.id, true).catch(() => {});
     }
     return saveProfile(merged);
   } catch {
@@ -617,6 +623,8 @@ export async function loginWithIdentifierPassword(input: {
     const merged = buildUserProfileFromSupabase(data.user, row);
     if (!row) {
       await upsertProfileRowInSupabase(data.user.id, merged).catch(() => {});
+    } else {
+      await updateOnlinePresence(data.user.id, true).catch(() => {});
     }
 
     await syncLocalAccountPassword({
@@ -1002,6 +1010,7 @@ export async function fetchPublicProfilesVisibilityMap(): Promise<
 
 export async function logoutSession(): Promise<void> {
   try {
+    await setCurrentSessionOffline();
     await supabase.auth.signOut();
   } catch {
     // ignore signOut failure

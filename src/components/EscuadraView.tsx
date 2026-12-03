@@ -35,6 +35,8 @@ interface EscuadraViewProps {
   profile: UserProfile;
   squadMessages: Record<string, ChatMessage[]>;
   privateChats: Record<string, ChatMessage[]>;
+  blockedIds?: string[];
+  extraPlayersById?: Record<string, OtherPlayerProfile>;
   onSendSquadMessage: (
     channelId: string,
     text: string,
@@ -68,6 +70,8 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
   profile,
   squadMessages,
   privateChats,
+  blockedIds = [],
+  extraPlayersById = {},
   onSendSquadMessage,
   onToggleJoinSquadInvite,
   onOpenPrivateChat,
@@ -96,7 +100,9 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
 
   const activeChannel =
     SQUAD_CHANNELS.find((c) => c.id === activeChannelId) ?? SQUAD_CHANNELS[0];
-  const currentMessages = squadMessages[activeChannel.id] ?? [];
+  const currentMessages = (squadMessages[activeChannel.id] ?? []).filter(
+    (msg) => !blockedIds.includes(msg.senderId)
+  );
 
   useEffect(() => {
     if (spaceTab === 'grupal') {
@@ -128,8 +134,20 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
     setRecruitOpen(false);
   };
 
-  const otherPlayers = COMMUNITY_PLAYERS.filter(
-    (p) => p.gamerTag.toLowerCase() !== profile.gamerTag.toLowerCase()
+  const combinedPlayersMap = new Map<string, OtherPlayerProfile>();
+  for (const p of COMMUNITY_PLAYERS) {
+    combinedPlayersMap.set(p.id, p);
+  }
+  for (const p of Object.values(extraPlayersById)) {
+    if (!combinedPlayersMap.has(p.id)) {
+      combinedPlayersMap.set(p.id, p);
+    }
+  }
+  const otherPlayers = Array.from(combinedPlayersMap.values()).filter(
+    (p) =>
+      p.id !== profile.id &&
+      p.gamerTag.toLowerCase() !== profile.gamerTag.toLowerCase() &&
+      !blockedIds.includes(p.id)
   );
 
   const activePrivateThreadsCount = otherPlayers.filter(
