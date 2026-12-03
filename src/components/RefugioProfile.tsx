@@ -11,6 +11,7 @@ import {
   Lock,
   LogOut,
   MessageCircle,
+  Phone,
   Send,
   Shield,
   Users,
@@ -19,7 +20,10 @@ import { GIFTS_CATALOG, VIP_GIFTS_CATALOG, getGiftById } from '../data/gifts';
 import { getOtherPlayerById } from '../data/players';
 import { RANKS_CATALOG, getRankById } from '../data/ranks';
 import { OPERATOR_AVATAR_PRESETS } from '../data/seedFeed';
-import { isFounderGamerTag } from '../services/sessionService';
+import {
+  isFounderGamerTag,
+  sanitizePhoneDisplay,
+} from '../services/sessionService';
 import {
   OtherPlayerProfile,
   PlayerRole,
@@ -68,6 +72,9 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   const [statusDraft, setStatusDraft] = useState(profile.statusText);
   const [editingUid, setEditingUid] = useState(false);
   const [uidDraft, setUidDraft] = useState(profile.codUid);
+  const [editingPhone, setEditingPhone] = useState(false);
+  const [phoneDraft, setPhoneDraft] = useState(profile.phone ?? '');
+  const [phoneError, setPhoneError] = useState('');
   const [copiedUid, setCopiedUid] = useState(false);
   const [giftTab, setGiftTab] = useState<GiftTab>('recibidos');
   const [photoPickerOpen, setPhotoPickerOpen] = useState(false);
@@ -93,6 +100,24 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     e.preventDefault();
     onUpdateProfile({ ...profile, codUid: uidDraft.trim() });
     setEditingUid(false);
+  };
+
+  const handleSavePhone = (e: React.FormEvent) => {
+    e.preventDefault();
+    setPhoneError('');
+    const trimmed = phoneDraft.trim();
+    if (!trimmed) {
+      onUpdateProfile({ ...profile, phone: undefined });
+      setEditingPhone(false);
+      return;
+    }
+    const clean = sanitizePhoneDisplay(trimmed);
+    if (!clean) {
+      setPhoneError('Ingresa un teléfono válido (7 a 15 dígitos).');
+      return;
+    }
+    onUpdateProfile({ ...profile, phone: clean });
+    setEditingPhone(false);
   };
 
   const handleSaveStatus = (e: React.FormEvent) => {
@@ -259,6 +284,70 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                     >
                       Cancelar
                     </button>
+                  </form>
+                )}
+              </div>
+
+              {/* Teléfono opcional para recuperación de contraseña */}
+              <div className="mt-1.5 flex items-center gap-2 text-xs text-[#9CA3AF] flex-wrap">
+                {!editingPhone ? (
+                  <>
+                    <span className="inline-flex items-center gap-1 text-[#9CA3AF]">
+                      <Phone className="w-3 h-3 text-[#E2A43B]" aria-hidden="true" />
+                      <span>
+                        {profile.phone
+                          ? `Tel. recuperación: ${profile.phone}`
+                          : 'Sin teléfono de recuperación'}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPhoneDraft(profile.phone ?? '');
+                        setPhoneError('');
+                        setEditingPhone(true);
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-[11px] font-semibold text-[#E2A43B] cursor-pointer"
+                    >
+                      <Edit3 className="w-3 h-3" />
+                      <span>{profile.phone ? 'Editar tel.' : 'Agregar tel.'}</span>
+                    </button>
+                  </>
+                ) : (
+                  <form
+                    onSubmit={handleSavePhone}
+                    className="inline-flex flex-col gap-1"
+                  >
+                    <div className="inline-flex items-center gap-1.5 flex-wrap">
+                      <input
+                        type="tel"
+                        inputMode="tel"
+                        value={phoneDraft}
+                        onChange={(e) => setPhoneDraft(e.target.value)}
+                        placeholder="Ej. +52 55 1234 5678"
+                        maxLength={24}
+                        className="min-h-[34px] w-44 px-2.5 py-1 rounded-lg bg-[#0B0D10] border border-[#E2A43B] text-xs font-mono-tabular text-[#F1F3F5] focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#E2A43B] text-[#0B0D10] text-xs font-semibold cursor-pointer"
+                      >
+                        Guardar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingPhone(false);
+                          setPhoneError('');
+                        }}
+                        className="min-h-[34px] px-2 py-1 rounded-lg bg-[#1A1F28] text-[#9CA3AF] hover:text-[#F1F3F5] text-xs cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                    {phoneError && (
+                      <span className="text-[11px] text-[#FCA5A5]">{phoneError}</span>
+                    )}
                   </form>
                 )}
               </div>

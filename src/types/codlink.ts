@@ -78,9 +78,12 @@ export interface UserGiftRecord {
   lastDateLabel: string;
 }
 
+export type RecoveryChannel = 'email' | 'phone';
+
 export interface UserProfile {
   id: string;
   email?: string;
+  phone?: string;
   authProvider?: 'password' | 'google';
   gamerTag: string;
   codUid: string;

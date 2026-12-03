@@ -54,6 +54,7 @@ export const DEFAULT_PRIVACY: PrivacySettings = {
 export interface LocalAccountRecord {
   id: string;
   email: string;
+  phoneNormalized?: string;
   gamerTagLower: string;
   authProvider: 'password' | 'google';
   passwordSalt?: string;
@@ -142,6 +143,32 @@ export function hasRegisteredAccounts(): boolean {
   return readAccountsRegistry().length > 0;
 }
 
+export function normalizePhoneDigits(raw: string | undefined): string {
+  return (raw ?? '').replace(/\D/g, '');
+}
+
+export function sanitizePhoneDisplay(raw: string | undefined): string {
+  const cleaned = (raw ?? '')
+    .trim()
+    .replace(/[^\d+\s()-]/g, '')
+    .slice(0, 24);
+  const digits = normalizePhoneDigits(cleaned);
+  if (digits.length < 7 || digits.length > 15) return '';
+  return cleaned;
+}
+
+function maskEmail(email: string): string {
+  const [local, domain = ''] = email.split('@');
+  if (!local) return '***';
+  return `${local.slice(0, Math.min(2, local.length))}***@${domain}`;
+}
+
+function maskPhone(phone: string): string {
+  const digits = normalizePhoneDigits(phone);
+  if (digits.length <= 4) return '****';
+  return `***-***-${digits.slice(-4)}`;
+}
+
 export function upsertRegisteredProfile(
   profile: UserProfile,
   authMeta?: { passwordSalt?: string; passwordDigest?: string }
@@ -149,6 +176,10 @@ export function upsertRegisteredProfile(
   const normalized = normalizeUserProfile(profile);
   const registry = readAccountsRegistry();
   const cleanEmail = (normalized.email ?? '').trim().toLowerCase();
+  const cleanPhoneDisplay = sanitizePhoneDisplay(normalized.phone);
+  const phoneDigits = cleanPhoneDisplay
+    ? normalizePhoneDigits(cleanPhoneDisplay)
+    : undefined;
   const tagLower = normalized.gamerTag.trim().toLowerCase();
 
   const existingIdx = registry.findIndex(
@@ -158,32 +189,46 @@ export function upsertRegisteredProfile(
       acc.gamerTagLower === tagLower
   );
 
+  const profileWithPhone: UserProfile = {
+    ...normalized,
+    phone: cleanPhoneDisplay || undefined,
+  };
+
   if (existingIdx >= 0) {
     const current = registry[existingIdx];
     registry[existingIdx] = {
       ...current,
-      id: normalized.id,
+      id: profileWithPhone.id,
       email: cleanEmail || current.email,
+      phoneNormalized:
+        normalized.phone !== undefined ? phoneDigits : current.phoneNormalized,
       gamerTagLower: tagLower,
-      authProvider: normalized.authProvider ?? current.authProvider,
+      authProvider: profileWithPhone.authProvider ?? current.authProvider,
       passwordSalt: authMeta?.passwordSalt ?? current.passwordSalt,
       passwordDigest: authMeta?.passwordDigest ?? current.passwordDigest,
-      profile: normalized,
+      profile: {
+        ...profileWithPhone,
+        phone:
+          normalized.phone !== undefined
+            ? cleanPhoneDisplay || undefined
+            : current.profile.phone,
+      },
     };
   } else {
     registry.push({
-      id: normalized.id,
+      id: profileWithPhone.id,
       email: cleanEmail || `${tagLower}@codlink.local`,
+      phoneNormalized: phoneDigits,
       gamerTagLower: tagLower,
-      authProvider: normalized.authProvider ?? 'password',
+      authProvider: profileWithPhone.authProvider ?? 'password',
       passwordSalt: authMeta?.passwordSalt,
       passwordDigest: authMeta?.passwordDigest,
-      profile: normalized,
+      profile: profileWithPhone,
     });
   }
 
   writeAccountsRegistry(registry);
-  return normalized;
+  return profileWithPhone;
 }
 
 export async function registerLocalAccount(input: {
@@ -300,6 +345,341 @@ export async function loginLocalAccount(input: {
 
   const normalized = saveProfile(match.profile);
   return normalized;
+}
+
+export async function syncLocalAccountPassword(input: {
+  identifier: string;
+  password: string;
+  serverProfile?: UserProfile;
+  linkedPhone?: string;
+}): Promise<void> {
+  const cleanId = input.identifier.trim().toLowerCase();
+  const registry = readAccountsRegistry();
+  const salt = generateSaltHex();
+  const digest = await digestPassword(input.password, salt);
+
+  const matchIdx = registry.findIndex(
+    (a) => a.email === cleanId || a.gamerTagLower === cleanId
+  );
+
+  if (matchIdx >= 0) {
+    const current = registry[matchIdx];
+    const nextPhoneDisplay = sanitizePhoneDisplay(
+      input.linkedPhone ?? input.serverProfile?.phone ?? current.profile.phone
+    );
+    const updatedProfile = normalizeUserProfile({
+      ...(input.serverProfile ?? current.profile),
+      phone: nextPhoneDisplay || undefined,
+      authProvider: 'password',
+    });
+    registry[matchIdx] = {
+      ...current,
+      authProvider: 'password',
+      phoneNormalized: nextPhoneDisplay
+        ? normalizePhoneDigits(nextPhoneDisplay)
+        : current.phoneNormalized,
+      passwordSalt: salt,
+      passwordDigest: digest,
+      profile: updatedProfile,
+    };
+    writeAccountsRegistry(registry);
+    return;
+  }
+
+  if (input.serverProfile) {
+    upsertRegisteredProfile(
+      {
+        ...input.serverProfile,
+        authProvider: 'password',
+        phone: input.linkedPhone || input.serverProfile.phone,
+      },
+      { passwordSalt: salt, passwordDigest: digest }
+    );
+  }
+}
+
+interface LocalRecoveryChallenge {
+  challengeId: string;
+  accountIndexId: string;
+  isFounderBootstrap: boolean;
+  pendingPhoneDisplay?: string;
+  pendingPhoneDigits?: string;
+  otpSalt: string;
+  otpDigest: string;
+  attempts: number;
+  maxAttempts: number;
+  expiresAt: number;
+  resetTokenDigest?: string;
+  verifiedExpiresAt?: number;
+}
+
+const LOCAL_RECOVERY_CHALLENGES = new Map<string, LocalRecoveryChallenge>();
+
+function generateSixDigitOtp(): string {
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    const arr = new Uint32Array(1);
+    crypto.getRandomValues(arr);
+    return String(100000 + (arr[0] % 900000));
+  }
+  return String(Math.floor(100000 + Math.random() * 900000));
+}
+
+function findLocalAccountByPhone(
+  registry: LocalAccountRecord[],
+  digits: string
+): LocalAccountRecord | undefined {
+  if (!digits) return undefined;
+  const exact = registry.find(
+    (a) =>
+      a.phoneNormalized === digits ||
+      normalizePhoneDigits(a.profile.phone) === digits
+  );
+  if (exact) return exact;
+  if (digits.length >= 10) {
+    const tail = digits.slice(-10);
+    const matches = registry.filter((a) => {
+      const stored =
+        a.phoneNormalized || normalizePhoneDigits(a.profile.phone);
+      return stored.length >= 10 && stored.slice(-10) === tail;
+    });
+    if (matches.length === 1) return matches[0];
+  }
+  return undefined;
+}
+
+export async function requestLocalRecoveryChallenge(input: {
+  channel: 'email' | 'phone';
+  contact: string;
+  accountHint?: string;
+}): Promise<{
+  challengeId: string;
+  channel: 'email' | 'phone';
+  maskedDestination: string;
+  expiresInSeconds: number;
+  deliveryMode: 'preview';
+  previewOtp: string;
+}> {
+  const registry = readAccountsRegistry();
+  const rawContact = input.contact.trim();
+  const hint = (input.accountHint ?? '').trim().toLowerCase();
+
+  let matched: LocalAccountRecord | undefined;
+  let isFounderBootstrap = false;
+  let maskedDestination = '';
+  let pendingPhoneDisplay: string | undefined;
+  let pendingPhoneDigits: string | undefined;
+
+  if (input.channel === 'email') {
+    const cleanEmail = rawContact.toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      throw new Error('Ingresa un correo electrónico válido.');
+    }
+    matched = registry.find((a) => a.email === cleanEmail);
+    if (!matched && cleanEmail === 'contacto.codlink.83@gmail.com') {
+      isFounderBootstrap = true;
+    }
+    if (!matched && !isFounderBootstrap) {
+      throw new Error(
+        'No encontramos una cuenta registrada con ese correo electrónico.'
+      );
+    }
+    maskedDestination = maskEmail(cleanEmail);
+  } else {
+    const displayPhone = sanitizePhoneDisplay(rawContact);
+    const digits = normalizePhoneDigits(rawContact);
+    if (!displayPhone || digits.length < 7 || digits.length > 15) {
+      throw new Error(
+        'Ingresa un número de teléfono válido (7 a 15 dígitos).'
+      );
+    }
+    matched = findLocalAccountByPhone(registry, digits);
+    if (!matched && hint) {
+      matched = registry.find(
+        (a) => a.email === hint || a.gamerTagLower === hint
+      );
+      if (matched) {
+        pendingPhoneDisplay = displayPhone;
+        pendingPhoneDigits = digits;
+      } else if (isFounderGamerTag(hint) || hint === 'contacto.codlink.83@gmail.com') {
+        isFounderBootstrap = true;
+        pendingPhoneDisplay = displayPhone;
+        pendingPhoneDigits = digits;
+      }
+    }
+    if (!matched && !isFounderBootstrap) {
+      const err = new Error(
+        'No encontramos una cuenta vinculada a ese número. Si aún no guardaste tu teléfono, escribe también tu correo o usuario de cuenta.'
+      ) as Error & { needsAccountHint?: boolean };
+      err.needsAccountHint = true;
+      throw err;
+    }
+    maskedDestination = maskPhone(displayPhone);
+  }
+
+  const otp = generateSixDigitOtp();
+  const otpSalt = generateSaltHex();
+  const otpDigest = await digestPassword(otp, otpSalt);
+  const challengeId = `local-chg-${generateSaltHex().slice(0, 16)}`;
+  const expiresInSeconds = 600;
+
+  LOCAL_RECOVERY_CHALLENGES.set(challengeId, {
+    challengeId,
+    accountIndexId: matched ? matched.id : 'op-admin',
+    isFounderBootstrap,
+    pendingPhoneDisplay,
+    pendingPhoneDigits,
+    otpSalt,
+    otpDigest,
+    attempts: 0,
+    maxAttempts: 5,
+    expiresAt: Date.now() + expiresInSeconds * 1000,
+  });
+
+  return {
+    challengeId,
+    channel: input.channel,
+    maskedDestination,
+    expiresInSeconds,
+    deliveryMode: 'preview',
+    previewOtp: otp,
+  };
+}
+
+export async function verifyLocalRecoveryOtp(input: {
+  challengeId: string;
+  otp: string;
+}): Promise<{ verified: boolean; resetToken: string }> {
+  const cleanOtp = input.otp.replace(/\s+/g, '').trim();
+  if (!/^\d{6}$/.test(cleanOtp)) {
+    throw new Error('Ingresa el código de verificación de 6 dígitos.');
+  }
+  const challenge = LOCAL_RECOVERY_CHALLENGES.get(input.challengeId);
+  if (!challenge || challenge.expiresAt < Date.now()) {
+    if (challenge) LOCAL_RECOVERY_CHALLENGES.delete(input.challengeId);
+    throw new Error('El código expiró o no es válido. Solicita uno nuevo.');
+  }
+  if (challenge.attempts >= challenge.maxAttempts) {
+    LOCAL_RECOVERY_CHALLENGES.delete(input.challengeId);
+    throw new Error(
+      'Se agotaron los intentos de verificación. Solicita un nuevo código.'
+    );
+  }
+
+  const attemptDigest = await digestPassword(cleanOtp, challenge.otpSalt);
+  if (attemptDigest !== challenge.otpDigest) {
+    challenge.attempts += 1;
+    const remaining = challenge.maxAttempts - challenge.attempts;
+    if (remaining <= 0) {
+      LOCAL_RECOVERY_CHALLENGES.delete(input.challengeId);
+      throw new Error(
+        'Código incorrecto. Se agotaron los intentos; solicita un nuevo código.'
+      );
+    }
+    throw new Error(
+      `Código incorrecto. Te quedan ${remaining} ${
+        remaining === 1 ? 'intento' : 'intentos'
+      }.`
+    );
+  }
+
+  const resetToken = generateSaltHex() + generateSaltHex();
+  challenge.resetTokenDigest = await digestPassword(resetToken, challenge.otpSalt);
+  challenge.verifiedExpiresAt = Date.now() + 10 * 60 * 1000;
+  challenge.otpDigest = '';
+  return { verified: true, resetToken };
+}
+
+export async function completeLocalPasswordReset(input: {
+  challengeId: string;
+  resetToken: string;
+  newPassword: string;
+}): Promise<{ ok: boolean; loginIdentifier: string; linkedPhone?: string }> {
+  if (
+    input.newPassword.length < 8 ||
+    input.newPassword.length > 128 ||
+    !input.newPassword.trim()
+  ) {
+    throw new Error('La nueva contraseña debe tener al menos 8 caracteres.');
+  }
+
+  const challenge = LOCAL_RECOVERY_CHALLENGES.get(input.challengeId);
+  if (
+    !challenge ||
+    !challenge.resetTokenDigest ||
+    (challenge.verifiedExpiresAt ?? 0) < Date.now()
+  ) {
+    if (challenge) LOCAL_RECOVERY_CHALLENGES.delete(input.challengeId);
+    throw new Error(
+      'Tu sesión de recuperación expiró. Solicita un nuevo código.'
+    );
+  }
+
+  const tokenDigest = await digestPassword(input.resetToken, challenge.otpSalt);
+  if (tokenDigest !== challenge.resetTokenDigest) {
+    throw new Error('Token de recuperación inválido.');
+  }
+
+  const salt = generateSaltHex();
+  const digest = await digestPassword(input.newPassword, salt);
+  const registry = readAccountsRegistry();
+
+  if (challenge.isFounderBootstrap) {
+    const founderProfile = createOneTimeProfile({
+      gamerTag: FOUNDER_GAMER_TAG,
+      email: 'contacto.codlink.83@gmail.com',
+      authProvider: 'password',
+      codUid: '7001-0028-2026',
+      role: 'IGL',
+      avatarUrl: MEDIA_ASSETS.avatarValkyrie,
+    });
+    if (challenge.pendingPhoneDisplay) {
+      founderProfile.phone = challenge.pendingPhoneDisplay;
+    }
+    upsertRegisteredProfile(founderProfile, {
+      passwordSalt: salt,
+      passwordDigest: digest,
+    });
+    clearSessionForSwitch();
+    LOCAL_RECOVERY_CHALLENGES.delete(input.challengeId);
+    return {
+      ok: true,
+      loginIdentifier: founderProfile.email || founderProfile.gamerTag,
+      linkedPhone: founderProfile.phone,
+    };
+  }
+
+  const idx = registry.findIndex((a) => a.id === challenge.accountIndexId);
+  if (idx < 0) {
+    LOCAL_RECOVERY_CHALLENGES.delete(input.challengeId);
+    throw new Error('No se encontró la cuenta para actualizar la contraseña.');
+  }
+
+  const target = registry[idx];
+  const nextPhone =
+    challenge.pendingPhoneDisplay ?? target.profile.phone ?? undefined;
+  const nextPhoneDigits =
+    challenge.pendingPhoneDigits ?? target.phoneNormalized;
+
+  registry[idx] = {
+    ...target,
+    authProvider: 'password',
+    phoneNormalized: nextPhoneDigits,
+    passwordSalt: salt,
+    passwordDigest: digest,
+    profile: normalizeUserProfile({
+      ...target.profile,
+      authProvider: 'password',
+      phone: nextPhone,
+    }),
+  };
+  writeAccountsRegistry(registry);
+  LOCAL_RECOVERY_CHALLENGES.delete(input.challengeId);
+
+  return {
+    ok: true,
+    loginIdentifier: registry[idx].email || registry[idx].profile.gamerTag,
+    linkedPhone: nextPhone,
+  };
 }
 
 export function getStoredProfile(): UserProfile | null {

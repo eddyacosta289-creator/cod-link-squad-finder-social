@@ -26,6 +26,7 @@ interface UserGiftRecord {
 interface UserProfile {
   id: string;
   email?: string;
+  phone?: string;
   authProvider?: 'password' | 'google';
   gamerTag: string;
   codUid: string;
@@ -49,6 +50,7 @@ interface UserProfile {
 interface StoredAccount {
   id: string;
   email: string;
+  phoneNormalized?: string;
   gamerTagLower: string;
   authProvider: 'password' | 'google';
   googleSub?: string;
@@ -279,6 +281,123 @@ function requireCsrfHeaderOrOrigin(
 
 function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 120;
+}
+
+function normalizePhoneDigits(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/\D/g, '');
+}
+
+function sanitizePhoneDisplay(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const cleaned = raw.trim().replace(/[^\d+\s()-]/g, '').slice(0, 24);
+  const digits = normalizePhoneDigits(cleaned);
+  if (digits.length < 7 || digits.length > 15) return '';
+  return cleaned;
+}
+
+function maskEmail(email: string): string {
+  const [local, domain = ''] = email.split('@');
+  if (!local) return '***';
+  const visible = local.slice(0, Math.min(2, local.length));
+  return `${visible}***@${domain}`;
+}
+
+function maskPhone(phone: string): string {
+  const digits = normalizePhoneDigits(phone);
+  if (digits.length <= 4) return '****';
+  return `***-***-${digits.slice(-4)}`;
+}
+
+function hmacDigestHex(salt: string, value: string): string {
+  return crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(`${salt}:${value}`)
+    .digest('hex');
+}
+
+function safeEqualHex(aHex: string, bHex: string): boolean {
+  const aBuf = Buffer.from(aHex, 'hex');
+  const bBuf = Buffer.from(bHex, 'hex');
+  if (aBuf.length === 0 || aBuf.length !== bBuf.length) return false;
+  return crypto.timingSafeEqual(aBuf, bBuf);
+}
+
+interface RecoveryChallengeRecord {
+  challengeId: string;
+  accountId: string;
+  channel: 'email' | 'phone';
+  maskedDestination: string;
+  pendingPhoneDisplay?: string;
+  pendingPhoneDigits?: string;
+  otpSalt: string;
+  otpHash: string;
+  attempts: number;
+  maxAttempts: number;
+  expiresAt: number;
+  verifiedResetTokenHash?: string;
+  verifiedExpiresAt?: number;
+}
+
+const RECOVERY_CHALLENGES = new Map<string, RecoveryChallengeRecord>();
+const RECOVERY_RATE_WINDOWS = new Map<string, { count: number; resetAt: number }>();
+
+function pruneRecoveryMaps(now: number): void {
+  for (const [id, rec] of RECOVERY_CHALLENGES.entries()) {
+    const expiredOtp = !rec.verifiedResetTokenHash && rec.expiresAt < now;
+    const expiredReset =
+      Boolean(rec.verifiedResetTokenHash) &&
+      (rec.verifiedExpiresAt ?? 0) < now;
+    if (expiredOtp || expiredReset) {
+      RECOVERY_CHALLENGES.delete(id);
+    }
+  }
+  for (const [key, win] of RECOVERY_RATE_WINDOWS.entries()) {
+    if (win.resetAt < now) {
+      RECOVERY_RATE_WINDOWS.delete(key);
+    }
+  }
+}
+
+function checkRecoveryRateLimit(key: string): boolean {
+  const now = Date.now();
+  pruneRecoveryMaps(now);
+  const existing = RECOVERY_RATE_WINDOWS.get(key);
+  if (!existing || existing.resetAt < now) {
+    RECOVERY_RATE_WINDOWS.set(key, {
+      count: 1,
+      resetAt: now + 15 * 60 * 1000,
+    });
+    return true;
+  }
+  if (existing.count >= 10) {
+    return false;
+  }
+  existing.count += 1;
+  return true;
+}
+
+function matchAccountByPhone(
+  accounts: StoredAccount[],
+  digits: string
+): StoredAccount | undefined {
+  if (!digits) return undefined;
+  const exact = accounts.find(
+    (a) =>
+      a.phoneNormalized === digits ||
+      normalizePhoneDigits(a.profile.phone) === digits
+  );
+  if (exact) return exact;
+  if (digits.length >= 10) {
+    const tail = digits.slice(-10);
+    const tailMatches = accounts.filter((a) => {
+      const stored =
+        a.phoneNormalized || normalizePhoneDigits(a.profile.phone);
+      return stored.length >= 10 && stored.slice(-10) === tail;
+    });
+    if (tailMatches.length === 1) return tailMatches[0];
+  }
+  return undefined;
 }
 
 function sanitizeAvatarUrl(raw: unknown): string {
@@ -606,15 +725,14 @@ async function startServer() {
 
     if (
       !account ||
-      account.authProvider !== 'password' ||
       !account.passwordSalt ||
       !account.passwordHash ||
       !verifyPassword(password, account.passwordSalt, account.passwordHash)
     ) {
       res.status(401).json({
         error:
-          account && account.authProvider === 'google'
-            ? 'Esta cuenta se creó con Google. Usa "Continuar con Google".'
+          account && account.authProvider === 'google' && !account.passwordHash
+            ? 'Esta cuenta se creó con Google. Usa "Continuar con Google" o restablece una contraseña.'
             : 'Usuario, correo o contraseña incorrectos.',
       });
       return;
@@ -624,6 +742,267 @@ async function startServer() {
     setSessionCookie(req, res, token);
     res.json({ profile: account.profile, token });
   });
+
+  app.post(
+    '/api/auth/recovery/request',
+    requireCsrfHeaderOrOrigin,
+    (req, res) => {
+      const clientIp = req.ip || 'unknown';
+      if (!checkRecoveryRateLimit(`req:${clientIp}`)) {
+        res.status(429).json({
+          error:
+            'Demasiadas solicitudes de recuperación. Espera unos minutos antes de intentar nuevamente.',
+        });
+        return;
+      }
+
+      const body = req.body as {
+        channel?: unknown;
+        contact?: unknown;
+        accountHint?: unknown;
+      };
+      const channel = body?.channel === 'phone' ? 'phone' : body?.channel === 'email' ? 'email' : null;
+      if (!channel) {
+        res.status(400).json({ error: 'Selecciona correo electrónico o teléfono.' });
+        return;
+      }
+
+      const rawContact = typeof body?.contact === 'string' ? body.contact.trim() : '';
+      const accountHint =
+        typeof body?.accountHint === 'string'
+          ? body.accountHint.trim().toLowerCase()
+          : '';
+
+      const store = readAccountsStore();
+      let account: StoredAccount | undefined;
+      let maskedDestination = '';
+      let pendingPhoneDisplay: string | undefined;
+      let pendingPhoneDigits: string | undefined;
+
+      if (channel === 'email') {
+        const cleanEmail = rawContact.toLowerCase();
+        if (!isValidEmail(cleanEmail)) {
+          res.status(400).json({
+            error: 'Ingresa un correo electrónico válido.',
+          });
+          return;
+        }
+        account = store.accounts.find((a) => a.email === cleanEmail);
+        if (!account) {
+          res.status(404).json({
+            error: 'No encontramos una cuenta registrada con ese correo electrónico.',
+            code: 'ACCOUNT_NOT_FOUND',
+          });
+          return;
+        }
+        maskedDestination = maskEmail(cleanEmail);
+      } else {
+        const digits = normalizePhoneDigits(rawContact);
+        const displayPhone = sanitizePhoneDisplay(rawContact);
+        if (!displayPhone || digits.length < 7 || digits.length > 15) {
+          res.status(400).json({
+            error: 'Ingresa un número de teléfono válido (7 a 15 dígitos).',
+          });
+          return;
+        }
+        account = matchAccountByPhone(store.accounts, digits);
+        if (!account && accountHint) {
+          account = store.accounts.find(
+            (a) => a.email === accountHint || a.gamerTagLower === accountHint
+          );
+          if (account) {
+            pendingPhoneDisplay = displayPhone;
+            pendingPhoneDigits = digits;
+          }
+        }
+        if (!account) {
+          res.status(404).json({
+            error:
+              'No encontramos una cuenta vinculada a ese número. Si aún no guardaste tu teléfono, escribe también tu correo o usuario de cuenta.',
+            code: 'ACCOUNT_NOT_FOUND',
+            needsAccountHint: true,
+          });
+          return;
+        }
+        maskedDestination = maskPhone(displayPhone);
+      }
+
+      const otp = String(crypto.randomInt(100000, 1000000));
+      const otpSalt = crypto.randomBytes(16).toString('hex');
+      const challengeId = `srv-chg-${crypto.randomUUID()}`;
+      const expiresInSeconds = 600;
+
+      RECOVERY_CHALLENGES.set(challengeId, {
+        challengeId,
+        accountId: account.id,
+        channel,
+        maskedDestination,
+        pendingPhoneDisplay,
+        pendingPhoneDigits,
+        otpSalt,
+        otpHash: hmacDigestHex(otpSalt, otp),
+        attempts: 0,
+        maxAttempts: 5,
+        expiresAt: Date.now() + expiresInSeconds * 1000,
+      });
+
+      res.json({
+        challengeId,
+        channel,
+        maskedDestination,
+        expiresInSeconds,
+        deliveryMode: 'preview',
+        previewOtp: otp,
+      });
+    }
+  );
+
+  app.post(
+    '/api/auth/recovery/verify',
+    requireCsrfHeaderOrOrigin,
+    (req, res) => {
+      const body = req.body as { challengeId?: unknown; otp?: unknown };
+      const challengeId =
+        typeof body?.challengeId === 'string' ? body.challengeId.trim() : '';
+      const otp =
+        typeof body?.otp === 'string' ? body.otp.replace(/\s+/g, '').trim() : '';
+
+      if (!challengeId || !/^\d{6}$/.test(otp)) {
+        res.status(400).json({
+          error: 'Ingresa el código de verificación de 6 dígitos.',
+        });
+        return;
+      }
+
+      const challenge = RECOVERY_CHALLENGES.get(challengeId);
+      if (!challenge || challenge.expiresAt < Date.now()) {
+        if (challenge) RECOVERY_CHALLENGES.delete(challengeId);
+        res.status(400).json({
+          error: 'El código expiró o no es válido. Solicita uno nuevo.',
+        });
+        return;
+      }
+
+      if (challenge.attempts >= challenge.maxAttempts) {
+        RECOVERY_CHALLENGES.delete(challengeId);
+        res.status(429).json({
+          error: 'Se agotaron los intentos de verificación. Solicita un nuevo código.',
+        });
+        return;
+      }
+
+      const attemptHash = hmacDigestHex(challenge.otpSalt, otp);
+      if (!safeEqualHex(attemptHash, challenge.otpHash)) {
+        challenge.attempts += 1;
+        const remaining = challenge.maxAttempts - challenge.attempts;
+        if (remaining <= 0) {
+          RECOVERY_CHALLENGES.delete(challengeId);
+          res.status(429).json({
+            error: 'Código incorrecto. Se agotaron los intentos; solicita un nuevo código.',
+          });
+          return;
+        }
+        res.status(400).json({
+          error: `Código incorrecto. Te quedan ${remaining} ${
+            remaining === 1 ? 'intento' : 'intentos'
+          }.`,
+        });
+        return;
+      }
+
+      const resetToken = crypto.randomBytes(24).toString('base64url');
+      challenge.verifiedResetTokenHash = hmacDigestHex(
+        challenge.otpSalt,
+        resetToken
+      );
+      challenge.verifiedExpiresAt = Date.now() + 10 * 60 * 1000;
+      challenge.otpHash = '';
+
+      res.json({ verified: true, resetToken });
+    }
+  );
+
+  app.post(
+    '/api/auth/recovery/reset',
+    requireCsrfHeaderOrOrigin,
+    (req, res) => {
+      const body = req.body as {
+        challengeId?: unknown;
+        resetToken?: unknown;
+        newPassword?: unknown;
+      };
+      const challengeId =
+        typeof body?.challengeId === 'string' ? body.challengeId.trim() : '';
+      const resetToken =
+        typeof body?.resetToken === 'string' ? body.resetToken.trim() : '';
+      const newPassword =
+        typeof body?.newPassword === 'string' ? body.newPassword : '';
+
+      if (!challengeId || !resetToken) {
+        res.status(400).json({
+          error: 'La verificación de recuperación no es válida o expiró.',
+        });
+        return;
+      }
+
+      if (newPassword.length < 8 || newPassword.length > 128 || !newPassword.trim()) {
+        res.status(400).json({
+          error: 'La nueva contraseña debe tener al menos 8 caracteres.',
+        });
+        return;
+      }
+
+      const challenge = RECOVERY_CHALLENGES.get(challengeId);
+      if (
+        !challenge ||
+        !challenge.verifiedResetTokenHash ||
+        (challenge.verifiedExpiresAt ?? 0) < Date.now()
+      ) {
+        if (challenge) RECOVERY_CHALLENGES.delete(challengeId);
+        res.status(400).json({
+          error: 'Tu sesión de recuperación expiró. Solicita un nuevo código.',
+        });
+        return;
+      }
+
+      const tokenHash = hmacDigestHex(challenge.otpSalt, resetToken);
+      if (!safeEqualHex(tokenHash, challenge.verifiedResetTokenHash)) {
+        res.status(401).json({
+          error: 'Token de recuperación inválido.',
+        });
+        return;
+      }
+
+      const store = readAccountsStore();
+      const idx = store.accounts.findIndex((a) => a.id === challenge.accountId);
+      if (idx < 0) {
+        RECOVERY_CHALLENGES.delete(challengeId);
+        res.status(404).json({ error: 'Cuenta no encontrada.' });
+        return;
+      }
+
+      const salt = crypto.randomBytes(16).toString('hex');
+      const hash = hashPassword(newPassword, salt);
+      const account = store.accounts[idx];
+
+      account.passwordSalt = salt;
+      account.passwordHash = hash;
+      account.authProvider = 'password';
+      if (challenge.pendingPhoneDisplay && challenge.pendingPhoneDigits) {
+        account.phoneNormalized = challenge.pendingPhoneDigits;
+        account.profile.phone = challenge.pendingPhoneDisplay;
+      }
+
+      writeAccountsStore(store);
+      RECOVERY_CHALLENGES.delete(challengeId);
+
+      res.json({
+        ok: true,
+        loginIdentifier: account.profile.email || account.profile.gamerTag,
+        linkedPhone: account.profile.phone,
+      });
+    }
+  );
 
   app.post(
     '/api/auth/google',
@@ -802,8 +1181,14 @@ async function startServer() {
         : current.privacy.gifts,
     };
 
+    const sanitizedPhone =
+      incoming.phone !== undefined
+        ? sanitizePhoneDisplay(incoming.phone)
+        : current.phone;
+
     const nextProfile: UserProfile = {
       ...current,
+      phone: sanitizedPhone || undefined,
       codUid:
         incoming.codUid !== undefined
           ? sanitizeCodUid(incoming.codUid)
@@ -871,6 +1256,9 @@ async function startServer() {
       gamerTag: current.gamerTag,
     };
 
+    store.accounts[idx].phoneNormalized = sanitizedPhone
+      ? normalizePhoneDigits(sanitizedPhone)
+      : undefined;
     store.accounts[idx].profile = nextProfile;
     writeAccountsStore(store);
 

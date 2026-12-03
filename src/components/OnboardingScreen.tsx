@@ -21,6 +21,7 @@ import {
 import { hasRegisteredAccounts } from '../services/sessionService';
 import { PlayerRole, UserProfile } from '../types/codlink';
 import { CodLinkLogo } from './CodLinkLogo';
+import { ForgotPasswordFlow } from './ForgotPasswordFlow';
 
 declare global {
   interface Window {
@@ -154,6 +155,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
   const [googleNotice, setGoogleNotice] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [googleConfig, setGoogleConfig] = useState<{
     googleConfigured: boolean;
     googleClientId: string;
@@ -313,18 +315,38 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
             </div>
           </div>
           <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#F1F3F5] text-balance">
-            {mode === 'login'
+            {recoveryOpen
+              ? 'Recuperar contraseña'
+              : mode === 'login'
               ? 'Entrar a COD LINK'
               : 'Crea tu cuenta de operador'}
           </h1>
           <p className="mt-2 text-sm text-[#9CA3AF] leading-relaxed">
-            {mode === 'login'
+            {recoveryOpen
+              ? 'Verifica tu correo o teléfono para restablecer tu acceso de forma segura.'
+              : mode === 'login'
               ? 'Tu sesión permanece activa automáticamente una vez dentro, incluso al recargar o volver más tarde.'
               : 'Regístrate una sola vez con tu usuario, correo y contraseña segura. Al entrar irás directo al feed.'}
           </p>
         </div>
 
         <div className="bg-[#14171C] border border-[#242932] rounded-2xl p-5 sm:p-6 space-y-5">
+          {recoveryOpen ? (
+            <ForgotPasswordFlow
+              initialIdentifier={identifier}
+              onBackToLogin={(prefill) => {
+                setRecoveryOpen(false);
+                setMode('login');
+                setPassword('');
+                setError('');
+                setGoogleNotice('');
+                if (prefill) {
+                  setIdentifier(prefill);
+                }
+              }}
+            />
+          ) : (
+            <>
           {/* Pestañas simples: Entrar / Crear cuenta */}
           <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#0B0D10] border border-[#222731]">
             <button
@@ -570,6 +592,22 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
                 </button>
               </div>
 
+              {mode === 'login' && (
+                <div className="mt-2 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setError('');
+                      setGoogleNotice('');
+                      setRecoveryOpen(true);
+                    }}
+                    className="text-xs font-semibold text-[#E2A43B] hover:text-[#FBBF24] hover:underline transition-colors cursor-pointer"
+                  >
+                    ¿Olvidaste tu contraseña?
+                  </button>
+                </div>
+              )}
+
               {mode === 'register' && (
                 <div className="mt-2 space-y-1.5">
                   <div className="grid grid-cols-4 gap-1.5">
@@ -684,6 +722,8 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
               Tu sesión queda guardada de forma permanente hasta que pulses Cerrar sesión en Mi Refugio.
             </span>
           </div>
+            </>
+          )}
         </div>
       </div>
     </div>
