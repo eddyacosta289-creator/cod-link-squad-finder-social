@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Award, Gift, Lock, MessageCircle, Send, User, X } from 'lucide-react';
+import { Award, Gift, Lock, MessageCircle, User, X } from 'lucide-react';
 import { getRankById } from '../data/ranks';
 import { isFounderGamerTag } from '../services/sessionService';
 import {
@@ -7,9 +7,11 @@ import {
   FriendshipStatus,
   OtherPlayerProfile,
   UserProfile,
+  VoiceNoteMeta,
 } from '../types/codlink';
 import { OperatorAvatar } from './OperatorAvatar';
 import { RankEmblem } from './RankEmblem';
+import { VoiceChatBar, VoiceNotePlayer } from './VoiceChatControls';
 
 interface PrivateChatModalProps {
   targetPlayer: OtherPlayerProfile;
@@ -17,7 +19,7 @@ interface PrivateChatModalProps {
   friendshipStatus: FriendshipStatus;
   messages: ChatMessage[];
   initialDraft?: string;
-  onSendMessage: (text: string) => void;
+  onSendMessage: (text: string, voiceNote?: VoiceNoteMeta) => void;
   onVisitProfile: () => void;
   onOpenSendGift: () => void;
   onClose: () => void;
@@ -183,7 +185,17 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                         : 'bg-[#161A21] border border-[#242A35] text-[#F1F3F5] rounded-bl-sm'
                     }`}
                   >
-                    <p className="leading-relaxed break-words">{msg.text}</p>
+                    {msg.text && (
+                      <p className="leading-relaxed break-words">{msg.text}</p>
+                    )}
+                    {msg.voiceNote && (
+                      <div className={msg.text ? 'mt-2' : ''}>
+                        <VoiceNotePlayer
+                          voiceNote={msg.voiceNote}
+                          variant={isMine ? 'gold' : 'dark'}
+                        />
+                      </div>
+                    )}
                     <p
                       className={`mt-1 text-[10px] font-mono-tabular ${
                         isMine ? 'text-[#0B0D10]/70' : 'text-[#6B7280]'
@@ -222,27 +234,18 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
           ))}
         </div>
 
-        {/* Input de envío */}
-        <form
-          onSubmit={handleSubmit}
-          className="p-3 sm:p-4 pt-2 bg-[#14171C] flex items-center gap-2"
-        >
-          <input
-            type="text"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+        {/* Input de envío y chat de voz */}
+        <div className="p-3 sm:p-4 pt-2 bg-[#14171C]">
+          <VoiceChatBar
+            draft={draft}
+            onDraftChange={setDraft}
+            onSubmitText={handleSubmit}
+            onSendVoiceNote={(voiceNote) => onSendMessage('', voiceNote)}
             placeholder={`Mensaje privado a ${targetPlayer.gamerTag}...`}
-            className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+            submitAriaLabel="Enviar mensaje privado"
+            compact
           />
-          <button
-            type="submit"
-            disabled={!draft.trim()}
-            aria-label="Enviar mensaje privado"
-            className="min-w-[44px] min-h-[44px] rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-40 text-[#0B0D10] flex items-center justify-center transition-colors cursor-pointer shrink-0"
-          >
-            <Send className="w-4 h-4" />
-          </button>
-        </form>
+        </div>
       </div>
     </div>
   );

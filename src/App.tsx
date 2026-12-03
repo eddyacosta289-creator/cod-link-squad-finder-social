@@ -77,6 +77,7 @@ import {
   UserGiftRecord,
   UserProfile,
   VictoryHighlight,
+  VoiceNoteMeta,
 } from './types/codlink';
 
 const DESKTOP_NAV: {
@@ -408,7 +409,11 @@ export default function App() {
     });
   };
 
-  const handleSendPrivateMessage = (targetPlayerId: string, text: string) => {
+  const handleSendPrivateMessage = (
+    targetPlayerId: string,
+    text: string,
+    voiceNote?: VoiceNoteMeta
+  ) => {
     if (!profile) return;
     const newMsg: ChatMessage = {
       id: `pm-${Date.now()}`,
@@ -420,6 +425,7 @@ export default function App() {
       senderIsFounder: Boolean(profile.isFounder),
       text,
       timestampLabel: nowTimeLabel(),
+      voiceNote,
     };
     const existing = privateChats[targetPlayerId] ?? [];
     const next = savePrivateChats({
@@ -432,7 +438,8 @@ export default function App() {
   const handleSendSquadMessage = (
     channelId: string,
     text: string,
-    squadInvite?: SquadInviteMeta
+    squadInvite?: SquadInviteMeta,
+    voiceNote?: VoiceNoteMeta
   ) => {
     if (!profile) return;
     const newMsg: ChatMessage = {
@@ -446,6 +453,7 @@ export default function App() {
       text,
       timestampLabel: nowTimeLabel(),
       squadInvite,
+      voiceNote,
     };
     const existing = squadChats[channelId] ?? [];
     const next = saveSquadChats({
@@ -1082,8 +1090,8 @@ export default function App() {
           friendshipStatus={getFriendshipStatus(privateChatTarget.id)}
           messages={privateChats[privateChatTarget.id] ?? []}
           initialDraft={privateChatInitialDraft}
-          onSendMessage={(text) =>
-            handleSendPrivateMessage(privateChatTarget.id, text)
+          onSendMessage={(text, voiceNote) =>
+            handleSendPrivateMessage(privateChatTarget.id, text, voiceNote)
           }
           onVisitProfile={() => {
             const target = privateChatTarget;

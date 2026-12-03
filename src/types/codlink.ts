@@ -198,6 +198,13 @@ export interface SquadInviteMeta {
   joinedTags: string[];
 }
 
+export interface VoiceNoteMeta {
+  audioUrl: string;
+  durationSec: number;
+  transcript?: string;
+  waveform?: number[];
+}
+
 export interface ChatMessage {
   id: string;
   senderId: string;
@@ -209,6 +216,7 @@ export interface ChatMessage {
   text: string;
   timestampLabel: string;
   squadInvite?: SquadInviteMeta;
+  voiceNote?: VoiceNoteMeta;
 }
 
 export interface SquadChannel {

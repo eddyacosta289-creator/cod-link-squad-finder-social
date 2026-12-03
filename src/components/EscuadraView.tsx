@@ -5,7 +5,6 @@ import {
   MessageCircle,
   Plus,
   Search,
-  Send,
   Shield,
   Users,
   X,
@@ -22,9 +21,15 @@ import {
   OtherPlayerProfile,
   SquadInviteMeta,
   UserProfile,
+  VoiceNoteMeta,
 } from '../types/codlink';
 import { OperatorAvatar } from './OperatorAvatar';
 import { RankEmblem } from './RankEmblem';
+import {
+  VoiceChatBar,
+  VoiceNotePlayer,
+  formatVoiceDuration,
+} from './VoiceChatControls';
 
 interface EscuadraViewProps {
   profile: UserProfile;
@@ -33,7 +38,8 @@ interface EscuadraViewProps {
   onSendSquadMessage: (
     channelId: string,
     text: string,
-    squadInvite?: SquadInviteMeta
+    squadInvite?: SquadInviteMeta,
+    voiceNote?: VoiceNoteMeta
   ) => void;
   onToggleJoinSquadInvite: (channelId: string, messageId: string) => void;
   onOpenPrivateChat: (player: OtherPlayerProfile) => void;
@@ -441,9 +447,17 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                       </div>
                     </div>
 
-                    <p className="mt-1 text-sm text-[#E5E7EB] leading-relaxed break-words">
-                      {msg.text}
-                    </p>
+                    {msg.text && (
+                      <p className="mt-1 text-sm text-[#E5E7EB] leading-relaxed break-words">
+                        {msg.text}
+                      </p>
+                    )}
+
+                    {msg.voiceNote && (
+                      <div className="mt-1.5">
+                        <VoiceNotePlayer voiceNote={msg.voiceNote} variant="dark" />
+                      </div>
+                    )}
 
                     {invite && (
                       <div className="mt-2.5 pt-2.5 border-t border-[#E2A43B]/20 flex flex-wrap items-center justify-between gap-2">
@@ -484,26 +498,18 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
             <div ref={squadBottomRef} />
           </div>
 
-          <form
-            onSubmit={handleSendGroup}
-            className="p-3 sm:p-4 border-t border-[#222731] bg-[#14171C] flex items-center gap-2"
-          >
-            <input
-              type="text"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+          <div className="p-3 sm:p-4 border-t border-[#222731] bg-[#14171C]">
+            <VoiceChatBar
+              draft={draft}
+              onDraftChange={setDraft}
+              onSubmitText={handleSendGroup}
+              onSendVoiceNote={(voiceNote) =>
+                onSendSquadMessage(activeChannel.id, '', undefined, voiceNote)
+              }
               placeholder={`Escribe en ${activeChannel.name}...`}
-              className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+              submitAriaLabel="Enviar al chat de escuadra"
             />
-            <button
-              type="submit"
-              disabled={!draft.trim()}
-              aria-label="Enviar al chat de escuadra"
-              className="min-w-[44px] min-h-[44px] rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-40 text-[#0B0D10] flex items-center justify-center transition-colors cursor-pointer shrink-0"
-            >
-              <Send className="w-4 h-4" />
-            </button>
-          </form>
+          </div>
         </section>
       ) : (
         <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-4 sm:p-5 space-y-3.5">
@@ -599,7 +605,13 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                           {lastMsg
                             ? `${
                                 lastMsg.senderId === profile.id ? 'Tú: ' : ''
-                              }${lastMsg.text}`
+                              }${
+                                lastMsg.voiceNote && !lastMsg.text.trim()
+                                  ? `Nota de voz (${formatVoiceDuration(
+                                      lastMsg.voiceNote.durationSec
+                                    )})`
+                                  : lastMsg.text
+                              }`
                             : `${player.role} · Sin mensajes aún`}
                         </p>
                       </div>
