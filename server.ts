@@ -877,7 +877,23 @@ async function startServer() {
     res.json({ profile: nextProfile });
   });
 
+  const pwaStaticOptions = {
+    setHeaders: (res: Response, filePath: string) => {
+      if (filePath.endsWith('.webmanifest')) {
+        res.setHeader(
+          'Content-Type',
+          'application/manifest+json; charset=utf-8'
+        );
+      } else if (filePath.endsWith('sw.js')) {
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache');
+      }
+    },
+  };
+
   if (process.env.NODE_ENV !== 'production') {
+    const publicDir = path.resolve(process.cwd(), 'public');
+    app.use(express.static(publicDir, pwaStaticOptions));
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -886,7 +902,7 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
+    app.use(express.static(distDir, pwaStaticOptions));
     app.get('*', (_req, res) => {
       res.sendFile(path.resolve(distDir, 'index.html'));
     });

@@ -4,6 +4,7 @@ import { isFounderGamerTag } from '../services/sessionService';
 import { NavDestination, UserProfile } from '../types/codlink';
 import { CodLinkLogo } from './CodLinkLogo';
 import { OperatorAvatar } from './OperatorAvatar';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface TopBarProps {
   profile: UserProfile;
@@ -72,8 +73,10 @@ export const TopBar: React.FC<TopBarProps> = ({
           })}
         </nav>
 
-        {/* Zone 3: Saldo Link Coins + Botón visible VIP ($5/mes) + Campana Notificaciones + Perfil */}
+        {/* Zone 3: Instalar PWA + Saldo Link Coins + Botón visible VIP ($5/mes) + Campana Notificaciones + Perfil */}
         <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <PWAInstallButton />
+
           <button
             type="button"
             onClick={() => onOpenEconomy('coins')}
