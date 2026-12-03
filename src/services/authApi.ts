@@ -1,5 +1,6 @@
 import { PlayerRole, RecoveryChannel, UserProfile } from '../types/codlink';
 import {
+  changeLocalAccountPassword,
   completeLocalPasswordReset,
   loginLocalAccount,
   normalizeUserProfile,
@@ -10,6 +11,7 @@ import {
   upsertRegisteredProfile,
   verifyLocalRecoveryOtp,
 } from './sessionService';
+import { syncProfileToSupabaseIfConfigured } from './storageAdapter';
 
 let inMemoryAuthToken: string | null = null;
 
@@ -268,6 +270,7 @@ export async function syncProfileToServer(
   profile: UserProfile
 ): Promise<UserProfile> {
   const locallySaved = saveProfile(profile);
+  syncProfileToSupabaseIfConfigured(locallySaved).catch(() => {});
   try {
     const data = await apiRequest<{ profile: UserProfile }>(
       '/api/auth/profile',
@@ -284,6 +287,28 @@ export async function syncProfileToServer(
     });
   } catch {
     return locallySaved;
+  }
+}
+
+export async function changeAccountPassword(input: {
+  profile: UserProfile;
+  currentPassword: string;
+  newPassword: string;
+}): Promise<void> {
+  await changeLocalAccountPassword(input);
+  try {
+    await apiRequest<{ ok: boolean }>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({
+        currentPassword: input.currentPassword,
+        newPassword: input.newPassword,
+      }),
+    });
+  } catch (err) {
+    const status = (err as { status?: number })?.status;
+    if (status === 400) {
+      throw err;
+    }
   }
 }
 

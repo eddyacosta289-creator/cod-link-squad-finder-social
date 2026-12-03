@@ -1,0 +1,558 @@
+import React, { useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  Database,
+  Eye,
+  EyeOff,
+  Globe,
+  KeyRound,
+  Lock,
+  Mail,
+  Phone,
+  Save,
+  Shield,
+  SlidersHorizontal,
+} from 'lucide-react';
+import { changeAccountPassword } from '../services/authApi';
+import { sanitizePhoneDisplay } from '../services/sessionService';
+import { getPersistenceBackendStatus } from '../services/storageAdapter';
+import { ContactPrivacyMode, UserProfile } from '../types/codlink';
+
+interface AccountSettingsPanelProps {
+  profile: UserProfile;
+  onUpdateProfile: (next: UserProfile) => void;
+  onOpenPrivacy: () => void;
+}
+
+interface PasswordStrength {
+  score: number;
+  label: string;
+  barColor: string;
+  textColor: string;
+}
+
+function evaluatePasswordStrength(pw: string): PasswordStrength {
+  if (!pw) {
+    return {
+      score: 0,
+      label: 'Mínimo 8 caracteres',
+      barColor: 'bg-[#2C3340]',
+      textColor: 'text-[#8B93A1]',
+    };
+  }
+  let score = 0;
+  if (pw.length >= 8) score += 1;
+  if (pw.length >= 12) score += 1;
+  if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score += 1;
+  if (/\d/.test(pw) || /[^A-Za-z0-9]/.test(pw)) score += 1;
+
+  if (pw.length < 8) {
+    return {
+      score: 1,
+      label: 'Muy débil · Faltan caracteres (mín. 8)',
+      barColor: 'bg-[#EF4444]',
+      textColor: 'text-[#FCA5A5]',
+    };
+  }
+  if (score <= 2) {
+    return {
+      score: 2,
+      label: 'Seguridad media · Agrega mayúsculas o símbolos',
+      barColor: 'bg-[#F59E0B]',
+      textColor: 'text-[#FCD34D]',
+    };
+  }
+  if (score === 3) {
+    return {
+      score: 3,
+      label: 'Contraseña segura',
+      barColor: 'bg-[#10B981]',
+      textColor: 'text-[#6EE7B7]',
+    };
+  }
+  return {
+    score: 4,
+    label: 'Contraseña muy segura',
+    barColor: 'bg-[#10B981]',
+    textColor: 'text-[#6EE7B7]',
+  };
+}
+
+export const AccountSettingsPanel: React.FC<AccountSettingsPanelProps> = ({
+  profile,
+  onUpdateProfile,
+  onOpenPrivacy,
+}) => {
+  const [phoneInput, setPhoneInput] = useState(profile.phone ?? '');
+  const [recoveryEmailInput, setRecoveryEmailInput] = useState(
+    profile.recoveryEmail ?? ''
+  );
+  const [contactError, setContactError] = useState('');
+  const [contactSaved, setContactSaved] = useState(false);
+
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPasswords, setShowPasswords] = useState(false);
+  const [pwLoading, setPwLoading] = useState(false);
+  const [pwError, setPwError] = useState('');
+  const [pwSaved, setPwSaved] = useState(false);
+
+  const contactMode: ContactPrivacyMode =
+    profile.privacy.contactMode === 'privado' ? 'privado' : 'publico';
+
+  const persistence = useMemo(() => getPersistenceBackendStatus(), []);
+  const strength = useMemo(
+    () => evaluatePasswordStrength(newPassword),
+    [newPassword]
+  );
+
+  const handleSaveContacts = (e: React.FormEvent) => {
+    e.preventDefault();
+    setContactError('');
+    setContactSaved(false);
+
+    const trimmedPhone = phoneInput.trim();
+    let nextPhone: string | undefined;
+    if (trimmedPhone) {
+      const clean = sanitizePhoneDisplay(trimmedPhone);
+      if (!clean) {
+        setContactError(
+          'Ingresa un número de teléfono válido (7 a 15 dígitos).'
+        );
+        return;
+      }
+      nextPhone = clean;
+    }
+
+    const trimmedRecoveryEmail = recoveryEmailInput.trim().toLowerCase();
+    let nextRecoveryEmail: string | undefined;
+    if (trimmedRecoveryEmail) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedRecoveryEmail)) {
+        setContactError('Ingresa un correo de recuperación válido.');
+        return;
+      }
+      nextRecoveryEmail = trimmedRecoveryEmail;
+    }
+
+    onUpdateProfile({
+      ...profile,
+      phone: nextPhone,
+      recoveryEmail: nextRecoveryEmail,
+    });
+    setContactSaved(true);
+    window.setTimeout(() => setContactSaved(false), 3000);
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwError('');
+    setPwSaved(false);
+
+    if (profile.authProvider !== 'google' && !currentPassword) {
+      setPwError('Ingresa tu contraseña actual.');
+      return;
+    }
+    if (newPassword.length < 8 || !newPassword.trim()) {
+      setPwError('La nueva contraseña debe tener al menos 8 caracteres.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPwError('Las nuevas contraseñas no coinciden.');
+      return;
+    }
+
+    setPwLoading(true);
+    try {
+      await changeAccountPassword({
+        profile,
+        currentPassword,
+        newPassword,
+      });
+      if (profile.authProvider === 'google') {
+        onUpdateProfile({ ...profile, authProvider: 'password' });
+      }
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setPwSaved(true);
+      window.setTimeout(() => setPwSaved(false), 3500);
+    } catch (err) {
+      setPwError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo actualizar la contraseña.'
+      );
+    } finally {
+      setPwLoading(false);
+    }
+  };
+
+  const handleSelectContactMode = (mode: ContactPrivacyMode) => {
+    if (contactMode === mode) return;
+    onUpdateProfile({
+      ...profile,
+      privacy: {
+        ...profile.privacy,
+        contactMode: mode,
+      },
+    });
+  };
+
+  return (
+    <section
+      id="account-settings-section"
+      className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6 space-y-6"
+    >
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#E2A43B]">
+            <Shield className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Seguridad y Privacidad</span>
+          </div>
+          <h2 className="mt-1 font-display text-2xl font-bold text-[#F1F3F5]">
+            Configuración de cuenta
+          </h2>
+          <p className="mt-0.5 text-xs text-[#9CA3AF]">
+            Administra tus datos de recuperación, contraseña y visibilidad para contactar con otros jugadores.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={onOpenPrivacy}
+          className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
+        >
+          <SlidersHorizontal className="w-3.5 h-3.5 text-[#E2A43B]" />
+          <span>Privacidad de vitrinas</span>
+        </button>
+      </div>
+
+      {/* 1. Privacidad para contactar con otros jugadores (Público / Privado) */}
+      <div className="p-4 rounded-xl bg-[#0F1216] border border-[#222731] space-y-3">
+        <div>
+          <p className="text-sm font-semibold text-[#F1F3F5]">
+            Privacidad de contacto con otros jugadores
+          </p>
+          <p className="text-xs text-[#8B93A1]">
+            Controla si otros operadores pueden encontrarte para enviarte solicitudes y mensajes directos.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={() => handleSelectContactMode('publico')}
+            className={`p-3.5 rounded-xl border text-left transition-colors cursor-pointer ${
+              contactMode === 'publico'
+                ? 'bg-[#1D1A12] border-[#E2A43B] text-[#F1F3F5]'
+                : 'bg-[#0B0D10] border-[#252B36] text-[#9CA3AF] hover:border-[#374151]'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#F1F3F5]">
+                <Globe className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+                Público
+              </span>
+              {contactMode === 'publico' && (
+                <span className="text-[11px] font-semibold text-[#E2A43B]">
+                  Activo
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-[11px] text-[#9CA3AF] leading-relaxed">
+              Visible para que otros jugadores te envíen solicitudes de amistad y mensajes directos.
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleSelectContactMode('privado')}
+            className={`p-3.5 rounded-xl border text-left transition-colors cursor-pointer ${
+              contactMode === 'privado'
+                ? 'bg-[#1D1A12] border-[#E2A43B] text-[#F1F3F5]'
+                : 'bg-[#0B0D10] border-[#252B36] text-[#9CA3AF] hover:border-[#374151]'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#F1F3F5]">
+                <Lock className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+                Privado
+              </span>
+              {contactMode === 'privado' && (
+                <span className="text-[11px] font-semibold text-[#E2A43B]">
+                  Activo
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-[11px] text-[#9CA3AF] leading-relaxed">
+              Oculta tu contacto directo e ID público, limitando mensajes y solicitudes a tus amigos.
+            </p>
+          </button>
+        </div>
+      </div>
+
+      {/* 2. Teléfono y correo de recuperación */}
+      <form
+        onSubmit={handleSaveContacts}
+        className="p-4 rounded-xl bg-[#0F1216] border border-[#222731] space-y-3.5"
+      >
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div>
+            <p className="text-sm font-semibold text-[#F1F3F5]">
+              Teléfono y contacto de recuperación
+            </p>
+            <p className="text-xs text-[#8B93A1]">
+              Correo principal:{' '}
+              <span className="text-[#D1D5DB] font-medium">
+                {profile.email || 'Sin correo principal'}
+              </span>
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label
+              htmlFor="acc-phone"
+              className="block text-xs font-medium text-[#D1D5DB] mb-1.5"
+            >
+              Número de teléfono
+            </label>
+            <div className="relative">
+              <Phone
+                className="w-4 h-4 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                id="acc-phone"
+                type="tel"
+                inputMode="tel"
+                value={phoneInput}
+                onChange={(e) => setPhoneInput(e.target.value)}
+                placeholder="Ej. +52 55 1234 5678"
+                maxLength={24}
+                className="w-full min-h-[42px] pl-9 pr-3 py-2 rounded-xl bg-[#0B0D10] border border-[#262C36] text-xs sm:text-sm font-mono-tabular text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="acc-recovery-email"
+              className="block text-xs font-medium text-[#D1D5DB] mb-1.5"
+            >
+              Correo de recuperación adicional
+            </label>
+            <div className="relative">
+              <Mail
+                className="w-4 h-4 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                id="acc-recovery-email"
+                type="email"
+                value={recoveryEmailInput}
+                onChange={(e) => setRecoveryEmailInput(e.target.value)}
+                placeholder="respaldo@correo.com"
+                maxLength={120}
+                className="w-full min-h-[42px] pl-9 pr-3 py-2 rounded-xl bg-[#0B0D10] border border-[#262C36] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+              />
+            </div>
+          </div>
+        </div>
+
+        {contactError && (
+          <p
+            role="alert"
+            className="text-xs font-medium text-[#FCA5A5] bg-[#7F1D1D]/30 border border-[#991B1B]/50 rounded-lg px-3 py-2"
+          >
+            {contactError}
+          </p>
+        )}
+
+        {contactSaved && (
+          <p
+            role="status"
+            className="text-xs font-medium text-[#A7F3D0] bg-[#1A241E] border border-[#2B4736] rounded-lg px-3 py-2 flex items-center gap-2"
+          >
+            <CheckCircle2 className="w-4 h-4 text-[#34D399] shrink-0" />
+            <span>Datos de contacto y recuperación guardados correctamente.</span>
+          </p>
+        )}
+
+        <div className="flex justify-end">
+          <button
+            type="submit"
+            className="min-h-[40px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <Save className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Guardar contacto de recuperación</span>
+          </button>
+        </div>
+      </form>
+
+      {/* 3. Seguridad y cambio de contraseña */}
+      <form
+        onSubmit={handleChangePassword}
+        className="p-4 rounded-xl bg-[#0F1216] border border-[#222731] space-y-3.5"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <p className="text-sm font-semibold text-[#F1F3F5] flex items-center gap-1.5">
+              <KeyRound className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+              <span>
+                {profile.authProvider === 'google'
+                  ? 'Establecer contraseña de respaldo'
+                  : 'Cambiar contraseña'}
+              </span>
+            </p>
+            <p className="text-xs text-[#8B93A1]">
+              Actualiza tu contraseña de acceso sin cerrar tu sesión actual.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowPasswords((v) => !v)}
+            className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#161B23] hover:bg-[#1E2530] border border-[#29313F] text-[11px] font-medium text-[#D1D5DB] inline-flex items-center gap-1 cursor-pointer"
+          >
+            {showPasswords ? (
+              <>
+                <EyeOff className="w-3.5 h-3.5" />
+                <span>Ocultar</span>
+              </>
+            ) : (
+              <>
+                <Eye className="w-3.5 h-3.5" />
+                <span>Mostrar</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {profile.authProvider !== 'google' && (
+            <div>
+              <label
+                htmlFor="acc-current-pw"
+                className="block text-xs font-medium text-[#D1D5DB] mb-1.5"
+              >
+                Contraseña actual
+              </label>
+              <input
+                id="acc-current-pw"
+                type={showPasswords ? 'text' : 'password'}
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                placeholder="Tu contraseña actual"
+                maxLength={128}
+                autoComplete="current-password"
+                className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#0B0D10] border border-[#262C36] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+              />
+            </div>
+          )}
+
+          <div>
+            <label
+              htmlFor="acc-new-pw"
+              className="block text-xs font-medium text-[#D1D5DB] mb-1.5"
+            >
+              Nueva contraseña
+            </label>
+            <input
+              id="acc-new-pw"
+              type={showPasswords ? 'text' : 'password'}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="Mínimo 8 caracteres"
+              maxLength={128}
+              autoComplete="new-password"
+              className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#0B0D10] border border-[#262C36] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="acc-confirm-pw"
+              className="block text-xs font-medium text-[#D1D5DB] mb-1.5"
+            >
+              Confirmar nueva contraseña
+            </label>
+            <input
+              id="acc-confirm-pw"
+              type={showPasswords ? 'text' : 'password'}
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              placeholder="Repite la contraseña"
+              maxLength={128}
+              autoComplete="new-password"
+              className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#0B0D10] border border-[#262C36] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+            />
+          </div>
+        </div>
+
+        {newPassword && (
+          <div className="space-y-1">
+            <div className="grid grid-cols-4 gap-1.5">
+              {[1, 2, 3, 4].map((seg) => (
+                <div
+                  key={seg}
+                  className={`h-1.5 rounded-full transition-colors ${
+                    strength.score >= seg ? strength.barColor : 'bg-[#222731]'
+                  }`}
+                />
+              ))}
+            </div>
+            <p className={`text-[11px] font-medium ${strength.textColor}`}>
+              {strength.label}
+            </p>
+          </div>
+        )}
+
+        {pwError && (
+          <p
+            role="alert"
+            className="text-xs font-medium text-[#FCA5A5] bg-[#7F1D1D]/30 border border-[#991B1B]/50 rounded-lg px-3 py-2"
+          >
+            {pwError}
+          </p>
+        )}
+
+        {pwSaved && (
+          <p
+            role="status"
+            className="text-xs font-medium text-[#A7F3D0] bg-[#1A241E] border border-[#2B4736] rounded-lg px-3 py-2 flex items-center gap-2"
+          >
+            <CheckCircle2 className="w-4 h-4 text-[#34D399] shrink-0" />
+            <span>Contraseña actualizada y guardada en tu cuenta.</span>
+          </p>
+        )}
+
+        <div className="flex justify-end">
+          <button
+            type="submit"
+            disabled={pwLoading}
+            className="min-h-[40px] px-4 py-2 rounded-xl bg-[#1E242E] hover:bg-[#272F3C] border border-[#323A49] text-[#F1F3F5] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
+          >
+            <Lock className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+            <span>{pwLoading ? 'Actualizando...' : 'Actualizar contraseña'}</span>
+          </button>
+        </div>
+      </form>
+
+      {/* 4. Persistencia localStorage / Supabase */}
+      <div className="pt-2 border-t border-[#20252E] flex items-center justify-between gap-2 text-xs text-[#8B93A1] flex-wrap">
+        <span className="inline-flex items-center gap-1.5">
+          <Database className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+          <span>
+            Cuenta, recuperación y privacidad guardadas en almacenamiento persistente (
+            {persistence.supabaseConfigured
+              ? 'localStorage + Supabase'
+              : 'localStorage · Listo para Supabase'}
+            ).
+          </span>
+        </span>
+      </div>
+    </section>
+  );
+};

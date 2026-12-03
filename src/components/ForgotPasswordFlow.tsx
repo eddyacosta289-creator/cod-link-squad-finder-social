@@ -24,6 +24,7 @@ import { RecoveryChannel } from '../types/codlink';
 interface ForgotPasswordFlowProps {
   initialIdentifier?: string;
   onBackToLogin: (prefillIdentifier?: string) => void;
+  onGoToRegister?: () => void;
 }
 
 type RecoveryStep = 'method' | 'otp' | 'new_password' | 'success';
@@ -85,6 +86,7 @@ function evaluatePasswordStrength(pw: string): PasswordStrength {
 export const ForgotPasswordFlow: React.FC<ForgotPasswordFlowProps> = ({
   initialIdentifier = '',
   onBackToLogin,
+  onGoToRegister,
 }) => {
   const initialIsEmail = initialIdentifier.includes('@');
   const [step, setStep] = useState<RecoveryStep>('method');
@@ -97,6 +99,7 @@ export const ForgotPasswordFlow: React.FC<ForgotPasswordFlowProps> = ({
     initialIdentifier && !initialIsEmail ? initialIdentifier : ''
   );
   const [hintRequiredHighlight, setHintRequiredHighlight] = useState(false);
+  const [accountNotFound, setAccountNotFound] = useState(false);
 
   const [challenge, setChallenge] = useState<RecoveryRequestResult | null>(null);
   const [otpInput, setOtpInput] = useState('');
@@ -128,6 +131,7 @@ export const ForgotPasswordFlow: React.FC<ForgotPasswordFlowProps> = ({
     if (e) e.preventDefault();
     setError('');
     setHintRequiredHighlight(false);
+    setAccountNotFound(false);
 
     const contact = channel === 'email' ? emailInput.trim() : phoneInput.trim();
     if (channel === 'email') {
@@ -155,11 +159,12 @@ export const ForgotPasswordFlow: React.FC<ForgotPasswordFlowProps> = ({
       setResendCooldown(30);
       setStep('otp');
     } catch (err) {
-      const needsHint = Boolean(
-        (err as { needsAccountHint?: boolean })?.needsAccountHint
-      );
-      if (needsHint) {
+      const typedErr = err as { code?: string; needsAccountHint?: boolean };
+      if (typedErr?.needsAccountHint) {
         setHintRequiredHighlight(true);
+      }
+      if (typedErr?.code === 'ACCOUNT_NOT_FOUND') {
+        setAccountNotFound(true);
       }
       setError(
         err instanceof Error
@@ -414,12 +419,34 @@ export const ForgotPasswordFlow: React.FC<ForgotPasswordFlowProps> = ({
           )}
 
           {error && (
-            <p
+            <div
               role="alert"
-              className="text-xs font-medium text-[#FCA5A5] bg-[#7F1D1D]/30 border border-[#991B1B]/50 rounded-lg px-3 py-2"
+              className="text-xs bg-[#7F1D1D]/25 border border-[#991B1B]/50 rounded-xl p-3 space-y-2.5"
             >
-              {error}
-            </p>
+              <p className="font-medium text-[#FCA5A5] leading-relaxed">
+                {error}
+              </p>
+              {accountNotFound && (
+                <div className="pt-2 border-t border-[#991B1B]/40 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onBackToLogin()}
+                    className="min-h-[34px] px-3 py-1 rounded-lg bg-[#1A1F28] hover:bg-[#232A36] border border-[#313947] text-[11px] font-semibold text-[#F1F3F5] cursor-pointer"
+                  >
+                    Volver al inicio de sesión
+                  </button>
+                  {onGoToRegister && (
+                    <button
+                      type="button"
+                      onClick={onGoToRegister}
+                      className="min-h-[34px] px-3 py-1 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] text-[11px] font-semibold text-[#0B0D10] cursor-pointer"
+                    >
+                      Crear cuenta nueva
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           )}
 
           <button

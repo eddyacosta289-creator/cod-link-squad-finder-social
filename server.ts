@@ -6,6 +6,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 
 type PlayerRole = 'Rusher' | 'Sniper' | 'IGL' | 'Soporte' | 'Flex';
 type PrivacyLevel = 'todos' | 'amigos' | 'solo_yo';
+type ContactPrivacyMode = 'publico' | 'privado';
 
 interface PrivacySettings {
   badges: PrivacyLevel;
@@ -13,6 +14,7 @@ interface PrivacySettings {
   friends: PrivacyLevel;
   wall: PrivacyLevel;
   gifts: PrivacyLevel;
+  contactMode?: ContactPrivacyMode;
 }
 
 interface UserGiftRecord {
@@ -26,6 +28,7 @@ interface UserGiftRecord {
 interface UserProfile {
   id: string;
   email?: string;
+  recoveryEmail?: string;
   phone?: string;
   authProvider?: 'password' | 'google';
   gamerTag: string;
@@ -50,6 +53,7 @@ interface UserProfile {
 interface StoredAccount {
   id: string;
   email: string;
+  recoveryEmailLower?: string;
   phoneNormalized?: string;
   gamerTagLower: string;
   authProvider: 'password' | 'google';
@@ -513,6 +517,7 @@ function buildInitialProfile(params: {
       friends: 'todos',
       wall: 'todos',
       gifts: 'todos',
+      contactMode: 'publico',
     },
     friendIds: ['op-reyes'],
     pendingFriendIds: [],
@@ -588,6 +593,12 @@ async function startServer() {
       ? (body.role as PlayerRole)
       : 'Rusher';
     const codUid = sanitizeCodUid(body?.codUid);
+    if (!codUid || codUid.length < 4) {
+      res.status(400).json({
+        error: 'Ingresa tu ID de jugador de Call of Duty: Mobile.',
+      });
+      return;
+    }
     const avatarUrl = sanitizeAvatarUrl(body?.avatarUrl);
 
     const store = readAccountsStore();
@@ -787,10 +798,16 @@ async function startServer() {
           });
           return;
         }
-        account = store.accounts.find((a) => a.email === cleanEmail);
+        account = store.accounts.find(
+          (a) =>
+            a.email === cleanEmail ||
+            a.recoveryEmailLower === cleanEmail ||
+            a.profile.recoveryEmail?.toLowerCase() === cleanEmail
+        );
         if (!account) {
           res.status(404).json({
-            error: 'No encontramos una cuenta registrada con ese correo electrónico.',
+            error:
+              'No encontramos ese correo en los registros guardados. Verifica si te registraste con otro correo, usuario o mediante Continuar con Google.',
             code: 'ACCOUNT_NOT_FOUND',
           });
           return;
@@ -808,7 +825,10 @@ async function startServer() {
         account = matchAccountByPhone(store.accounts, digits);
         if (!account && accountHint) {
           account = store.accounts.find(
-            (a) => a.email === accountHint || a.gamerTagLower === accountHint
+            (a) =>
+              a.email === accountHint ||
+              a.recoveryEmailLower === accountHint ||
+              a.gamerTagLower === accountHint
           );
           if (account) {
             pendingPhoneDisplay = displayPhone;
@@ -818,7 +838,7 @@ async function startServer() {
         if (!account) {
           res.status(404).json({
             error:
-              'No encontramos una cuenta vinculada a ese número. Si aún no guardaste tu teléfono, escribe también tu correo o usuario de cuenta.',
+              'No encontramos ese número en los registros guardados. Verifica si te registraste con otro correo, usuario o Google, o indica tu correo/usuario abajo para vincularlo.',
             code: 'ACCOUNT_NOT_FOUND',
             needsAccountHint: true,
           });
@@ -1179,6 +1199,11 @@ async function startServer() {
       gifts: VALID_PRIVACY.has(incoming.privacy?.gifts as PrivacyLevel)
         ? (incoming.privacy!.gifts as PrivacyLevel)
         : current.privacy.gifts,
+      contactMode:
+        incoming.privacy?.contactMode === 'privado' ||
+        incoming.privacy?.contactMode === 'publico'
+          ? incoming.privacy.contactMode
+          : current.privacy.contactMode ?? 'publico',
     };
 
     const sanitizedPhone =
@@ -1186,8 +1211,27 @@ async function startServer() {
         ? sanitizePhoneDisplay(incoming.phone)
         : current.phone;
 
+    let nextRecoveryEmail = current.recoveryEmail;
+    if (incoming.recoveryEmail !== undefined) {
+      const candidate =
+        typeof incoming.recoveryEmail === 'string'
+          ? incoming.recoveryEmail.trim().toLowerCase()
+          : '';
+      if (!candidate) {
+        nextRecoveryEmail = undefined;
+      } else if (isValidEmail(candidate)) {
+        nextRecoveryEmail = candidate;
+      } else {
+        res.status(400).json({
+          error: 'Ingresa un correo de recuperación válido.',
+        });
+        return;
+      }
+    }
+
     const nextProfile: UserProfile = {
       ...current,
+      recoveryEmail: nextRecoveryEmail,
       phone: sanitizedPhone || undefined,
       codUid:
         incoming.codUid !== undefined
@@ -1256,6 +1300,7 @@ async function startServer() {
       gamerTag: current.gamerTag,
     };
 
+    store.accounts[idx].recoveryEmailLower = nextRecoveryEmail;
     store.accounts[idx].phoneNormalized = sanitizedPhone
       ? normalizePhoneDigits(sanitizedPhone)
       : undefined;
@@ -1264,6 +1309,71 @@ async function startServer() {
 
     res.json({ profile: nextProfile });
   });
+
+  app.post(
+    '/api/auth/change-password',
+    requireCsrfHeaderOrOrigin,
+    (req, res) => {
+      const account = getAuthenticatedAccount(req);
+      if (!account) {
+        res.status(401).json({ error: 'Sesión expirada o no autenticada.' });
+        return;
+      }
+
+      const body = req.body as {
+        currentPassword?: unknown;
+        newPassword?: unknown;
+      };
+      const currentPassword =
+        typeof body?.currentPassword === 'string' ? body.currentPassword : '';
+      const newPassword =
+        typeof body?.newPassword === 'string' ? body.newPassword : '';
+
+      if (
+        newPassword.length < 8 ||
+        newPassword.length > 128 ||
+        !newPassword.trim()
+      ) {
+        res.status(400).json({
+          error: 'La nueva contraseña debe tener al menos 8 caracteres.',
+        });
+        return;
+      }
+
+      const store = readAccountsStore();
+      const idx = store.accounts.findIndex((a) => a.id === account.id);
+      if (idx < 0) {
+        res.status(404).json({ error: 'Cuenta no encontrada.' });
+        return;
+      }
+
+      const target = store.accounts[idx];
+      if (target.passwordSalt && target.passwordHash) {
+        if (
+          !currentPassword ||
+          !verifyPassword(
+            currentPassword,
+            target.passwordSalt,
+            target.passwordHash
+          )
+        ) {
+          res.status(401).json({
+            error: 'La contraseña actual no es correcta.',
+          });
+          return;
+        }
+      }
+
+      const salt = crypto.randomBytes(16).toString('hex');
+      const hash = hashPassword(newPassword, salt);
+      target.passwordSalt = salt;
+      target.passwordHash = hash;
+      target.authProvider = 'password';
+      writeAccountsStore(store);
+
+      res.json({ ok: true });
+    }
+  );
 
   const pwaStaticOptions = {
     setHeaders: (res: Response, filePath: string) => {

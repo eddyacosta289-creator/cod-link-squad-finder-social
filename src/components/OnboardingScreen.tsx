@@ -180,6 +180,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
     if (mode === 'register') {
       const trimmedTag = gamerTag.trim();
       const cleanEmail = email.trim().toLowerCase();
+      const cleanUid = codUid.trim();
 
       if (trimmedTag.length < 3) {
         setError('Ingresa tu usuario / Gamer Tag (mínimo 3 caracteres).');
@@ -187,6 +188,10 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
       }
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
         setError('Ingresa un correo electrónico válido.');
+        return;
+      }
+      if (cleanUid.length < 4) {
+        setError('Ingresa tu ID de jugador de Call of Duty: Mobile (obligatorio).');
         return;
       }
       if (password.length < 8 || !password.trim()) {
@@ -200,7 +205,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
           gamerTag: trimmedTag,
           email: cleanEmail,
           password,
-          codUid: codUid.trim(),
+          codUid: cleanUid,
           role,
           avatarUrl,
         });
@@ -343,6 +348,13 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
                 if (prefill) {
                   setIdentifier(prefill);
                 }
+              }}
+              onGoToRegister={() => {
+                setRecoveryOpen(false);
+                setMode('register');
+                setPassword('');
+                setError('');
+                setGoogleNotice('');
               }}
             />
           ) : (
@@ -639,7 +651,9 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
                     >
                       ID de COD Mobile
                     </label>
-                    <span className="text-xs text-[#9CA3AF]">Opcional</span>
+                    <span className="text-xs font-semibold text-[#E2A43B]">
+                      Obligatorio
+                    </span>
                   </div>
                   <input
                     id="cod-uid"
@@ -647,7 +661,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
                     inputMode="numeric"
                     value={codUid}
                     onChange={(e) => setCodUid(e.target.value)}
-                    placeholder="Ej. 6842-9910-4412 (puedes llenarlo después)"
+                    placeholder="Ej. 6842-9910-4412"
                     maxLength={24}
                     className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#0B0D10] border border-[#262C36] text-sm font-mono-tabular text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B] transition-colors"
                   />

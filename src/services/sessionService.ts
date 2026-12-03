@@ -49,11 +49,13 @@ export const DEFAULT_PRIVACY: PrivacySettings = {
   friends: 'todos',
   wall: 'todos',
   gifts: 'todos',
+  contactMode: 'publico',
 };
 
 export interface LocalAccountRecord {
   id: string;
   email: string;
+  recoveryEmailLower?: string;
   phoneNormalized?: string;
   gamerTagLower: string;
   authProvider: 'password' | 'google';
@@ -64,6 +66,7 @@ export interface LocalAccountRecord {
 
 export function normalizeUserProfile(raw: UserProfile): UserProfile {
   const isFounder = isFounderGamerTag(raw.gamerTag);
+  const rawPrivacy = raw.privacy ?? DEFAULT_PRIVACY;
   return {
     ...raw,
     gamerTag: isFounder ? FOUNDER_GAMER_TAG : raw.gamerTag,
@@ -80,7 +83,12 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
       : Array.isArray(raw.unlockedRankIds) && raw.unlockedRankIds.length > 0
       ? raw.unlockedRankIds
       : ['rank-01', 'rank-02', 'rank-03', 'rank-04', 'rank-05', 'rank-06'],
-    privacy: raw.privacy ?? { ...DEFAULT_PRIVACY },
+    privacy: {
+      ...DEFAULT_PRIVACY,
+      ...rawPrivacy,
+      contactMode:
+        rawPrivacy.contactMode === 'privado' ? 'privado' : 'publico',
+    },
     friendIds: Array.isArray(raw.friendIds) ? raw.friendIds : ['op-reyes'],
     pendingFriendIds: Array.isArray(raw.pendingFriendIds)
       ? raw.pendingFriendIds
@@ -176,6 +184,7 @@ export function upsertRegisteredProfile(
   const normalized = normalizeUserProfile(profile);
   const registry = readAccountsRegistry();
   const cleanEmail = (normalized.email ?? '').trim().toLowerCase();
+  const cleanRecoveryEmail = (normalized.recoveryEmail ?? '').trim().toLowerCase();
   const cleanPhoneDisplay = sanitizePhoneDisplay(normalized.phone);
   const phoneDigits = cleanPhoneDisplay
     ? normalizePhoneDigits(cleanPhoneDisplay)
@@ -189,8 +198,9 @@ export function upsertRegisteredProfile(
       acc.gamerTagLower === tagLower
   );
 
-  const profileWithPhone: UserProfile = {
+  const profileWithContacts: UserProfile = {
     ...normalized,
+    recoveryEmail: cleanRecoveryEmail || undefined,
     phone: cleanPhoneDisplay || undefined,
   };
 
@@ -198,16 +208,24 @@ export function upsertRegisteredProfile(
     const current = registry[existingIdx];
     registry[existingIdx] = {
       ...current,
-      id: profileWithPhone.id,
+      id: profileWithContacts.id,
       email: cleanEmail || current.email,
+      recoveryEmailLower:
+        normalized.recoveryEmail !== undefined
+          ? cleanRecoveryEmail || undefined
+          : current.recoveryEmailLower,
       phoneNormalized:
         normalized.phone !== undefined ? phoneDigits : current.phoneNormalized,
       gamerTagLower: tagLower,
-      authProvider: profileWithPhone.authProvider ?? current.authProvider,
+      authProvider: profileWithContacts.authProvider ?? current.authProvider,
       passwordSalt: authMeta?.passwordSalt ?? current.passwordSalt,
       passwordDigest: authMeta?.passwordDigest ?? current.passwordDigest,
       profile: {
-        ...profileWithPhone,
+        ...profileWithContacts,
+        recoveryEmail:
+          normalized.recoveryEmail !== undefined
+            ? cleanRecoveryEmail || undefined
+            : current.profile.recoveryEmail,
         phone:
           normalized.phone !== undefined
             ? cleanPhoneDisplay || undefined
@@ -216,19 +234,20 @@ export function upsertRegisteredProfile(
     };
   } else {
     registry.push({
-      id: profileWithPhone.id,
+      id: profileWithContacts.id,
       email: cleanEmail || `${tagLower}@codlink.local`,
+      recoveryEmailLower: cleanRecoveryEmail || undefined,
       phoneNormalized: phoneDigits,
       gamerTagLower: tagLower,
-      authProvider: profileWithPhone.authProvider ?? 'password',
+      authProvider: profileWithContacts.authProvider ?? 'password',
       passwordSalt: authMeta?.passwordSalt,
       passwordDigest: authMeta?.passwordDigest,
-      profile: profileWithPhone,
+      profile: profileWithContacts,
     });
   }
 
   writeAccountsRegistry(registry);
-  return profileWithPhone;
+  return profileWithContacts;
 }
 
 export async function registerLocalAccount(input: {
@@ -241,8 +260,13 @@ export async function registerLocalAccount(input: {
 }): Promise<UserProfile> {
   const cleanTag = input.gamerTag.trim();
   const cleanEmail = input.email.trim().toLowerCase();
+  const cleanUid = input.codUid.trim();
   const isFounder = isFounderGamerTag(cleanTag);
   const registry = readAccountsRegistry();
+
+  if (cleanUid.length < 4) {
+    throw new Error('Ingresa tu ID de jugador de Call of Duty: Mobile.');
+  }
 
   if (!isFounder) {
     if (registry.some((a) => a.email === cleanEmail)) {
@@ -474,14 +498,21 @@ export async function requestLocalRecoveryChallenge(input: {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       throw new Error('Ingresa un correo electrónico válido.');
     }
-    matched = registry.find((a) => a.email === cleanEmail);
+    matched = registry.find(
+      (a) =>
+        a.email === cleanEmail ||
+        a.recoveryEmailLower === cleanEmail ||
+        a.profile.recoveryEmail?.toLowerCase() === cleanEmail
+    );
     if (!matched && cleanEmail === 'contacto.codlink.83@gmail.com') {
       isFounderBootstrap = true;
     }
     if (!matched && !isFounderBootstrap) {
-      throw new Error(
-        'No encontramos una cuenta registrada con ese correo electrónico.'
-      );
+      const err = new Error(
+        'No encontramos ese correo en los registros guardados. Verifica si te registraste con otro correo, usuario o mediante Continuar con Google.'
+      ) as Error & { code?: string };
+      err.code = 'ACCOUNT_NOT_FOUND';
+      throw err;
     }
     maskedDestination = maskEmail(cleanEmail);
   } else {
@@ -495,7 +526,10 @@ export async function requestLocalRecoveryChallenge(input: {
     matched = findLocalAccountByPhone(registry, digits);
     if (!matched && hint) {
       matched = registry.find(
-        (a) => a.email === hint || a.gamerTagLower === hint
+        (a) =>
+          a.email === hint ||
+          a.recoveryEmailLower === hint ||
+          a.gamerTagLower === hint
       );
       if (matched) {
         pendingPhoneDisplay = displayPhone;
@@ -508,8 +542,9 @@ export async function requestLocalRecoveryChallenge(input: {
     }
     if (!matched && !isFounderBootstrap) {
       const err = new Error(
-        'No encontramos una cuenta vinculada a ese número. Si aún no guardaste tu teléfono, escribe también tu correo o usuario de cuenta.'
-      ) as Error & { needsAccountHint?: boolean };
+        'No encontramos ese número en los registros guardados. Verifica si te registraste con otro correo, usuario o Google, o indica tu correo/usuario abajo para vincularlo.'
+      ) as Error & { code?: string; needsAccountHint?: boolean };
+      err.code = 'ACCOUNT_NOT_FOUND';
       err.needsAccountHint = true;
       throw err;
     }
@@ -680,6 +715,67 @@ export async function completeLocalPasswordReset(input: {
     loginIdentifier: registry[idx].email || registry[idx].profile.gamerTag,
     linkedPhone: nextPhone,
   };
+}
+
+export async function changeLocalAccountPassword(input: {
+  profile: UserProfile;
+  currentPassword: string;
+  newPassword: string;
+}): Promise<void> {
+  if (
+    input.newPassword.length < 8 ||
+    input.newPassword.length > 128 ||
+    !input.newPassword.trim()
+  ) {
+    throw new Error('La nueva contraseña debe tener al menos 8 caracteres.');
+  }
+
+  const registry = readAccountsRegistry();
+  const cleanEmail = (input.profile.email ?? '').trim().toLowerCase();
+  const tagLower = input.profile.gamerTag.trim().toLowerCase();
+  const idx = registry.findIndex(
+    (a) =>
+      a.id === input.profile.id ||
+      (cleanEmail && a.email === cleanEmail) ||
+      a.gamerTagLower === tagLower
+  );
+
+  if (idx >= 0) {
+    const target = registry[idx];
+    if (target.passwordSalt && target.passwordDigest) {
+      if (!input.currentPassword) {
+        throw new Error('Ingresa tu contraseña actual.');
+      }
+      const attempt = await digestPassword(
+        input.currentPassword,
+        target.passwordSalt
+      );
+      if (attempt !== target.passwordDigest) {
+        throw new Error('La contraseña actual no es correcta.');
+      }
+    }
+    const salt = generateSaltHex();
+    const digest = await digestPassword(input.newPassword, salt);
+    registry[idx] = {
+      ...target,
+      authProvider: 'password',
+      passwordSalt: salt,
+      passwordDigest: digest,
+      profile: normalizeUserProfile({
+        ...input.profile,
+        authProvider: 'password',
+      }),
+    };
+    writeAccountsRegistry(registry);
+    return;
+  }
+
+  const salt = generateSaltHex();
+  const digest = await digestPassword(input.newPassword, salt);
+  upsertRegisteredProfile(
+    { ...input.profile, authProvider: 'password' },
+    { passwordSalt: salt, passwordDigest: digest }
+  );
 }
 
 export function getStoredProfile(): UserProfile | null {

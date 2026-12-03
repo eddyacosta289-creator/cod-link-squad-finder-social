@@ -17,6 +17,7 @@ export type FeedCategory =
 export type PostCategory = Exclude<FeedCategory, 'Todo'>;
 
 export type PrivacyLevel = 'todos' | 'amigos' | 'solo_yo';
+export type ContactPrivacyMode = 'publico' | 'privado';
 
 export interface PrivacySettings {
   badges: PrivacyLevel;
@@ -24,6 +25,7 @@ export interface PrivacySettings {
   friends: PrivacyLevel;
   wall: PrivacyLevel;
   gifts: PrivacyLevel;
+  contactMode?: ContactPrivacyMode;
 }
 
 export type FriendshipStatus = 'none' | 'pending' | 'friends';
@@ -83,6 +85,7 @@ export type RecoveryChannel = 'email' | 'phone';
 export interface UserProfile {
   id: string;
   email?: string;
+  recoveryEmail?: string;
   phone?: string;
   authProvider?: 'password' | 'google';
   gamerTag: string;

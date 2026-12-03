@@ -1,6 +1,10 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Lock, Shield, X } from 'lucide-react';
-import { PrivacyLevel, PrivacySettings } from '../types/codlink';
+import { CheckCircle2, Globe, Lock, Shield, X } from 'lucide-react';
+import {
+  ContactPrivacyMode,
+  PrivacyLevel,
+  PrivacySettings,
+} from '../types/codlink';
 
 interface PrivacySettingsModalProps {
   privacy: PrivacySettings;
@@ -61,6 +65,16 @@ export const PrivacySettingsModal: React.FC<PrivacySettingsModalProps> = ({
     setSavedFeedback(true);
   };
 
+  const handleContactModeChange = (mode: ContactPrivacyMode) => {
+    const next = { ...draft, contactMode: mode };
+    setDraft(next);
+    onSavePrivacy(next);
+    setSavedFeedback(true);
+  };
+
+  const activeContactMode: ContactPrivacyMode =
+    draft.contactMode === 'privado' ? 'privado' : 'publico';
+
   return (
     <div
       role="dialog"
@@ -105,6 +119,43 @@ export const PrivacySettingsModal: React.FC<PrivacySettingsModalProps> = ({
         )}
 
         <div className="mt-5 space-y-4">
+          <div className="p-3.5 rounded-xl bg-[#0F1216] border border-[#E2A43B]/35 space-y-2.5">
+            <div>
+              <p className="text-sm font-semibold text-[#F1F3F5]">
+                Contacto con otros jugadores
+              </p>
+              <p className="text-xs text-[#8B93A1]">
+                Define si otros jugadores pueden enviarte solicitudes/mensajes directos o mantener tu contacto oculto.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#0B0D10] border border-[#1E232C]">
+              <button
+                type="button"
+                onClick={() => handleContactModeChange('publico')}
+                className={`min-h-[38px] px-2 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  activeContactMode === 'publico'
+                    ? 'bg-[#E2A43B] text-[#0B0D10]'
+                    : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
+                }`}
+              >
+                <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Público</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleContactModeChange('privado')}
+                className={`min-h-[38px] px-2 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  activeContactMode === 'privado'
+                    ? 'bg-[#E2A43B] text-[#0B0D10]'
+                    : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
+                }`}
+              >
+                <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Privado</span>
+              </button>
+            </div>
+          </div>
+
           {PRIVACY_SECTIONS.map((section) => {
             const currentVal = draft[section.key];
             return (

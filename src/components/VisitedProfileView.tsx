@@ -90,6 +90,8 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
   const canSeeFriends = canViewSection(player.privacy.friends, friendshipStatus);
   const canSeeWall = canViewSection(player.privacy.wall, friendshipStatus);
   const canSeeGifts = canViewSection(player.privacy.gifts, friendshipStatus);
+  const isContactPrivate =
+    player.privacy.contactMode === 'privado' && friendshipStatus !== 'friends';
 
   const playerPosts = posts.filter((p) => p.authorId === player.id);
 
@@ -170,7 +172,9 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
               <span aria-hidden="true">·</span>
               <span>Rol: {player.role}</span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono-tabular">ID {player.codUid}</span>
+              <span className="font-mono-tabular">
+                {isContactPrivate ? 'ID privado' : `ID ${player.codUid}`}
+              </span>
             </div>
 
             <p className="mt-2.5 text-sm text-[#D1D5DB]">{player.statusText}</p>
@@ -193,53 +197,64 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
               : 'sm:grid-cols-3'
           } gap-2.5`}
         >
-          {friendshipStatus === 'none' && (
-            <button
-              type="button"
-              onClick={() => onSendFriendRequest(player.id)}
-              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-            >
-              <UserPlus className="w-4 h-4" aria-hidden="true" />
-              <span>Enviar solicitud de amistad</span>
-            </button>
-          )}
+          {isContactPrivate ? (
+            <div className="sm:col-span-2 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#161A22] border border-[#282F3D] text-xs text-[#9CA3AF] flex items-center gap-2">
+              <Lock className="w-4 h-4 text-[#E2A43B] shrink-0" aria-hidden="true" />
+              <span>
+                Contacto privado: este jugador restringe solicitudes y mensajes directos a sus amigos.
+              </span>
+            </div>
+          ) : (
+            <>
+              {friendshipStatus === 'none' && (
+                <button
+                  type="button"
+                  onClick={() => onSendFriendRequest(player.id)}
+                  className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
+                  <UserPlus className="w-4 h-4" aria-hidden="true" />
+                  <span>Enviar solicitud de amistad</span>
+                </button>
+              )}
 
-          {friendshipStatus === 'pending' && (
-            <div className="flex items-center gap-1.5">
+              {friendshipStatus === 'pending' && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled
+                    className="flex-1 min-h-[44px] px-3 py-2.5 rounded-xl bg-[#1F242D] border border-[#313846] text-[#E2A43B] text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Clock className="w-4 h-4" aria-hidden="true" />
+                    <span>Solicitud enviada</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onAcceptDemoFriend(player.id)}
+                    title="Simular aceptación de amistad para probar visibilidad"
+                    className="min-h-[44px] px-2.5 py-2 rounded-xl bg-[#18261E] hover:bg-[#1F3327] border border-[#2C4D3B] text-[#6EE7B7] text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                  >
+                    Aceptar
+                  </button>
+                </div>
+              )}
+
+              {friendshipStatus === 'friends' && (
+                <div className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#17251E] border border-[#294A39] text-[#6EE7B7] text-xs font-semibold inline-flex items-center justify-center gap-2">
+                  <UserCheck className="w-4 h-4" aria-hidden="true" />
+                  <span>Amigos</span>
+                </div>
+              )}
+
               <button
                 type="button"
-                disabled
-                className="flex-1 min-h-[44px] px-3 py-2.5 rounded-xl bg-[#1F242D] border border-[#313846] text-[#E2A43B] text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                onClick={() => onOpenPrivateChat(player)}
+                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#1B2028] hover:bg-[#232934] border border-[#2E3543] text-[#F1F3F5] text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
-                <Clock className="w-4 h-4" aria-hidden="true" />
-                <span>Solicitud enviada</span>
+                <MessageCircle className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+                <span>Enviar mensaje privado</span>
               </button>
-              <button
-                type="button"
-                onClick={() => onAcceptDemoFriend(player.id)}
-                title="Simular aceptación de amistad para probar visibilidad"
-                className="min-h-[44px] px-2.5 py-2 rounded-xl bg-[#18261E] hover:bg-[#1F3327] border border-[#2C4D3B] text-[#6EE7B7] text-[11px] font-semibold cursor-pointer whitespace-nowrap"
-              >
-                Aceptar
-              </button>
-            </div>
+            </>
           )}
-
-          {friendshipStatus === 'friends' && (
-            <div className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#17251E] border border-[#294A39] text-[#6EE7B7] text-xs font-semibold inline-flex items-center justify-center gap-2">
-              <UserCheck className="w-4 h-4" aria-hidden="true" />
-              <span>Amigos</span>
-            </div>
-          )}
-
-          <button
-            type="button"
-            onClick={() => onOpenPrivateChat(player)}
-            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#1B2028] hover:bg-[#232934] border border-[#2E3543] text-[#F1F3F5] text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-          >
-            <MessageCircle className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
-            <span>Enviar mensaje privado</span>
-          </button>
 
           <button
             type="button"

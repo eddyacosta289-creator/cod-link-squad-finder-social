@@ -13,6 +13,7 @@ import {
   MessageCircle,
   Phone,
   Send,
+  Settings,
   Shield,
   Users,
 } from 'lucide-react';
@@ -29,6 +30,7 @@ import {
   PlayerRole,
   UserProfile,
 } from '../types/codlink';
+import { AccountSettingsPanel } from './AccountSettingsPanel';
 import { GiftArtwork } from './GiftArtwork';
 import { OperatorAvatar } from './OperatorAvatar';
 import { RankEmblem } from './RankEmblem';
@@ -405,6 +407,19 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           >
             <Camera className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
             <span>Cambiar foto de perfil</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              document
+                .getElementById('account-settings-section')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-2 transition-colors cursor-pointer"
+          >
+            <Settings className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+            <span>Configuración de cuenta</span>
           </button>
 
           <button
@@ -895,6 +910,12 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           </div>
         )}
       </section>
+
+      <AccountSettingsPanel
+        profile={profile}
+        onUpdateProfile={onUpdateProfile}
+        onOpenPrivacy={onOpenPrivacy}
+      />
 
       <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#20252E]">
         <p className="text-xs text-[#8B93A1]">
