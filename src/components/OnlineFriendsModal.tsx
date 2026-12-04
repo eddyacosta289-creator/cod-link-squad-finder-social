@@ -2,11 +2,13 @@ import React, { useState } from 'react';
 import {
   Award,
   Ban,
+  Check,
   Gift,
   MessageCircle,
   Settings2,
   ShieldOff,
   UserMinus,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
@@ -17,8 +19,11 @@ import { RankEmblem } from './RankEmblem';
 
 interface OnlineFriendsModalProps {
   friends: OtherPlayerProfile[];
+  incomingPendingPlayers?: OtherPlayerProfile[];
   blockedPlayers: OtherPlayerProfile[];
   busyPlayerId?: string | null;
+  onAcceptFriendRequest?: (playerId: string) => void;
+  onRejectFriendRequest?: (playerId: string) => void;
   onOpenChat: (player: OtherPlayerProfile) => void;
   onOpenSendGift: (player: OtherPlayerProfile) => void;
   onRemoveFriend: (playerId: string) => void;
@@ -30,8 +35,11 @@ interface OnlineFriendsModalProps {
 
 export const OnlineFriendsModal: React.FC<OnlineFriendsModalProps> = ({
   friends,
+  incomingPendingPlayers = [],
   blockedPlayers,
   busyPlayerId,
+  onAcceptFriendRequest,
+  onRejectFriendRequest,
   onOpenChat,
   onOpenSendGift,
   onRemoveFriend,
@@ -84,6 +92,78 @@ export const OnlineFriendsModal: React.FC<OnlineFriendsModalProps> = ({
         </div>
 
         <div className="p-4 sm:p-5 overflow-y-auto space-y-3 flex-1">
+          {incomingPendingPlayers.length > 0 && (
+            <div className="p-3.5 rounded-2xl bg-[#161922] border border-[#E2A43B]/40 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#FBBF24] inline-flex items-center gap-1.5">
+                  <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Solicitudes pendientes recibidas</span>
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-[#E2A43B]/20 text-[#FBBF24] text-[10px] font-mono-tabular font-bold">
+                  {incomingPendingPlayers.length}
+                </span>
+              </div>
+              <div className="space-y-2">
+                {incomingPendingPlayers.map((reqPlayer) => {
+                  const isBusy = busyPlayerId === reqPlayer.id;
+                  return (
+                    <div
+                      key={reqPlayer.id}
+                      className="p-2.5 rounded-xl bg-[#0F1216] border border-[#242A35] flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onVisitPlayer(reqPlayer);
+                        }}
+                        className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
+                      >
+                        <OperatorAvatar
+                          src={reqPlayer.avatarUrl}
+                          alt={reqPlayer.gamerTag}
+                          isVip={reqPlayer.isVip}
+                          isFounder={Boolean(reqPlayer.isFounder)}
+                          size="sm"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-[#F1F3F5] truncate">
+                            {reqPlayer.gamerTag}
+                          </p>
+                          <p className="text-[11px] text-[#9CA3AF]">
+                            {reqPlayer.role} · {reqPlayer.isOnline ? 'En línea' : 'Desconectado'}
+                          </p>
+                        </div>
+                      </button>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => onAcceptFriendRequest?.(reqPlayer.id)}
+                          className="min-h-[34px] px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        >
+                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Aceptar</span>
+                        </button>
+                        {onRejectFriendRequest && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => onRejectFriendRequest(reqPlayer.id)}
+                            className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#1A2029] hover:bg-[#232A36] border border-[#2E3645] text-xs font-medium text-[#D1D5DB] cursor-pointer disabled:opacity-50"
+                          >
+                            Rechazar
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {friends.length === 0 ? (
             <div className="py-10 text-center space-y-2.5">
               <div className="w-12 h-12 rounded-2xl bg-[#0F1216] border border-[#222731] mx-auto flex items-center justify-center text-[#6B7280]">

@@ -9,11 +9,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import {
-  COMMUNITY_PLAYERS,
-  SQUAD_CHANNELS,
-  getOtherPlayerById,
-} from '../data/players';
+import { SQUAD_CHANNELS } from '../data/players';
 import { getRankById } from '../data/ranks';
 import { isFounderGamerTag } from '../services/sessionService';
 import {
@@ -134,16 +130,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
     setRecruitOpen(false);
   };
 
-  const combinedPlayersMap = new Map<string, OtherPlayerProfile>();
-  for (const p of COMMUNITY_PLAYERS) {
-    combinedPlayersMap.set(p.id, p);
-  }
-  for (const p of Object.values(extraPlayersById)) {
-    if (!combinedPlayersMap.has(p.id)) {
-      combinedPlayersMap.set(p.id, p);
-    }
-  }
-  const otherPlayers = Array.from(combinedPlayersMap.values()).filter(
+  const otherPlayers = Object.values(extraPlayersById).filter(
     (p) =>
       p.id !== profile.id &&
       p.gamerTag.toLowerCase() !== profile.gamerTag.toLowerCase() &&
@@ -371,7 +358,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                 isMine ? profile.equippedRankId : msg.senderRankId
               );
               const targetPlayer = !isMine
-                ? getOtherPlayerById(msg.senderId)
+                ? extraPlayersById[msg.senderId]
                 : undefined;
               const senderIsFounder = isMine
                 ? Boolean(profile.isFounder && isFounderGamerTag(profile.gamerTag))

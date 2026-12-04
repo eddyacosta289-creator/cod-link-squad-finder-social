@@ -10,7 +10,6 @@ import {
   X,
 } from 'lucide-react';
 import { MEDIA_ASSETS } from '../data/assetRegistry';
-import { getOtherPlayerById } from '../data/players';
 import { getRankById } from '../data/ranks';
 import {
   ArmeriaLoadout,
@@ -22,6 +21,7 @@ import { RankEmblem } from './RankEmblem';
 interface ArmeriaViewProps {
   profile: UserProfile;
   loadouts: ArmeriaLoadout[];
+  extraPlayersById?: Record<string, OtherPlayerProfile>;
   onPublishLoadout: (input: {
     weaponName: string;
     weaponClass: string;
@@ -58,6 +58,7 @@ const DEFAULT_GUNSMITH_IMAGE = MEDIA_ASSETS.feedLoadoutSniper;
 export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
   profile,
   loadouts,
+  extraPlayersById = {},
   onPublishLoadout,
   onVisitPlayer,
 }) => {
@@ -448,7 +449,7 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
             );
             const authorName = isMine ? profile.gamerTag : loadout.authorName;
             const authorProfile = !isMine
-              ? getOtherPlayerById(loadout.authorId)
+              ? extraPlayersById[loadout.authorId]
               : undefined;
             const isCopied = copiedId === loadout.id;
 

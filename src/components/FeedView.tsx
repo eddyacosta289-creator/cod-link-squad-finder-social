@@ -26,7 +26,6 @@ import {
   X,
 } from 'lucide-react';
 import { MEDIA_ASSETS } from '../data/assetRegistry';
-import { getOtherPlayerById } from '../data/players';
 import { getRankById } from '../data/ranks';
 import { isFounderGamerTag } from '../services/sessionService';
 import {
@@ -49,6 +48,7 @@ interface FeedViewProps {
   posts: FeedPost[];
   onlinePlayersCount: number;
   blockedIds?: string[];
+  incomingPendingIds?: string[];
   extraPlayersById?: Record<string, OtherPlayerProfile>;
   onOpenConnectedPlayers: () => void;
   onCreatePost: (input: {
@@ -64,6 +64,7 @@ interface FeedViewProps {
   onOpenEconomy: (focus?: 'coins' | 'vip') => void;
   onVisitPlayer: (player: OtherPlayerProfile) => void;
   onSendFriendRequest: (playerId: string) => void;
+  onAcceptFriendRequest?: (playerId: string) => void;
   onOpenPrivateChat: (player: OtherPlayerProfile) => void;
   onOpenSendGift: (player: OtherPlayerProfile | null) => void;
 }
@@ -123,6 +124,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
   posts,
   onlinePlayersCount,
   blockedIds = [],
+  incomingPendingIds = [],
   extraPlayersById = {},
   onOpenConnectedPlayers,
   onCreatePost,
@@ -132,6 +134,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
   onOpenEconomy,
   onVisitPlayer,
   onSendFriendRequest,
+  onAcceptFriendRequest,
   onOpenPrivateChat,
   onOpenSendGift,
 }) => {
@@ -176,6 +179,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
 
   const getFriendshipStatus = (playerId: string): FriendshipStatus => {
     if (profile.friendIds.includes(playerId)) return 'friends';
+    if (incomingPendingIds.includes(playerId)) return 'incoming_pending';
     if (profile.pendingFriendIds.includes(playerId)) return 'pending';
     return 'none';
   };
@@ -648,10 +652,20 @@ export const FeedView: React.FC<FeedViewProps> = ({
 
       {/* Lista de publicaciones */}
       <div className="space-y-4">
+        {filteredPosts.length === 0 && (
+          <div className="bg-[#14171C] border border-[#232832] rounded-2xl p-8 text-center">
+            <p className="text-sm font-semibold text-[#F1F3F5]">
+              Aún no hay publicaciones en esta categoría
+            </p>
+            <p className="mt-1 text-xs text-[#8B93A1]">
+              Sé el primero en compartir una partida, victoria o clase en tiempo real.
+            </p>
+          </div>
+        )}
         {filteredPosts.map((post) => {
           const isOwnPost = post.authorId === profile.id;
           const otherPlayer = !isOwnPost
-            ? extraPlayersById[post.authorId] ?? getOtherPlayerById(post.authorId)
+            ? extraPlayersById[post.authorId]
             : undefined;
           const authorRank = getRankById(
             isOwnPost
@@ -907,6 +921,16 @@ export const FeedView: React.FC<FeedViewProps> = ({
                         <span className="truncate">Agregar amigo</span>
                       </button>
                     )}
+                    {friendshipStatus === 'incoming_pending' && (
+                      <button
+                        type="button"
+                        onClick={() => onAcceptFriendRequest?.(otherPlayer.id)}
+                        className="min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span className="truncate">Aceptar solicitud</span>
+                      </button>
+                    )}
                     {friendshipStatus === 'pending' && (
                       <span className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#191D24] border border-[#2C3340] text-xs font-medium text-[#E2A43B] inline-flex items-center justify-center gap-1.5">
                         <Clock className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1077,8 +1101,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                               comment.authorName === profile.gamerTag;
                             const commentPlayer =
                               !isOwnComment && comment.authorId
-                                ? extraPlayersById[comment.authorId] ??
-                                  getOtherPlayerById(comment.authorId)
+                                ? extraPlayersById[comment.authorId]
                                 : undefined;
                             const cRank = getRankById(
                               isOwnComment

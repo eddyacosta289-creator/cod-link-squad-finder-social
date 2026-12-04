@@ -53,7 +53,8 @@ export function mapSupabaseRowToOtherPlayer(
   const tag = String(
     row.username || row.gamer_tag || row.email?.split('@')[0] || 'Operador'
   ).trim();
-  const isFounder = Boolean(row.is_founder) || isFounderGamerTag(tag);
+  const isFounder =
+    Boolean(row.is_founder) || isFounderGamerTag(tag, row.email ?? undefined);
   const xp = isFounder
     ? Math.max(Number(row.xp ?? 5000), 5000)
     : Math.max(0, Math.floor(Number(row.xp ?? 0)));
@@ -70,7 +71,7 @@ export function mapSupabaseRowToOtherPlayer(
 
   return {
     id,
-    gamerTag: isFounder ? 'Eddyboom28' : tag,
+    gamerTag: tag,
     codUid: String(row.cod_uid ?? ''),
     role: sanitizeRole(row.role),
     statusText: String(

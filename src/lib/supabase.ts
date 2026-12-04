@@ -76,3 +76,43 @@ export interface SupabaseGiftLogRow {
   receiver_xp?: number | null;
   created_at?: string | null;
 }
+
+export interface SupabasePostRow {
+  id: string;
+  author_id: string;
+  category?: string | null;
+  content?: string | null;
+  match_summary?: string | null;
+  victory_meta?: unknown;
+  armeria_meta?: unknown;
+  image_url?: string | null;
+  image_alt?: string | null;
+  is_pinned?: boolean | null;
+  reactions?: unknown;
+  created_at?: string | null;
+  profiles?: SupabaseProfileRow | SupabaseProfileRow[] | null;
+  post_comments?: SupabasePostCommentRow[] | null;
+}
+
+export interface SupabasePostCommentRow {
+  id: string;
+  post_id: string;
+  author_id: string;
+  content?: string | null;
+  text?: string | null;
+  created_at?: string | null;
+  profiles?: SupabaseProfileRow | SupabaseProfileRow[] | null;
+}
+
+export interface SupabaseDirectMessageRow {
+  id: string;
+  sender_id: string;
+  receiver_id: string;
+  content?: string | null;
+  audio_url?: string | null;
+  audio_duration_sec?: number | null;
+  audio_transcript?: string | null;
+  audio_waveform?: number[] | null;
+  created_at?: string | null;
+}
+

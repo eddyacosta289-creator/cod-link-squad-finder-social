@@ -36,7 +36,8 @@ interface VisitedProfileViewProps {
   friendshipStatus: FriendshipStatus;
   onBack: () => void;
   onSendFriendRequest: (playerId: string) => void;
-  onAcceptDemoFriend: (playerId: string) => void;
+  onAcceptFriendRequest: (playerId: string) => void;
+  onRejectFriendRequest?: (playerId: string) => void;
   onOpenPrivateChat: (player: OtherPlayerProfile) => void;
   onOpenSendGift: (player: OtherPlayerProfile) => void;
   onOpenFounderCoinTransfer?: (player: OtherPlayerProfile) => void;
@@ -79,7 +80,8 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
   friendshipStatus,
   onBack,
   onSendFriendRequest,
-  onAcceptDemoFriend,
+  onAcceptFriendRequest,
+  onRejectFriendRequest,
   onOpenPrivateChat,
   onOpenSendGift,
   onOpenFounderCoinTransfer,
@@ -192,7 +194,7 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
         {/* Acciones sociales SIEMPRE visibles y funcionales (aunque haya apartados ocultos) */}
         <div
           className={`mt-5 pt-4 border-t border-[#20252E] grid grid-cols-1 ${
-            canGrantCoins && player.id !== 'op-admin'
+            canGrantCoins && !player.isFounder
               ? 'sm:grid-cols-2 lg:grid-cols-4'
               : 'sm:grid-cols-3'
           } gap-2.5`}
@@ -218,23 +220,35 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
               )}
 
               {friendshipStatus === 'pending' && (
+                <button
+                  type="button"
+                  disabled
+                  className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#1F242D] border border-[#313846] text-[#E2A43B] text-xs font-semibold inline-flex items-center justify-center gap-2"
+                >
+                  <Clock className="w-4 h-4" aria-hidden="true" />
+                  <span>Solicitud enviada</span>
+                </button>
+              )}
+
+              {friendshipStatus === 'incoming_pending' && (
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    disabled
-                    className="flex-1 min-h-[44px] px-3 py-2.5 rounded-xl bg-[#1F242D] border border-[#313846] text-[#E2A43B] text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                    onClick={() => onAcceptFriendRequest(player.id)}
+                    className="flex-1 min-h-[44px] px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                   >
-                    <Clock className="w-4 h-4" aria-hidden="true" />
-                    <span>Solicitud enviada</span>
+                    <Check className="w-4 h-4" aria-hidden="true" />
+                    <span>Aceptar solicitud</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => onAcceptDemoFriend(player.id)}
-                    title="Simular aceptación de amistad para probar visibilidad"
-                    className="min-h-[44px] px-2.5 py-2 rounded-xl bg-[#18261E] hover:bg-[#1F3327] border border-[#2C4D3B] text-[#6EE7B7] text-[11px] font-semibold cursor-pointer whitespace-nowrap"
-                  >
-                    Aceptar
-                  </button>
+                  {onRejectFriendRequest && (
+                    <button
+                      type="button"
+                      onClick={() => onRejectFriendRequest(player.id)}
+                      className="min-h-[44px] px-3 py-2.5 rounded-xl bg-[#1C212A] hover:bg-[#272E3B] border border-[#323947] text-[#D1D5DB] text-xs font-semibold cursor-pointer transition-colors"
+                    >
+                      Rechazar
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -266,7 +280,7 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
           </button>
 
           {canGrantCoins &&
-            player.id !== 'op-admin' &&
+            !player.isFounder &&
             onOpenFounderCoinTransfer && (
               <button
                 type="button"

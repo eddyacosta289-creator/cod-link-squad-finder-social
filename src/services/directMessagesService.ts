@@ -1,0 +1,256 @@
+import { MEDIA_ASSETS } from '../data/assetRegistry';
+import { SupabaseDirectMessageRow, supabase } from '../lib/supabase';
+import {
+  ChatMessage,
+  OtherPlayerProfile,
+  UserProfile,
+  VoiceNoteMeta,
+} from '../types/codlink';
+import { formatRelativeTimeLabel } from './feedService';
+import { isSupabaseUuid } from './progressionService';
+
+function sanitizeAudioUrl(raw: string | null | undefined): string | undefined {
+  const clean = (raw ?? '').trim();
+  if (!clean) return undefined;
+  if (
+    clean.startsWith('data:audio/') ||
+    clean.startsWith('https://') ||
+    clean.startsWith('http://')
+  ) {
+    return clean;
+  }
+  return undefined;
+}
+
+function formatMessageTimeLabel(isoDate?: string | null): string {
+  if (!isoDate) {
+    return new Date().toLocaleTimeString('es-ES', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  }
+  const ts = Date.parse(isoDate);
+  if (!Number.isFinite(ts)) return formatRelativeTimeLabel(isoDate);
+  return new Date(ts).toLocaleTimeString('es-ES', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function isMissingColumnError(err: { code?: string; message?: string } | null): boolean {
+  if (!err) return false;
+  return (
+    err.code === 'PGRST204' ||
+    err.code === '42703' ||
+    err.code === '42P01' ||
+    /column .* does not exist|schema cache/i.test(err.message ?? '')
+  );
+}
+
+export function mapDirectMessageRow(
+  row: SupabaseDirectMessageRow,
+  currentUser: UserProfile,
+  playersById: Record<string, OtherPlayerProfile>
+): { peerId: string; message: ChatMessage } | null {
+  if (!row?.sender_id || !row?.receiver_id) return null;
+  const isMine = row.sender_id === currentUser.id;
+  const peerId = isMine ? row.receiver_id : row.sender_id;
+  const senderPlayer = isMine ? undefined : playersById[row.sender_id];
+
+  const safeAudioUrl = sanitizeAudioUrl(row.audio_url);
+  const voiceNote: VoiceNoteMeta | undefined = safeAudioUrl
+    ? {
+        audioUrl: safeAudioUrl,
+        durationSec: Math.max(1, Number(row.audio_duration_sec ?? 3) || 3),
+        transcript: row.audio_transcript ?? undefined,
+        waveform: Array.isArray(row.audio_waveform)
+          ? row.audio_waveform
+          : undefined,
+      }
+    : undefined;
+
+  return {
+    peerId,
+    message: {
+      id: String(row.id),
+      senderId: row.sender_id,
+      senderName: isMine
+        ? currentUser.gamerTag
+        : senderPlayer?.gamerTag || 'Operador',
+      senderAvatar: isMine
+        ? currentUser.avatarUrl
+        : senderPlayer?.avatarUrl || MEDIA_ASSETS.avatarGhost,
+      senderRankId: isMine
+        ? currentUser.equippedRankId
+        : senderPlayer?.equippedRankId || 'rank-01',
+      senderIsVip: isMine
+        ? Boolean(currentUser.isVip || currentUser.isFounder)
+        : Boolean(senderPlayer?.isVip || senderPlayer?.isFounder),
+      senderIsFounder: isMine
+        ? Boolean(currentUser.isFounder)
+        : Boolean(senderPlayer?.isFounder),
+      text: String(row.content ?? ''),
+      timestampLabel: formatMessageTimeLabel(row.created_at),
+      voiceNote,
+    },
+  };
+}
+
+export async function fetchDirectMessagesForUser(
+  currentUser: UserProfile,
+  playersById: Record<string, OtherPlayerProfile>
+): Promise<Record<string, ChatMessage[]>> {
+  if (!isSupabaseUuid(currentUser.id)) return {};
+
+  try {
+    const [sentRes, recvRes] = await Promise.all([
+      supabase
+        .from('direct_messages')
+        .select('*')
+        .eq('sender_id', currentUser.id)
+        .order('created_at', { ascending: true })
+        .limit(400),
+      supabase
+        .from('direct_messages')
+        .select('*')
+        .eq('receiver_id', currentUser.id)
+        .order('created_at', { ascending: true })
+        .limit(400),
+    ]);
+
+    if (sentRes.error && recvRes.error) {
+      return {};
+    }
+
+    const byId = new Map<string, SupabaseDirectMessageRow>();
+    for (const row of [
+      ...((sentRes.data as SupabaseDirectMessageRow[]) ?? []),
+      ...((recvRes.data as SupabaseDirectMessageRow[]) ?? []),
+    ]) {
+      if (row?.id) {
+        byId.set(String(row.id), row);
+      }
+    }
+
+    const sortedRows = Array.from(byId.values()).sort((a, b) =>
+      String(a.created_at ?? '').localeCompare(String(b.created_at ?? ''))
+    );
+
+    const grouped: Record<string, ChatMessage[]> = {};
+    for (const row of sortedRows) {
+      const mapped = mapDirectMessageRow(row, currentUser, playersById);
+      if (!mapped) continue;
+      if (!grouped[mapped.peerId]) {
+        grouped[mapped.peerId] = [];
+      }
+      grouped[mapped.peerId].push(mapped.message);
+    }
+
+    return grouped;
+  } catch {
+    return {};
+  }
+}
+
+export async function sendDirectMessageInSupabase(input: {
+  receiverId: string;
+  content: string;
+  voiceNote?: VoiceNoteMeta;
+  currentUser: UserProfile;
+  playersById: Record<string, OtherPlayerProfile>;
+}): Promise<ChatMessage | null> {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const authUid = session?.user?.id;
+  if (!authUid || !isSupabaseUuid(input.receiverId)) {
+    return null;
+  }
+
+  const safeAudioUrl = sanitizeAudioUrl(input.voiceNote?.audioUrl);
+  const fullPayload = {
+    sender_id: authUid,
+    receiver_id: input.receiverId,
+    content: input.content,
+    audio_url: safeAudioUrl ?? null,
+    audio_duration_sec: input.voiceNote?.durationSec ?? null,
+    audio_transcript: input.voiceNote?.transcript ?? null,
+    audio_waveform: input.voiceNote?.waveform ?? null,
+  };
+
+  let inserted: SupabaseDirectMessageRow | null = null;
+  const firstRes = await supabase
+    .from('direct_messages')
+    .insert(fullPayload)
+    .select('*')
+    .single();
+
+  if (!firstRes.error && firstRes.data) {
+    inserted = firstRes.data as SupabaseDirectMessageRow;
+  } else if (isMissingColumnError(firstRes.error)) {
+    const coreRes = await supabase
+      .from('direct_messages')
+      .insert({
+        sender_id: authUid,
+        receiver_id: input.receiverId,
+        content: input.content,
+        audio_url: safeAudioUrl ?? null,
+      })
+      .select('*')
+      .single();
+    if (!coreRes.error && coreRes.data) {
+      inserted = coreRes.data as SupabaseDirectMessageRow;
+    }
+  }
+
+  if (!inserted) return null;
+  const mapped = mapDirectMessageRow(
+    inserted,
+    input.currentUser,
+    input.playersById
+  );
+  return mapped?.message ?? null;
+}
+
+export function subscribeToDirectMessages(
+  currentUserId: string,
+  onIncomingRow: (row: SupabaseDirectMessageRow) => void
+): () => void {
+  if (!isSupabaseUuid(currentUserId)) return () => {};
+
+  const channel = supabase
+    .channel(`codlink-dm-${currentUserId}`)
+    .on(
+      'postgres_changes',
+      {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'direct_messages',
+        filter: `receiver_id=eq.${currentUserId}`,
+      },
+      (payload) => {
+        if (payload.new) {
+          onIncomingRow(payload.new as SupabaseDirectMessageRow);
+        }
+      }
+    )
+    .on(
+      'postgres_changes',
+      {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'direct_messages',
+        filter: `sender_id=eq.${currentUserId}`,
+      },
+      (payload) => {
+        if (payload.new) {
+          onIncomingRow(payload.new as SupabaseDirectMessageRow);
+        }
+      }
+    )
+    .subscribe();
+
+  return () => {
+    supabase.removeChannel(channel);
+  };
+}

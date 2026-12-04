@@ -18,7 +18,6 @@ import {
   Users,
 } from 'lucide-react';
 import { GIFTS_CATALOG, VIP_GIFTS_CATALOG, getGiftById } from '../data/gifts';
-import { getOtherPlayerById } from '../data/players';
 import {
   RANKS_CATALOG,
   XP_TASKS_CATALOG,
@@ -43,8 +42,11 @@ import { RankEmblem } from './RankEmblem';
 interface RefugioProfileProps {
   profile: UserProfile;
   onlineFriendsCount: number;
+  incomingPendingPlayers?: OtherPlayerProfile[];
   extraPlayersById?: Record<string, OtherPlayerProfile>;
   onUpdateProfile: (next: UserProfile) => void;
+  onAcceptFriendRequest?: (playerId: string) => void;
+  onRejectFriendRequest?: (playerId: string) => void;
   onOpenEconomy: (focus?: 'coins' | 'vip') => void;
   onOpenPrivacy: () => void;
   onOpenOnlineFriends: () => void;
@@ -69,8 +71,11 @@ const PRIVACY_LABEL = {
 export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   profile,
   onlineFriendsCount,
+  incomingPendingPlayers = [],
   extraPlayersById = {},
   onUpdateProfile,
+  onAcceptFriendRequest,
+  onRejectFriendRequest,
   onOpenEconomy,
   onOpenPrivacy,
   onOpenOnlineFriends,
@@ -184,7 +189,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   const blockedSet = new Set(profile.blockedIds ?? []);
   const friendsProfiles = profile.friendIds
     .filter((id) => !blockedSet.has(id))
-    .map((id) => extraPlayersById[id] ?? getOtherPlayerById(id))
+    .map((id) => extraPlayersById[id])
     .filter((p): p is OtherPlayerProfile => Boolean(p));
 
   return (
@@ -636,9 +641,65 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           </div>
         </div>
 
+        {incomingPendingPlayers.length > 0 && (
+          <div className="mb-4 p-3.5 rounded-xl bg-[#161922] border border-[#E2A43B]/40 space-y-2.5">
+            <p className="text-xs font-semibold text-[#FBBF24]">
+              Solicitudes de amistad recibidas ({incomingPendingPlayers.length})
+            </p>
+            <div className="space-y-2">
+              {incomingPendingPlayers.map((reqPlayer) => (
+                <div
+                  key={reqPlayer.id}
+                  className="p-2.5 rounded-xl bg-[#0F1216] border border-[#222731] flex flex-wrap items-center justify-between gap-2"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onVisitPlayer(reqPlayer)}
+                    className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
+                  >
+                    <OperatorAvatar
+                      src={reqPlayer.avatarUrl}
+                      alt={reqPlayer.gamerTag}
+                      isVip={reqPlayer.isVip}
+                      isFounder={Boolean(reqPlayer.isFounder)}
+                      size="sm"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-[#F1F3F5] truncate">
+                        {reqPlayer.gamerTag}
+                      </p>
+                      <p className="text-[11px] text-[#8B93A1] truncate">
+                        {reqPlayer.role}
+                      </p>
+                    </div>
+                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onAcceptFriendRequest?.(reqPlayer.id)}
+                      className="min-h-[34px] px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Aceptar
+                    </button>
+                    {onRejectFriendRequest && (
+                      <button
+                        type="button"
+                        onClick={() => onRejectFriendRequest(reqPlayer.id)}
+                        className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-xs font-medium text-[#D1D5DB] cursor-pointer"
+                      >
+                        Rechazar
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {friendsProfiles.length === 0 ? (
           <p className="text-xs text-[#8B93A1]">
-            Aún no tienes amigos agregados. Agrega operadores desde el feed para verlos aquí.
+            Aún no tienes amigos agregados. Agrega operadores desde Conectados o el feed para verlos aquí.
           </p>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

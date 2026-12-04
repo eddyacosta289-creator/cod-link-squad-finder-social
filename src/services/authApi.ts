@@ -8,7 +8,6 @@ import {
 import { SupabaseProfileRow, supabase } from '../lib/supabase';
 import { PlayerRole, RecoveryChannel, UserProfile } from '../types/codlink';
 import {
-  FOUNDER_GAMER_TAG,
   changeLocalAccountPassword,
   completeLocalPasswordReset,
   createOneTimeProfile,
@@ -296,7 +295,7 @@ function buildUserProfileFromSupabase(
     findLocalAccountByIdentifier(cleanEmail)?.profile ??
     findLocalAccountByIdentifier(rawTag)?.profile;
 
-  const isFounder = isFounderGamerTag(rawTag);
+  const isFounder = isFounderGamerTag(rawTag, cleanEmail);
   const validRoles: PlayerRole[] = [
     'Rusher',
     'Sniper',
@@ -312,7 +311,8 @@ function buildUserProfileFromSupabase(
     : 'Rusher';
 
   const base = createOneTimeProfile({
-    gamerTag: isFounder ? FOUNDER_GAMER_TAG : rawTag,
+    id: supaUser.id,
+    gamerTag: rawTag,
     email: cleanEmail,
     authProvider:
       supaUser.app_metadata?.provider === 'google' ? 'google' : 'password',
@@ -373,7 +373,7 @@ function buildUserProfileFromSupabase(
     ...fallbackProfile,
     id: supaUser.id,
     email: cleanEmail || base.email,
-    gamerTag: isFounder ? FOUNDER_GAMER_TAG : rawTag,
+    gamerTag: rawTag,
     codUid: resolvedUid,
     role,
     avatarUrl: String(
@@ -496,7 +496,7 @@ export async function registerWithEmailPassword(input: {
   const cleanTag = input.gamerTag.trim();
   const cleanEmail = input.email.trim().toLowerCase();
   const cleanUid = input.codUid.trim();
-  const isFounder = isFounderGamerTag(cleanTag);
+  const isFounder = isFounderGamerTag(cleanTag, cleanEmail);
 
   if (cleanTag.length < 3) {
     throw new Error('Ingresa tu usuario / Gamer Tag (mínimo 3 caracteres).');
@@ -513,15 +513,13 @@ export async function registerWithEmailPassword(input: {
     throw new Error('Crea una contraseña segura de al menos 8 caracteres.');
   }
 
-  if (!isFounder) {
-    const { row: existingUsername } = await lookupSupabaseProfileByUsername(
-      cleanTag
+  const { row: existingUsername } = await lookupSupabaseProfileByUsername(
+    cleanTag
+  );
+  if (existingUsername) {
+    throw new Error(
+      'Ese nombre de jugador ya está en uso. Elige otro o entra con tu cuenta.'
     );
-    if (existingUsername) {
-      throw new Error(
-        'Ese nombre de jugador ya está en uso. Elige otro o entra con tu cuenta.'
-      );
-    }
   }
 
   const redirectTo =
@@ -533,8 +531,8 @@ export async function registerWithEmailPassword(input: {
     options: {
       emailRedirectTo: redirectTo,
       data: {
-        username: isFounder ? FOUNDER_GAMER_TAG : cleanTag,
-        gamer_tag: isFounder ? FOUNDER_GAMER_TAG : cleanTag,
+        username: cleanTag,
+        gamer_tag: cleanTag,
         cod_uid: cleanUid,
         role: input.role,
         avatar_url: input.avatarUrl,
@@ -552,11 +550,12 @@ export async function registerWithEmailPassword(input: {
   }
 
   const builtProfile = buildUserProfileFromSupabase(data.user, null, {
-    gamerTag: isFounder ? FOUNDER_GAMER_TAG : cleanTag,
+    gamerTag: cleanTag,
     email: cleanEmail,
     codUid: cleanUid,
     role: input.role,
     avatarUrl: input.avatarUrl,
+    isFounder,
     privacy: {
       badges: 'todos',
       rank: 'todos',
@@ -632,20 +631,6 @@ export async function loginWithIdentifierPassword(input: {
     });
 
     if (error) {
-      // Respaldo de acceso inmediato para la cuenta Fundador si aún no existe en Supabase Auth
-      if (
-        isFounderGamerTag(cleanId) &&
-        error.message.toLowerCase().includes('invalid login credentials')
-      ) {
-        const { row: founderRow } =
-          await lookupSupabaseProfileByUsername(FOUNDER_GAMER_TAG);
-        if (!founderRow) {
-          return await loginLocalAccount({
-            identifier: cleanId,
-            password: input.password,
-          });
-        }
-      }
       throw new Error(mapSupabaseAuthError(error));
     }
 

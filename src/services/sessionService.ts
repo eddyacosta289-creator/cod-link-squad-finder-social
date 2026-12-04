@@ -1,7 +1,5 @@
-import { MEDIA_ASSETS } from '../data/assetRegistry';
 import {
   ARMERIA_META_LOADOUTS,
-  SEED_PRIVATE_CHATS,
   SEED_SQUAD_MESSAGES,
 } from '../data/players';
 import {
@@ -9,11 +7,7 @@ import {
   XP_REWARDS,
   calculateRankProgress,
 } from '../data/ranks';
-import {
-  SEED_ANNOUNCEMENTS,
-  SEED_NOTIFICATIONS,
-  SEED_POSTS,
-} from '../data/seedFeed';
+import { SEED_ANNOUNCEMENTS } from '../data/seedFeed';
 import {
   AnnouncementItem,
   ArmeriaLoadout,
@@ -30,21 +24,46 @@ import {
 
 const PROFILE_STORAGE_KEY = 'codlink_profile_session_v1';
 const ACCOUNTS_REGISTRY_KEY = 'codlink_accounts_registry_v1';
-const FEED_STORAGE_KEY = 'codlink_feed_posts_v1';
-const PRIVATE_CHATS_KEY = 'codlink_private_chats_v1';
 const SQUAD_CHATS_KEY = 'codlink_squad_chats_v1';
 const LOADOUTS_STORAGE_KEY = 'codlink_armeria_loadouts_v1';
 const ANNOUNCEMENTS_STORAGE_KEY = 'codlink_announcements_v1';
 const RECIPIENT_GIFTS_KEY = 'codlink_recipient_gifts_v1';
 const COIN_TRANSFERS_KEY = 'codlink_coin_transfers_v1';
 const PLAYER_COINS_EXTRAS_KEY = 'codlink_player_coins_extras_v1';
-const NOTIFICATIONS_STORAGE_KEY = 'codlink_notifications_v1';
 
 export const FOUNDER_GAMER_TAG = 'Eddyboom28';
+const FOUNDER_EMAIL = 'contacto.codlink.83@gmail.com';
+const LEGACY_MOCK_IDS = new Set([
+  'op-admin',
+  'op-reyes',
+  'op-valkyrie',
+  'op-kael',
+  'op-nova',
+]);
 const ALL_RANK_IDS = RANKS_CATALOG.map((r) => r.id);
 
-export function isFounderGamerTag(gamerTag: string | undefined): boolean {
-  return (gamerTag ?? '').trim().toLowerCase() === FOUNDER_GAMER_TAG.toLowerCase();
+export function isFounderGamerTag(
+  gamerTag: string | undefined,
+  email?: string
+): boolean {
+  const cleanTag = (gamerTag ?? '').trim().toLowerCase();
+  const cleanEmail = (email ?? '').trim().toLowerCase();
+  if (cleanTag === FOUNDER_GAMER_TAG.toLowerCase()) return true;
+  if (!cleanEmail) return false;
+  const emailLocal = cleanEmail.split('@')[0] ?? '';
+  return (
+    cleanEmail === FOUNDER_EMAIL ||
+    cleanEmail === FOUNDER_GAMER_TAG.toLowerCase() ||
+    emailLocal === FOUNDER_GAMER_TAG.toLowerCase()
+  );
+}
+
+function stripLegacyMockIds(ids: unknown): string[] {
+  if (!Array.isArray(ids)) return [];
+  return ids.filter(
+    (id): id is string =>
+      typeof id === 'string' && id.trim().length > 0 && !LEGACY_MOCK_IDS.has(id)
+  );
 }
 
 export const DEFAULT_PRIVACY: PrivacySettings = {
@@ -69,7 +88,9 @@ export interface LocalAccountRecord {
 }
 
 export function normalizeUserProfile(raw: UserProfile): UserProfile {
-  const isFounder = isFounderGamerTag(raw.gamerTag);
+  const isFounder = Boolean(
+    raw.isFounder || isFounderGamerTag(raw.gamerTag, raw.email)
+  );
   const rawPrivacy = raw.privacy ?? DEFAULT_PRIVACY;
   const completedTaskIds = Array.isArray(raw.completedTaskIds)
     ? [...raw.completedTaskIds]
@@ -101,9 +122,14 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
     ? raw.equippedRankId
     : progress.currentRank.id;
 
+  const cleanedId =
+    raw.id && !LEGACY_MOCK_IDS.has(raw.id) ? raw.id : `usr-${Date.now()}`;
+
   return {
     ...raw,
-    gamerTag: isFounder ? FOUNDER_GAMER_TAG : raw.gamerTag,
+    id: cleanedId,
+    gamerTag:
+      raw.gamerTag?.trim() || (isFounder ? FOUNDER_GAMER_TAG : 'Operador'),
     isFounder,
     isVip: isFounder ? true : Boolean(raw.isVip),
     linkCoins: isFounder
@@ -113,9 +139,7 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
     rankLevel: isFounder ? 12 : progress.rankLevel,
     completedTaskIds,
     likedPostXpIds: Array.isArray(raw.likedPostXpIds) ? raw.likedPostXpIds : [],
-    awardedFriendXpIds: Array.isArray(raw.awardedFriendXpIds)
-      ? raw.awardedFriendXpIds
-      : [],
+    awardedFriendXpIds: stripLegacyMockIds(raw.awardedFriendXpIds),
     syncedGiftLogIds: Array.isArray(raw.syncedGiftLogIds)
       ? raw.syncedGiftLogIds
       : [],
@@ -127,11 +151,9 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
       contactMode:
         rawPrivacy.contactMode === 'privado' ? 'privado' : 'publico',
     },
-    friendIds: Array.isArray(raw.friendIds) ? raw.friendIds : ['op-reyes'],
-    pendingFriendIds: Array.isArray(raw.pendingFriendIds)
-      ? raw.pendingFriendIds
-      : [],
-    blockedIds: Array.isArray(raw.blockedIds) ? raw.blockedIds : [],
+    friendIds: stripLegacyMockIds(raw.friendIds),
+    pendingFriendIds: stripLegacyMockIds(raw.pendingFriendIds),
+    blockedIds: stripLegacyMockIds(raw.blockedIds),
     receivedGifts: Array.isArray(raw.receivedGifts) ? raw.receivedGifts : [],
     sentGifts: Array.isArray(raw.sentGifts) ? raw.sentGifts : [],
     onboardingCompleted: true,
@@ -337,50 +359,34 @@ export async function registerLocalAccount(input: {
   const cleanTag = input.gamerTag.trim();
   const cleanEmail = input.email.trim().toLowerCase();
   const cleanUid = input.codUid.trim();
-  const isFounder = isFounderGamerTag(cleanTag);
   const registry = readAccountsRegistry();
 
   if (cleanUid.length < 4) {
     throw new Error('Ingresa tu ID de jugador de Call of Duty: Mobile.');
   }
 
-  if (!isFounder) {
-    if (registry.some((a) => a.email === cleanEmail)) {
-      throw new Error(
-        'Este correo ya está registrado. Cambia a "Entrar" para iniciar sesión.'
-      );
-    }
-    if (registry.some((a) => a.gamerTagLower === cleanTag.toLowerCase())) {
-      throw new Error(
-        'Ese nombre de jugador ya está en uso. Elige otro o entra con tu cuenta.'
-      );
-    }
+  if (registry.some((a) => a.email === cleanEmail)) {
+    throw new Error(
+      'Este correo ya está registrado. Cambia a "Entrar" para iniciar sesión.'
+    );
   }
-
-  const existingFounder = isFounder
-    ? registry.find((a) => isFounderGamerTag(a.profile.gamerTag))
-    : undefined;
+  if (registry.some((a) => a.gamerTagLower === cleanTag.toLowerCase())) {
+    throw new Error(
+      'Ese nombre de jugador ya está en uso. Elige otro o entra con tu cuenta.'
+    );
+  }
 
   const salt = generateSaltHex();
   const digest = await digestPassword(input.password, salt);
 
-  const profile = existingFounder
-    ? normalizeUserProfile({
-        ...existingFounder.profile,
-        email: cleanEmail,
-        authProvider: 'password',
-        codUid: input.codUid.trim() || existingFounder.profile.codUid,
-        role: input.role,
-        avatarUrl: input.avatarUrl || existingFounder.profile.avatarUrl,
-      })
-    : createOneTimeProfile({
-        gamerTag: cleanTag,
-        email: cleanEmail,
-        authProvider: 'password',
-        codUid: input.codUid,
-        role: input.role,
-        avatarUrl: input.avatarUrl,
-      });
+  const profile = createOneTimeProfile({
+    gamerTag: cleanTag,
+    email: cleanEmail,
+    authProvider: 'password',
+    codUid: input.codUid,
+    role: input.role,
+    avatarUrl: input.avatarUrl,
+  });
 
   const saved = upsertRegisteredProfile(profile, {
     passwordSalt: salt,
@@ -395,33 +401,9 @@ export async function loginLocalAccount(input: {
 }): Promise<UserProfile> {
   const cleanId = input.identifier.trim().toLowerCase();
   const registry = readAccountsRegistry();
-  let match = registry.find(
+  const match = registry.find(
     (a) => a.email === cleanId || a.gamerTagLower === cleanId
   );
-
-  // Recuperación inmediata para la cuenta oficial de Fundador Eddyboom28
-  if (!match && isFounderGamerTag(cleanId)) {
-    if (input.password.length < 8) {
-      throw new Error(
-        'Ingresa tu contraseña (mínimo 8 caracteres) para activar la cuenta Fundador.'
-      );
-    }
-    const salt = generateSaltHex();
-    const digest = await digestPassword(input.password, salt);
-    const founderProfile = createOneTimeProfile({
-      gamerTag: FOUNDER_GAMER_TAG,
-      email: 'contacto.codlink.83@gmail.com',
-      authProvider: 'password',
-      codUid: '7001-0028-2026',
-      role: 'IGL',
-      avatarUrl: MEDIA_ASSETS.avatarValkyrie,
-    });
-    const saved = upsertRegisteredProfile(founderProfile, {
-      passwordSalt: salt,
-      passwordDigest: digest,
-    });
-    return saveProfile(saved);
-  }
 
   if (!match) {
     throw new Error('No encontramos una cuenta con ese correo o usuario.');
@@ -501,7 +483,6 @@ export async function syncLocalAccountPassword(input: {
 interface LocalRecoveryChallenge {
   challengeId: string;
   accountIndexId: string;
-  isFounderBootstrap: boolean;
   pendingPhoneDisplay?: string;
   pendingPhoneDigits?: string;
   otpSalt: string;
@@ -564,7 +545,6 @@ export async function requestLocalRecoveryChallenge(input: {
   const hint = (input.accountHint ?? '').trim().toLowerCase();
 
   let matched: LocalAccountRecord | undefined;
-  let isFounderBootstrap = false;
   let maskedDestination = '';
   let pendingPhoneDisplay: string | undefined;
   let pendingPhoneDigits: string | undefined;
@@ -580,10 +560,7 @@ export async function requestLocalRecoveryChallenge(input: {
         a.recoveryEmailLower === cleanEmail ||
         a.profile.recoveryEmail?.toLowerCase() === cleanEmail
     );
-    if (!matched && cleanEmail === 'contacto.codlink.83@gmail.com') {
-      isFounderBootstrap = true;
-    }
-    if (!matched && !isFounderBootstrap) {
+    if (!matched) {
       const err = new Error(
         'No encontramos ese correo en los registros guardados. Verifica si te registraste con otro correo, usuario o mediante Continuar con Google.'
       ) as Error & { code?: string };
@@ -610,13 +587,9 @@ export async function requestLocalRecoveryChallenge(input: {
       if (matched) {
         pendingPhoneDisplay = displayPhone;
         pendingPhoneDigits = digits;
-      } else if (isFounderGamerTag(hint) || hint === 'contacto.codlink.83@gmail.com') {
-        isFounderBootstrap = true;
-        pendingPhoneDisplay = displayPhone;
-        pendingPhoneDigits = digits;
       }
     }
-    if (!matched && !isFounderBootstrap) {
+    if (!matched) {
       const err = new Error(
         'No encontramos ese número en los registros guardados. Verifica si te registraste con otro correo, usuario o Google, o indica tu correo/usuario abajo para vincularlo.'
       ) as Error & { code?: string; needsAccountHint?: boolean };
@@ -635,8 +608,7 @@ export async function requestLocalRecoveryChallenge(input: {
 
   LOCAL_RECOVERY_CHALLENGES.set(challengeId, {
     challengeId,
-    accountIndexId: matched ? matched.id : 'op-admin',
-    isFounderBootstrap,
+    accountIndexId: matched.id,
     pendingPhoneDisplay,
     pendingPhoneDigits,
     otpSalt,
@@ -733,31 +705,6 @@ export async function completeLocalPasswordReset(input: {
   const salt = generateSaltHex();
   const digest = await digestPassword(input.newPassword, salt);
   const registry = readAccountsRegistry();
-
-  if (challenge.isFounderBootstrap) {
-    const founderProfile = createOneTimeProfile({
-      gamerTag: FOUNDER_GAMER_TAG,
-      email: 'contacto.codlink.83@gmail.com',
-      authProvider: 'password',
-      codUid: '7001-0028-2026',
-      role: 'IGL',
-      avatarUrl: MEDIA_ASSETS.avatarValkyrie,
-    });
-    if (challenge.pendingPhoneDisplay) {
-      founderProfile.phone = challenge.pendingPhoneDisplay;
-    }
-    upsertRegisteredProfile(founderProfile, {
-      passwordSalt: salt,
-      passwordDigest: digest,
-    });
-    clearSessionForSwitch();
-    LOCAL_RECOVERY_CHALLENGES.delete(input.challengeId);
-    return {
-      ok: true,
-      loginIdentifier: founderProfile.email || founderProfile.gamerTag,
-      linkedPhone: founderProfile.phone,
-    };
-  }
 
   const idx = registry.findIndex((a) => a.id === challenge.accountIndexId);
   if (idx < 0) {
@@ -869,6 +816,7 @@ export function getStoredProfile(): UserProfile | null {
 }
 
 export function createOneTimeProfile(input: {
+  id?: string;
   gamerTag: string;
   email?: string;
   authProvider?: 'password' | 'google';
@@ -877,8 +825,9 @@ export function createOneTimeProfile(input: {
   avatarUrl: string;
 }): UserProfile {
   const cleanTag = input.gamerTag.trim();
+  const cleanEmail = input.email?.trim().toLowerCase();
   const cleanUid = input.codUid.trim();
-  const isFounder = isFounderGamerTag(cleanTag);
+  const isFounder = isFounderGamerTag(cleanTag, cleanEmail);
 
   const initialXp = isFounder
     ? 5000
@@ -888,14 +837,14 @@ export function createOneTimeProfile(input: {
   const initialProgress = calculateRankProgress(initialXp);
 
   const newProfile: UserProfile = {
-    id: isFounder ? 'op-admin' : `usr-${Date.now()}`,
-    email: input.email?.trim().toLowerCase(),
+    id: input.id?.trim() || `usr-${Date.now()}`,
+    email: cleanEmail,
     authProvider: input.authProvider ?? 'password',
-    gamerTag: isFounder ? FOUNDER_GAMER_TAG : cleanTag,
+    gamerTag: cleanTag || (isFounder ? FOUNDER_GAMER_TAG : 'Operador'),
     codUid: cleanUid,
     role: input.role,
     statusText: isFounder
-      ? 'Fundador de COD LINK · Administración activa'
+      ? 'Creador / Fundador de COD LINK'
       : 'En línea · Disponible para Ranked',
     avatarUrl: input.avatarUrl,
     xp: initialXp,
@@ -912,40 +861,10 @@ export function createOneTimeProfile(input: {
     isVip: isFounder,
     isFounder,
     linkCoins: isFounder ? 50000 : 120,
-    receivedGifts: [
-      {
-        giftId: 'gift-01',
-        count: 3,
-        direction: 'received',
-        fromOrToTag: 'Reyes_MX',
-        lastDateLabel: 'Hoy',
-      },
-      {
-        giftId: 'gift-05',
-        count: 1,
-        direction: 'received',
-        fromOrToTag: 'Valkyrie_AR',
-        lastDateLabel: 'Ayer',
-      },
-      {
-        giftId: 'gift-10',
-        count: 1,
-        direction: 'received',
-        fromOrToTag: 'Eddyboom28',
-        lastDateLabel: 'Hoy',
-      },
-    ],
-    sentGifts: [
-      {
-        giftId: 'gift-02',
-        count: 2,
-        direction: 'sent',
-        fromOrToTag: 'KaelSniper',
-        lastDateLabel: 'Hoy',
-      },
-    ],
+    receivedGifts: [],
+    sentGifts: [],
     privacy: { ...DEFAULT_PRIVACY },
-    friendIds: ['op-reyes'],
+    friendIds: [],
     pendingFriendIds: [],
     blockedIds: [],
     onboardingCompleted: true,
@@ -968,37 +887,10 @@ export function clearSessionForSwitch(): void {
 }
 
 export function getStoredPosts(): FeedPost[] {
-  try {
-    const raw = localStorage.getItem(FEED_STORAGE_KEY);
-    if (!raw) {
-      localStorage.setItem(FEED_STORAGE_KEY, JSON.stringify(SEED_POSTS));
-      return SEED_POSTS;
-    }
-    const parsed = JSON.parse(raw) as FeedPost[];
-    if (!Array.isArray(parsed) || parsed.length === 0) return SEED_POSTS;
-    return parsed.map((p) => {
-      const seedMatch = SEED_POSTS.find((s) => s.id === p.id);
-      const isSeedAdmin = p.authorId === 'op-admin';
-      return {
-        ...p,
-        authorName: isSeedAdmin ? FOUNDER_GAMER_TAG : p.authorName,
-        authorIsFounder: isSeedAdmin
-          ? true
-          : isFounderGamerTag(p.authorName),
-        isPinned: p.isPinned ?? seedMatch?.isPinned,
-        victoryMeta:
-          !p.victoryMeta && seedMatch?.victoryMeta
-            ? seedMatch.victoryMeta
-            : p.victoryMeta,
-      };
-    });
-  } catch {
-    return SEED_POSTS;
-  }
+  return [];
 }
 
 export function savePosts(posts: FeedPost[]): FeedPost[] {
-  localStorage.setItem(FEED_STORAGE_KEY, JSON.stringify(posts));
   return posts;
 }
 
@@ -1007,7 +899,7 @@ export function toggleReactionOnPost(
   postId: string,
   reaction: ReactionType
 ): FeedPost[] {
-  const updated = posts.map((post) => {
+  return posts.map((post) => {
     if (post.id !== postId) return post;
     const hasReacted = post.userReactions.includes(reaction);
     const nextUserReactions = hasReacted
@@ -1023,26 +915,15 @@ export function toggleReactionOnPost(
       },
     };
   });
-  return savePosts(updated);
 }
 
 export function getStoredPrivateChats(): Record<string, ChatMessage[]> {
-  try {
-    const raw = localStorage.getItem(PRIVATE_CHATS_KEY);
-    if (!raw) {
-      localStorage.setItem(PRIVATE_CHATS_KEY, JSON.stringify(SEED_PRIVATE_CHATS));
-      return SEED_PRIVATE_CHATS;
-    }
-    return JSON.parse(raw) as Record<string, ChatMessage[]>;
-  } catch {
-    return SEED_PRIVATE_CHATS;
-  }
+  return {};
 }
 
 export function savePrivateChats(
   chats: Record<string, ChatMessage[]>
 ): Record<string, ChatMessage[]> {
-  localStorage.setItem(PRIVATE_CHATS_KEY, JSON.stringify(chats));
   return chats;
 }
 
@@ -1050,17 +931,17 @@ export function getStoredSquadChats(): Record<string, ChatMessage[]> {
   try {
     const raw = localStorage.getItem(SQUAD_CHATS_KEY);
     if (!raw) {
-      localStorage.setItem(SQUAD_CHATS_KEY, JSON.stringify(SEED_SQUAD_MESSAGES));
       return SEED_SQUAD_MESSAGES;
     }
     const parsed = JSON.parse(raw) as Record<string, ChatMessage[]>;
     const normalized: Record<string, ChatMessage[]> = {};
     for (const [channelId, msgs] of Object.entries(parsed)) {
-      normalized[channelId] = msgs.map((m) =>
-        m.senderId === 'op-admin'
-          ? { ...m, senderName: FOUNDER_GAMER_TAG, senderIsFounder: true }
-          : { ...m, senderIsFounder: isFounderGamerTag(m.senderName) }
-      );
+      normalized[channelId] = (msgs ?? [])
+        .filter((m) => !LEGACY_MOCK_IDS.has(m.senderId))
+        .map((m) => ({
+          ...m,
+          senderIsFounder: isFounderGamerTag(m.senderName),
+        }));
     }
     return normalized;
   } catch {
@@ -1185,27 +1066,11 @@ export function savePlayerCoinExtras(
 }
 
 export function getStoredNotifications(): NotificationItem[] {
-  try {
-    const raw = localStorage.getItem(NOTIFICATIONS_STORAGE_KEY);
-    if (!raw) {
-      localStorage.setItem(
-        NOTIFICATIONS_STORAGE_KEY,
-        JSON.stringify(SEED_NOTIFICATIONS)
-      );
-      return SEED_NOTIFICATIONS;
-    }
-    const parsed = JSON.parse(raw) as NotificationItem[];
-    return Array.isArray(parsed) && parsed.length > 0
-      ? parsed
-      : SEED_NOTIFICATIONS;
-  } catch {
-    return SEED_NOTIFICATIONS;
-  }
+  return [];
 }
 
 export function saveNotifications(
   items: NotificationItem[]
 ): NotificationItem[] {
-  localStorage.setItem(NOTIFICATIONS_STORAGE_KEY, JSON.stringify(items));
   return items;
 }

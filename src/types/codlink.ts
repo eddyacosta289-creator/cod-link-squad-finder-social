@@ -28,7 +28,11 @@ export interface PrivacySettings {
   contactMode?: ContactPrivacyMode;
 }
 
-export type FriendshipStatus = 'none' | 'pending' | 'friends';
+export type FriendshipStatus =
+  | 'none'
+  | 'pending'
+  | 'incoming_pending'
+  | 'friends';
 
 export interface RankItem {
   id: string;

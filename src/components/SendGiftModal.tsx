@@ -14,7 +14,6 @@ import {
   GIFTS_CATALOG,
   VIP_GIFTS_CATALOG,
 } from '../data/gifts';
-import { COMMUNITY_PLAYERS } from '../data/players';
 import { resolveGiftXpSummary } from '../services/progressionService';
 import { isFounderGamerTag } from '../services/sessionService';
 import {
@@ -54,7 +53,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
 }) => {
   const selectableRecipients = useMemo(() => {
     const byId = new Map<string, OtherPlayerProfile>();
-    for (const p of [...extraPlayers, ...COMMUNITY_PLAYERS]) {
+    for (const p of extraPlayers) {
       if (p.id === profile.id) continue;
       if (p.gamerTag.toLowerCase() === profile.gamerTag.toLowerCase()) continue;
       if (blockedIds.includes(p.id)) continue;
@@ -65,8 +64,8 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
     return Array.from(byId.values());
   }, [extraPlayers, blockedIds, profile.id, profile.gamerTag]);
 
-  const [recipient, setRecipient] = useState<OtherPlayerProfile>(
-    initialRecipient ?? selectableRecipients[0] ?? COMMUNITY_PLAYERS[0]
+  const [recipient, setRecipient] = useState<OtherPlayerProfile | null>(
+    initialRecipient ?? selectableRecipients[0] ?? null
   );
   const [filter, setFilter] = useState<GiftFilter>('Todos');
   const [selectedGift, setSelectedGift] = useState<GiftItem>(
@@ -119,6 +118,15 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
     if (insufficientCoins) {
       onClose();
       onOpenEconomy('coins');
+      return;
+    }
+
+    if (!recipient) {
+      setFeedback({
+        ok: false,
+        text: 'Selecciona otro operador registrado para enviarle un regalo.',
+        gift: selectedGift,
+      });
       return;
     }
 
@@ -209,7 +217,9 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                 id="send-gift-title"
                 className="mt-1 font-display text-2xl font-bold text-[#F1F3F5]"
               >
-                Enviar regalo a {recipient.gamerTag}
+                {recipient
+                  ? `Enviar regalo a ${recipient.gamerTag}`
+                  : 'Enviar regalo a un operador'}
               </h2>
               <div className="mt-0.5 flex items-center gap-2 text-xs text-[#9CA3AF] flex-wrap">
                 <span>
@@ -306,23 +316,29 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
               >
                 Destinatario
               </label>
-              <select
-                id="gift-recipient"
-                value={recipient.id}
-                onChange={(e) => {
-                  const found = selectableRecipients.find(
-                    (p) => p.id === e.target.value
-                  );
-                  if (found) setRecipient(found);
-                }}
-                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs sm:text-sm text-[#F1F3F5] focus:outline-none focus:border-[#E2A43B]"
-              >
-                {selectableRecipients.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.gamerTag} ({p.role})
-                  </option>
-                ))}
-              </select>
+              {selectableRecipients.length === 0 ? (
+                <p className="text-xs text-[#8B93A1] p-3 rounded-xl bg-[#0B0D10] border border-[#252B35]">
+                  Cuando otros operadores se registren en COD LINK aparecerán aquí para recibir regalos.
+                </p>
+              ) : (
+                <select
+                  id="gift-recipient"
+                  value={recipient?.id ?? ''}
+                  onChange={(e) => {
+                    const found = selectableRecipients.find(
+                      (p) => p.id === e.target.value
+                    );
+                    if (found) setRecipient(found);
+                  }}
+                  className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs sm:text-sm text-[#F1F3F5] focus:outline-none focus:border-[#E2A43B]"
+                >
+                  {selectableRecipients.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.gamerTag} ({p.role})
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
           )}
 
@@ -481,7 +497,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
             <div className="flex items-center gap-2 shrink-0 ml-auto">
               <button
                 type="button"
-                disabled={sending}
+                disabled={sending || (!recipient && !vipLocked && !insufficientCoins)}
                 onClick={handlePrimaryAction}
                 className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-50 text-[#0B0D10] text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
               >

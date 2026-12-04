@@ -1,4 +1,4 @@
-import { type ComponentType, useEffect, useState } from 'react';
+import { type ComponentType, useEffect, useRef, useState } from 'react';
 import {
   Award,
   Coins,
@@ -31,8 +31,8 @@ import { RefugioProfile } from './components/RefugioProfile';
 import { SendGiftModal } from './components/SendGiftModal';
 import { TopBar } from './components/TopBar';
 import { VisitedProfileView } from './components/VisitedProfileView';
+import { MEDIA_ASSETS } from './data/assetRegistry';
 import { getGiftById } from './data/gifts';
-import { getOtherPlayerById } from './data/players';
 import {
   RANKS_CATALOG,
   XP_REWARDS,
@@ -46,6 +46,19 @@ import {
   restoreSupabaseSession,
   syncProfileToServer,
 } from './services/authApi';
+import {
+  fetchDirectMessagesForUser,
+  mapDirectMessageRow,
+  sendDirectMessageInSupabase,
+  subscribeToDirectMessages,
+} from './services/directMessagesService';
+import {
+  createCommentInSupabase,
+  createPostInSupabase,
+  fetchFeedPostsFromSupabase,
+  subscribeToFeedChanges,
+  togglePostReactionInSupabase,
+} from './services/feedService';
 import {
   SocialRealtimeSnapshot,
   acceptFriendRequestInSupabase,
@@ -73,10 +86,7 @@ import {
   getStoredAnnouncements,
   getStoredCoinTransfers,
   getStoredLoadouts,
-  getStoredNotifications,
   getStoredPlayerCoinExtras,
-  getStoredPosts,
-  getStoredPrivateChats,
   getStoredProfile,
   getStoredRecipientGiftExtras,
   getStoredSquadChats,
@@ -84,10 +94,7 @@ import {
   saveAnnouncements,
   saveCoinTransfers,
   saveLoadouts,
-  saveNotifications,
   savePlayerCoinExtras,
-  savePosts,
-  savePrivateChats,
   saveProfile,
   saveRecipientGiftExtras,
   saveSquadChats,
@@ -141,21 +148,19 @@ export default function App() {
   const [profile, setProfile] = useState<UserProfile | null>(() =>
     getStoredProfile()
   );
-  const [posts, setPosts] = useState<FeedPost[]>(() => getStoredPosts());
+  const [posts, setPosts] = useState<FeedPost[]>([]);
   const [loadouts, setLoadouts] = useState<ArmeriaLoadout[]>(() =>
     getStoredLoadouts()
   );
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>(() =>
     getStoredAnnouncements()
   );
-  const [notifications, setNotifications] = useState<NotificationItem[]>(() =>
-    getStoredNotifications()
-  );
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [recipientGiftExtras, setRecipientGiftExtras] = useState<
     Record<string, UserGiftRecord[]>
   >(() => getStoredRecipientGiftExtras());
   const [privateChats, setPrivateChats] = useState<Record<string, ChatMessage[]>>(
-    () => getStoredPrivateChats()
+    {}
   );
   const [squadChats, setSquadChats] = useState<Record<string, ChatMessage[]>>(
     () => getStoredSquadChats()
@@ -217,6 +222,75 @@ export default function App() {
     text: string;
     rankedUp?: boolean;
   } | null>(null);
+
+  const profileRef = useRef<UserProfile | null>(profile);
+  profileRef.current = profile;
+
+  const playersByIdRef = useRef<Record<string, OtherPlayerProfile>>(
+    socialSnapshot.playersById
+  );
+  playersByIdRef.current = socialSnapshot.playersById;
+
+  const postsRef = useRef<FeedPost[]>(posts);
+  postsRef.current = posts;
+
+  const mergeIncomingFriendNotifications = (
+    snap: SocialRealtimeSnapshot,
+    prev: NotificationItem[]
+  ): NotificationItem[] => {
+    const acceptedSet = new Set(snap.acceptedFriendIds);
+    const incomingSet = new Set(snap.incomingPendingIds);
+
+    const updated = prev
+      .map((n) => {
+        if (n.subtype === 'friend_request' && n.id.startsWith('notif-fr-')) {
+          const actor = n.actorId;
+          if (acceptedSet.has(actor)) {
+            return { ...n, read: true, requestStatus: 'accepted' as const };
+          }
+          if (!incomingSet.has(actor) && n.requestStatus === 'pending') {
+            return null;
+          }
+          const sender = snap.playersById[actor];
+          if (sender) {
+            return {
+              ...n,
+              actorName: sender.gamerTag,
+              actorAvatar: sender.avatarUrl,
+              actorIsVip: Boolean(sender.isVip),
+              actorIsFounder: Boolean(sender.isFounder),
+              title: `${sender.gamerTag} te envió una solicitud de amistad`,
+            };
+          }
+        }
+        return n;
+      })
+      .filter((n): n is NotificationItem => Boolean(n));
+
+    for (const requesterId of snap.incomingPendingIds) {
+      const notifId = `notif-fr-${requesterId}`;
+      if (updated.some((n) => n.id === notifId)) continue;
+      const sender = snap.playersById[requesterId];
+      const actorName = sender?.gamerTag || 'Operador';
+      updated.unshift({
+        id: notifId,
+        category: 'solicitudes',
+        subtype: 'friend_request',
+        actorId: requesterId,
+        actorName,
+        actorAvatar: sender?.avatarUrl || MEDIA_ASSETS.avatarGhost,
+        actorIsVip: Boolean(sender?.isVip),
+        actorIsFounder: Boolean(sender?.isFounder),
+        title: `${actorName} te envió una solicitud de amistad`,
+        preview: 'Acepta para conectarte y aparecer en Amigos conectados.',
+        createdAtLabel: 'Pendiente',
+        read: false,
+        requestStatus: 'pending',
+      });
+    }
+
+    return updated;
+  };
 
   const showXpFeedback = (text: string, rankedUp = false) => {
     setXpToast({ id: Date.now() + Math.random(), text, rankedUp });
@@ -291,6 +365,8 @@ export default function App() {
     let supabaseAccessToken = '';
     let unsubscribeRealtime = () => {};
     let unsubscribeGiftLogs = () => {};
+    let unsubscribeFeed = () => {};
+    let unsubscribeDirectMessages = () => {};
     const pendingTimers: number[] = [];
 
     const readProcessedGiftLogIds = (uid: string): string[] => {
@@ -452,8 +528,20 @@ export default function App() {
             read: false,
           };
           if (prev.some((n) => n.id === notif.id)) return prev;
-          return saveNotifications([notif, ...prev]);
+          return [notif, ...prev];
         });
+      }
+    };
+
+    const refreshFeedFromDb = async (
+      playersMap: Record<string, OtherPlayerProfile>
+    ) => {
+      const feedList = await fetchFeedPostsFromSupabase(
+        playersMap,
+        postsRef.current
+      );
+      if (active) {
+        setPosts(feedList);
       }
     };
 
@@ -462,6 +550,20 @@ export default function App() {
       const snap = await fetchSocialRealtimeSnapshot(uid);
       if (!active) return;
       setSocialSnapshot(snap);
+      setNotifications((prev) => mergeIncomingFriendNotifications(snap, prev));
+
+      await refreshFeedFromDb(snap.playersById);
+
+      const latestUser = profileRef.current;
+      if (latestUser) {
+        const dmMap = await fetchDirectMessagesForUser(
+          latestUser,
+          snap.playersById
+        );
+        if (active) {
+          setPrivateChats(dmMap);
+        }
+      }
     };
 
     supabase.auth
@@ -475,6 +577,78 @@ export default function App() {
         unsubscribeRealtime = subscribeToSocialPresence(supabaseUserId, () => {
           refreshSocial(supabaseUserId).catch(() => {});
         });
+
+        unsubscribeFeed = subscribeToFeedChanges(supabaseUserId, () => {
+          refreshFeedFromDb(playersByIdRef.current).catch(() => {});
+        });
+
+        unsubscribeDirectMessages = subscribeToDirectMessages(
+          supabaseUserId,
+          (incomingRow) => {
+            if (!active) return;
+            const currentUser = profileRef.current;
+            if (!currentUser) return;
+            const mapped = mapDirectMessageRow(
+              incomingRow,
+              currentUser,
+              playersByIdRef.current
+            );
+            if (!mapped) return;
+
+            setPrivateChats((prev) => {
+              const existing = prev[mapped.peerId] ?? [];
+              if (existing.some((m) => m.id === mapped.message.id)) {
+                return prev;
+              }
+              const optIdx =
+                mapped.message.senderId === currentUser.id
+                  ? existing.findIndex(
+                      (m) =>
+                        m.id.startsWith('pm-opt-') &&
+                        m.text === mapped.message.text &&
+                        (m.voiceNote?.audioUrl ?? '') ===
+                          (mapped.message.voiceNote?.audioUrl ?? '')
+                    )
+                  : -1;
+              if (optIdx >= 0) {
+                const replaced = [...existing];
+                replaced[optIdx] = mapped.message;
+                return { ...prev, [mapped.peerId]: replaced };
+              }
+              return {
+                ...prev,
+                [mapped.peerId]: [...existing, mapped.message],
+              };
+            });
+
+            if (incomingRow.sender_id !== supabaseUserId) {
+              const sender = playersByIdRef.current[incomingRow.sender_id];
+              const actorName = sender?.gamerTag || mapped.message.senderName;
+              const previewText = mapped.message.voiceNote
+                ? 'Nota de voz recibida'
+                : mapped.message.text.slice(0, 90);
+              setNotifications((prev) => {
+                const notifId = `notif-dm-${incomingRow.id}`;
+                if (prev.some((n) => n.id === notifId)) return prev;
+                const notif: NotificationItem = {
+                  id: notifId,
+                  category: 'mensajes',
+                  subtype: 'private_message',
+                  actorId: incomingRow.sender_id,
+                  actorName,
+                  actorAvatar: sender?.avatarUrl || MEDIA_ASSETS.avatarGhost,
+                  actorIsVip: Boolean(sender?.isVip),
+                  actorIsFounder: Boolean(sender?.isFounder),
+                  title: `Nuevo mensaje de ${actorName}`,
+                  preview: previewText || 'Mensaje privado recibido.',
+                  createdAtLabel: 'Ahora mismo',
+                  read: false,
+                };
+                return [notif, ...prev];
+              });
+            }
+          }
+        );
 
         fetchIncomingGiftLogsForUser(supabaseUserId)
           .then((logs) => {
@@ -534,6 +708,8 @@ export default function App() {
       window.removeEventListener('beforeunload', handlePageHide);
       unsubscribeRealtime();
       unsubscribeGiftLogs();
+      unsubscribeFeed();
+      unsubscribeDirectMessages();
     };
   }, [profile?.id]);
 
@@ -542,7 +718,7 @@ export default function App() {
     if (!profile || socialSnapshot.acceptedFriendIds.length === 0) return;
     const alreadyAwarded = new Set(profile.awardedFriendXpIds ?? []);
     const pendingFriendAwards = socialSnapshot.acceptedFriendIds.filter(
-      (fid) => fid !== 'op-reyes' && !alreadyAwarded.has(fid)
+      (fid) => !alreadyAwarded.has(fid)
     );
     if (pendingFriendAwards.length === 0) return;
 
@@ -567,7 +743,8 @@ export default function App() {
   }, [socialSnapshot.acceptedFriendIds, profile?.id]);
 
   const isFounderAccount = Boolean(
-    profile?.isFounder && isFounderGamerTag(profile.gamerTag)
+    profile &&
+      (profile.isFounder || isFounderGamerTag(profile.gamerTag, profile.email))
   );
 
   const openEconomy = (focus?: 'coins' | 'vip') => {
@@ -589,7 +766,8 @@ export default function App() {
 
   const handleUpdateProfile = (next: UserProfile) => {
     const isFounder = Boolean(
-      profile?.isFounder && isFounderGamerTag(profile.gamerTag)
+      profile &&
+        (profile.isFounder || isFounderGamerTag(profile.gamerTag, profile.email))
     );
     const completionCheck = grantProfileCompletionTaskIfEligible({
       ...next,
@@ -651,7 +829,7 @@ export default function App() {
     friendId: string
   ): UserProfile => {
     const awarded = baseProfile.awardedFriendXpIds ?? [];
-    if (friendId === 'op-reyes' || awarded.includes(friendId)) {
+    if (awarded.includes(friendId)) {
       handleUpdateProfile(baseProfile);
       return baseProfile;
     }
@@ -670,7 +848,7 @@ export default function App() {
     handleUpdateProfile({ ...profile, privacy: nextPrivacy });
   };
 
-  const handleCreatePost = (input: {
+  const handleCreatePost = async (input: {
     category: PostCategory;
     content: string;
     matchSummary?: string;
@@ -678,46 +856,66 @@ export default function App() {
     imageUrl?: string;
   }) => {
     if (!profile) return;
-    const newPost: FeedPost = {
-      id: `post-${Date.now()}`,
+    const optimisticId = `post-opt-${Date.now()}`;
+    const resolvedVictoryMeta =
+      input.victoryMeta ??
+      (input.category === 'Victoria'
+        ? {
+            mode: 'Partida Destacada',
+            result: input.matchSummary || 'Victoria Registrada',
+            kdaOrKills: 'MVP',
+            mapName: 'Multijugador / BR',
+            isMvp: true,
+          }
+        : undefined);
+    const optimisticPost: FeedPost = {
+      id: optimisticId,
       authorId: profile.id,
       authorName: profile.gamerTag,
       authorAvatar: profile.avatarUrl,
       authorRankId: profile.equippedRankId,
       authorIsVip: Boolean(profile.isVip || profile.isFounder),
-      authorIsFounder: Boolean(profile.isFounder),
+      authorIsFounder: Boolean(profile.isFounder || isFounderAccount),
       category: input.category,
       content: input.content,
       matchSummary: input.matchSummary,
-      victoryMeta:
-        input.victoryMeta ??
-        (input.category === 'Victoria'
-          ? {
-              mode: 'Partida Destacada',
-              result: input.matchSummary || 'Victoria Registrada',
-              kdaOrKills: 'MVP',
-              mapName: 'Multijugador / BR',
-              isMvp: true,
-            }
-          : undefined),
+      victoryMeta: resolvedVictoryMeta,
       imageUrl: input.imageUrl,
       createdAtLabel: 'Ahora mismo',
       reactions: { like: 0, fire: 0, respect: 0 },
       userReactions: [],
       comments: [],
     };
-    const nextPosts = savePosts([newPost, ...posts]);
-    setPosts(nextPosts);
-    awardXpToCurrentProfile(
-      profile,
-      XP_REWARDS.CREATE_POST,
-      input.category === 'Victoria'
-        ? 'Publicar en vitrina de victorias'
-        : 'Publicar en el muro'
-    );
+    setPosts((prev) => [optimisticPost, ...prev]);
+
+    try {
+      const savedPost = await createPostInSupabase({
+        profile,
+        category: input.category,
+        content: input.content,
+        matchSummary: input.matchSummary,
+        victoryMeta: resolvedVictoryMeta,
+        imageUrl: input.imageUrl,
+      });
+      setPosts((prev) => {
+        const withoutOpt = prev.filter((p) => p.id !== optimisticId);
+        if (withoutOpt.some((p) => p.id === savedPost.id)) return withoutOpt;
+        return [savedPost, ...withoutOpt];
+      });
+      awardXpToCurrentProfile(
+        profile,
+        XP_REWARDS.CREATE_POST,
+        input.category === 'Victoria'
+          ? 'Publicar en vitrina de victorias'
+          : 'Publicar en el muro'
+      );
+    } catch {
+      setPosts((prev) => prev.filter((p) => p.id !== optimisticId));
+      showXpFeedback('No se pudo publicar en la base de datos. Intenta de nuevo.');
+    }
   };
 
-  const handlePublishAnnouncement = (input: {
+  const handlePublishAnnouncement = async (input: {
     title: string;
     category: AnnouncementCategory;
     body: string;
@@ -738,28 +936,24 @@ export default function App() {
     setAnnouncements(saveAnnouncements([newItem, ...announcements]));
 
     if (input.pinnedToFeed) {
-      const pinnedPost: FeedPost = {
-        id: `post-ann-${Date.now()}`,
-        authorId: profile.id,
-        authorName: profile.gamerTag,
-        authorAvatar: profile.avatarUrl,
-        authorRankId: profile.equippedRankId,
-        authorIsVip: true,
-        authorIsFounder: true,
-        isPinned: true,
-        category: 'Anuncio',
-        matchSummary: input.category,
-        content: `${input.title}\n\n${input.body}`,
-        createdAtLabel: 'Ahora mismo',
-        reactions: { like: 0, fire: 0, respect: 0 },
-        userReactions: [],
-        comments: [],
-      };
-      setPosts(savePosts([pinnedPost, ...posts]));
+      try {
+        const savedPost = await createPostInSupabase({
+          profile,
+          category: 'Anuncio',
+          matchSummary: input.category,
+          content: `${input.title}\n\n${input.body}`,
+          isPinned: true,
+        });
+        setPosts((prev) =>
+          prev.some((p) => p.id === savedPost.id) ? prev : [savedPost, ...prev]
+        );
+      } catch {
+        // announcement itself remains saved in Announcements tab
+      }
     }
   };
 
-  const handlePublishLoadout = (input: {
+  const handlePublishLoadout = async (input: {
     weaponName: string;
     weaponClass: string;
     mode: 'MJ' | 'BR';
@@ -780,44 +974,39 @@ export default function App() {
       authorAvatar: profile.avatarUrl,
       authorRankId: profile.equippedRankId,
       authorIsVip: Boolean(profile.isVip || profile.isFounder),
-      authorIsFounder: Boolean(profile.isFounder),
+      authorIsFounder: Boolean(profile.isFounder || isFounderAccount),
       imageUrl: input.imageUrl,
       attachments: input.attachments,
       tacticalNote: input.tacticalNote,
     };
     setLoadouts(saveLoadouts([newLoadout, ...loadouts]));
 
-    // Reflejar automáticamente la nueva clase en el feed principal bajo "Armería"
-    const feedPost: FeedPost = {
-      id: `post-arm-${Date.now()}`,
-      authorId: profile.id,
-      authorName: profile.gamerTag,
-      authorAvatar: profile.avatarUrl,
-      authorRankId: profile.equippedRankId,
-      authorIsVip: Boolean(profile.isVip || profile.isFounder),
-      authorIsFounder: Boolean(profile.isFounder),
-      category: 'Armería',
-      matchSummary: `${input.weaponName} · ${input.mode}`,
-      content: input.tacticalNote,
-      imageUrl: input.imageUrl,
-      imageAlt: `Clase de Armería ${input.weaponName}`,
-      armeriaMeta: {
-        weaponName: input.weaponName,
-        mode: input.mode,
-        gunsmithCode: input.gunsmithCode,
-        attachments: input.attachments,
-      },
-      createdAtLabel: 'Ahora mismo',
-      reactions: { like: 0, fire: 0, respect: 0 },
-      userReactions: [],
-      comments: [],
-    };
-    setPosts(savePosts([feedPost, ...posts]));
-    awardXpToCurrentProfile(
-      profile,
-      XP_REWARDS.CREATE_POST,
-      'Publicar clase en Armería'
-    );
+    try {
+      const savedPost = await createPostInSupabase({
+        profile,
+        category: 'Armería',
+        matchSummary: `${input.weaponName} · ${input.mode}`,
+        content: input.tacticalNote,
+        imageUrl: input.imageUrl,
+        imageAlt: `Clase de Armería ${input.weaponName}`,
+        armeriaMeta: {
+          weaponName: input.weaponName,
+          mode: input.mode,
+          gunsmithCode: input.gunsmithCode,
+          attachments: input.attachments,
+        },
+      });
+      setPosts((prev) =>
+        prev.some((p) => p.id === savedPost.id) ? prev : [savedPost, ...prev]
+      );
+      awardXpToCurrentProfile(
+        profile,
+        XP_REWARDS.CREATE_POST,
+        'Publicar clase en Armería'
+      );
+    } catch {
+      // loadout saved cleanly
+    }
   };
 
   const handleToggleReaction = (postId: string, reaction: ReactionType) => {
@@ -825,6 +1014,11 @@ export default function App() {
     const wasReacted = targetPost?.userReactions.includes(reaction) ?? false;
     const nextPosts = toggleReactionOnPost(posts, postId, reaction);
     setPosts(nextPosts);
+
+    const updatedPost = nextPosts.find((p) => p.id === postId);
+    if (updatedPost) {
+      togglePostReactionInSupabase(postId, updatedPost.reactions).catch(() => {});
+    }
 
     if (profile && !wasReacted) {
       const likedIds = profile.likedPostXpIds ?? [];
@@ -841,34 +1035,70 @@ export default function App() {
     }
   };
 
-  const handleAddComment = (postId: string, text: string) => {
+  const handleAddComment = async (postId: string, text: string) => {
     if (!profile) return;
-    const nextPosts = posts.map((post) => {
-      if (post.id !== postId) return post;
-      return {
-        ...post,
-        comments: [
-          ...post.comments,
-          {
-            id: `c-${Date.now()}`,
-            authorId: profile.id,
-            authorName: profile.gamerTag,
-            authorAvatar: profile.avatarUrl,
-            authorRankId: profile.equippedRankId,
-            authorIsVip: Boolean(profile.isVip || profile.isFounder),
-            authorIsFounder: Boolean(profile.isFounder),
-            text,
-            createdAtLabel: 'Ahora mismo',
-          },
-        ],
-      };
-    });
-    setPosts(savePosts(nextPosts));
-    awardXpToCurrentProfile(
-      profile,
-      XP_REWARDS.COMMENT_OR_LIKE,
-      'Comentar publicación'
+    const cleanText = text.trim();
+    if (!cleanText) return;
+
+    const optimisticCommentId = `c-opt-${Date.now()}`;
+    const optimisticComment = {
+      id: optimisticCommentId,
+      authorId: profile.id,
+      authorName: profile.gamerTag,
+      authorAvatar: profile.avatarUrl,
+      authorRankId: profile.equippedRankId,
+      authorIsVip: Boolean(profile.isVip || profile.isFounder),
+      authorIsFounder: Boolean(profile.isFounder || isFounderAccount),
+      text: cleanText,
+      createdAtLabel: 'Ahora mismo',
+    };
+
+    setPosts((prev) =>
+      prev.map((post) =>
+        post.id === postId
+          ? { ...post, comments: [...post.comments, optimisticComment] }
+          : post
+      )
     );
+
+    try {
+      const savedComment = await createCommentInSupabase({
+        postId,
+        text: cleanText,
+        profile,
+      });
+      setPosts((prev) =>
+        prev.map((post) => {
+          if (post.id !== postId) return post;
+          const withoutOpt = post.comments.filter(
+            (c) => c.id !== optimisticCommentId
+          );
+          if (withoutOpt.some((c) => c.id === savedComment.id)) {
+            return { ...post, comments: withoutOpt };
+          }
+          return { ...post, comments: [...withoutOpt, savedComment] };
+        })
+      );
+      awardXpToCurrentProfile(
+        profile,
+        XP_REWARDS.COMMENT_OR_LIKE,
+        'Comentar publicación'
+      );
+    } catch {
+      setPosts((prev) =>
+        prev.map((post) =>
+          post.id === postId
+            ? {
+                ...post,
+                comments: post.comments.filter(
+                  (c) => c.id !== optimisticCommentId
+                ),
+              }
+            : post
+        )
+      );
+      showXpFeedback('No se pudo guardar el comentario. Intenta nuevamente.');
+    }
   };
 
   const mutuallyBlockedIds = Array.from(
@@ -905,8 +1135,16 @@ export default function App() {
   const blockedByMePlayers: OtherPlayerProfile[] = Array.from(
     new Set([...(profile?.blockedIds ?? []), ...socialSnapshot.blockedByMeIds])
   )
-    .map((id) => socialSnapshot.playersById[id] ?? getOtherPlayerById(id))
+    .map((id) => socialSnapshot.playersById[id])
     .filter((p): p is OtherPlayerProfile => Boolean(p));
+
+  const incomingPendingPlayers: OtherPlayerProfile[] =
+    socialSnapshot.incomingPendingIds
+      .map((id) => socialSnapshot.playersById[id])
+      .filter(
+        (p): p is OtherPlayerProfile =>
+          Boolean(p) && !mutuallyBlockedIds.includes(p.id)
+      );
 
   const safeVisitPlayer = (player: OtherPlayerProfile) => {
     if (mutuallyBlockedIds.includes(player.id)) return;
@@ -921,6 +1159,9 @@ export default function App() {
   const getFriendshipStatus = (playerId: string): FriendshipStatus => {
     if (!profile || mutuallyBlockedIds.includes(playerId)) return 'none';
     if (effectiveFriendIds.includes(playerId)) return 'friends';
+    if (socialSnapshot.incomingPendingIds.includes(playerId)) {
+      return 'incoming_pending';
+    }
     if (effectivePendingIds.includes(playerId)) return 'pending';
     return 'none';
   };
@@ -932,6 +1173,7 @@ export default function App() {
     if (session?.user?.id) {
       const snap = await fetchSocialRealtimeSnapshot(session.user.id);
       setSocialSnapshot(snap);
+      setNotifications((prev) => mergeIncomingFriendNotifications(snap, prev));
     }
   };
 
@@ -982,7 +1224,7 @@ export default function App() {
     }
   };
 
-  const handleAcceptDemoFriend = async (playerId: string) => {
+  const handleAcceptFriendRequest = async (playerId: string) => {
     if (!profile || mutuallyBlockedIds.includes(playerId)) return;
     setSocialBusyPlayerId(playerId);
     const nextPending = profile.pendingFriendIds.filter((id) => id !== playerId);
@@ -996,6 +1238,13 @@ export default function App() {
         friendIds: nextFriends,
       },
       playerId
+    );
+    setNotifications((prev) =>
+      prev.map((n) =>
+        n.subtype === 'friend_request' && n.actorId === playerId
+          ? { ...n, read: true, requestStatus: 'accepted' }
+          : n
+      )
     );
 
     try {
@@ -1096,30 +1345,48 @@ export default function App() {
     }
   };
 
-  const handleSendPrivateMessage = (
+  const handleSendPrivateMessage = async (
     targetPlayerId: string,
     text: string,
     voiceNote?: VoiceNoteMeta
   ) => {
-    if (!profile) return;
-    const newMsg: ChatMessage = {
-      id: `pm-${Date.now()}`,
+    if (!profile || mutuallyBlockedIds.includes(targetPlayerId)) return;
+    const optimisticId = `pm-opt-${Date.now()}`;
+    const optimisticMsg: ChatMessage = {
+      id: optimisticId,
       senderId: profile.id,
       senderName: profile.gamerTag,
       senderAvatar: profile.avatarUrl,
       senderRankId: profile.equippedRankId,
       senderIsVip: Boolean(profile.isVip || profile.isFounder),
-      senderIsFounder: Boolean(profile.isFounder),
+      senderIsFounder: Boolean(profile.isFounder || isFounderAccount),
       text,
       timestampLabel: nowTimeLabel(),
       voiceNote,
     };
-    const existing = privateChats[targetPlayerId] ?? [];
-    const next = savePrivateChats({
-      ...privateChats,
-      [targetPlayerId]: [...existing, newMsg],
+    setPrivateChats((prev) => ({
+      ...prev,
+      [targetPlayerId]: [...(prev[targetPlayerId] ?? []), optimisticMsg],
+    }));
+
+    const savedMsg = await sendDirectMessageInSupabase({
+      receiverId: targetPlayerId,
+      content: text,
+      voiceNote,
+      currentUser: profile,
+      playersById: socialSnapshot.playersById,
     });
-    setPrivateChats(next);
+
+    if (savedMsg) {
+      setPrivateChats((prev) => {
+        const existing = prev[targetPlayerId] ?? [];
+        const withoutOpt = existing.filter((m) => m.id !== optimisticId);
+        if (withoutOpt.some((m) => m.id === savedMsg.id)) {
+          return { ...prev, [targetPlayerId]: withoutOpt };
+        }
+        return { ...prev, [targetPlayerId]: [...withoutOpt, savedMsg] };
+      });
+    }
   };
 
   const handleSendSquadMessage = (
@@ -1363,48 +1630,19 @@ export default function App() {
   };
 
   const handleMarkAllNotificationsRead = () => {
-    setNotifications(
-      saveNotifications(notifications.map((n) => ({ ...n, read: true })))
-    );
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
   };
 
   const handleMarkNotificationRead = (notifId: string) => {
-    setNotifications(
-      saveNotifications(
-        notifications.map((n) => (n.id === notifId ? { ...n, read: true } : n))
-      )
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === notifId ? { ...n, read: true } : n))
     );
   };
 
   const handleAcceptNotificationRequest = (notif: NotificationItem) => {
     if (!profile) return;
     if (notif.subtype === 'friend_request') {
-      const nextPending = profile.pendingFriendIds.filter(
-        (id) => id !== notif.actorId
-      );
-      const nextFriends = profile.friendIds.includes(notif.actorId)
-        ? profile.friendIds
-        : [...profile.friendIds, notif.actorId];
-      awardFriendXpOnce(
-        {
-          ...profile,
-          pendingFriendIds: nextPending,
-          friendIds: nextFriends,
-        },
-        notif.actorId
-      );
-      supabase.auth
-        .getSession()
-        .then(({ data: { session } }) => {
-          if (session?.user?.id) {
-            return acceptFriendRequestInSupabase(
-              session.user.id,
-              notif.actorId
-            ).then(() => refreshSupabaseSocialNow());
-          }
-          return undefined;
-        })
-        .catch(() => {});
+      handleAcceptFriendRequest(notif.actorId).catch(() => {});
     } else if (notif.subtype === 'squad_invite') {
       const channelId = notif.targetChannelId ?? 'sq-byd';
       const channelMsgs = squadChats[channelId] ?? [];
@@ -1415,7 +1653,7 @@ export default function App() {
         senderAvatar: profile.avatarUrl,
         senderRankId: profile.equippedRankId,
         senderIsVip: Boolean(profile.isVip || profile.isFounder),
-        senderIsFounder: Boolean(profile.isFounder),
+        senderIsFounder: Boolean(profile.isFounder || isFounderAccount),
         text: `¡Acepté la invitación de ${notif.actorName}! Listo para desplegar con la escuadra.`,
         timestampLabel: nowTimeLabel(),
       };
@@ -1427,25 +1665,24 @@ export default function App() {
       );
     }
 
-    setNotifications(
-      saveNotifications(
-        notifications.map((n) =>
-          n.id === notif.id
-            ? { ...n, read: true, requestStatus: 'accepted' }
-            : n
-        )
+    setNotifications((prev) =>
+      prev.map((n) =>
+        n.id === notif.id
+          ? { ...n, read: true, requestStatus: 'accepted' }
+          : n
       )
     );
   };
 
   const handleRejectNotificationRequest = (notif: NotificationItem) => {
-    setNotifications(
-      saveNotifications(
-        notifications.map((n) =>
-          n.id === notif.id
-            ? { ...n, read: true, requestStatus: 'rejected' }
-            : n
-        )
+    if (notif.subtype === 'friend_request') {
+      handleRemoveFriend(notif.actorId).catch(() => {});
+    }
+    setNotifications((prev) =>
+      prev.map((n) =>
+        n.id === notif.id
+          ? { ...n, read: true, requestStatus: 'rejected' }
+          : n
       )
     );
   };
@@ -1454,9 +1691,7 @@ export default function App() {
     handleMarkNotificationRead(notif.id);
     setNotificationsOpen(false);
     if (mutuallyBlockedIds.includes(notif.actorId)) return;
-    const target =
-      socialSnapshot.playersById[notif.actorId] ??
-      getOtherPlayerById(notif.actorId);
+    const target = socialSnapshot.playersById[notif.actorId];
     if (target) {
       safeOpenPrivateChat(target);
     } else {
@@ -1486,6 +1721,20 @@ export default function App() {
     await logoutSession();
     clearSessionForSwitch();
     setProfile(null);
+    setPosts([]);
+    setPrivateChats({});
+    setNotifications([]);
+    setSocialSnapshot({
+      onlinePublicPlayers: [],
+      onlineFriends: [],
+      acceptedFriendIds: [],
+      outgoingPendingIds: [],
+      incomingPendingIds: [],
+      blockedByMeIds: [],
+      mutuallyBlockedIds: [],
+      playersById: {},
+      friendships: [],
+    });
     setVisitedPlayer(null);
     setPrivateChatTarget(null);
     setSendGiftModalState(null);
@@ -1493,6 +1742,8 @@ export default function App() {
     setFounderTransferModal({ open: false });
     setPrivacyOpen(false);
     setNotificationsOpen(false);
+    setConnectedPlayersOpen(false);
+    setOnlineFriendsOpen(false);
     setActiveNav('feed');
   };
 
@@ -1516,7 +1767,7 @@ export default function App() {
   }
 
   const rankProgress = calculateRankProgress(
-    profile.isFounder ? Math.max(profile.xp ?? 0, 5000) : profile.xp ?? 0
+    isFounderAccount ? Math.max(profile.xp ?? 0, 5000) : profile.xp ?? 0
   );
   const equippedRank = getRankById(profile.equippedRankId);
   const totalReceivedGifts = profile.receivedGifts.reduce(
@@ -1561,7 +1812,7 @@ export default function App() {
                     </p>
                     <RankEmblem rank={equippedRank} size="xs" />
                   </div>
-                  {profile.isFounder && (
+                  {isFounderAccount && (
                     <span className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
                       <Award className="w-2.5 h-2.5" aria-hidden="true" />
                       Creador / Fundador
@@ -1657,7 +1908,8 @@ export default function App() {
                 friendshipStatus={getFriendshipStatus(visitedPlayer.id)}
                 onBack={() => setVisitedPlayer(null)}
                 onSendFriendRequest={handleSendFriendRequest}
-                onAcceptDemoFriend={handleAcceptDemoFriend}
+                onAcceptFriendRequest={handleAcceptFriendRequest}
+                onRejectFriendRequest={handleRemoveFriend}
                 onOpenPrivateChat={safeOpenPrivateChat}
                 onOpenSendGift={(player) =>
                   setSendGiftModalState({ recipient: player })
@@ -1682,6 +1934,7 @@ export default function App() {
                     posts={posts}
                     onlinePlayersCount={visibleOnlinePublicPlayers.length}
                     blockedIds={mutuallyBlockedIds}
+                    incomingPendingIds={socialSnapshot.incomingPendingIds}
                     extraPlayersById={socialSnapshot.playersById}
                     onOpenConnectedPlayers={() => {
                       refreshSupabaseSocialNow().catch(() => {});
@@ -1694,6 +1947,7 @@ export default function App() {
                     onOpenEconomy={(focus) => openEconomy(focus)}
                     onVisitPlayer={safeVisitPlayer}
                     onSendFriendRequest={handleSendFriendRequest}
+                    onAcceptFriendRequest={handleAcceptFriendRequest}
                     onOpenPrivateChat={safeOpenPrivateChat}
                     onOpenSendGift={(player) =>
                       setSendGiftModalState({ recipient: player })
@@ -1705,6 +1959,7 @@ export default function App() {
                   <ArmeriaView
                     profile={profile}
                     loadouts={loadouts}
+                    extraPlayersById={socialSnapshot.playersById}
                     onPublishLoadout={handlePublishLoadout}
                     onVisitPlayer={safeVisitPlayer}
                   />
@@ -1738,8 +1993,11 @@ export default function App() {
                       blockedIds: mutuallyBlockedIds,
                     }}
                     onlineFriendsCount={visibleOnlineFriends.length}
+                    incomingPendingPlayers={incomingPendingPlayers}
                     extraPlayersById={socialSnapshot.playersById}
                     onUpdateProfile={handleUpdateProfile}
+                    onAcceptFriendRequest={handleAcceptFriendRequest}
+                    onRejectFriendRequest={handleRemoveFriend}
                     onOpenEconomy={(focus) => openEconomy(focus)}
                     onOpenPrivacy={() => setPrivacyOpen(true)}
                     onOpenOnlineFriends={() => {
@@ -1878,10 +2136,16 @@ export default function App() {
           onCompleteCoinPurchase={handleCompleteCoinPurchase}
           onActivateVip={handleActivateVip}
           onContactFounderReceipt={(prefillText) => {
-            const admin = getOtherPlayerById('op-admin');
+            const admin = Object.values(socialSnapshot.playersById).find(
+              (p) =>
+                p.id !== profile.id &&
+                (Boolean(p.isFounder) || isFounderGamerTag(p.gamerTag))
+            );
             if (admin) {
               setPrivateChatInitialDraft(prefillText);
               setPrivateChatTarget(admin);
+            } else {
+              handleNavigate('escuadra');
             }
           }}
         />
@@ -1890,6 +2154,7 @@ export default function App() {
       {founderTransferModal.open && isFounderAccount && (
         <FounderCoinTransferModal
           profile={profile}
+          players={Object.values(socialSnapshot.playersById)}
           initialRecipientId={founderTransferModal.recipientId}
           playerCoinExtras={playerCoinExtras}
           transfers={coinTransfers}
@@ -1972,7 +2237,7 @@ export default function App() {
           blockedPlayers={blockedByMePlayers}
           busyPlayerId={socialBusyPlayerId}
           onSendFriendRequest={handleSendFriendRequest}
-          onAcceptFriendRequest={handleAcceptDemoFriend}
+          onAcceptFriendRequest={handleAcceptFriendRequest}
           onOpenSendGift={(player) => setSendGiftModalState({ recipient: player })}
           onBlockPlayer={handleBlockPlayer}
           onUnblockPlayer={handleUnblockPlayer}
@@ -1984,8 +2249,11 @@ export default function App() {
       {onlineFriendsOpen && (
         <OnlineFriendsModal
           friends={visibleOnlineFriends}
+          incomingPendingPlayers={incomingPendingPlayers}
           blockedPlayers={blockedByMePlayers}
           busyPlayerId={socialBusyPlayerId}
+          onAcceptFriendRequest={handleAcceptFriendRequest}
+          onRejectFriendRequest={handleRemoveFriend}
           onOpenChat={safeOpenPrivateChat}
           onOpenSendGift={(player) => setSendGiftModalState({ recipient: player })}
           onRemoveFriend={handleRemoveFriend}

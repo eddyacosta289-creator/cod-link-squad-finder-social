@@ -7,7 +7,6 @@ import {
   Send,
   X,
 } from 'lucide-react';
-import { COMMUNITY_PLAYERS } from '../data/players';
 import {
   CoinTransferRecord,
   OtherPlayerProfile,
@@ -16,6 +15,7 @@ import {
 
 interface FounderCoinTransferModalProps {
   profile: UserProfile;
+  players?: OtherPlayerProfile[];
   initialRecipientId?: string;
   playerCoinExtras: Record<string, number>;
   transfers: CoinTransferRecord[];
@@ -33,18 +33,21 @@ export const FounderCoinTransferModal: React.FC<
   FounderCoinTransferModalProps
 > = ({
   profile,
+  players = [],
   initialRecipientId,
   playerCoinExtras,
   transfers,
   onTransferCoins,
   onClose,
 }) => {
-  const eligiblePlayers = COMMUNITY_PLAYERS.filter((p) => p.id !== 'op-admin');
+  const eligiblePlayers = players.filter((p) => p.id !== profile.id);
   const defaultRecipient =
     eligiblePlayers.find((p) => p.id === initialRecipientId) ??
     eligiblePlayers[0];
 
-  const [recipientId, setRecipientId] = useState<string>(defaultRecipient.id);
+  const [recipientId, setRecipientId] = useState<string>(
+    defaultRecipient?.id ?? ''
+  );
   const [amountInput, setAmountInput] = useState<string>('500');
   const [note, setNote] = useState<string>('Bono comunitario de Fundador');
   const [feedback, setFeedback] = useState<string>('');
@@ -57,6 +60,11 @@ export const FounderCoinTransferModal: React.FC<
     e.preventDefault();
     setErrorMsg('');
     setFeedback('');
+
+    if (!selectedRecipient) {
+      setErrorMsg('Aún no hay otros operadores registrados para transferir.');
+      return;
+    }
 
     const numericAmount = Math.floor(Number(amountInput));
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
@@ -231,11 +239,14 @@ export const FounderCoinTransferModal: React.FC<
 
             <button
               type="submit"
-              className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              disabled={!selectedRecipient}
+              className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-50 disabled:pointer-events-none text-[#0B0D10] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <Send className="w-4 h-4" aria-hidden="true" />
               <span>
-                Regalar Link Coins gratis a {selectedRecipient.gamerTag}
+                {selectedRecipient
+                  ? `Regalar Link Coins gratis a ${selectedRecipient.gamerTag}`
+                  : 'Esperando operadores registrados'}
               </span>
             </button>
           </form>
