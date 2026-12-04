@@ -184,7 +184,7 @@ export const ConnectedPlayersModal: React.FC<ConnectedPlayersModalProps> = ({
                           <span className="text-[#34D399] font-medium">
                             En línea
                           </span>{' '}
-                          · {player.role} · {rank.name}
+                          · {player.role} · Rango {rank.order}: {rank.name}
                         </p>
                       </div>
                     </button>

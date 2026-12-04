@@ -1,5 +1,10 @@
 import { MEDIA_ASSETS } from '../data/assetRegistry';
 import {
+  RANKS_CATALOG,
+  calculateRankProgress,
+  getRankByOrder,
+} from '../data/ranks';
+import {
   SUPABASE_ANON_KEY,
   SUPABASE_URL,
   SupabaseFriendshipRow,
@@ -49,6 +54,19 @@ export function mapSupabaseRowToOtherPlayer(
     row.username || row.gamer_tag || row.email?.split('@')[0] || 'Operador'
   ).trim();
   const isFounder = Boolean(row.is_founder) || isFounderGamerTag(tag);
+  const xp = isFounder
+    ? Math.max(Number(row.xp ?? 5000), 5000)
+    : Math.max(0, Math.floor(Number(row.xp ?? 0)));
+  const progress = calculateRankProgress(xp);
+  const rankLevel = isFounder
+    ? 12
+    : typeof row.rank_level === 'number' && Number.isFinite(row.rank_level)
+    ? Math.max(1, Math.min(12, Math.floor(row.rank_level)))
+    : progress.rankLevel;
+  const resolvedRank = getRankByOrder(rankLevel);
+  const unlockedRankIds = RANKS_CATALOG.filter((r) => r.order <= rankLevel).map(
+    (r) => r.id
+  );
 
   return {
     id,
@@ -65,25 +83,12 @@ export function mapSupabaseRowToOtherPlayer(
       row.avatar_url ||
         (isFounder ? MEDIA_ASSETS.avatarValkyrie : MEDIA_ASSETS.avatarGhost)
     ),
+    xp,
+    rankLevel,
     equippedRankId: String(
-      row.equipped_rank_id || (isFounder ? 'rank-12' : 'rank-05')
+      row.equipped_rank_id || (isFounder ? 'rank-12' : resolvedRank.id)
     ),
-    unlockedRankIds: isFounder
-      ? [
-          'rank-01',
-          'rank-02',
-          'rank-03',
-          'rank-04',
-          'rank-05',
-          'rank-06',
-          'rank-07',
-          'rank-08',
-          'rank-09',
-          'rank-10',
-          'rank-11',
-          'rank-12',
-        ]
-      : ['rank-01', 'rank-02', 'rank-03', 'rank-04', 'rank-05'],
+    unlockedRankIds,
     isVip: isFounder ? true : Boolean(row.is_vip),
     isFounder,
     isOnline: Boolean(row.is_online),

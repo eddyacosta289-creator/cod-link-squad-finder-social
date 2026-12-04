@@ -49,6 +49,7 @@ interface FeedViewProps {
   posts: FeedPost[];
   onlinePlayersCount: number;
   blockedIds?: string[];
+  extraPlayersById?: Record<string, OtherPlayerProfile>;
   onOpenConnectedPlayers: () => void;
   onCreatePost: (input: {
     category: PostCategory;
@@ -122,6 +123,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
   posts,
   onlinePlayersCount,
   blockedIds = [],
+  extraPlayersById = {},
   onOpenConnectedPlayers,
   onCreatePost,
   onToggleReaction,
@@ -648,22 +650,26 @@ export const FeedView: React.FC<FeedViewProps> = ({
       <div className="space-y-4">
         {filteredPosts.map((post) => {
           const isOwnPost = post.authorId === profile.id;
+          const otherPlayer = !isOwnPost
+            ? extraPlayersById[post.authorId] ?? getOtherPlayerById(post.authorId)
+            : undefined;
           const authorRank = getRankById(
-            isOwnPost ? profile.equippedRankId : post.authorRankId
+            isOwnPost
+              ? profile.equippedRankId
+              : otherPlayer?.equippedRankId || post.authorRankId
           );
           const displayAvatar = isOwnPost
             ? profile.avatarUrl
-            : post.authorAvatar;
-          const displayName = isOwnPost ? profile.gamerTag : post.authorName;
-          const otherPlayer = !isOwnPost
-            ? getOtherPlayerById(post.authorId)
-            : undefined;
+            : otherPlayer?.avatarUrl || post.authorAvatar;
+          const displayName = isOwnPost
+            ? profile.gamerTag
+            : otherPlayer?.gamerTag || post.authorName;
           const displayFounder = isOwnPost
             ? Boolean(profile.isFounder)
             : Boolean(post.authorIsFounder || otherPlayer?.isFounder);
           const displayVip = isOwnPost
             ? Boolean(profile.isVip || profile.isFounder)
-            : Boolean(post.authorIsVip || displayFounder);
+            : Boolean(post.authorIsVip || otherPlayer?.isVip || displayFounder);
           const friendshipStatus: FriendshipStatus = otherPlayer
             ? getFriendshipStatus(otherPlayer.id)
             : 'none';
@@ -1069,14 +1075,20 @@ export const FeedView: React.FC<FeedViewProps> = ({
                             const isOwnComment =
                               comment.authorId === profile.id ||
                               comment.authorName === profile.gamerTag;
+                            const commentPlayer =
+                              !isOwnComment && comment.authorId
+                                ? extraPlayersById[comment.authorId] ??
+                                  getOtherPlayerById(comment.authorId)
+                                : undefined;
                             const cRank = getRankById(
                               isOwnComment
                                 ? profile.equippedRankId
-                                : comment.authorRankId
+                                : commentPlayer?.equippedRankId ||
+                                    comment.authorRankId
                             );
                             const cAvatar = isOwnComment
                               ? profile.avatarUrl
-                              : comment.authorAvatar;
+                              : commentPlayer?.avatarUrl || comment.authorAvatar;
                             const cIsFounder = isOwnComment
                               ? Boolean(
                                   profile.isFounder &&
@@ -1084,11 +1096,16 @@ export const FeedView: React.FC<FeedViewProps> = ({
                                 )
                               : Boolean(
                                   comment.authorIsFounder ||
+                                    commentPlayer?.isFounder ||
                                     isFounderGamerTag(comment.authorName)
                                 );
                             const cIsVip = isOwnComment
                               ? Boolean(profile.isVip || cIsFounder)
-                              : Boolean(comment.authorIsVip || cIsFounder);
+                              : Boolean(
+                                  comment.authorIsVip ||
+                                    commentPlayer?.isVip ||
+                                    cIsFounder
+                                );
                             return (
                               <div
                                 key={comment.id}

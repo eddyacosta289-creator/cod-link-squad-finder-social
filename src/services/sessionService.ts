@@ -4,7 +4,11 @@ import {
   SEED_PRIVATE_CHATS,
   SEED_SQUAD_MESSAGES,
 } from '../data/players';
-import { RANKS_CATALOG } from '../data/ranks';
+import {
+  RANKS_CATALOG,
+  XP_REWARDS,
+  calculateRankProgress,
+} from '../data/ranks';
 import {
   SEED_ANNOUNCEMENTS,
   SEED_NOTIFICATIONS,
@@ -67,6 +71,36 @@ export interface LocalAccountRecord {
 export function normalizeUserProfile(raw: UserProfile): UserProfile {
   const isFounder = isFounderGamerTag(raw.gamerTag);
   const rawPrivacy = raw.privacy ?? DEFAULT_PRIVACY;
+  const completedTaskIds = Array.isArray(raw.completedTaskIds)
+    ? [...raw.completedTaskIds]
+    : [];
+
+  let xp = isFounder
+    ? Math.max(Number(raw.xp ?? 5000), 5000)
+    : Math.max(0, Math.floor(Number(raw.xp ?? 0)));
+
+  const hasProfileData =
+    Boolean(raw.gamerTag?.trim()) && (raw.codUid ?? '').trim().length >= 4;
+  if (!completedTaskIds.includes('profile_complete') && hasProfileData) {
+    completedTaskIds.push('profile_complete');
+    if (!isFounder && xp < XP_REWARDS.PROFILE_COMPLETE) {
+      xp += XP_REWARDS.PROFILE_COMPLETE;
+    }
+  }
+
+  const progress = calculateRankProgress(xp);
+  const unlockedRankIds = isFounder
+    ? [...ALL_RANK_IDS]
+    : progress.unlockedRankIds;
+
+  const equippedRankId = isFounder
+    ? raw.equippedRankId && ALL_RANK_IDS.includes(raw.equippedRankId)
+      ? raw.equippedRankId
+      : 'rank-12'
+    : raw.equippedRankId && unlockedRankIds.includes(raw.equippedRankId)
+    ? raw.equippedRankId
+    : progress.currentRank.id;
+
   return {
     ...raw,
     gamerTag: isFounder ? FOUNDER_GAMER_TAG : raw.gamerTag,
@@ -75,14 +109,18 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
     linkCoins: isFounder
       ? Math.max(Number(raw.linkCoins ?? 0), 50000)
       : Number(raw.linkCoins ?? 120),
-    equippedRankId: isFounder
-      ? raw.equippedRankId || 'rank-12'
-      : raw.equippedRankId || 'rank-05',
-    unlockedRankIds: isFounder
-      ? [...ALL_RANK_IDS]
-      : Array.isArray(raw.unlockedRankIds) && raw.unlockedRankIds.length > 0
-      ? raw.unlockedRankIds
-      : ['rank-01', 'rank-02', 'rank-03', 'rank-04', 'rank-05', 'rank-06'],
+    xp,
+    rankLevel: isFounder ? 12 : progress.rankLevel,
+    completedTaskIds,
+    likedPostXpIds: Array.isArray(raw.likedPostXpIds) ? raw.likedPostXpIds : [],
+    awardedFriendXpIds: Array.isArray(raw.awardedFriendXpIds)
+      ? raw.awardedFriendXpIds
+      : [],
+    syncedGiftLogIds: Array.isArray(raw.syncedGiftLogIds)
+      ? raw.syncedGiftLogIds
+      : [],
+    equippedRankId,
+    unlockedRankIds,
     privacy: {
       ...DEFAULT_PRIVACY,
       ...rawPrivacy,
@@ -842,6 +880,13 @@ export function createOneTimeProfile(input: {
   const cleanUid = input.codUid.trim();
   const isFounder = isFounderGamerTag(cleanTag);
 
+  const initialXp = isFounder
+    ? 5000
+    : cleanUid.length >= 4
+    ? XP_REWARDS.PROFILE_COMPLETE
+    : 0;
+  const initialProgress = calculateRankProgress(initialXp);
+
   const newProfile: UserProfile = {
     id: isFounder ? 'op-admin' : `usr-${Date.now()}`,
     email: input.email?.trim().toLowerCase(),
@@ -853,10 +898,17 @@ export function createOneTimeProfile(input: {
       ? 'Fundador de COD LINK · Administración activa'
       : 'En línea · Disponible para Ranked',
     avatarUrl: input.avatarUrl,
-    equippedRankId: isFounder ? 'rank-12' : 'rank-05',
+    xp: initialXp,
+    rankLevel: isFounder ? 12 : initialProgress.rankLevel,
+    completedTaskIds:
+      isFounder || cleanUid.length >= 4 ? ['profile_complete'] : [],
+    likedPostXpIds: [],
+    awardedFriendXpIds: [],
+    syncedGiftLogIds: [],
+    equippedRankId: isFounder ? 'rank-12' : initialProgress.currentRank.id,
     unlockedRankIds: isFounder
       ? [...ALL_RANK_IDS]
-      : ['rank-01', 'rank-02', 'rank-03', 'rank-04', 'rank-05', 'rank-06'],
+      : initialProgress.unlockedRankIds,
     isVip: isFounder,
     isFounder,
     linkCoins: isFounder ? 50000 : 120,

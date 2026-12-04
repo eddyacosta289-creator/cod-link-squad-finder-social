@@ -58,6 +58,8 @@ export async function upsertProfileRowInSupabase(
     avatar_url: profile.avatarUrl,
     status_text: profile.statusText,
     equipped_rank_id: profile.equippedRankId,
+    xp: Math.max(0, Math.floor(profile.xp ?? 0)),
+    rank_level: Math.max(1, Math.min(12, Math.floor(profile.rankLevel ?? 1))),
     is_vip: Boolean(profile.isVip || profile.isFounder),
     is_founder: Boolean(profile.isFounder),
     link_coins: profile.linkCoins,
@@ -77,6 +79,24 @@ export async function upsertProfileRowInSupabase(
 
   // Respaldo compatible si la tabla `profiles` usa esquema mínimo o `gamer_tag`
   if (isMissingColumnOrSchemaError(error)) {
+    const coreWithProgress = {
+      id: userId,
+      email: profile.email ?? null,
+      username: profile.gamerTag,
+      cod_uid: profile.codUid || null,
+      xp: Math.max(0, Math.floor(profile.xp ?? 0)),
+      rank_level: Math.max(1, Math.min(12, Math.floor(profile.rankLevel ?? 1))),
+      link_coins: profile.linkCoins,
+      contact_visibility: toSupabaseVisibility(profile.privacy.contactMode),
+      recovery_phone: profile.phone ?? null,
+      recovery_email: profile.recoveryEmail ?? null,
+      updated_at: nowIso,
+    };
+    const retryProgress = await supabase
+      .from('profiles')
+      .upsert(coreWithProgress, { onConflict: 'id' });
+    if (!retryProgress.error) return true;
+
     const corePayload = {
       id: userId,
       email: profile.email ?? null,

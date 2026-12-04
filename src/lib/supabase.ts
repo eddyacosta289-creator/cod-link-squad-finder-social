@@ -37,6 +37,8 @@ export interface SupabaseProfileRow {
   avatar_url?: string | null;
   status_text?: string | null;
   equipped_rank_id?: string | null;
+  xp?: number | null;
+  rank_level?: number | null;
   is_vip?: boolean | null;
   is_founder?: boolean | null;
   link_coins?: number | null;
@@ -58,4 +60,19 @@ export interface SupabaseFriendshipRow {
   status: SupabaseFriendshipStatus;
   created_at?: string | null;
   updated_at?: string | null;
+}
+
+export interface SupabaseGiftLogRow {
+  id: string;
+  sender_id: string;
+  receiver_id?: string | null;
+  recipient_id?: string | null;
+  gift_id: string;
+  gift_name?: string | null;
+  cost?: number | null;
+  coin_cost?: number | null;
+  is_free: boolean;
+  sender_xp?: number | null;
+  receiver_xp?: number | null;
+  created_at?: string | null;
 }

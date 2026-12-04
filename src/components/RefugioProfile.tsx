@@ -19,7 +19,12 @@ import {
 } from 'lucide-react';
 import { GIFTS_CATALOG, VIP_GIFTS_CATALOG, getGiftById } from '../data/gifts';
 import { getOtherPlayerById } from '../data/players';
-import { RANKS_CATALOG, getRankById } from '../data/ranks';
+import {
+  RANKS_CATALOG,
+  XP_TASKS_CATALOG,
+  calculateRankProgress,
+  getRankById,
+} from '../data/ranks';
 import { OPERATOR_AVATAR_PRESETS } from '../data/seedFeed';
 import {
   isFounderGamerTag,
@@ -89,13 +94,14 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   const [photoSavedHint, setPhotoSavedHint] = useState(false);
 
   const equippedRank = getRankById(profile.equippedRankId);
+  const rankProgress = calculateRankProgress(profile.xp ?? 0);
   const isFounder = Boolean(
     profile.isFounder && isFounderGamerTag(profile.gamerTag)
   );
   const effectiveVip = Boolean(profile.isVip || isFounder);
   const effectiveUnlockedRankIds = isFounder
     ? RANKS_CATALOG.map((r) => r.id)
-    : profile.unlockedRankIds;
+    : rankProgress.unlockedRankIds;
 
   const handleCopyUid = () => {
     if (!profile.codUid) return;
@@ -677,27 +683,129 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
         )}
       </section>
 
-      {/* VITRINA 1: 12 ÍCONOS DE RANGOS (SIN FONDO / TRANSPARENTES) */}
-      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-5">
+      {/* VITRINA 1: PROGRESIÓN GRATUITA DE 12 RANGOS POR TAREAS (XP) */}
+      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
           <div>
             <div className="flex items-center gap-2">
               <Shield className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
               <h2 className="font-display text-xl font-bold tracking-wide text-[#F1F3F5]">
-                Vitrina de Rangos e Insignias
+                Progresión de Rangos e Insignias (100% Gratis)
               </h2>
             </div>
             <p className="mt-1 text-xs sm:text-sm text-[#9CA3AF]">
-              12 insignias recortadas sin fondo. Privacidad: Rango ({PRIVACY_LABEL[profile.privacy.rank]}) · Insignias ({PRIVACY_LABEL[profile.privacy.badges]}).
+              Ningún rango se vende: sube del Rango 1 al Rango 12 acumulando XP con actividad real. Privacidad: Rango ({PRIVACY_LABEL[profile.privacy.rank]}) · Insignias ({PRIVACY_LABEL[profile.privacy.badges]}).
             </p>
           </div>
-          <span className="text-xs font-mono-tabular text-[#D1D5DB] whitespace-nowrap">
+          <span className="text-xs font-mono-tabular text-[#E2A43B] font-semibold whitespace-nowrap">
             {effectiveUnlockedRankIds.length} / {RANKS_CATALOG.length}{' '}
             desbloqueados
           </span>
         </div>
 
-        <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-y-5 gap-x-3 pt-2">
+        {/* Barra de progreso hacia el siguiente rango */}
+        <div className="p-4 rounded-2xl bg-[#0F1216] border border-[#252B36] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <RankEmblem rank={rankProgress.currentRank} size="lg" />
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#E2A43B]">
+                  Rango actual {rankProgress.rankLevel} de {RANKS_CATALOG.length}
+                </p>
+                <p className="font-display text-xl font-bold text-[#F1F3F5] truncate">
+                  {rankProgress.currentRank.name}{' '}
+                  <span className="text-xs font-sans font-normal text-[#9CA3AF]">
+                    ({rankProgress.currentRank.tierLabel})
+                  </span>
+                </p>
+              </div>
+            </div>
+
+            <div className="text-left sm:text-right">
+              <p className="text-xs text-[#8B93A1]">Experiencia acumulada</p>
+              <p className="text-lg font-bold font-mono-tabular text-[#6EE7B7]">
+                {rankProgress.xp.toLocaleString('es-ES')} XP
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="w-full h-3 rounded-full bg-[#1B2029] border border-[#28303E] overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-[#E2A43B] via-[#FBBF24] to-[#34D399] transition-all duration-500"
+                style={{ width: `${rankProgress.progressPercent}%` }}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-2 text-xs text-[#9CA3AF] flex-wrap">
+              {rankProgress.nextRank ? (
+                <>
+                  <span>
+                    Siguiente rango:{' '}
+                    <strong className="text-[#F1F3F5]">
+                      Rango {rankProgress.nextRank.order} · {rankProgress.nextRank.name}
+                    </strong>{' '}
+                    ({rankProgress.nextRank.minPoints.toLocaleString('es-ES')} XP)
+                  </span>
+                  <span className="font-mono-tabular font-semibold text-[#E2A43B]">
+                    Faltan {rankProgress.xpRemainingToNext.toLocaleString('es-ES')} XP ({rankProgress.progressPercent}%)
+                  </span>
+                </>
+              ) : (
+                <span className="font-semibold text-[#FBBF24]">
+                  ¡Rango máximo alcanzado (Soberano · 5,000+ XP)!
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Lista de tareas gratuitas para ganar XP */}
+        <div className="space-y-2.5">
+          <p className="text-xs font-semibold text-[#E5E7EB]">
+            Tareas disponibles para subir de rango gratis:
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {XP_TASKS_CATALOG.map((task) => {
+              const completedOneTime =
+                !task.repeatable &&
+                (profile.completedTaskIds?.includes(task.id) ?? false);
+              return (
+                <div
+                  key={task.id}
+                  className={`p-3 rounded-xl border flex items-start justify-between gap-3 ${
+                    completedOneTime
+                      ? 'bg-[#121D17] border-[#274636]'
+                      : 'bg-[#0F1216] border-[#222731]'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-[#F1F3F5] flex items-center gap-1.5">
+                      {completedOneTime && (
+                        <Check className="w-3.5 h-3.5 text-[#34D399] shrink-0" />
+                      )}
+                      <span>{task.title}</span>
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[#9CA3AF] leading-relaxed">
+                      {task.description}
+                    </p>
+                  </div>
+                  <span
+                    className={`px-2 py-1 rounded-lg text-[11px] font-mono-tabular font-bold whitespace-nowrap shrink-0 ${
+                      completedOneTime
+                        ? 'bg-emerald-500/20 text-[#6EE7B7]'
+                        : 'bg-[#E2A43B]/15 text-[#FBBF24]'
+                    }`}
+                  >
+                    {completedOneTime ? 'Completada' : task.xpLabel}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Grid de las 12 insignias PNG transparentes */}
+        <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-y-5 gap-x-3 pt-2 border-t border-[#20252E]">
           {RANKS_CATALOG.map((rank) => {
             const unlocked = effectiveUnlockedRankIds.includes(rank.id);
             const equipped = profile.equippedRankId === rank.id;
@@ -732,8 +840,8 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                   {equipped
                     ? 'Equipado'
                     : unlocked
-                    ? `${rank.minPoints}+ pts`
-                    : 'Bloqueado'}
+                    ? `${rank.minPoints} XP`
+                    : `${rank.minPoints} XP`}
                 </span>
               </button>
             );
@@ -854,40 +962,54 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
         )}
 
         {giftTab === 'catalogo' && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3">
-            {GIFTS_CATALOG.map((gift) => {
-              const isFreeHook = gift.coinCost === 0;
-              return (
-                <button
-                  key={gift.id}
-                  type="button"
-                  onClick={() => onOpenSendGiftFromShowcase(gift.id)}
-                  className="p-3 rounded-xl bg-[#0F1216] hover:bg-[#161B22] border border-[#222731] hover:border-[#E2A43B]/50 flex flex-col items-center text-center transition-colors cursor-pointer"
-                >
-                  <GiftArtwork gift={gift} size="lg" />
-                  <p className="mt-2.5 text-xs font-semibold text-[#F1F3F5] leading-tight">
-                    {gift.name}
-                  </p>
-                  <p
-                    className={`mt-1 text-[11px] font-mono-tabular font-semibold ${
-                      isFreeHook ? 'text-[#6EE7B7]' : 'text-[#E2A43B]'
+          <div className="space-y-3">
+            <p className="text-xs text-[#9CA3AF]">
+              <strong className="text-[#6EE7B7]">Puños de Alianza</strong> es GRATIS ilimitado (+5 XP). Los otros 18 regalos funcionan con Link Coins para cualquier jugador (VIP o no).
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3">
+              {GIFTS_CATALOG.map((gift) => {
+                const isFreeGift = gift.coinCost === 0;
+                return (
+                  <button
+                    key={gift.id}
+                    type="button"
+                    onClick={() => onOpenSendGiftFromShowcase(gift.id)}
+                    className={`relative p-3 rounded-xl border flex flex-col items-center text-center transition-colors cursor-pointer ${
+                      isFreeGift
+                        ? 'bg-[#101B16] hover:bg-[#15241D] border-emerald-500/45 hover:border-emerald-400'
+                        : 'bg-[#0F1216] hover:bg-[#161B22] border-[#222731] hover:border-[#E2A43B]/50'
                     }`}
                   >
-                    {isFreeHook
-                      ? 'Gratis (0 LC)'
-                      : `${gift.coinCost.toLocaleString('es-ES')} LC`}
-                  </p>
-                  {isFounder && !isFreeHook && (
-                    <span className="mt-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/15 border border-[#E2A43B]/40 text-[10px] font-semibold text-[#FBBF24]">
-                      Libre (Fundador)
+                    {isFreeGift && (
+                      <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-[9px] font-bold text-[#6EE7B7]">
+                        GRATIS
+                      </span>
+                    )}
+                    <GiftArtwork gift={gift} size="lg" />
+                    <p className="mt-2.5 text-xs font-semibold text-[#F1F3F5] leading-tight">
+                      {gift.name}
+                    </p>
+                    <p
+                      className={`mt-1 text-[11px] font-mono-tabular font-bold ${
+                        isFreeGift ? 'text-[#6EE7B7]' : 'text-[#E2A43B]'
+                      }`}
+                    >
+                      {isFreeGift
+                        ? 'GRATIS (0 LC)'
+                        : `${gift.coinCost.toLocaleString('es-ES')} LC`}
+                    </p>
+                    {isFounder && !isFreeGift && (
+                      <span className="mt-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/15 border border-[#E2A43B]/40 text-[10px] font-semibold text-[#FBBF24]">
+                        Libre (Fundador)
+                      </span>
+                    )}
+                    <span className="mt-1.5 text-[11px] font-semibold text-[#E2A43B]">
+                      Enviar
                     </span>
-                  )}
-                  <span className="mt-1.5 text-[11px] font-semibold text-[#E2A43B]">
-                    Enviar
-                  </span>
-                </button>
-              );
-            })}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
 

@@ -31,9 +31,15 @@ import { RefugioProfile } from './components/RefugioProfile';
 import { SendGiftModal } from './components/SendGiftModal';
 import { TopBar } from './components/TopBar';
 import { VisitedProfileView } from './components/VisitedProfileView';
+import { getGiftById } from './data/gifts';
 import { getOtherPlayerById } from './data/players';
-import { RANKS_CATALOG, getRankById } from './data/ranks';
-import { supabase } from './lib/supabase';
+import {
+  RANKS_CATALOG,
+  XP_REWARDS,
+  calculateRankProgress,
+  getRankById,
+} from './data/ranks';
+import { SupabaseGiftLogRow, SupabaseProfileRow, supabase } from './lib/supabase';
 import {
   fetchPublicProfilesVisibilityMap,
   logoutSession,
@@ -51,6 +57,17 @@ import {
   unblockUserInSupabase,
   updateOnlinePresence,
 } from './services/presenceService';
+import {
+  applyXpGainToProfile,
+  describeIncomingGiftLog,
+  fetchIncomingGiftLogsForUser,
+  grantProfileCompletionTaskIfEligible,
+  isSupabaseUuid,
+  resolveGiftXpSummary,
+  subscribeToIncomingGiftLogs,
+  syncProgressionFieldsToSupabase,
+  verifyAndSyncGiftTransactionInSupabase,
+} from './services/progressionService';
 import {
   clearSessionForSwitch,
   getStoredAnnouncements,
@@ -195,6 +212,23 @@ export default function App() {
     playersById: {},
     friendships: [],
   });
+  const [xpToast, setXpToast] = useState<{
+    id: number;
+    text: string;
+    rankedUp?: boolean;
+  } | null>(null);
+
+  const showXpFeedback = (text: string, rankedUp = false) => {
+    setXpToast({ id: Date.now() + Math.random(), text, rankedUp });
+  };
+
+  useEffect(() => {
+    if (!xpToast) return;
+    const timer = window.setTimeout(() => {
+      setXpToast(null);
+    }, 3600);
+    return () => window.clearTimeout(timer);
+  }, [xpToast?.id]);
 
   useEffect(() => {
     let active = true;
@@ -256,6 +290,172 @@ export default function App() {
     let supabaseUserId = '';
     let supabaseAccessToken = '';
     let unsubscribeRealtime = () => {};
+    let unsubscribeGiftLogs = () => {};
+    const pendingTimers: number[] = [];
+
+    const readProcessedGiftLogIds = (uid: string): string[] => {
+      try {
+        const raw = localStorage.getItem(`codlink_gift_logs_seen_${uid}`);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed)
+          ? parsed.filter((x): x is string => typeof x === 'string')
+          : [];
+      } catch {
+        return [];
+      }
+    };
+
+    const writeProcessedGiftLogIds = (uid: string, ids: string[]) => {
+      try {
+        localStorage.setItem(
+          `codlink_gift_logs_seen_${uid}`,
+          JSON.stringify(ids.slice(-120))
+        );
+      } catch {
+        // ignore storage quota errors
+      }
+    };
+
+    const processIncomingGiftLog = async (
+      row: SupabaseGiftLogRow,
+      fromRealtime: boolean
+    ) => {
+      if (!active || !supabaseUserId) return;
+      const logId = row.id?.trim();
+      if (!logId) return;
+
+      const latest = getStoredProfile();
+      if (!latest || latest.id !== supabaseUserId) return;
+
+      const seenIds = new Set([
+        ...(latest.syncedGiftLogIds ?? []),
+        ...readProcessedGiftLogIds(supabaseUserId),
+      ]);
+      if (seenIds.has(logId)) return;
+
+      seenIds.add(logId);
+      const nextSeenList = Array.from(seenIds).slice(-120);
+      writeProcessedGiftLogIds(supabaseUserId, nextSeenList);
+
+      let senderName = 'Un jugador';
+      let senderAvatar = latest.avatarUrl;
+      if (row.sender_id) {
+        try {
+          const { data: senderRow } = await supabase
+            .from('profiles')
+            .select('username, gamer_tag, avatar_url')
+            .eq('id', row.sender_id)
+            .maybeSingle();
+          const typedSender = senderRow as SupabaseProfileRow | null;
+          senderName =
+            typedSender?.username?.trim() ||
+            typedSender?.gamer_tag?.trim() ||
+            senderName;
+          if (typedSender?.avatar_url) {
+            senderAvatar = typedSender.avatar_url;
+          }
+        } catch {
+          // keep default sender name
+        }
+      }
+
+      let serverXp = latest.xp ?? 0;
+      try {
+        const { data: myRow } = await supabase
+          .from('profiles')
+          .select('xp, rank_level, equipped_rank_id')
+          .eq('id', supabaseUserId)
+          .maybeSingle();
+        const typedMyRow = myRow as SupabaseProfileRow | null;
+        if (typeof typedMyRow?.xp === 'number' && Number.isFinite(typedMyRow.xp)) {
+          serverXp = Math.max(0, Math.floor(typedMyRow.xp));
+        }
+      } catch {
+        // keep local xp
+      }
+
+      const recXpDelta = Number(
+        row.receiver_xp ??
+          (row.is_free ? 0 : XP_REWARDS.SEND_PAID_GIFT_RECIPIENT)
+      );
+
+      let workingProfile: UserProfile = {
+        ...latest,
+        syncedGiftLogIds: nextSeenList,
+      };
+
+      const giftItem = getGiftById(row.gift_id);
+      if (giftItem) {
+        const existingIdx = workingProfile.receivedGifts.findIndex(
+          (g) => g.giftId === giftItem.id && g.fromOrToTag === senderName
+        );
+        const nextReceived = [...workingProfile.receivedGifts];
+        if (existingIdx >= 0) {
+          nextReceived[existingIdx] = {
+            ...nextReceived[existingIdx],
+            count: nextReceived[existingIdx].count + 1,
+            lastDateLabel: 'Ahora',
+          };
+        } else {
+          nextReceived.unshift({
+            giftId: giftItem.id,
+            count: 1,
+            direction: 'received',
+            fromOrToTag: senderName,
+            lastDateLabel: 'Ahora',
+          });
+        }
+        workingProfile = {
+          ...workingProfile,
+          receivedGifts: nextReceived,
+        };
+      }
+
+      let rankedUp = false;
+      if (serverXp > (workingProfile.xp ?? 0)) {
+        const diff = serverXp - (workingProfile.xp ?? 0);
+        const applied = applyXpGainToProfile(workingProfile, diff);
+        workingProfile = applied.profile;
+        rankedUp = applied.rankedUp;
+      } else if (!row.is_free && recXpDelta > 0) {
+        const applied = applyXpGainToProfile(workingProfile, recXpDelta);
+        workingProfile = applied.profile;
+        rankedUp = applied.rankedUp;
+        syncProgressionFieldsToSupabase(supabaseUserId, {
+          xp: workingProfile.xp,
+          rankLevel: workingProfile.rankLevel,
+          equippedRankId: workingProfile.equippedRankId,
+        }).catch(() => {});
+      }
+
+      const saved = saveProfile(workingProfile);
+      upsertRegisteredProfile(saved);
+      if (active) {
+        setProfile(saved);
+      }
+
+      if (fromRealtime) {
+        const msg = describeIncomingGiftLog(row, senderName);
+        showXpFeedback(msg, rankedUp);
+        setNotifications((prev) => {
+          const notif: NotificationItem = {
+            id: `notif-gift-${logId}`,
+            category: 'actividad',
+            subtype: 'gift',
+            actorId: row.sender_id || 'system',
+            actorName: senderName,
+            actorAvatar: senderAvatar,
+            title: `${senderName} te envió un regalo`,
+            preview: msg,
+            createdAtLabel: 'Ahora mismo',
+            read: false,
+          };
+          if (prev.some((n) => n.id === notif.id)) return prev;
+          return saveNotifications([notif, ...prev]);
+        });
+      }
+    };
 
     const refreshSocial = async (uid: string) => {
       if (!uid || !active) return;
@@ -275,6 +475,25 @@ export default function App() {
         unsubscribeRealtime = subscribeToSocialPresence(supabaseUserId, () => {
           refreshSocial(supabaseUserId).catch(() => {});
         });
+
+        fetchIncomingGiftLogsForUser(supabaseUserId)
+          .then((logs) => {
+            if (!active) return;
+            for (const row of logs) {
+              processIncomingGiftLog(row, false).catch(() => {});
+            }
+          })
+          .catch(() => {});
+
+        unsubscribeGiftLogs = subscribeToIncomingGiftLogs(
+          supabaseUserId,
+          (incomingRow) => {
+            const timerId = window.setTimeout(() => {
+              processIncomingGiftLog(incomingRow, true).catch(() => {});
+            }, 450);
+            pendingTimers.push(timerId);
+          }
+        );
       })
       .catch(() => {});
 
@@ -307,12 +526,45 @@ export default function App() {
     return () => {
       active = false;
       window.clearInterval(heartbeatId);
+      for (const timerId of pendingTimers) {
+        window.clearTimeout(timerId);
+      }
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('pagehide', handlePageHide);
       window.removeEventListener('beforeunload', handlePageHide);
       unsubscribeRealtime();
+      unsubscribeGiftLogs();
     };
   }, [profile?.id]);
+
+  // Otorga +30 XP una sola vez cuando se acepta un nuevo amigo (local o en tiempo real)
+  useEffect(() => {
+    if (!profile || socialSnapshot.acceptedFriendIds.length === 0) return;
+    const alreadyAwarded = new Set(profile.awardedFriendXpIds ?? []);
+    const pendingFriendAwards = socialSnapshot.acceptedFriendIds.filter(
+      (fid) => fid !== 'op-reyes' && !alreadyAwarded.has(fid)
+    );
+    if (pendingFriendAwards.length === 0) return;
+
+    const totalXpDelta = pendingFriendAwards.length * XP_REWARDS.FRIEND_ACCEPTED;
+    const withIds: UserProfile = {
+      ...profile,
+      awardedFriendXpIds: [...alreadyAwarded, ...pendingFriendAwards],
+    };
+    const applied = applyXpGainToProfile(withIds, totalXpDelta);
+    const saved = saveProfile(applied.profile);
+    upsertRegisteredProfile(saved);
+    setProfile(saved);
+    syncProfileToServer(saved).catch(() => {});
+    if (applied.rankedUp) {
+      showXpFeedback(
+        `¡Subiste a Rango ${applied.newRank.order}: ${applied.newRank.name}! (+${totalXpDelta} XP · Nuevo amigo)`,
+        true
+      );
+    } else {
+      showXpFeedback(`+${totalXpDelta} XP · Nuevo amigo aceptado`);
+    }
+  }, [socialSnapshot.acceptedFriendIds, profile?.id]);
 
   const isFounderAccount = Boolean(
     profile?.isFounder && isFounderGamerTag(profile.gamerTag)
@@ -339,19 +591,78 @@ export default function App() {
     const isFounder = Boolean(
       profile?.isFounder && isFounderGamerTag(profile.gamerTag)
     );
-    const optimistic = saveProfile({
+    const completionCheck = grantProfileCompletionTaskIfEligible({
       ...next,
       isFounder,
       isVip: isFounder ? true : Boolean(next.isVip),
       gamerTag: profile?.gamerTag ?? next.gamerTag,
     });
+    if (completionCheck.awarded) {
+      showXpFeedback(
+        `+${XP_REWARDS.PROFILE_COMPLETE} XP · Registro y datos de perfil completados`
+      );
+    }
+    const optimistic = saveProfile(completionCheck.profile);
     upsertRegisteredProfile(optimistic);
     setProfile(optimistic);
     syncProfileToServer(optimistic)
       .then((saved) => {
-        setProfile(saved);
+        setProfile((current) => {
+          if (!current || current.id !== saved.id) return saved;
+          if ((current.xp ?? 0) > (saved.xp ?? 0)) {
+            return {
+              ...saved,
+              xp: current.xp,
+              rankLevel: current.rankLevel,
+              unlockedRankIds: current.unlockedRankIds,
+              equippedRankId: current.equippedRankId,
+              completedTaskIds: current.completedTaskIds,
+              likedPostXpIds: current.likedPostXpIds,
+              awardedFriendXpIds: current.awardedFriendXpIds,
+              syncedGiftLogIds: current.syncedGiftLogIds,
+            };
+          }
+          return saved;
+        });
       })
       .catch(() => {});
+  };
+
+  const awardXpToCurrentProfile = (
+    baseProfile: UserProfile,
+    deltaXp: number,
+    reasonLabel: string
+  ): UserProfile => {
+    const applied = applyXpGainToProfile(baseProfile, deltaXp);
+    handleUpdateProfile(applied.profile);
+    if (applied.rankedUp) {
+      showXpFeedback(
+        `¡Subiste a Rango ${applied.newRank.order}: ${applied.newRank.name}! (+${deltaXp} XP · ${reasonLabel})`,
+        true
+      );
+    } else if (deltaXp > 0) {
+      showXpFeedback(`+${deltaXp} XP · ${reasonLabel}`);
+    }
+    return applied.profile;
+  };
+
+  const awardFriendXpOnce = (
+    baseProfile: UserProfile,
+    friendId: string
+  ): UserProfile => {
+    const awarded = baseProfile.awardedFriendXpIds ?? [];
+    if (friendId === 'op-reyes' || awarded.includes(friendId)) {
+      handleUpdateProfile(baseProfile);
+      return baseProfile;
+    }
+    return awardXpToCurrentProfile(
+      {
+        ...baseProfile,
+        awardedFriendXpIds: [...awarded, friendId],
+      },
+      XP_REWARDS.FRIEND_ACCEPTED,
+      'Nuevo amigo aceptado'
+    );
   };
 
   const handleSavePrivacy = (nextPrivacy: PrivacySettings) => {
@@ -397,6 +708,13 @@ export default function App() {
     };
     const nextPosts = savePosts([newPost, ...posts]);
     setPosts(nextPosts);
+    awardXpToCurrentProfile(
+      profile,
+      XP_REWARDS.CREATE_POST,
+      input.category === 'Victoria'
+        ? 'Publicar en vitrina de victorias'
+        : 'Publicar en el muro'
+    );
   };
 
   const handlePublishAnnouncement = (input: {
@@ -495,11 +813,32 @@ export default function App() {
       comments: [],
     };
     setPosts(savePosts([feedPost, ...posts]));
+    awardXpToCurrentProfile(
+      profile,
+      XP_REWARDS.CREATE_POST,
+      'Publicar clase en Armería'
+    );
   };
 
   const handleToggleReaction = (postId: string, reaction: ReactionType) => {
+    const targetPost = posts.find((p) => p.id === postId);
+    const wasReacted = targetPost?.userReactions.includes(reaction) ?? false;
     const nextPosts = toggleReactionOnPost(posts, postId, reaction);
     setPosts(nextPosts);
+
+    if (profile && !wasReacted) {
+      const likedIds = profile.likedPostXpIds ?? [];
+      if (!likedIds.includes(postId)) {
+        awardXpToCurrentProfile(
+          {
+            ...profile,
+            likedPostXpIds: [...likedIds, postId],
+          },
+          XP_REWARDS.COMMENT_OR_LIKE,
+          'Me gusta en publicación'
+        );
+      }
+    }
   };
 
   const handleAddComment = (postId: string, text: string) => {
@@ -525,6 +864,11 @@ export default function App() {
       };
     });
     setPosts(savePosts(nextPosts));
+    awardXpToCurrentProfile(
+      profile,
+      XP_REWARDS.COMMENT_OR_LIKE,
+      'Comentar publicación'
+    );
   };
 
   const mutuallyBlockedIds = Array.from(
@@ -616,15 +960,18 @@ export default function App() {
           playerId
         );
         if (res.status === 'accepted') {
-          handleUpdateProfile({
-            ...profile,
-            pendingFriendIds: profile.pendingFriendIds.filter(
-              (id) => id !== playerId
-            ),
-            friendIds: profile.friendIds.includes(playerId)
-              ? profile.friendIds
-              : [...profile.friendIds, playerId],
-          });
+          awardFriendXpOnce(
+            {
+              ...profile,
+              pendingFriendIds: profile.pendingFriendIds.filter(
+                (id) => id !== playerId
+              ),
+              friendIds: profile.friendIds.includes(playerId)
+                ? profile.friendIds
+                : [...profile.friendIds, playerId],
+            },
+            playerId
+          );
         }
         await refreshSupabaseSocialNow();
       }
@@ -642,11 +989,14 @@ export default function App() {
     const nextFriends = profile.friendIds.includes(playerId)
       ? profile.friendIds
       : [...profile.friendIds, playerId];
-    handleUpdateProfile({
-      ...profile,
-      pendingFriendIds: nextPending,
-      friendIds: nextFriends,
-    });
+    awardFriendXpOnce(
+      {
+        ...profile,
+        pendingFriendIds: nextPending,
+        friendIds: nextFriends,
+      },
+      playerId
+    );
 
     try {
       const {
@@ -828,10 +1178,10 @@ export default function App() {
     );
   };
 
-  const handleSendGiftToPlayer = (
+  const handleSendGiftToPlayer = async (
     target: OtherPlayerProfile,
     gift: GiftItem
-  ): { ok: boolean; message: string } => {
+  ): Promise<{ ok: boolean; message: string }> => {
     if (!profile) return { ok: false, message: 'Sesión no disponible.' };
     if (mutuallyBlockedIds.includes(target.id)) {
       return {
@@ -859,9 +1209,33 @@ export default function App() {
       };
     }
 
-    const nextCoins = usesLinkCoins
-      ? profile.linkCoins - gift.coinCost
-      : profile.linkCoins;
+    const { senderXp, receiverXp, isFreeGift } = resolveGiftXpSummary(
+      gift,
+      isFounderAccount
+    );
+    const xpApplied = applyXpGainToProfile(profile, senderXp);
+
+    const txResult = await verifyAndSyncGiftTransactionInSupabase({
+      senderId: profile.id,
+      receiverId: target.id,
+      gift,
+      usesLinkCoins,
+      localSenderCoinsBefore: profile.linkCoins,
+      senderNextXp: xpApplied.profile.xp,
+      senderNextRankLevel: xpApplied.profile.rankLevel,
+      senderEquippedRankId: xpApplied.profile.equippedRankId,
+      senderXpAwarded: senderXp,
+      receiverXpAwarded: receiverXp,
+    });
+
+    if (!txResult.ok) {
+      return {
+        ok: false,
+        message:
+          txResult.errorMessage ||
+          `Saldo insuficiente de Link Coins para enviar ${gift.name}.`,
+      };
+    }
 
     const existingIdx = profile.sentGifts.findIndex(
       (item) => item.giftId === gift.id && item.fromOrToTag === target.gamerTag
@@ -885,12 +1259,21 @@ export default function App() {
     }
 
     handleUpdateProfile({
-      ...profile,
-      linkCoins: nextCoins,
+      ...xpApplied.profile,
+      linkCoins: txResult.confirmedSenderCoins,
       sentGifts: nextSent,
     });
 
-    // Registrar también en la vitrina de regalos del jugador destinatario
+    if (xpApplied.rankedUp) {
+      showXpFeedback(
+        `¡Subiste a Rango ${xpApplied.newRank.order}: ${xpApplied.newRank.name}! (+${senderXp} XP por regalo)`,
+        true
+      );
+    } else {
+      showXpFeedback(`+${senderXp} XP · Regalo enviado (${gift.name})`);
+    }
+
+    // Registrar también en la vitrina local del jugador destinatario
     const currentRecipientExtras = recipientGiftExtras[target.id] ?? [];
     const recIdx = currentRecipientExtras.findIndex(
       (item) =>
@@ -922,13 +1305,18 @@ export default function App() {
     const payNote =
       isFounderAccount && gift.coinCost > 0
         ? ' (acceso libre Fundador)'
-        : gift.coinCost > 0
+        : usesLinkCoins && gift.coinCost > 0
         ? ` (-${gift.coinCost.toLocaleString('es-ES')} LC)`
-        : '';
+        : ' (GRATIS)';
+
+    const xpSummaryNote =
+      !isFreeGift && receiverXp > 0 && isSupabaseUuid(target.id)
+        ? ` · +${senderXp} XP para ti y +${receiverXp} XP para ${target.gamerTag}`
+        : ` · +${senderXp} XP`;
 
     return {
       ok: true,
-      message: `Enviaste ${gift.name} a ${target.gamerTag}${payNote}.`,
+      message: `Enviaste ${gift.name} a ${target.gamerTag}${payNote}${xpSummaryNote}.`,
     };
   };
 
@@ -997,11 +1385,26 @@ export default function App() {
       const nextFriends = profile.friendIds.includes(notif.actorId)
         ? profile.friendIds
         : [...profile.friendIds, notif.actorId];
-      handleUpdateProfile({
-        ...profile,
-        pendingFriendIds: nextPending,
-        friendIds: nextFriends,
-      });
+      awardFriendXpOnce(
+        {
+          ...profile,
+          pendingFriendIds: nextPending,
+          friendIds: nextFriends,
+        },
+        notif.actorId
+      );
+      supabase.auth
+        .getSession()
+        .then(({ data: { session } }) => {
+          if (session?.user?.id) {
+            return acceptFriendRequestInSupabase(
+              session.user.id,
+              notif.actorId
+            ).then(() => refreshSupabaseSocialNow());
+          }
+          return undefined;
+        })
+        .catch(() => {});
     } else if (notif.subtype === 'squad_invite') {
       const channelId = notif.targetChannelId ?? 'sq-byd';
       const channelMsgs = squadChats[channelId] ?? [];
@@ -1112,6 +1515,9 @@ export default function App() {
     );
   }
 
+  const rankProgress = calculateRankProgress(
+    profile.isFounder ? Math.max(profile.xp ?? 0, 5000) : profile.xp ?? 0
+  );
   const equippedRank = getRankById(profile.equippedRankId);
   const totalReceivedGifts = profile.receivedGifts.reduce(
     (sum, g) => sum + g.count,
@@ -1162,9 +1568,22 @@ export default function App() {
                     </span>
                   )}
                   <p className="mt-0.5 text-xs text-[#9CA3AF] truncate">
-                    {profile.role} · {equippedRank.name}
+                    Rango {rankProgress.rankLevel} · {equippedRank.name}
+                  </p>
+                  <p className="text-[11px] font-mono-tabular text-[#E2A43B]">
+                    {rankProgress.xp.toLocaleString('es-ES')} XP
+                    {rankProgress.nextRank
+                      ? ` / ${rankProgress.nextRank.minPoints.toLocaleString('es-ES')}`
+                      : ' · Máx'}
                   </p>
                 </div>
+              </div>
+
+              <div className="mt-2.5 w-full h-1.5 rounded-full bg-[#1C212A] overflow-hidden">
+                <div
+                  className="h-full bg-[#E2A43B] transition-all duration-300"
+                  style={{ width: `${rankProgress.progressPercent}%` }}
+                />
               </div>
 
               <button
@@ -1263,6 +1682,7 @@ export default function App() {
                     posts={posts}
                     onlinePlayersCount={visibleOnlinePublicPlayers.length}
                     blockedIds={mutuallyBlockedIds}
+                    extraPlayersById={socialSnapshot.playersById}
                     onOpenConnectedPlayers={() => {
                       refreshSupabaseSocialNow().catch(() => {});
                       setConnectedPlayersOpen(true);
@@ -1420,13 +1840,10 @@ export default function App() {
                 <div className="flex items-center justify-between text-[#D1D5DB]">
                   <span className="flex items-center gap-2">
                     <Shield className="w-3.5 h-3.5 text-[#E2A43B]" />
-                    Rangos sin fondo
+                    Progresión gratis ({rankProgress.xp.toLocaleString('es-ES')} XP)
                   </span>
                   <span className="font-mono-tabular">
-                    {profile.isFounder
-                      ? RANKS_CATALOG.length
-                      : profile.unlockedRankIds.length}{' '}
-                    / {RANKS_CATALOG.length}
+                    Rango {rankProgress.rankLevel} / {RANKS_CATALOG.length}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-[#D1D5DB]">
@@ -1522,6 +1939,8 @@ export default function App() {
         <SendGiftModal
           initialRecipient={sendGiftModalState.recipient}
           initialGiftId={sendGiftModalState.giftId}
+          extraPlayers={Object.values(socialSnapshot.playersById)}
+          blockedIds={mutuallyBlockedIds}
           profile={profile}
           onSendGift={handleSendGiftToPlayer}
           onOpenEconomy={(focus) => openEconomy(focus)}
@@ -1587,6 +2006,21 @@ export default function App() {
           }}
           onClose={() => setPasswordRecoveryModalOpen(false)}
         />
+      )}
+
+      {xpToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed z-50 bottom-20 lg:bottom-6 right-4 max-w-sm px-4 py-2.5 rounded-xl border shadow-xl text-xs font-semibold flex items-center gap-2 ${
+            xpToast.rankedUp
+              ? 'bg-[#211A0E] border-[#E2A43B]/60 text-[#FBBF24]'
+              : 'bg-[#14171C] border-[#2C3340] text-[#E5E7EB]'
+          }`}
+        >
+          <Shield className="w-4 h-4 text-[#E2A43B] shrink-0" aria-hidden="true" />
+          <span>{xpToast.text}</span>
+        </div>
       )}
     </div>
   );

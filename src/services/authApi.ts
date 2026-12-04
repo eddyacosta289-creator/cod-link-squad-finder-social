@@ -1,5 +1,10 @@
 import type { User as SupabaseUser } from '@supabase/supabase-js';
 import { MEDIA_ASSETS } from '../data/assetRegistry';
+import {
+  RANKS_CATALOG,
+  XP_REWARDS,
+  calculateRankProgress,
+} from '../data/ranks';
 import { SupabaseProfileRow, supabase } from '../lib/supabase';
 import { PlayerRole, RecoveryChannel, UserProfile } from '../types/codlink';
 import {
@@ -333,6 +338,35 @@ function buildUserProfileFromSupabase(
     ? fromSupabaseVisibility(row.contact_visibility)
     : privacyBase.contactMode;
 
+  const supaXp =
+    typeof row?.xp === 'number' && Number.isFinite(row.xp)
+      ? Math.max(0, Math.floor(row.xp))
+      : undefined;
+  const resolvedUid = String(
+    row?.cod_uid ||
+      meta.cod_uid ||
+      fallbackProfile?.codUid ||
+      cachedLocal?.codUid ||
+      base.codUid
+  );
+  const completedTaskIds = Array.from(
+    new Set([
+      ...(base.completedTaskIds ?? []),
+      ...(cachedLocal?.completedTaskIds ?? []),
+      ...(fallbackProfile?.completedTaskIds ?? []),
+      ...(resolvedUid.trim().length >= 4 ? ['profile_complete'] : []),
+    ])
+  );
+  const rawXp = isFounder
+    ? Math.max(supaXp ?? 0, Number(cachedLocal?.xp ?? 0), 5000)
+    : Math.max(
+        supaXp ?? Number(cachedLocal?.xp ?? base.xp ?? 0),
+        completedTaskIds.includes('profile_complete')
+          ? XP_REWARDS.PROFILE_COMPLETE
+          : 0
+      );
+  const rankProgress = calculateRankProgress(rawXp);
+
   return normalizeUserProfile({
     ...base,
     ...cachedLocal,
@@ -340,13 +374,7 @@ function buildUserProfileFromSupabase(
     id: supaUser.id,
     email: cleanEmail || base.email,
     gamerTag: isFounder ? FOUNDER_GAMER_TAG : rawTag,
-    codUid: String(
-      row?.cod_uid ||
-        meta.cod_uid ||
-        fallbackProfile?.codUid ||
-        cachedLocal?.codUid ||
-        base.codUid
-    ),
+    codUid: resolvedUid,
     role,
     avatarUrl: String(
       row?.avatar_url ||
@@ -361,11 +389,17 @@ function buildUserProfileFromSupabase(
         cachedLocal?.statusText ||
         base.statusText
     ),
+    xp: rawXp,
+    rankLevel: isFounder ? 12 : rankProgress.rankLevel,
+    completedTaskIds,
+    unlockedRankIds: isFounder
+      ? RANKS_CATALOG.map((r) => r.id)
+      : rankProgress.unlockedRankIds,
     equippedRankId: String(
       row?.equipped_rank_id ||
         fallbackProfile?.equippedRankId ||
         cachedLocal?.equippedRankId ||
-        base.equippedRankId
+        rankProgress.currentRank.id
     ),
     isFounder,
     isVip: isFounder

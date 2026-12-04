@@ -299,7 +299,7 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
                 {rank.name}
               </p>
               <p className="text-xs text-[#9CA3AF]">
-                Categoría {rank.tierLabel} · {rank.minPoints}+ pts
+                Categoría {rank.tierLabel} · {rank.minPoints} XP
               </p>
             </div>
           </div>

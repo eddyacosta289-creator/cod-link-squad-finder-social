@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Award,
   CheckCircle2,
@@ -6,6 +6,7 @@ import {
   Crown,
   Gift,
   Lock,
+  Sparkles,
   X,
 } from 'lucide-react';
 import {
@@ -14,6 +15,7 @@ import {
   VIP_GIFTS_CATALOG,
 } from '../data/gifts';
 import { COMMUNITY_PLAYERS } from '../data/players';
+import { resolveGiftXpSummary } from '../services/progressionService';
 import { isFounderGamerTag } from '../services/sessionService';
 import {
   GiftItem,
@@ -25,11 +27,15 @@ import { GiftArtwork } from './GiftArtwork';
 interface SendGiftModalProps {
   initialRecipient?: OtherPlayerProfile | null;
   initialGiftId?: string;
+  extraPlayers?: OtherPlayerProfile[];
+  blockedIds?: string[];
   profile: UserProfile;
   onSendGift: (
     recipient: OtherPlayerProfile,
     gift: GiftItem
-  ) => { ok: boolean; message: string };
+  ) =>
+    | Promise<{ ok: boolean; message: string }>
+    | { ok: boolean; message: string };
   onOpenEconomy: (focus?: 'coins' | 'vip') => void;
   onClose: () => void;
 }
@@ -39,14 +45,26 @@ type GiftFilter = 'Todos' | 'VIP' | 'Gratis' | 'Link Coins';
 export const SendGiftModal: React.FC<SendGiftModalProps> = ({
   initialRecipient,
   initialGiftId,
+  extraPlayers = [],
+  blockedIds = [],
   profile,
   onSendGift,
   onOpenEconomy,
   onClose,
 }) => {
-  const selectableRecipients = COMMUNITY_PLAYERS.filter(
-    (p) => p.gamerTag.toLowerCase() !== profile.gamerTag.toLowerCase()
-  );
+  const selectableRecipients = useMemo(() => {
+    const byId = new Map<string, OtherPlayerProfile>();
+    for (const p of [...extraPlayers, ...COMMUNITY_PLAYERS]) {
+      if (p.id === profile.id) continue;
+      if (p.gamerTag.toLowerCase() === profile.gamerTag.toLowerCase()) continue;
+      if (blockedIds.includes(p.id)) continue;
+      if (!byId.has(p.id)) {
+        byId.set(p.id, p);
+      }
+    }
+    return Array.from(byId.values());
+  }, [extraPlayers, blockedIds, profile.id, profile.gamerTag]);
+
   const [recipient, setRecipient] = useState<OtherPlayerProfile>(
     initialRecipient ?? selectableRecipients[0] ?? COMMUNITY_PLAYERS[0]
   );
@@ -54,8 +72,10 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
   const [selectedGift, setSelectedGift] = useState<GiftItem>(
     () =>
       ALL_GIFTS_CATALOG.find((g) => g.id === initialGiftId) ??
+      GIFTS_CATALOG.find((g) => g.coinCost === 0) ??
       ALL_GIFTS_CATALOG[0]
   );
+  const [sending, setSending] = useState(false);
   const [feedback, setFeedback] = useState<{
     ok: boolean;
     text: string;
@@ -85,7 +105,11 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
     selectedGift.coinCost > 0 &&
     profile.linkCoins < selectedGift.coinCost;
 
-  const handlePrimaryAction = () => {
+  const selectedXpInfo = resolveGiftXpSummary(selectedGift, isFounderAccount);
+
+  const handlePrimaryAction = async () => {
+    if (sending) return;
+
     if (vipLocked) {
       onClose();
       onOpenEconomy('vip');
@@ -98,15 +122,21 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
       return;
     }
 
-    const res = onSendGift(recipient, selectedGift);
-    setFeedback({ ok: res.ok, text: res.message, gift: selectedGift });
+    setSending(true);
+    try {
+      const res = await onSendGift(recipient, selectedGift);
+      setFeedback({ ok: res.ok, text: res.message, gift: selectedGift });
+    } finally {
+      setSending(false);
+    }
   };
 
   const renderGiftCard = (gift: GiftItem) => {
     const selected = selectedGift.id === gift.id;
-    const isFreeHook = gift.coinCost === 0 && !gift.isVipExclusive;
-    const priceLabel = isFreeHook
-      ? 'Gratis (0 LC)'
+    const isFreeGift = gift.coinCost === 0 && !gift.isVipExclusive;
+    const xpMeta = resolveGiftXpSummary(gift, isFounderAccount);
+    const priceLabel = isFreeGift
+      ? 'GRATIS'
       : `${gift.coinCost.toLocaleString('es-ES')} LC`;
 
     return (
@@ -117,26 +147,38 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
           setSelectedGift(gift);
           setFeedback(null);
         }}
-        className={`p-2.5 rounded-xl border flex flex-col items-center text-center transition-colors cursor-pointer ${
+        className={`relative p-2.5 rounded-xl border flex flex-col items-center text-center transition-colors cursor-pointer ${
           selected
             ? 'bg-[#1D222B] border-[#E2A43B]'
+            : isFreeGift
+            ? 'bg-[#111A16] border-emerald-500/40 hover:border-emerald-400'
             : gift.isVipExclusive
             ? 'bg-[#131418] border-[#E2A43B]/25 hover:border-[#E2A43B]/60'
             : 'bg-[#0F1216] border-[#222731] hover:border-[#343C4A]'
         }`}
       >
+        {isFreeGift && (
+          <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-[9px] font-bold tracking-wide text-[#6EE7B7]">
+            GRATIS
+          </span>
+        )}
         <GiftArtwork gift={gift} size="md" />
         <span className="mt-2 text-[11px] font-semibold text-[#F1F3F5] leading-tight line-clamp-2">
           {gift.name}
         </span>
         <span
-          className={`mt-1 text-[11px] font-mono-tabular font-semibold ${
-            isFreeHook ? 'text-[#6EE7B7]' : 'text-[#E2A43B]'
+          className={`mt-1 text-[11px] font-mono-tabular font-bold ${
+            isFreeGift ? 'text-[#6EE7B7]' : 'text-[#E2A43B]'
           }`}
         >
           {priceLabel}
         </span>
-        {isFounderAccount && !isFreeHook && (
+        <span className="mt-0.5 text-[10px] text-[#9CA3AF]">
+          {isFreeGift
+            ? `+${xpMeta.senderXp} XP · Ilimitado`
+            : `+${xpMeta.senderXp} XP / +${xpMeta.receiverXp} XP`}
+        </span>
+        {isFounderAccount && !isFreeGift && (
           <span className="mt-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/15 border border-[#E2A43B]/40 text-[10px] font-semibold text-[#FBBF24] leading-none">
             Libre (Fundador)
           </span>
@@ -159,7 +201,9 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
             <div>
               <div className="flex items-center gap-2 text-xs font-semibold text-[#E2A43B]">
                 <Gift className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Bandeja de Regalos · 19 Estándar + 10 VIP</span>
+                <span>
+                  Bandeja de Regalos · Puños GRATIS + 18 Link Coins + 10 VIP
+                </span>
               </div>
               <h2
                 id="send-gift-title"
@@ -266,7 +310,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                 id="gift-recipient"
                 value={recipient.id}
                 onChange={(e) => {
-                  const found = COMMUNITY_PLAYERS.find(
+                  const found = selectableRecipients.find(
                     (p) => p.id === e.target.value
                   );
                   if (found) setRecipient(found);
@@ -287,9 +331,9 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
             {(
               [
                 { id: 'Todos', label: 'Todos (29)' },
-                { id: 'VIP', label: 'Regalos VIP (10)' },
-                { id: 'Gratis', label: 'Gratis (1)' },
+                { id: 'Gratis', label: 'Puños GRATIS (1)' },
                 { id: 'Link Coins', label: 'Link Coins (18)' },
+                { id: 'VIP', label: 'Regalos VIP (10)' },
               ] as { id: GiftFilter; label: string }[]
             ).map((t) => (
               <button
@@ -310,9 +354,26 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
             ))}
           </div>
 
+          {/* Catálogo Estándar: 19 Regalos (Puños GRATIS + 18 Link Coins para cualquier usuario) */}
+          {standardFiltered.length > 0 && (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-xs font-semibold text-[#E5E7EB]">
+                  Regalos Comunitarios (19)
+                </span>
+                <span className="text-[11px] text-[#8B93A1]">
+                  Puños GRATIS ilimitado (+5 XP) · 18 con Link Coins (VIP o no)
+                </span>
+              </div>
+              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+                {standardFiltered.map(renderGiftCard)}
+              </div>
+            </div>
+          )}
+
           {/* Sección Exclusiva: 10 Regalos VIP */}
           {vipFiltered.length > 0 && (
-            <div className="space-y-2.5">
+            <div className="space-y-2.5 pt-2 border-t border-[#20252E]">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-[#FBBF24]">
                   <Crown className="w-3.5 h-3.5" aria-hidden="true" />
@@ -326,25 +387,6 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
               </div>
               <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
                 {vipFiltered.map(renderGiftCard)}
-              </div>
-            </div>
-          )}
-
-          {/* Catálogo Estándar: 19 Regalos */}
-          {standardFiltered.length > 0 && (
-            <div className="space-y-2.5">
-              {filter === 'Todos' && (
-                <div className="pt-2 border-t border-[#20252E] flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[#E5E7EB]">
-                    Regalos Estándar (19)
-                  </span>
-                  <span className="text-[11px] text-[#8B93A1]">
-                    #01 Gratis · #02 al #19 en Link Coins
-                  </span>
-                </div>
-              )}
-              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
-                {standardFiltered.map(renderGiftCard)}
               </div>
             </div>
           )}
@@ -406,12 +448,25 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                 <p className="text-xs font-semibold text-[#F1F3F5] truncate">
                   {selectedGift.name}
                 </p>
-                <p className="text-[11px] text-[#9CA3AF] font-mono-tabular flex items-center gap-1 flex-wrap">
+                <p className="text-[11px] text-[#9CA3AF] font-mono-tabular flex items-center gap-1.5 flex-wrap">
                   <Coins className="w-3 h-3 text-[#E2A43B] shrink-0" />
-                  <span>
+                  <span
+                    className={
+                      selectedGift.coinCost === 0
+                        ? 'text-[#6EE7B7] font-bold'
+                        : ''
+                    }
+                  >
                     {selectedGift.coinCost === 0 && !selectedGift.isVipExclusive
-                      ? 'Gratis (0 LC)'
+                      ? 'GRATIS (0 LC)'
                       : `${selectedGift.coinCost.toLocaleString('es-ES')} LC`}
+                  </span>
+                  <span className="inline-flex items-center gap-0.5 text-[#6EE7B7]">
+                    · <Sparkles className="w-3 h-3" />+
+                    {selectedXpInfo.senderXp} XP
+                    {selectedXpInfo.receiverXp > 0
+                      ? ` / +${selectedXpInfo.receiverXp} XP receptor`
+                      : ''}
                   </span>
                   {selectedGift.isVipExclusive && (
                     <span className="text-[#FBBF24]">· VIP</span>
@@ -426,19 +481,22 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
             <div className="flex items-center gap-2 shrink-0 ml-auto">
               <button
                 type="button"
+                disabled={sending}
                 onClick={handlePrimaryAction}
-                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
+                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-50 text-[#0B0D10] text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
               >
-                {vipLocked
+                {sending
+                  ? 'Enviando...'
+                  : vipLocked
                   ? 'Suscribirse VIP ($5/mes)'
                   : insufficientCoins
                   ? 'Recargar Link Coins'
                   : isFounderAccount
                   ? selectedGift.coinCost === 0 && !selectedGift.isVipExclusive
-                    ? 'Enviar gratis'
+                    ? 'Enviar GRATIS (+5 XP)'
                     : 'Enviar gratis (Fundador)'
                   : selectedGift.coinCost === 0 && !selectedGift.isVipExclusive
-                  ? 'Enviar gratis'
+                  ? 'Enviar GRATIS (+5 XP)'
                   : `Enviar · ${selectedGift.coinCost.toLocaleString('es-ES')} LC`}
               </button>
             </div>

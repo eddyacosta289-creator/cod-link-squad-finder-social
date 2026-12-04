@@ -95,6 +95,12 @@ export interface UserProfile {
   avatarUrl: string;
   equippedRankId: string;
   unlockedRankIds: string[];
+  xp: number;
+  rankLevel: number;
+  completedTaskIds?: string[];
+  likedPostXpIds?: string[];
+  awardedFriendXpIds?: string[];
+  syncedGiftLogIds?: string[];
   isVip: boolean;
   isFounder?: boolean;
   linkCoins: number;
@@ -117,6 +123,8 @@ export interface OtherPlayerProfile {
   avatarUrl: string;
   equippedRankId: string;
   unlockedRankIds: string[];
+  xp?: number;
+  rankLevel?: number;
   isVip: boolean;
   isFounder?: boolean;
   isOnline?: boolean;
