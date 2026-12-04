@@ -262,7 +262,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
           </h1>
           <p className="mt-2 text-sm text-[#9CA3AF] leading-relaxed">
             {recoveryOpen
-              ? 'Verifica tu correo o teléfono para restablecer tu acceso de forma segura.'
+              ? 'Recibe un código numérico de 6 dígitos en tu correo para cambiar tu contraseña y entrar al instante.'
               : mode === 'login'
               ? 'Tu sesión permanece activa automáticamente una vez dentro, incluso al recargar o volver más tarde.'
               : 'Regístrate una sola vez con tu usuario, correo y contraseña segura. Al entrar irás directo al feed.'}
@@ -273,6 +273,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
           {recoveryOpen ? (
             <ForgotPasswordFlow
               initialIdentifier={identifier}
+              onRecovered={onAuthenticated}
               onBackToLogin={(prefill) => {
                 setRecoveryOpen(false);
                 setMode('login');

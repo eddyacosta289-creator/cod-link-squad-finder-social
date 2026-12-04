@@ -1,29 +1,37 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
+  Eye,
+  EyeOff,
   KeyRound,
   Loader2,
+  Lock,
   Mail,
   Phone,
   RefreshCw,
+  ShieldCheck,
   User,
 } from 'lucide-react';
 import {
   RecoveryRequestResult,
+  logoutSession,
   requestPasswordRecovery,
+  verifyRecoveryOtpAndResetPassword,
 } from '../services/authApi';
-import { RecoveryChannel } from '../types/codlink';
+import { RecoveryChannel, UserProfile } from '../types/codlink';
 
 interface ForgotPasswordFlowProps {
   initialIdentifier?: string;
+  onRecovered: (profile: UserProfile) => void;
   onBackToLogin: (prefillIdentifier?: string) => void;
   onGoToRegister?: () => void;
 }
 
-type RecoveryStep = 'method' | 'email_sent';
+type RecoveryStep = 'method' | 'verify_code';
 
 export const ForgotPasswordFlow: React.FC<ForgotPasswordFlowProps> = ({
   initialIdentifier = '',
+  onRecovered,
   onBackToLogin,
   onGoToRegister,
 }) => {
@@ -41,6 +49,10 @@ export const ForgotPasswordFlow: React.FC<ForgotPasswordFlowProps> = ({
   const [accountNotFound, setAccountNotFound] = useState(false);
 
   const [challenge, setChallenge] = useState<RecoveryRequestResult | null>(null);
+  const [otpCode, setOtpCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [otpVerifiedEmail, setOtpVerifiedEmail] = useState<string | null>(null);
   const [resendCooldown, setResendCooldown] = useState(0);
 
   const [loading, setLoading] = useState(false);
@@ -53,6 +65,13 @@ export const ForgotPasswordFlow: React.FC<ForgotPasswordFlowProps> = ({
     }, 1000);
     return () => window.clearInterval(timer);
   }, [resendCooldown]);
+
+  const clearPartialOtpSession = () => {
+    if (otpVerifiedEmail) {
+      setOtpVerifiedEmail(null);
+      logoutSession().catch(() => {});
+    }
+  };
 
   const handleRequestCode = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -76,14 +95,17 @@ export const ForgotPasswordFlow: React.FC<ForgotPasswordFlowProps> = ({
 
     setLoading(true);
     try {
+      clearPartialOtpSession();
       const res = await requestPasswordRecovery({
         channel,
         contact,
         accountHint: channel === 'phone' ? accountHint.trim() : undefined,
       });
       setChallenge(res);
+      setOtpCode('');
+      setNewPassword('');
       setResendCooldown(30);
-      setStep('email_sent');
+      setStep('verify_code');
     } catch (err) {
       const typedErr = err as { code?: string; needsAccountHint?: boolean };
       if (typedErr?.needsAccountHint) {
@@ -95,7 +117,46 @@ export const ForgotPasswordFlow: React.FC<ForgotPasswordFlowProps> = ({
       setError(
         err instanceof Error
           ? err.message
-          : 'No pudimos enviar el correo de recuperación.'
+          : 'No pudimos enviar el código de verificación.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleConfirmReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!challenge) return;
+    setError('');
+
+    const cleanCode = otpCode.replace(/\D/g, '').trim();
+    if (!/^\d{6}$/.test(cleanCode)) {
+      setError('Ingresa el código numérico de 6 dígitos recibido en tu correo.');
+      return;
+    }
+    if (newPassword.length < 6 || !newPassword.trim()) {
+      setError('La nueva contraseña debe tener al menos 6 caracteres.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const recoveredProfile = await verifyRecoveryOtpAndResetPassword({
+        email: challenge.targetEmail,
+        code: cleanCode,
+        newPassword,
+        otpAlreadyVerified: otpVerifiedEmail === challenge.targetEmail,
+      });
+      onRecovered(recoveredProfile);
+    } catch (err) {
+      const typedErr = err as { otpVerified?: boolean };
+      if (typedErr?.otpVerified) {
+        setOtpVerifiedEmail(challenge.targetEmail);
+      }
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'No pudimos validar el código o cambiar la contraseña.'
       );
     } finally {
       setLoading(false);
@@ -109,7 +170,10 @@ export const ForgotPasswordFlow: React.FC<ForgotPasswordFlowProps> = ({
       <div className="flex items-center justify-between gap-2">
         <button
           type="button"
-          onClick={() => onBackToLogin(challenge?.targetEmail || undefined)}
+          onClick={() => {
+            clearPartialOtpSession();
+            onBackToLogin(challenge?.targetEmail || undefined);
+          }}
           className="min-h-[36px] px-2.5 py-1 -ml-2 rounded-lg text-xs font-semibold text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#1B2028] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
         >
           <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
@@ -139,7 +203,7 @@ export const ForgotPasswordFlow: React.FC<ForgotPasswordFlowProps> = ({
               Recuperar acceso a tu cuenta
             </h2>
             <p className="mt-1 text-xs text-[#9CA3AF] leading-relaxed">
-              Elige buscar tu cuenta por correo electrónico o número de teléfono para recibir un enlace seguro de restablecimiento.
+              Ingresa tu correo electrónico o tu número de teléfono de recuperación para enviarte un código numérico de 6 dígitos.
             </p>
           </div>
 
@@ -309,29 +373,98 @@ export const ForgotPasswordFlow: React.FC<ForgotPasswordFlowProps> = ({
             ) : (
               <KeyRound className="w-4 h-4" aria-hidden="true" />
             )}
-            <span>Enviar enlace de recuperación</span>
+            <span>Enviar código de 6 dígitos</span>
           </button>
         </form>
       )}
 
-      {step === 'email_sent' && challenge && (
-        <div className="py-2 space-y-4">
-          <div className="w-12 h-12 rounded-2xl bg-[#10B981]/15 border border-[#10B981]/40 text-[#34D399] mx-auto flex items-center justify-center">
-            <Mail className="w-6 h-6" aria-hidden="true" />
-          </div>
-
-          <div className="text-center space-y-1.5">
+      {step === 'verify_code' && challenge && (
+        <form onSubmit={handleConfirmReset} className="space-y-4">
+          <div className="space-y-1.5">
             <h2 className="font-display text-xl font-bold text-[#F1F3F5]">
-              Correo de restablecimiento enviado
+              Ingresa el código de 6 dígitos
             </h2>
-            <p className="text-xs text-[#9CA3AF] leading-relaxed max-w-sm mx-auto">
+            <p className="text-xs text-[#9CA3AF] leading-relaxed">
               {challenge.channel === 'phone'
-                ? 'Localizamos tu correo de recuperación asociado al teléfono y enviamos un enlace seguro de restablecimiento a '
-                : 'Enviamos un enlace seguro para restablecer tu contraseña a '}
+                ? 'Encontramos el correo vinculado a tu teléfono y enviamos tu código numérico de 6 dígitos a '
+                : 'Enviamos un código numérico de 6 dígitos a '}
               <span className="font-semibold text-[#F1F3F5]">
                 {challenge.maskedDestination}
               </span>
-              . Abre el correo y sigue el enlace para elegir tu nueva contraseña.
+              . Escríbelo junto con tu nueva contraseña para entrar al instante.
+            </p>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label
+                htmlFor="recovery-otp-code"
+                className="text-sm font-medium text-[#E5E7EB]"
+              >
+                Código de verificación (6 dígitos)
+              </label>
+              {otpVerifiedEmail === challenge.targetEmail && (
+                <span className="text-[11px] font-semibold text-[#6EE7B7]">
+                  Código verificado
+                </span>
+              )}
+            </div>
+            <input
+              id="recovery-otp-code"
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              readOnly={otpVerifiedEmail === challenge.targetEmail}
+              value={otpCode}
+              onChange={(e) => {
+                const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 6);
+                setOtpCode(digitsOnly);
+              }}
+              placeholder="000000"
+              maxLength={6}
+              className="w-full min-h-[48px] px-4 py-2.5 rounded-xl bg-[#0B0D10] border border-[#262C36] text-center text-lg font-mono-tabular font-bold tracking-[0.4em] text-[#F1F3F5] placeholder:text-[#4B5563] placeholder:tracking-[0.35em] focus:outline-none focus:border-[#E2A43B] transition-colors read-only:opacity-75"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="recovery-new-password"
+              className="block text-sm font-medium text-[#E5E7EB] mb-1.5"
+            >
+              Nueva contraseña
+            </label>
+            <div className="relative">
+              <Lock
+                className="w-4 h-4 text-[#6B7280] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                id="recovery-new-password"
+                type={showPassword ? 'text' : 'password'}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Mínimo 6 caracteres"
+                maxLength={128}
+                autoComplete="new-password"
+                className="w-full min-h-[44px] pl-10 pr-11 py-2.5 rounded-xl bg-[#0B0D10] border border-[#262C36] text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B] transition-colors"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={
+                  showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'
+                }
+                className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#1B2028] cursor-pointer"
+              >
+                {showPassword ? (
+                  <EyeOff className="w-4 h-4" />
+                ) : (
+                  <Eye className="w-4 h-4" />
+                )}
+              </button>
+            </div>
+            <p className="mt-1.5 text-[11px] text-[#8B93A1]">
+              Mínimo 6 caracteres. Al confirmar entrarás directo al feed de COD LINK.
             </p>
           </div>
 
@@ -345,17 +478,23 @@ export const ForgotPasswordFlow: React.FC<ForgotPasswordFlowProps> = ({
           )}
 
           <button
-            type="button"
-            onClick={() => onBackToLogin(challenge.targetEmail || emailInput.trim() || undefined)}
-            className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] active:scale-[0.99] text-[#0B0D10] font-semibold text-sm inline-flex items-center justify-center gap-2 transition-all cursor-pointer"
+            type="submit"
+            disabled={loading}
+            className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] active:scale-[0.99] text-[#0B0D10] font-semibold text-sm inline-flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-60"
           >
-            <span>Regresar al inicio de sesión</span>
+            {loading ? (
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+            )}
+            <span>Confirmar y cambiar contraseña</span>
           </button>
 
           <div className="flex items-center justify-between gap-2 pt-1 text-xs">
             <button
               type="button"
               onClick={() => {
+                clearPartialOtpSession();
                 setStep('method');
                 setError('');
               }}
@@ -373,11 +512,11 @@ export const ForgotPasswordFlow: React.FC<ForgotPasswordFlowProps> = ({
               <span>
                 {resendCooldown > 0
                   ? `Reenviar en ${resendCooldown}s`
-                  : 'Reenviar correo'}
+                  : 'Reenviar código'}
               </span>
             </button>
           </div>
-        </div>
+        </form>
       )}
     </div>
   );

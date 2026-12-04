@@ -47,6 +47,7 @@ import {
   subscribeToArmoryChanges,
 } from './services/armoryService';
 import {
+  isOtpRecoveryInProgress,
   logoutSession,
   restoreSupabaseSession,
   syncProfileToServer,
@@ -359,6 +360,9 @@ export default function App() {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event) => {
       if (!active) return;
+      if (isOtpRecoveryInProgress()) {
+        return;
+      }
       if (event === 'PASSWORD_RECOVERY') {
         setPasswordRecoveryModalOpen(true);
       } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
