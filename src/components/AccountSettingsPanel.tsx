@@ -35,21 +35,21 @@ function evaluatePasswordStrength(pw: string): PasswordStrength {
   if (!pw) {
     return {
       score: 0,
-      label: 'Mínimo 8 caracteres',
+      label: 'Mínimo 6 caracteres',
       barColor: 'bg-[#2C3340]',
       textColor: 'text-[#8B93A1]',
     };
   }
   let score = 0;
-  if (pw.length >= 8) score += 1;
-  if (pw.length >= 12) score += 1;
+  if (pw.length >= 6) score += 1;
+  if (pw.length >= 10) score += 1;
   if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score += 1;
   if (/\d/.test(pw) || /[^A-Za-z0-9]/.test(pw)) score += 1;
 
-  if (pw.length < 8) {
+  if (pw.length < 6) {
     return {
       score: 1,
-      label: 'Muy débil · Faltan caracteres (mín. 8)',
+      label: 'Muy débil · Faltan caracteres (mín. 6)',
       barColor: 'bg-[#EF4444]',
       textColor: 'text-[#FCA5A5]',
     };
@@ -153,8 +153,8 @@ export const AccountSettingsPanel: React.FC<AccountSettingsPanelProps> = ({
       setPwError('Ingresa tu contraseña actual.');
       return;
     }
-    if (newPassword.length < 8 || !newPassword.trim()) {
-      setPwError('La nueva contraseña debe tener al menos 8 caracteres.');
+    if (newPassword.length < 6 || !newPassword.trim()) {
+      setPwError('La nueva contraseña debe tener al menos 6 caracteres.');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -464,7 +464,7 @@ export const AccountSettingsPanel: React.FC<AccountSettingsPanelProps> = ({
               type={showPasswords ? 'text' : 'password'}
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="Mínimo 8 caracteres"
+              placeholder="Mínimo 6 caracteres"
               maxLength={128}
               autoComplete="new-password"
               className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#0B0D10] border border-[#262C36] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"

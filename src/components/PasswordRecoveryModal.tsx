@@ -33,8 +33,8 @@ export const PasswordRecoveryModal: React.FC<PasswordRecoveryModalProps> = ({
     e.preventDefault();
     setError('');
 
-    if (newPassword.length < 8 || !newPassword.trim()) {
-      setError('La nueva contraseña debe tener al menos 8 caracteres.');
+    if (newPassword.length < 6 || !newPassword.trim()) {
+      setError('La nueva contraseña debe tener al menos 6 caracteres.');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -130,7 +130,7 @@ export const PasswordRecoveryModal: React.FC<PasswordRecoveryModalProps> = ({
                   type={showPassword ? 'text' : 'password'}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Mínimo 8 caracteres"
+                  placeholder="Mínimo 6 caracteres"
                   maxLength={128}
                   autoComplete="new-password"
                   className="w-full min-h-[44px] pl-10 pr-11 py-2.5 rounded-xl bg-[#0B0D10] border border-[#262C36] text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"

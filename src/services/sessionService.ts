@@ -12,23 +12,59 @@ import {
 } from '../types/codlink';
 
 export const FOUNDER_GAMER_TAG = 'Eddyboom28';
-const FOUNDER_EMAIL = 'contacto.codlink.83@gmail.com';
+export const FOUNDER_EMAIL = 'eddy.acosta289@gmail.com';
+export const FOUNDER_COD_UID = '7452208116296253444';
+export const FOUNDER_BADGE_LABEL = 'Director Fundador · Creador Oficial';
+export const FOUNDER_RESERVED_ERROR =
+  'Este usuario e ID están reservados exclusivamente para el Director Fundador';
+
 const ALL_RANK_IDS = RANKS_CATALOG.map((r) => r.id);
+
+export function normalizeCodUidDigits(raw: string | undefined): string {
+  return (raw ?? '').replace(/[\s-]/g, '').trim();
+}
+
+export function isFounderEmail(email: string | undefined): boolean {
+  const cleanEmail = (email ?? '').trim().toLowerCase();
+  return cleanEmail === FOUNDER_EMAIL;
+}
 
 export function isFounderGamerTag(
   gamerTag: string | undefined,
   email?: string
 ): boolean {
-  const cleanTag = (gamerTag ?? '').trim().toLowerCase();
   const cleanEmail = (email ?? '').trim().toLowerCase();
-  if (cleanTag === FOUNDER_GAMER_TAG.toLowerCase()) return true;
-  if (!cleanEmail) return false;
-  const emailLocal = cleanEmail.split('@')[0] ?? '';
+  if (cleanEmail) {
+    return cleanEmail === FOUNDER_EMAIL;
+  }
+  const cleanTag = (gamerTag ?? '').trim().toLowerCase();
+  return cleanTag === FOUNDER_GAMER_TAG.toLowerCase();
+}
+
+export function isReservedFounderIdentity(
+  gamerTag?: string,
+  codUid?: string
+): boolean {
+  const cleanTag = (gamerTag ?? '').trim().toLowerCase();
+  const cleanUid = normalizeCodUidDigits(codUid);
   return (
-    cleanEmail === FOUNDER_EMAIL ||
-    cleanEmail === FOUNDER_GAMER_TAG.toLowerCase() ||
-    emailLocal === FOUNDER_GAMER_TAG.toLowerCase()
+    cleanTag === FOUNDER_GAMER_TAG.toLowerCase() ||
+    cleanUid === FOUNDER_COD_UID
   );
+}
+
+export function validateFounderReservation(input: {
+  email?: string;
+  gamerTag?: string;
+  codUid?: string;
+}): string | null {
+  if (isFounderEmail(input.email)) {
+    return null;
+  }
+  if (isReservedFounderIdentity(input.gamerTag, input.codUid)) {
+    return FOUNDER_RESERVED_ERROR;
+  }
+  return null;
 }
 
 export const DEFAULT_PRIVACY: PrivacySettings = {
@@ -41,20 +77,39 @@ export const DEFAULT_PRIVACY: PrivacySettings = {
 };
 
 export function normalizeUserProfile(raw: UserProfile): UserProfile {
+  const cleanEmail = raw.email?.trim().toLowerCase();
   const isFounder = Boolean(
-    raw.isFounder || isFounderGamerTag(raw.gamerTag, raw.email)
+    isFounderEmail(cleanEmail) ||
+      (!cleanEmail &&
+        raw.isFounder &&
+        (raw.gamerTag ?? '').trim().toLowerCase() ===
+          FOUNDER_GAMER_TAG.toLowerCase())
   );
   const rawPrivacy = raw.privacy ?? DEFAULT_PRIVACY;
   const completedTaskIds = Array.isArray(raw.completedTaskIds)
     ? [...raw.completedTaskIds]
     : [];
 
+  let safeTag = raw.gamerTag?.trim() || 'Operador';
+  let safeUid = (raw.codUid ?? '').trim();
+
+  if (isFounder) {
+    safeTag = FOUNDER_GAMER_TAG;
+    safeUid = FOUNDER_COD_UID;
+  } else {
+    if (safeTag.toLowerCase() === FOUNDER_GAMER_TAG.toLowerCase()) {
+      safeTag = cleanEmail?.split('@')[0] || 'Operador';
+    }
+    if (normalizeCodUidDigits(safeUid) === FOUNDER_COD_UID) {
+      safeUid = '';
+    }
+  }
+
   let xp = isFounder
     ? Math.max(Number(raw.xp ?? 5000), 5000)
     : Math.max(0, Math.floor(Number(raw.xp ?? 0)));
 
-  const hasProfileData =
-    Boolean(raw.gamerTag?.trim()) && (raw.codUid ?? '').trim().length >= 4;
+  const hasProfileData = Boolean(safeTag) && safeUid.length >= 4;
   if (!completedTaskIds.includes('profile_complete') && hasProfileData) {
     completedTaskIds.push('profile_complete');
     if (!isFounder && xp < XP_REWARDS.PROFILE_COMPLETE) {
@@ -78,8 +133,9 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
   return {
     ...raw,
     id: raw.id?.trim() || '',
-    gamerTag:
-      raw.gamerTag?.trim() || (isFounder ? FOUNDER_GAMER_TAG : 'Operador'),
+    email: cleanEmail,
+    gamerTag: safeTag,
+    codUid: safeUid,
     isFounder,
     isVip: isFounder ? true : Boolean(raw.isVip),
     linkCoins: isFounder
@@ -143,10 +199,20 @@ export function createOneTimeProfile(input: {
   role: PlayerRole;
   avatarUrl: string;
 }): UserProfile {
-  const cleanTag = input.gamerTag.trim();
   const cleanEmail = input.email?.trim().toLowerCase();
-  const cleanUid = input.codUid.trim();
-  const isFounder = isFounderGamerTag(cleanTag, cleanEmail);
+  const isFounder = isFounderEmail(cleanEmail);
+
+  let cleanTag = isFounder ? FOUNDER_GAMER_TAG : input.gamerTag.trim();
+  let cleanUid = isFounder ? FOUNDER_COD_UID : input.codUid.trim();
+
+  if (!isFounder) {
+    if (cleanTag.toLowerCase() === FOUNDER_GAMER_TAG.toLowerCase()) {
+      cleanTag = cleanEmail?.split('@')[0] || 'Operador';
+    }
+    if (normalizeCodUidDigits(cleanUid) === FOUNDER_COD_UID) {
+      cleanUid = '';
+    }
+  }
 
   const initialXp = isFounder
     ? 5000
@@ -163,7 +229,7 @@ export function createOneTimeProfile(input: {
     codUid: cleanUid,
     role: input.role,
     statusText: isFounder
-      ? 'Creador / Fundador de COD LINK'
+      ? 'Director Fundador · Creador Oficial de COD LINK'
       : 'En línea · Disponible para Ranked',
     avatarUrl: input.avatarUrl,
     xp: initialXp,

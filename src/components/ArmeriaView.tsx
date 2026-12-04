@@ -12,6 +12,7 @@ import {
 import { MEDIA_ASSETS } from '../data/assetRegistry';
 import { getRankById } from '../data/ranks';
 import { uploadArmoryImageMedia } from '../services/mediaStorageService';
+import { FOUNDER_BADGE_LABEL } from '../services/sessionService';
 import {
   ArmeriaLoadout,
   OtherPlayerProfile,
@@ -574,7 +575,7 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
                           )) && (
                         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
                           <Award className="w-2.5 h-2.5" aria-hidden="true" />
-                          Creador / Fundador
+                          {FOUNDER_BADGE_LABEL}
                         </span>
                       )}
                     </div>

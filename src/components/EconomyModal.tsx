@@ -22,7 +22,11 @@ import {
   OFFICIAL_PAYPAL_URL,
   VIP_SUBSCRIPTION_PRICE_USD,
 } from '../data/seedFeed';
-import { isFounderGamerTag } from '../services/sessionService';
+import {
+  FOUNDER_BADGE_LABEL,
+  isFounderEmail,
+  isFounderGamerTag,
+} from '../services/sessionService';
 import {
   LinkCoinPackage,
   PaymentRequestRecord,
@@ -89,9 +93,9 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
   const vipSectionRef = useRef<HTMLDivElement | null>(null);
   const coinsSectionRef = useRef<HTMLDivElement | null>(null);
 
-  const isFounderAccount = Boolean(
-    profile.isFounder && isFounderGamerTag(profile.gamerTag)
-  );
+  const isFounderAccount =
+    isFounderEmail(profile.email) ||
+    Boolean(profile.isFounder && isFounderGamerTag(profile.gamerTag, profile.email));
   const effectiveVip = Boolean(profile.isVip || isFounderAccount);
 
   useEffect(() => {
@@ -243,7 +247,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
             {isFounderAccount ? (
               <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#FBBF24]">
                 <Award className="w-3.5 h-3.5" />
-                Creador / Fundador
+                {FOUNDER_BADGE_LABEL}
               </span>
             ) : (
               <span className="text-xs font-semibold text-[#E2A43B]">

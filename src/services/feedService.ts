@@ -17,7 +17,11 @@ import {
   VictoryHighlight,
 } from '../types/codlink';
 import { isSupabaseUuid } from './progressionService';
-import { isFounderGamerTag } from './sessionService';
+import {
+  FOUNDER_GAMER_TAG,
+  isFounderEmail,
+  isFounderGamerTag,
+} from './sessionService';
 
 const VALID_POST_CATEGORIES: PostCategory[] = [
   'Comunidad',
@@ -93,11 +97,14 @@ function resolveAuthorInfo(
     'Operador'
   ).trim();
   const email = joinedProfile?.email ?? undefined;
-  const isFounder = Boolean(
-    joinedProfile?.is_founder ||
-      fallbackPlayer?.isFounder ||
-      isFounderGamerTag(rawName, email)
-  );
+  const isFounder = email
+    ? isFounderEmail(email)
+    : Boolean(
+        joinedProfile?.is_founder ||
+          fallbackPlayer?.isFounder ||
+          isFounderGamerTag(rawName)
+      );
+  const authorName = isFounder ? FOUNDER_GAMER_TAG : rawName;
   const rankLevel = isFounder
     ? 12
     : typeof joinedProfile?.rank_level === 'number' &&
@@ -120,7 +127,7 @@ function resolveAuthorInfo(
   );
 
   return {
-    authorName: rawName,
+    authorName,
     authorAvatar,
     authorRankId,
     authorIsVip,

@@ -18,6 +18,7 @@ import {
   registerWithEmailPassword,
   signInWithGoogleOAuth,
 } from '../services/authApi';
+import { validateFounderReservation } from '../services/sessionService';
 import { PlayerRole, UserProfile } from '../types/codlink';
 import { CodLinkLogo } from './CodLinkLogo';
 import { ForgotPasswordFlow } from './ForgotPasswordFlow';
@@ -47,21 +48,21 @@ function evaluatePasswordStrength(pw: string): PasswordStrength {
   if (!pw) {
     return {
       score: 0,
-      label: 'Mínimo 8 caracteres',
+      label: 'Mínimo 6 caracteres',
       barColor: 'bg-[#2C3340]',
       textColor: 'text-[#8B93A1]',
     };
   }
   let score = 0;
-  if (pw.length >= 8) score += 1;
-  if (pw.length >= 12) score += 1;
+  if (pw.length >= 6) score += 1;
+  if (pw.length >= 10) score += 1;
   if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score += 1;
   if (/\d/.test(pw) || /[^A-Za-z0-9]/.test(pw)) score += 1;
 
-  if (pw.length < 8) {
+  if (pw.length < 6) {
     return {
       score: 1,
-      label: 'Muy débil · Faltan caracteres (mín. 8)',
+      label: 'Muy débil · Faltan caracteres (mín. 6)',
       barColor: 'bg-[#EF4444]',
       textColor: 'text-[#FCA5A5]',
     };
@@ -142,8 +143,17 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
         setError('Ingresa tu ID de jugador de Call of Duty: Mobile (obligatorio).');
         return;
       }
-      if (password.length < 8 || !password.trim()) {
-        setError('Crea una contraseña segura de al menos 8 caracteres.');
+      const founderReservationError = validateFounderReservation({
+        email: cleanEmail,
+        gamerTag: trimmedTag,
+        codUid: cleanUid,
+      });
+      if (founderReservationError) {
+        setError(founderReservationError);
+        return;
+      }
+      if (password.length < 6 || !password.trim()) {
+        setError('Crea una contraseña segura de al menos 6 caracteres.');
         return;
       }
 
@@ -501,7 +511,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder={
                     mode === 'register'
-                      ? 'Mínimo 8 caracteres'
+                      ? 'Mínimo 6 caracteres'
                       : 'Tu contraseña'
                   }
                   maxLength={128}

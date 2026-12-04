@@ -5,6 +5,12 @@ import {
   supabase,
 } from '../lib/supabase';
 import { UserProfile } from '../types/codlink';
+import {
+  FOUNDER_COD_UID,
+  FOUNDER_GAMER_TAG,
+  isFounderEmail,
+  validateFounderReservation,
+} from './sessionService';
 
 export interface PersistenceBackendStatus {
   primary: 'supabase';
@@ -48,20 +54,35 @@ export async function upsertProfileRowInSupabase(
 ): Promise<boolean> {
   if (!userId) return false;
 
+  const reservationError = validateFounderReservation({
+    email: profile.email,
+    gamerTag: profile.gamerTag,
+    codUid: profile.codUid,
+  });
+  if (reservationError) {
+    throw new Error(reservationError);
+  }
+
+  const isOfficialFounder = isFounderEmail(profile.email);
+  const safeUsername = isOfficialFounder ? FOUNDER_GAMER_TAG : profile.gamerTag;
+  const safeCodUid = isOfficialFounder
+    ? FOUNDER_COD_UID
+    : profile.codUid || null;
+
   const nowIso = new Date().toISOString();
   const fullPayload: SupabaseProfileRow = {
     id: userId,
     email: profile.email ?? null,
-    username: profile.gamerTag,
-    cod_uid: profile.codUid || null,
+    username: safeUsername,
+    cod_uid: safeCodUid,
     role: profile.role,
     avatar_url: profile.avatarUrl,
     status_text: profile.statusText,
     equipped_rank_id: profile.equippedRankId,
     xp: Math.max(0, Math.floor(profile.xp ?? 0)),
     rank_level: Math.max(1, Math.min(12, Math.floor(profile.rankLevel ?? 1))),
-    is_vip: Boolean(profile.isVip || profile.isFounder),
-    is_founder: Boolean(profile.isFounder),
+    is_vip: isOfficialFounder ? true : Boolean(profile.isVip),
+    is_founder: isOfficialFounder,
     link_coins: profile.linkCoins,
     contact_visibility: toSupabaseVisibility(profile.privacy.contactMode),
     recovery_phone: profile.phone ?? null,
@@ -82,8 +103,8 @@ export async function upsertProfileRowInSupabase(
     const coreWithProgress = {
       id: userId,
       email: profile.email ?? null,
-      username: profile.gamerTag,
-      cod_uid: profile.codUid || null,
+      username: safeUsername,
+      cod_uid: safeCodUid,
       xp: Math.max(0, Math.floor(profile.xp ?? 0)),
       rank_level: Math.max(1, Math.min(12, Math.floor(profile.rankLevel ?? 1))),
       link_coins: profile.linkCoins,
@@ -100,8 +121,8 @@ export async function upsertProfileRowInSupabase(
     const corePayload = {
       id: userId,
       email: profile.email ?? null,
-      username: profile.gamerTag,
-      cod_uid: profile.codUid || null,
+      username: safeUsername,
+      cod_uid: safeCodUid,
       contact_visibility: toSupabaseVisibility(profile.privacy.contactMode),
       recovery_phone: profile.phone ?? null,
       recovery_email: profile.recoveryEmail ?? null,
@@ -115,8 +136,8 @@ export async function upsertProfileRowInSupabase(
     const altPayload = {
       id: userId,
       email: profile.email ?? null,
-      gamer_tag: profile.gamerTag,
-      cod_uid: profile.codUid || null,
+      gamer_tag: safeUsername,
+      cod_uid: safeCodUid,
       contact_visibility: toSupabaseVisibility(profile.privacy.contactMode),
       recovery_phone: profile.phone ?? null,
       recovery_email: profile.recoveryEmail ?? null,

@@ -15,7 +15,7 @@ import {
   VIP_GIFTS_CATALOG,
 } from '../data/gifts';
 import { resolveGiftXpSummary } from '../services/progressionService';
-import { isFounderGamerTag } from '../services/sessionService';
+import { isFounderEmail, isFounderGamerTag } from '../services/sessionService';
 import {
   GiftItem,
   OtherPlayerProfile,
@@ -81,9 +81,9 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
     gift: GiftItem;
   } | null>(null);
 
-  const isFounderAccount = Boolean(
-    profile.isFounder && isFounderGamerTag(profile.gamerTag)
-  );
+  const isFounderAccount =
+    isFounderEmail(profile.email) ||
+    Boolean(profile.isFounder && isFounderGamerTag(profile.gamerTag, profile.email));
   const hasVipAccess = Boolean(profile.isVip || isFounderAccount);
 
   const standardFiltered =

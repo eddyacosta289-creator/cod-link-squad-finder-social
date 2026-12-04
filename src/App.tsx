@@ -92,8 +92,13 @@ import {
   verifyAndSyncGiftTransactionInSupabase,
 } from './services/progressionService';
 import {
+  FOUNDER_BADGE_LABEL,
+  FOUNDER_COD_UID,
+  FOUNDER_GAMER_TAG,
+  isFounderEmail,
   isFounderGamerTag,
   toggleReactionOnPost,
+  validateFounderReservation,
 } from './services/sessionService';
 import {
   fetchSquadMessagesFromSupabase,
@@ -898,7 +903,11 @@ export default function App() {
 
   const isFounderAccount = Boolean(
     profile &&
-      (profile.isFounder || isFounderGamerTag(profile.gamerTag, profile.email))
+      (isFounderEmail(profile.email) ||
+        Boolean(
+          profile.isFounder &&
+            isFounderGamerTag(profile.gamerTag, profile.email)
+        ))
   );
 
   const openEconomy = (focus?: 'coins' | 'vip') => {
@@ -918,15 +927,28 @@ export default function App() {
   };
 
   const handleUpdateProfile = (next: UserProfile) => {
+    const targetEmail = next.email ?? profile?.email;
+    const reservationErr = validateFounderReservation({
+      email: targetEmail,
+      gamerTag: next.gamerTag,
+      codUid: next.codUid,
+    });
+    if (reservationErr) {
+      showXpFeedback(reservationErr);
+      return;
+    }
     const isFounder = Boolean(
-      profile &&
-        (profile.isFounder || isFounderGamerTag(profile.gamerTag, profile.email))
+      isFounderEmail(targetEmail) ||
+        (profile?.isFounder && isFounderGamerTag(next.gamerTag, targetEmail))
     );
     const completionCheck = grantProfileCompletionTaskIfEligible({
       ...next,
       isFounder,
       isVip: isFounder ? true : Boolean(next.isVip),
-      gamerTag: profile?.gamerTag ?? next.gamerTag,
+      gamerTag: isFounder
+        ? FOUNDER_GAMER_TAG
+        : next.gamerTag.trim() || profile?.gamerTag || 'Operador',
+      codUid: isFounder ? FOUNDER_COD_UID : next.codUid,
     });
     if (completionCheck.awarded) {
       showXpFeedback(
@@ -2035,7 +2057,7 @@ export default function App() {
                   {isFounderAccount && (
                     <span className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
                       <Award className="w-2.5 h-2.5" aria-hidden="true" />
-                      Creador / Fundador
+                      {FOUNDER_BADGE_LABEL}
                     </span>
                   )}
                   <p className="mt-0.5 text-xs text-[#9CA3AF] truncate">

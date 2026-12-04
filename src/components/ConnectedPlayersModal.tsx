@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { getRankById } from '../data/ranks';
+import { FOUNDER_BADGE_LABEL } from '../services/sessionService';
 import { OtherPlayerProfile } from '../types/codlink';
 import { OperatorAvatar } from './OperatorAvatar';
 import { RankEmblem } from './RankEmblem';
@@ -176,7 +177,7 @@ export const ConnectedPlayersModal: React.FC<ConnectedPlayersModalProps> = ({
                           {player.isFounder && (
                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
                               <Award className="w-2.5 h-2.5" aria-hidden="true" />
-                              Fundador
+                              {FOUNDER_BADGE_LABEL}
                             </span>
                           )}
                         </div>

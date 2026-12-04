@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { getGiftById } from '../data/gifts';
 import { RANKS_CATALOG, getRankById } from '../data/ranks';
+import { FOUNDER_BADGE_LABEL } from '../services/sessionService';
 import {
   FeedPost,
   FriendshipStatus,
@@ -158,7 +159,7 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
               {player.isFounder && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#E2A43B]/20 border border-[#E2A43B]/50 text-[11px] font-bold text-[#FBBF24]">
                   <Award className="w-3 h-3" aria-hidden="true" />
-                  Creador / Fundador
+                  {FOUNDER_BADGE_LABEL}
                 </span>
               )}
               {(player.isVip || player.isFounder) && (

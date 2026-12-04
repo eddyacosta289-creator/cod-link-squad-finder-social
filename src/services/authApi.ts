@@ -17,12 +17,17 @@ import {
   updateOnlinePresence,
 } from './presenceService';
 import {
+  FOUNDER_COD_UID,
+  FOUNDER_EMAIL,
+  FOUNDER_GAMER_TAG,
   createOneTimeProfile,
-  isFounderGamerTag,
+  isFounderEmail,
   maskEmail,
+  normalizeCodUidDigits,
   normalizePhoneDigits,
   normalizeUserProfile,
   sanitizePhoneDisplay,
+  validateFounderReservation,
 } from './sessionService';
 import {
   fromSupabaseVisibility,
@@ -45,7 +50,7 @@ function mapSupabaseAuthError(err: { message?: string; status?: number }): strin
     return 'Realizaste varios intentos seguidos. Espera un momento e inténtalo nuevamente.';
   }
   if (msg.includes('password') && msg.includes('least')) {
-    return 'La contraseña debe tener al menos 8 caracteres.';
+    return 'La contraseña debe tener al menos 6 caracteres.';
   }
   if (msg.includes('invalid email') || msg.includes('unable to validate email')) {
     return 'Ingresa un correo electrónico válido.';
@@ -228,7 +233,9 @@ function buildUserProfileFromSupabase(
     .trim()
     .toLowerCase();
 
-  const rawTag = String(
+  const isFounder = isFounderEmail(cleanEmail);
+
+  let rawTag = String(
     row?.username ||
       row?.gamer_tag ||
       meta.username ||
@@ -239,7 +246,22 @@ function buildUserProfileFromSupabase(
       'Operador'
   ).trim();
 
-  const isFounder = isFounderGamerTag(rawTag, cleanEmail);
+  let resolvedUid = String(
+    row?.cod_uid || meta.cod_uid || fallbackProfile?.codUid || ''
+  ).trim();
+
+  if (isFounder) {
+    rawTag = FOUNDER_GAMER_TAG;
+    resolvedUid = FOUNDER_COD_UID;
+  } else {
+    if (rawTag.toLowerCase() === FOUNDER_GAMER_TAG.toLowerCase()) {
+      rawTag = cleanEmail.split('@')[0] || 'Operador';
+    }
+    if (normalizeCodUidDigits(resolvedUid) === FOUNDER_COD_UID) {
+      resolvedUid = '';
+    }
+  }
+
   const validRoles: PlayerRole[] = [
     'Rusher',
     'Sniper',
@@ -253,10 +275,6 @@ function buildUserProfileFromSupabase(
   const role: PlayerRole = validRoles.includes(rawRole as PlayerRole)
     ? (rawRole as PlayerRole)
     : 'Rusher';
-
-  const resolvedUid = String(
-    row?.cod_uid || meta.cod_uid || fallbackProfile?.codUid || ''
-  );
 
   const base = createOneTimeProfile({
     id: supaUser.id,
@@ -414,10 +432,10 @@ export async function registerWithEmailPassword(input: {
   role: PlayerRole;
   avatarUrl: string;
 }): Promise<RegisterAccountResult> {
-  const cleanTag = input.gamerTag.trim();
   const cleanEmail = input.email.trim().toLowerCase();
-  const cleanUid = input.codUid.trim();
-  const isFounder = isFounderGamerTag(cleanTag, cleanEmail);
+  const isFounder = isFounderEmail(cleanEmail);
+  const cleanTag = isFounder ? FOUNDER_GAMER_TAG : input.gamerTag.trim();
+  const cleanUid = isFounder ? FOUNDER_COD_UID : input.codUid.trim();
 
   if (cleanTag.length < 3) {
     throw new Error('Ingresa tu usuario / Gamer Tag (mínimo 3 caracteres).');
@@ -430,8 +448,17 @@ export async function registerWithEmailPassword(input: {
       'Ingresa tu ID de jugador de Call of Duty: Mobile (obligatorio).'
     );
   }
-  if (input.password.length < 8 || !input.password.trim()) {
-    throw new Error('Crea una contraseña segura de al menos 8 caracteres.');
+  if (input.password.length < 6 || !input.password.trim()) {
+    throw new Error('Crea una contraseña segura de al menos 6 caracteres.');
+  }
+
+  const reservationError = validateFounderReservation({
+    email: cleanEmail,
+    gamerTag: input.gamerTag.trim(),
+    codUid: input.codUid.trim(),
+  });
+  if (reservationError) {
+    throw new Error(reservationError);
   }
 
   const { row: existingUsername } = await lookupSupabaseProfileByUsername(
@@ -458,6 +485,7 @@ export async function registerWithEmailPassword(input: {
         role: input.role,
         avatar_url: input.avatarUrl,
         contact_visibility: 'public',
+        is_founder: isFounder,
       },
     },
   });
@@ -487,15 +515,16 @@ export async function registerWithEmailPassword(input: {
     },
   });
 
-  await upsertProfileRowInSupabase(data.user.id, builtProfile).catch(() => {});
-
   if (data.session) {
+    await upsertProfileRowInSupabase(data.user.id, builtProfile).catch(() => false);
     return {
       profile: builtProfile,
       requiresEmailConfirmation: false,
       email: cleanEmail,
     };
   }
+
+  await upsertProfileRowInSupabase(data.user.id, builtProfile).catch(() => false);
 
   return {
     profile: null,
@@ -522,8 +551,8 @@ export async function loginWithIdentifierPassword(input: {
     const { row } = await lookupSupabaseProfileByUsername(cleanId);
     if (row?.email) {
       resolvedEmail = row.email.trim().toLowerCase();
-    } else if (isFounderGamerTag(cleanId)) {
-      resolvedEmail = 'contacto.codlink.83@gmail.com';
+    } else if (cleanId.toLowerCase() === FOUNDER_GAMER_TAG.toLowerCase()) {
+      resolvedEmail = FOUNDER_EMAIL;
     }
   }
 
@@ -586,7 +615,7 @@ export async function requestPasswordRecovery(input: {
     if (
       !unreadable &&
       !row &&
-      cleanEmail !== 'contacto.codlink.83@gmail.com'
+      cleanEmail !== FOUNDER_EMAIL
     ) {
       const err = new Error(
         'No encontramos ese correo en los registros de COD LINK. Verifica si te registraste con otro correo, usuario o mediante Continuar con Google.'
@@ -647,10 +676,10 @@ export async function requestPasswordRecovery(input: {
   if (
     !targetEmail &&
     cleanHint &&
-    (isFounderGamerTag(cleanHint) ||
-      cleanHint.toLowerCase() === 'contacto.codlink.83@gmail.com')
+    (cleanHint.toLowerCase() === FOUNDER_GAMER_TAG.toLowerCase() ||
+      cleanHint.toLowerCase() === FOUNDER_EMAIL)
   ) {
-    targetEmail = 'contacto.codlink.83@gmail.com';
+    targetEmail = FOUNDER_EMAIL;
   }
 
   if (!targetEmail && cleanHint.includes('@') && byPhone.unreadable) {
@@ -689,11 +718,11 @@ export async function completeSupabasePasswordRecovery(
   newPassword: string
 ): Promise<UserProfile | null> {
   if (
-    newPassword.length < 8 ||
+    newPassword.length < 6 ||
     newPassword.length > 128 ||
     !newPassword.trim()
   ) {
-    throw new Error('La nueva contraseña debe tener al menos 8 caracteres.');
+    throw new Error('La nueva contraseña debe tener al menos 6 caracteres.');
   }
 
   const { data, error } = await supabase.auth.updateUser({
@@ -725,11 +754,11 @@ export async function changeAccountPassword(input: {
   newPassword: string;
 }): Promise<void> {
   if (
-    input.newPassword.length < 8 ||
+    input.newPassword.length < 6 ||
     input.newPassword.length > 128 ||
     !input.newPassword.trim()
   ) {
-    throw new Error('La nueva contraseña debe tener al menos 8 caracteres.');
+    throw new Error('La nueva contraseña debe tener al menos 6 caracteres.');
   }
 
   const {

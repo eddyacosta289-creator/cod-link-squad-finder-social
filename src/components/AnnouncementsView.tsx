@@ -10,6 +10,12 @@ import {
   X,
 } from 'lucide-react';
 import {
+  FOUNDER_BADGE_LABEL,
+  FOUNDER_GAMER_TAG,
+  isFounderEmail,
+  isFounderGamerTag,
+} from '../services/sessionService';
+import {
   AnnouncementCategory,
   AnnouncementItem,
   UserProfile,
@@ -48,7 +54,11 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
   const [pinnedToFeed, setPinnedToFeed] = useState(true);
   const [publishedBanner, setPublishedBanner] = useState('');
 
-  const isFounder = Boolean(profile.isFounder);
+  const isFounder =
+    isFounderEmail(profile.email) ||
+    Boolean(
+      profile.isFounder && isFounderGamerTag(profile.gamerTag, profile.email)
+    );
 
   const visibleAnnouncements =
     filter === 'Todos'
@@ -140,7 +150,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
         <div className="p-3.5 rounded-xl bg-[#11151B] border border-[#232934] flex items-center gap-2 text-xs text-[#9CA3AF]">
           <Shield className="w-4 h-4 text-[#E2A43B] shrink-0" />
           <span>
-            Canal oficial administrado exclusivamente por el Creador / Fundador (Eddyboom28).
+            Canal oficial administrado exclusivamente por el {FOUNDER_BADGE_LABEL} ({FOUNDER_GAMER_TAG}).
           </span>
         </div>
       )}
@@ -152,7 +162,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
         </div>
       )}
 
-      {/* Formulario exclusivo Creador / Fundador */}
+      {/* Formulario exclusivo Director Fundador */}
       {isFounder && formOpen && (
         <form
           onSubmit={handleSubmit}
@@ -309,7 +319,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
               {item.authorIsFounder && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#E2A43B]/15 border border-[#E2A43B]/40 text-[11px] font-semibold text-[#FBBF24]">
                   <Award className="w-3 h-3" />
-                  Creador / Fundador
+                  {FOUNDER_BADGE_LABEL}
                 </span>
               )}
             </div>

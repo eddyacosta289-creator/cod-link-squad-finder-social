@@ -16,7 +16,12 @@ import {
   OtherPlayerProfile,
   PlayerRole,
 } from '../types/codlink';
-import { isFounderGamerTag } from './sessionService';
+import {
+  FOUNDER_COD_UID,
+  FOUNDER_GAMER_TAG,
+  isFounderEmail,
+  isFounderGamerTag,
+} from './sessionService';
 import { fromSupabaseVisibility } from './storageAdapter';
 
 export interface SocialRealtimeSnapshot {
@@ -50,11 +55,13 @@ export function mapSupabaseRowToOtherPlayer(
 ): OtherPlayerProfile | null {
   const id = (row.id ?? '').trim();
   if (!id) return null;
-  const tag = String(
+  const rawTag = String(
     row.username || row.gamer_tag || row.email?.split('@')[0] || 'Operador'
   ).trim();
-  const isFounder =
-    Boolean(row.is_founder) || isFounderGamerTag(tag, row.email ?? undefined);
+  const isFounder = row.email
+    ? isFounderEmail(row.email)
+    : Boolean(row.is_founder) || isFounderGamerTag(rawTag);
+  const tag = isFounder ? FOUNDER_GAMER_TAG : rawTag;
   const xp = isFounder
     ? Math.max(Number(row.xp ?? 5000), 5000)
     : Math.max(0, Math.floor(Number(row.xp ?? 0)));
@@ -72,7 +79,7 @@ export function mapSupabaseRowToOtherPlayer(
   return {
     id,
     gamerTag: tag,
-    codUid: String(row.cod_uid ?? ''),
+    codUid: isFounder ? FOUNDER_COD_UID : String(row.cod_uid ?? ''),
     role: sanitizeRole(row.role),
     statusText: String(
       row.status_text ||

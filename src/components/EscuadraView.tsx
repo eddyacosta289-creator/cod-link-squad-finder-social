@@ -11,7 +11,11 @@ import {
 } from 'lucide-react';
 import { SQUAD_CHANNELS } from '../data/players';
 import { getRankById } from '../data/ranks';
-import { isFounderGamerTag } from '../services/sessionService';
+import {
+  FOUNDER_BADGE_LABEL,
+  isFounderEmail,
+  isFounderGamerTag,
+} from '../services/sessionService';
 import {
   ChatMessage,
   OtherPlayerProfile,
@@ -361,7 +365,11 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                 ? extraPlayersById[msg.senderId]
                 : undefined;
               const senderIsFounder = isMine
-                ? Boolean(profile.isFounder && isFounderGamerTag(profile.gamerTag))
+                ? isFounderEmail(profile.email) ||
+                  Boolean(
+                    profile.isFounder &&
+                      isFounderGamerTag(profile.gamerTag, profile.email)
+                  )
                 : Boolean(
                     msg.senderIsFounder ||
                       targetPlayer?.isFounder ||
@@ -416,14 +424,10 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                           {isMine ? profile.gamerTag : msg.senderName}
                         </button>
                         <RankEmblem rank={rank} size="xs" />
-                        {(isMine
-                          ? Boolean(profile.isFounder)
-                          : Boolean(
-                              msg.senderIsFounder || targetPlayer?.isFounder
-                            )) && (
+                        {senderIsFounder && (
                           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
                             <Award className="w-2.5 h-2.5" aria-hidden="true" />
-                            Creador / Fundador
+                            {FOUNDER_BADGE_LABEL}
                           </span>
                         )}
                         {(isMine
@@ -597,7 +601,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                           {player.isFounder && (
                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
                               <Award className="w-2.5 h-2.5" aria-hidden="true" />
-                              Creador / Fundador
+                              {FOUNDER_BADGE_LABEL}
                             </span>
                           )}
                           {isFriend && (

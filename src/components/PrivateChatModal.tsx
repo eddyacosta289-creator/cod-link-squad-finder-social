@@ -1,7 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Award, Gift, Lock, MessageCircle, User, X } from 'lucide-react';
 import { getRankById } from '../data/ranks';
-import { isFounderGamerTag } from '../services/sessionService';
+import {
+  FOUNDER_BADGE_LABEL,
+  isFounderEmail,
+  isFounderGamerTag,
+} from '../services/sessionService';
 import {
   ChatMessage,
   FriendshipStatus,
@@ -45,9 +49,12 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
   const [draft, setDraft] = useState(initialDraft);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const targetRank = getRankById(targetPlayer.equippedRankId);
-  const currentIsFounder = Boolean(
-    currentUser.isFounder && isFounderGamerTag(currentUser.gamerTag)
-  );
+  const currentIsFounder =
+    isFounderEmail(currentUser.email) ||
+    Boolean(
+      currentUser.isFounder &&
+        isFounderGamerTag(currentUser.gamerTag, currentUser.email)
+    );
   const currentIsVip = Boolean(currentUser.isVip || currentIsFounder);
 
   useEffect(() => {
@@ -100,7 +107,7 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                 {targetPlayer.isFounder && (
                   <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
                     <Award className="w-2.5 h-2.5" aria-hidden="true" />
-                    Creador / Fundador
+                    {FOUNDER_BADGE_LABEL}
                   </span>
                 )}
               </div>

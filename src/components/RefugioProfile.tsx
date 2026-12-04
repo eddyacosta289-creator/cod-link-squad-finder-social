@@ -27,8 +27,14 @@ import {
 import { OPERATOR_AVATAR_PRESETS } from '../data/seedFeed';
 import { uploadAvatarMedia } from '../services/mediaStorageService';
 import {
+  FOUNDER_BADGE_LABEL,
+  FOUNDER_COD_UID,
+  FOUNDER_GAMER_TAG,
+  isFounderEmail,
   isFounderGamerTag,
+  normalizeCodUidDigits,
   sanitizePhoneDisplay,
+  validateFounderReservation,
 } from '../services/sessionService';
 import {
   OtherPlayerProfile,
@@ -89,8 +95,12 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
 }) => {
   const [editingStatus, setEditingStatus] = useState(false);
   const [statusDraft, setStatusDraft] = useState(profile.statusText);
+  const [editingTag, setEditingTag] = useState(false);
+  const [tagDraft, setTagDraft] = useState(profile.gamerTag);
+  const [tagError, setTagError] = useState('');
   const [editingUid, setEditingUid] = useState(false);
   const [uidDraft, setUidDraft] = useState(profile.codUid);
+  const [uidError, setUidError] = useState('');
   const [editingPhone, setEditingPhone] = useState(false);
   const [phoneDraft, setPhoneDraft] = useState(profile.phone ?? '');
   const [phoneError, setPhoneError] = useState('');
@@ -103,9 +113,9 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
 
   const equippedRank = getRankById(profile.equippedRankId);
   const rankProgress = calculateRankProgress(profile.xp ?? 0);
-  const isFounder = Boolean(
-    profile.isFounder && isFounderGamerTag(profile.gamerTag)
-  );
+  const isFounder =
+    isFounderEmail(profile.email) ||
+    Boolean(profile.isFounder && isFounderGamerTag(profile.gamerTag, profile.email));
   const effectiveVip = Boolean(profile.isVip || isFounder);
   const effectiveUnlockedRankIds = isFounder
     ? RANKS_CATALOG.map((r) => r.id)
@@ -118,9 +128,69 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     setTimeout(() => setCopiedUid(false), 1800);
   };
 
+  const handleSaveGamerTag = (e: React.FormEvent) => {
+    e.preventDefault();
+    setTagError('');
+    const trimmedTag = tagDraft.trim();
+    if (trimmedTag.length < 3) {
+      setTagError('El nombre de gamer debe tener al menos 3 caracteres.');
+      return;
+    }
+    if (
+      isFounderEmail(profile.email) &&
+      trimmedTag.toLowerCase() !== FOUNDER_GAMER_TAG.toLowerCase()
+    ) {
+      setTagError(
+        `La cuenta del Director Fundador conserva exclusivamente ${FOUNDER_GAMER_TAG}.`
+      );
+      return;
+    }
+    const reservationErr = validateFounderReservation({
+      email: profile.email,
+      gamerTag: trimmedTag,
+      codUid: profile.codUid,
+    });
+    if (reservationErr) {
+      setTagError(reservationErr);
+      return;
+    }
+    onUpdateProfile({
+      ...profile,
+      gamerTag: isFounderEmail(profile.email) ? FOUNDER_GAMER_TAG : trimmedTag,
+    });
+    setEditingTag(false);
+  };
+
   const handleSaveUid = (e: React.FormEvent) => {
     e.preventDefault();
-    onUpdateProfile({ ...profile, codUid: uidDraft.trim() });
+    setUidError('');
+    const trimmedUid = uidDraft.trim();
+    if (trimmedUid.length < 4) {
+      setUidError('Ingresa un ID de COD: Mobile válido (mínimo 4 dígitos).');
+      return;
+    }
+    if (
+      isFounderEmail(profile.email) &&
+      normalizeCodUidDigits(trimmedUid) !== FOUNDER_COD_UID
+    ) {
+      setUidError(
+        `La cuenta del Director Fundador conserva exclusivamente el ID ${FOUNDER_COD_UID}.`
+      );
+      return;
+    }
+    const reservationErr = validateFounderReservation({
+      email: profile.email,
+      gamerTag: profile.gamerTag,
+      codUid: trimmedUid,
+    });
+    if (reservationErr) {
+      setUidError(reservationErr);
+      return;
+    }
+    onUpdateProfile({
+      ...profile,
+      codUid: isFounderEmail(profile.email) ? FOUNDER_COD_UID : trimmedUid,
+    });
     setEditingUid(false);
   };
 
@@ -234,13 +304,66 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
 
             <div className="min-w-0 pt-0.5 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-wide text-[#F1F3F5] truncate">
-                  {profile.gamerTag}
-                </h1>
+                {!editingTag ? (
+                  <>
+                    <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-wide text-[#F1F3F5] truncate">
+                      {profile.gamerTag}
+                    </h1>
+                    {!isFounder && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTagDraft(profile.gamerTag);
+                          setTagError('');
+                          setEditingTag(true);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-[11px] font-semibold text-[#E2A43B] cursor-pointer"
+                      >
+                        <Edit3 className="w-3 h-3" />
+                        <span>Editar usuario</span>
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <form
+                    onSubmit={handleSaveGamerTag}
+                    className="inline-flex flex-col gap-1"
+                  >
+                    <div className="inline-flex items-center gap-1.5 flex-wrap">
+                      <input
+                        type="text"
+                        value={tagDraft}
+                        onChange={(e) => setTagDraft(e.target.value)}
+                        placeholder="Tu Gamer Tag"
+                        maxLength={24}
+                        className="min-h-[34px] w-44 px-2.5 py-1 rounded-lg bg-[#0B0D10] border border-[#E2A43B] text-xs font-semibold text-[#F1F3F5] focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#E2A43B] text-[#0B0D10] text-xs font-semibold cursor-pointer"
+                      >
+                        Guardar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingTag(false);
+                          setTagError('');
+                        }}
+                        className="min-h-[34px] px-2 py-1 rounded-lg bg-[#1A1F28] text-[#9CA3AF] hover:text-[#F1F3F5] text-xs cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                    {tagError && (
+                      <span className="text-[11px] text-[#FCA5A5]">{tagError}</span>
+                    )}
+                  </form>
+                )}
                 {isFounder && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/50 text-xs font-semibold text-[#FBBF24]">
                     <Award className="w-3.5 h-3.5" aria-hidden="true" />
-                    Creador / Fundador
+                    {FOUNDER_BADGE_LABEL}
                   </span>
                 )}
                 {effectiveVip && (
@@ -281,6 +404,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                       type="button"
                       onClick={() => {
                         setUidDraft(profile.codUid);
+                        setUidError('');
                         setEditingUid(true);
                       }}
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-[11px] font-semibold text-[#E2A43B] cursor-pointer"
@@ -292,30 +416,38 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                 ) : (
                   <form
                     onSubmit={handleSaveUid}
-                    className="inline-flex items-center gap-1.5 flex-wrap"
+                    className="inline-flex flex-col gap-1"
                   >
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      value={uidDraft}
-                      onChange={(e) => setUidDraft(e.target.value)}
-                      placeholder="Ej. 6842-9910-4412"
-                      maxLength={24}
-                      className="min-h-[34px] w-40 px-2.5 py-1 rounded-lg bg-[#0B0D10] border border-[#E2A43B] text-xs font-mono-tabular text-[#F1F3F5] focus:outline-none"
-                    />
-                    <button
-                      type="submit"
-                      className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#E2A43B] text-[#0B0D10] text-xs font-semibold cursor-pointer"
-                    >
-                      Guardar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditingUid(false)}
-                      className="min-h-[34px] px-2 py-1 rounded-lg bg-[#1A1F28] text-[#9CA3AF] hover:text-[#F1F3F5] text-xs cursor-pointer"
-                    >
-                      Cancelar
-                    </button>
+                    <div className="inline-flex items-center gap-1.5 flex-wrap">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={uidDraft}
+                        onChange={(e) => setUidDraft(e.target.value)}
+                        placeholder="Ej. 6842-9910-4412"
+                        maxLength={24}
+                        className="min-h-[34px] w-40 px-2.5 py-1 rounded-lg bg-[#0B0D10] border border-[#E2A43B] text-xs font-mono-tabular text-[#F1F3F5] focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#E2A43B] text-[#0B0D10] text-xs font-semibold cursor-pointer"
+                      >
+                        Guardar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingUid(false);
+                          setUidError('');
+                        }}
+                        className="min-h-[34px] px-2 py-1 rounded-lg bg-[#1A1F28] text-[#9CA3AF] hover:text-[#F1F3F5] text-xs cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                    {uidError && (
+                      <span className="text-[11px] text-[#FCA5A5]">{uidError}</span>
+                    )}
                   </form>
                 )}
               </div>

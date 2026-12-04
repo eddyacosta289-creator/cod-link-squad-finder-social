@@ -12,7 +12,11 @@ import {
   VictoryHighlight,
 } from '../types/codlink';
 import { sanitizeMediaUrl } from './feedService';
-import { isFounderGamerTag } from './sessionService';
+import {
+  FOUNDER_GAMER_TAG,
+  isFounderEmail,
+  isFounderGamerTag,
+} from './sessionService';
 
 function unwrapJoinedProfile(
   joined: SupabaseProfileRow | SupabaseProfileRow[] | null | undefined
@@ -48,18 +52,22 @@ function mapArmoryRow(
 
   const joined = unwrapJoinedProfile(row.profiles);
   const fallback = profilesMap[row.author_id];
-  const authorName = String(
+  const rawAuthorName = String(
     joined?.username ||
       joined?.gamer_tag ||
       fallback?.gamerTag ||
       joined?.email?.split('@')[0] ||
       'Operador'
   ).trim();
-  const isFounder = Boolean(
-    joined?.is_founder ||
-      fallback?.isFounder ||
-      isFounderGamerTag(authorName, joined?.email ?? undefined)
-  );
+  const joinedEmail = joined?.email ?? undefined;
+  const isFounder = joinedEmail
+    ? isFounderEmail(joinedEmail)
+    : Boolean(
+        joined?.is_founder ||
+          fallback?.isFounder ||
+          isFounderGamerTag(rawAuthorName)
+      );
+  const authorName = isFounder ? FOUNDER_GAMER_TAG : rawAuthorName;
   const rankLevel = isFounder
     ? 12
     : typeof joined?.rank_level === 'number' &&

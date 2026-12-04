@@ -28,7 +28,11 @@ import {
 import { MEDIA_ASSETS } from '../data/assetRegistry';
 import { getRankById } from '../data/ranks';
 import { uploadPostImageMedia } from '../services/mediaStorageService';
-import { isFounderGamerTag } from '../services/sessionService';
+import {
+  FOUNDER_BADGE_LABEL,
+  isFounderEmail,
+  isFounderGamerTag,
+} from '../services/sessionService';
 import {
   FeedCategory,
   FeedPost,
@@ -370,9 +374,13 @@ export const FeedView: React.FC<FeedViewProps> = ({
                 src={profile.avatarUrl}
                 alt={profile.gamerTag}
                 isVip={Boolean(profile.isVip)}
-                isFounder={Boolean(
-                  profile.isFounder && isFounderGamerTag(profile.gamerTag)
-                )}
+                isFounder={
+                  isFounderEmail(profile.email) ||
+                  Boolean(
+                    profile.isFounder &&
+                      isFounderGamerTag(profile.gamerTag, profile.email)
+                  )
+                }
                 size="md"
               />
               <button
@@ -415,9 +423,13 @@ export const FeedView: React.FC<FeedViewProps> = ({
                   src={profile.avatarUrl}
                   alt={profile.gamerTag}
                   isVip={Boolean(profile.isVip)}
-                  isFounder={Boolean(
-                    profile.isFounder && isFounderGamerTag(profile.gamerTag)
-                  )}
+                  isFounder={
+                    isFounderEmail(profile.email) ||
+                    Boolean(
+                      profile.isFounder &&
+                        isFounderGamerTag(profile.gamerTag, profile.email)
+                    )
+                  }
                   size="sm"
                 />
                 <div className="min-w-0">
@@ -426,10 +438,14 @@ export const FeedView: React.FC<FeedViewProps> = ({
                       {profile.gamerTag}
                     </span>
                     <RankEmblem rank={equippedRank} size="xs" />
-                    {profile.isFounder && (
+                    {(isFounderEmail(profile.email) ||
+                      Boolean(
+                        profile.isFounder &&
+                          isFounderGamerTag(profile.gamerTag, profile.email)
+                      )) && (
                       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
                         <Award className="w-3 h-3" aria-hidden="true" />
-                        Creador / Fundador
+                        {FOUNDER_BADGE_LABEL}
                       </span>
                     )}
                   </div>
@@ -453,7 +469,11 @@ export const FeedView: React.FC<FeedViewProps> = ({
               {POST_CATEGORIES.filter(
                 (cat) =>
                   cat !== 'Anuncio' ||
-                  Boolean(profile.isFounder && isFounderGamerTag(profile.gamerTag))
+                  isFounderEmail(profile.email) ||
+                  Boolean(
+                    profile.isFounder &&
+                      isFounderGamerTag(profile.gamerTag, profile.email)
+                  )
               ).map((cat) => (
                 <button
                   key={cat}
@@ -708,7 +728,11 @@ export const FeedView: React.FC<FeedViewProps> = ({
             ? profile.gamerTag
             : otherPlayer?.gamerTag || post.authorName;
           const displayFounder = isOwnPost
-            ? Boolean(profile.isFounder)
+            ? isFounderEmail(profile.email) ||
+              Boolean(
+                profile.isFounder &&
+                  isFounderGamerTag(profile.gamerTag, profile.email)
+              )
             : Boolean(post.authorIsFounder || otherPlayer?.isFounder);
           const displayVip = isOwnPost
             ? Boolean(profile.isVip || profile.isFounder)
@@ -751,7 +775,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                     Anuncio oficial fijado
                   </span>
                   <span className="text-[11px] text-[#D1D5DB]">
-                    Creador / Fundador
+                    {FOUNDER_BADGE_LABEL}
                   </span>
                 </div>
               )}
@@ -815,7 +839,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                         {displayFounder && (
                           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
                             <Award className="w-3 h-3" aria-hidden="true" />
-                            Creador / Fundador
+                            {FOUNDER_BADGE_LABEL}
                           </span>
                         )}
                         {displayVip && (
@@ -1142,9 +1166,13 @@ export const FeedView: React.FC<FeedViewProps> = ({
                               ? profile.avatarUrl
                               : commentPlayer?.avatarUrl || comment.authorAvatar;
                             const cIsFounder = isOwnComment
-                              ? Boolean(
+                              ? isFounderEmail(profile.email) ||
+                                Boolean(
                                   profile.isFounder &&
-                                    isFounderGamerTag(profile.gamerTag)
+                                    isFounderGamerTag(
+                                      profile.gamerTag,
+                                      profile.email
+                                    )
                                 )
                               : Boolean(
                                   comment.authorIsFounder ||
@@ -1182,7 +1210,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                                     {cIsFounder && (
                                       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
                                         <Award className="w-2.5 h-2.5" aria-hidden="true" />
-                                        Creador / Fundador
+                                        {FOUNDER_BADGE_LABEL}
                                       </span>
                                     )}
                                     <span className="text-[#6B7280]">·</span>
