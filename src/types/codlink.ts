@@ -229,9 +229,25 @@ export interface SquadInviteMeta {
 
 export interface VoiceNoteMeta {
   audioUrl: string;
+  audioBlob?: Blob;
   durationSec: number;
   transcript?: string;
   waveform?: number[];
+}
+
+export type PaymentRequestStatus = 'pending' | 'approved' | 'rejected';
+
+export interface PaymentRequestRecord {
+  id: string;
+  userId: string;
+  requestType: 'coins' | 'vip';
+  packageId?: string;
+  packageLabel: string;
+  coinsAmount?: number;
+  amountUsd: number;
+  paymentMethod: 'paypal' | 'binance_qr';
+  status: PaymentRequestStatus;
+  createdAtLabel: string;
 }
 
 export interface ChatMessage {

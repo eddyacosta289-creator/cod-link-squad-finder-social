@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { MEDIA_ASSETS } from '../data/assetRegistry';
 import { getRankById } from '../data/ranks';
+import { uploadPostImageMedia } from '../services/mediaStorageService';
 import { isFounderGamerTag } from '../services/sessionService';
 import {
   FeedCategory,
@@ -143,6 +144,8 @@ export const FeedView: React.FC<FeedViewProps> = ({
   const [newCategory, setNewCategory] = useState<PostCategory>('Comunidad');
   const [newContent, setNewContent] = useState('');
   const [newImageUrl, setNewImageUrl] = useState<string | undefined>(undefined);
+  const [imageUploading, setImageUploading] = useState(false);
+  const [imageUploadError, setImageUploadError] = useState('');
 
   // Campos dedicados de Muro de Victorias
   const [victoryMode, setVictoryMode] = useState(VICTORY_MODES[0]);
@@ -231,16 +234,24 @@ export const FeedView: React.FC<FeedViewProps> = ({
     setComposerOpen(false);
   };
 
-  const handleImageFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setNewImageUrl(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
+    setImageUploadError('');
+    setImageUploading(true);
+    try {
+      const publicUrl = await uploadPostImageMedia(file);
+      setNewImageUrl(publicUrl);
+    } catch (err) {
+      setImageUploadError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo subir la imagen a Supabase Storage.'
+      );
+    } finally {
+      setImageUploading(false);
+    }
   };
 
   const handleCommentSubmit = (postId: string, e: React.FormEvent) => {
@@ -586,14 +597,28 @@ export const FeedView: React.FC<FeedViewProps> = ({
               </div>
             )}
 
+            {imageUploadError && (
+              <p
+                role="alert"
+                className="text-xs font-medium text-[#FCA5A5] bg-[#7F1D1D]/30 border border-[#991B1B]/50 rounded-lg px-3 py-2"
+              >
+                {imageUploadError}
+              </p>
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <div className="flex items-center gap-2 flex-wrap">
-                <label className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#0D1014] hover:bg-[#171B22] border border-[#252B35] text-xs font-medium text-[#D1D5DB] flex items-center gap-1.5 cursor-pointer transition-colors">
+                <label
+                  className={`min-h-[40px] px-3 py-1.5 rounded-xl bg-[#0D1014] hover:bg-[#171B22] border border-[#252B35] text-xs font-medium text-[#D1D5DB] flex items-center gap-1.5 transition-colors ${
+                    imageUploading ? 'opacity-60 pointer-events-none' : 'cursor-pointer'
+                  }`}
+                >
                   <ImagePlus className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
-                  <span>Subir captura</span>
+                  <span>{imageUploading ? 'Subiendo...' : 'Subir captura'}</span>
                   <input
                     type="file"
-                    accept="image/*"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    disabled={imageUploading}
                     onChange={handleImageFileChange}
                     className="sr-only"
                   />
@@ -613,10 +638,14 @@ export const FeedView: React.FC<FeedViewProps> = ({
 
               <button
                 type="submit"
-                disabled={!newContent.trim()}
+                disabled={!newContent.trim() || imageUploading}
                 className="min-h-[42px] px-5 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-40 disabled:pointer-events-none text-[#0B0D10] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
               >
-                {newCategory === 'Victoria' ? 'Publicar Victoria' : 'Publicar'}
+                {imageUploading
+                  ? 'Subiendo imagen...'
+                  : newCategory === 'Victoria'
+                  ? 'Publicar Victoria'
+                  : 'Publicar'}
               </button>
             </div>
           </form>

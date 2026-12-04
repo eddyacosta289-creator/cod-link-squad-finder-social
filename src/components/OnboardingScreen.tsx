@@ -13,31 +13,14 @@ import {
 } from 'lucide-react';
 import { OPERATOR_AVATAR_PRESETS } from '../data/seedFeed';
 import {
-  authenticateWithGoogleToken,
   fetchAuthProviders,
   loginWithIdentifierPassword,
   registerWithEmailPassword,
+  signInWithGoogleOAuth,
 } from '../services/authApi';
-import { hasRegisteredAccounts } from '../services/sessionService';
 import { PlayerRole, UserProfile } from '../types/codlink';
 import { CodLinkLogo } from './CodLinkLogo';
 import { ForgotPasswordFlow } from './ForgotPasswordFlow';
-
-declare global {
-  interface Window {
-    google?: {
-      accounts?: {
-        oauth2?: {
-          initTokenClient: (config: {
-            client_id: string;
-            scope: string;
-            callback: (resp: { access_token?: string; error?: string }) => void;
-          }) => { requestAccessToken: () => void };
-        };
-      };
-    };
-  }
-}
 
 interface OnboardingScreenProps {
   onAuthenticated: (profile: UserProfile) => void;
@@ -107,42 +90,10 @@ function evaluatePasswordStrength(pw: string): PasswordStrength {
   };
 }
 
-function loadGisScript(): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (window.google?.accounts?.oauth2) {
-      resolve();
-      return;
-    }
-    const existing = document.querySelector<HTMLScriptElement>(
-      'script[data-codlink-gis="true"]'
-    );
-    if (existing) {
-      existing.addEventListener('load', () => resolve(), { once: true });
-      existing.addEventListener(
-        'error',
-        () => reject(new Error('No se pudo cargar Google Identity Services.')),
-        { once: true }
-      );
-      return;
-    }
-    const script = document.createElement('script');
-    script.src = 'https://accounts.google.com/gsi/client';
-    script.async = true;
-    script.defer = true;
-    script.dataset.codlinkGis = 'true';
-    script.onload = () => resolve();
-    script.onerror = () =>
-      reject(new Error('No se pudo cargar Google Identity Services.'));
-    document.head.appendChild(script);
-  });
-}
-
 export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
   onAuthenticated,
 }) => {
-  const [mode, setMode] = useState<AuthMode>(() =>
-    hasRegisteredAccounts() ? 'login' : 'register'
-  );
+  const [mode, setMode] = useState<AuthMode>('login');
   const [identifier, setIdentifier] = useState('');
   const [gamerTag, setGamerTag] = useState('');
   const [email, setEmail] = useState('');
@@ -156,14 +107,11 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
-  const [googleConfig, setGoogleConfig] = useState<{
-    googleConfigured: boolean;
-    googleClientId: string;
-  }>({ googleConfigured: false, googleClientId: '' });
+  const [googleConfigured, setGoogleConfigured] = useState(false);
 
   useEffect(() => {
     fetchAuthProviders()
-      .then((cfg) => setGoogleConfig(cfg))
+      .then((cfg) => setGoogleConfigured(cfg.googleConfigured))
       .catch(() => {});
   }, []);
 
@@ -260,54 +208,21 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
     setError('');
     setGoogleNotice('');
 
-    if (!googleConfig.googleConfigured || !googleConfig.googleClientId) {
+    if (!googleConfigured) {
       setGoogleNotice(
-        'El acceso directo con Google requiere configurar GOOGLE_CLIENT_ID en los Secrets del proyecto. Puedes usar la pestaña "Entrar" o "Crear cuenta" con tu correo/usuario y contraseña ahora mismo.'
+        'El acceso directo con Google requiere activar el proveedor Google en Authentication > Providers de Supabase. Mientras tanto puedes entrar o crear cuenta con tu correo y contraseña.'
       );
       return;
     }
 
     setGoogleLoading(true);
     try {
-      await loadGisScript();
-      const oauth2 = window.google?.accounts?.oauth2;
-      if (!oauth2) {
-        throw new Error('El módulo de Google Sign-In no está disponible.');
-      }
-
-      const client = oauth2.initTokenClient({
-        client_id: googleConfig.googleClientId,
-        scope: 'openid email profile',
-        callback: async (resp) => {
-          try {
-            if (resp.error || !resp.access_token) {
-              setError('No se completó el acceso con Google.');
-              return;
-            }
-            const profile = await authenticateWithGoogleToken({
-              accessToken: resp.access_token,
-              codUid: codUid.trim(),
-              role,
-            });
-            onAuthenticated(profile);
-          } catch (err) {
-            setError(
-              err instanceof Error
-                ? err.message
-                : 'No se pudo iniciar sesión con Google.'
-            );
-          } finally {
-            setGoogleLoading(false);
-          }
-        },
-      });
-
-      client.requestAccessToken();
+      await signInWithGoogleOAuth();
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : 'No se pudo iniciar el acceso con Google.'
+          : 'No se pudo iniciar el acceso con Google en Supabase.'
       );
       setGoogleLoading(false);
     }

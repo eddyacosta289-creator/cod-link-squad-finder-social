@@ -25,6 +25,7 @@ import {
   getRankById,
 } from '../data/ranks';
 import { OPERATOR_AVATAR_PRESETS } from '../data/seedFeed';
+import { uploadAvatarMedia } from '../services/mediaStorageService';
 import {
   isFounderGamerTag,
   sanitizePhoneDisplay,
@@ -97,6 +98,8 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   const [giftTab, setGiftTab] = useState<GiftTab>('recibidos');
   const [photoPickerOpen, setPhotoPickerOpen] = useState(false);
   const [photoSavedHint, setPhotoSavedHint] = useState(false);
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const [avatarUploadError, setAvatarUploadError] = useState('');
 
   const equippedRank = getRankById(profile.equippedRankId);
   const rankProgress = calculateRankProgress(profile.xp ?? 0);
@@ -155,19 +158,27 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     onUpdateProfile({ ...profile, role });
   };
 
-  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        onUpdateProfile({ ...profile, avatarUrl: reader.result });
-        setPhotoPickerOpen(false);
-        setPhotoSavedHint(true);
-        setTimeout(() => setPhotoSavedHint(false), 2500);
-      }
-    };
-    reader.readAsDataURL(file);
+    setAvatarUploadError('');
+    setAvatarUploading(true);
+    try {
+      const publicUrl = await uploadAvatarMedia(file);
+      onUpdateProfile({ ...profile, avatarUrl: publicUrl });
+      setPhotoPickerOpen(false);
+      setPhotoSavedHint(true);
+      setTimeout(() => setPhotoSavedHint(false), 2500);
+    } catch (err) {
+      setAvatarUploadError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo subir la imagen a Supabase Storage.'
+      );
+    } finally {
+      setAvatarUploading(false);
+    }
   };
 
   const handleSelectPresetAvatar = (url: string) => {
@@ -495,12 +506,19 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
-              <label className="min-h-[42px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors">
+              <label
+                className={`min-h-[42px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold inline-flex items-center gap-2 transition-colors ${
+                  avatarUploading ? 'opacity-60 pointer-events-none' : 'cursor-pointer'
+                }`}
+              >
                 <Camera className="w-4 h-4" aria-hidden="true" />
-                <span>Subir imagen desde dispositivo</span>
+                <span>
+                  {avatarUploading ? 'Subiendo foto...' : 'Subir imagen desde dispositivo'}
+                </span>
                 <input
                   type="file"
-                  accept="image/*"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  disabled={avatarUploading}
                   onChange={handleAvatarUpload}
                   className="sr-only"
                 />
@@ -523,6 +541,15 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                 </button>
               ))}
             </div>
+
+            {avatarUploadError && (
+              <p
+                role="alert"
+                className="text-xs font-medium text-[#FCA5A5] bg-[#7F1D1D]/30 border border-[#991B1B]/50 rounded-lg px-3 py-2"
+              >
+                {avatarUploadError}
+              </p>
+            )}
           </div>
         )}
 

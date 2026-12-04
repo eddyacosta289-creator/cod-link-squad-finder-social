@@ -257,7 +257,21 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
 
       {/* Listado de anuncios */}
       <div className="space-y-3">
-        {visibleAnnouncements.map((item) => (
+        {visibleAnnouncements.length === 0 ? (
+          <div className="bg-[#14171C] border border-[#232832] rounded-2xl p-6 text-center">
+            <Megaphone
+              className="w-6 h-6 text-[#E2A43B] mx-auto mb-2"
+              aria-hidden="true"
+            />
+            <p className="text-sm font-semibold text-[#F1F3F5]">
+              Sin anuncios en esta categoría
+            </p>
+            <p className="mt-1 text-xs text-[#9CA3AF]">
+              Los comunicados oficiales publicados por el Fundador aparecerán aquí en tiempo real.
+            </p>
+          </div>
+        ) : (
+          visibleAnnouncements.map((item) => (
           <article
             key={item.id}
             className={`bg-[#14171C] border rounded-2xl p-5 ${
@@ -300,7 +314,8 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
               )}
             </div>
           </article>
-        ))}
+          ))
+        )}
       </div>
 
       <div className="pt-1">

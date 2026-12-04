@@ -540,16 +540,13 @@ export const AccountSettingsPanel: React.FC<AccountSettingsPanelProps> = ({
         </div>
       </form>
 
-      {/* 4. Persistencia localStorage / Supabase */}
+      {/* 4. Persistencia en Supabase */}
       <div className="pt-2 border-t border-[#20252E] flex items-center justify-between gap-2 text-xs text-[#8B93A1] flex-wrap">
         <span className="inline-flex items-center gap-1.5">
           <Database className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
           <span>
-            Cuenta, recuperación y privacidad guardadas en almacenamiento persistente (
-            {persistence.supabaseConfigured
-              ? 'Supabase + localStorage'
-              : 'localStorage'}
-            ).
+            Cuenta, recuperación y privacidad guardadas en tiempo real en{' '}
+            {persistence.supabaseConfigured ? 'Supabase' : 'servidor'}.
           </span>
         </span>
       </div>

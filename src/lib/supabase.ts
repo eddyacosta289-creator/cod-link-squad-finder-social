@@ -69,6 +69,7 @@ export interface SupabaseGiftLogRow {
   recipient_id?: string | null;
   gift_id: string;
   gift_name?: string | null;
+  coins_spent?: number | null;
   cost?: number | null;
   coin_cost?: number | null;
   is_free: boolean;
@@ -94,6 +95,14 @@ export interface SupabasePostRow {
   post_comments?: SupabasePostCommentRow[] | null;
 }
 
+export interface SupabasePostLikeRow {
+  id?: string;
+  post_id: string;
+  user_id: string;
+  reaction_type?: string | null;
+  created_at?: string | null;
+}
+
 export interface SupabasePostCommentRow {
   id: string;
   post_id: string;
@@ -115,4 +124,47 @@ export interface SupabaseDirectMessageRow {
   audio_waveform?: number[] | null;
   created_at?: string | null;
 }
+
+export interface SupabaseArmoryItemRow {
+  id: string;
+  author_id: string;
+  item_type?: 'loadout' | 'victory' | string | null;
+  weapon_name?: string | null;
+  weapon_class?: string | null;
+  mode?: 'MJ' | 'BR' | string | null;
+  gunsmith_code?: string | null;
+  image_url?: string | null;
+  attachments?: unknown;
+  tactical_note?: string | null;
+  victory_meta?: unknown;
+  created_at?: string | null;
+  profiles?: SupabaseProfileRow | SupabaseProfileRow[] | null;
+}
+
+export interface SupabasePaymentRequestRow {
+  id: string;
+  user_id: string;
+  request_type?: 'coins' | 'vip' | string | null;
+  package_id?: string | null;
+  package_label?: string | null;
+  coins_amount?: number | null;
+  amount_usd?: number | null;
+  payment_method?: 'paypal' | 'binance_qr' | string | null;
+  status?: 'pending' | 'approved' | 'rejected' | string | null;
+  created_at?: string | null;
+}
+
+export interface SupabaseSquadMessageRow {
+  id: string;
+  channel_id: string;
+  sender_id: string;
+  content?: string | null;
+  audio_url?: string | null;
+  audio_duration_sec?: number | null;
+  audio_transcript?: string | null;
+  audio_waveform?: number[] | null;
+  squad_invite?: unknown;
+  created_at?: string | null;
+}
+
 

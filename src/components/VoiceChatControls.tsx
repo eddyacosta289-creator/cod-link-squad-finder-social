@@ -95,21 +95,6 @@ function downsampleWaveform(samples: number[], bars = 16): number[] {
   return out;
 }
 
-function blobToDataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      if (typeof reader.result === 'string') {
-        resolve(reader.result);
-      } else {
-        reject(new Error('No se pudo procesar el audio grabado.'));
-      }
-    };
-    reader.onerror = () => reject(new Error('Error leyendo la nota de voz.'));
-    reader.readAsDataURL(blob);
-  });
-}
-
 interface VoiceNotePlayerProps {
   voiceNote: VoiceNoteMeta;
   variant?: 'dark' | 'gold';
@@ -461,9 +446,10 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
         }
 
         try {
-          const audioUrl = await blobToDataUrl(recordedBlob);
+          const previewObjectUrl = URL.createObjectURL(recordedBlob);
           onSendVoiceNote({
-            audioUrl,
+            audioUrl: previewObjectUrl,
+            audioBlob: recordedBlob,
             durationSec,
             transcript: capturedTranscript || undefined,
             waveform: downsampleWaveform(capturedSamples, 16),
@@ -471,7 +457,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
           setLiveTranscript('');
           transcriptRef.current = '';
         } catch {
-          setMicError('No se pudo guardar la nota de voz grabada.');
+          setMicError('No se pudo procesar la nota de voz grabada.');
         } finally {
           setFinalizing(false);
         }

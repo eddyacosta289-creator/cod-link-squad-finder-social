@@ -7,16 +7,13 @@ import {
   VoiceNoteMeta,
 } from '../types/codlink';
 import { formatRelativeTimeLabel } from './feedService';
+import { uploadVoiceNoteMedia } from './mediaStorageService';
 import { isSupabaseUuid } from './progressionService';
 
 function sanitizeAudioUrl(raw: string | null | undefined): string | undefined {
   const clean = (raw ?? '').trim();
   if (!clean) return undefined;
-  if (
-    clean.startsWith('data:audio/') ||
-    clean.startsWith('https://') ||
-    clean.startsWith('http://')
-  ) {
+  if (clean.startsWith('https://') || clean.startsWith('http://')) {
     return clean;
   }
   return undefined;
@@ -167,7 +164,10 @@ export async function sendDirectMessageInSupabase(input: {
     return null;
   }
 
-  const safeAudioUrl = sanitizeAudioUrl(input.voiceNote?.audioUrl);
+  let safeAudioUrl = sanitizeAudioUrl(input.voiceNote?.audioUrl);
+  if (input.voiceNote?.audioBlob) {
+    safeAudioUrl = await uploadVoiceNoteMedia(input.voiceNote.audioBlob);
+  }
   const fullPayload = {
     sender_id: authUid,
     receiver_id: input.receiverId,

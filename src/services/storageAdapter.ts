@@ -7,14 +7,14 @@ import {
 import { UserProfile } from '../types/codlink';
 
 export interface PersistenceBackendStatus {
-  primary: 'localStorage';
+  primary: 'supabase';
   supabaseConfigured: boolean;
   supabaseUrl?: string;
 }
 
 export function getPersistenceBackendStatus(): PersistenceBackendStatus {
   return {
-    primary: 'localStorage',
+    primary: 'supabase',
     supabaseConfigured: Boolean(SUPABASE_URL),
     supabaseUrl: SUPABASE_URL,
   };

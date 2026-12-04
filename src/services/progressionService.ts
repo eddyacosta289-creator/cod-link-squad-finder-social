@@ -261,13 +261,15 @@ async function insertGiftLogRow(params: {
   receiverXp: number;
 }): Promise<string | undefined> {
   const nowIso = new Date().toISOString();
+  const spent = params.isFree ? 0 : params.gift.coinCost;
   const payloads: Record<string, unknown>[] = [
     {
       sender_id: params.senderId,
       receiver_id: params.receiverId,
       gift_id: params.gift.id,
       gift_name: params.gift.name,
-      cost: params.isFree ? 0 : params.gift.coinCost,
+      coins_spent: spent,
+      cost: spent,
       is_free: params.isFree,
       sender_xp: params.senderXp,
       receiver_xp: params.receiverXp,
@@ -278,7 +280,7 @@ async function insertGiftLogRow(params: {
       receiver_id: params.receiverId,
       gift_id: params.gift.id,
       gift_name: params.gift.name,
-      coin_cost: params.isFree ? 0 : params.gift.coinCost,
+      coins_spent: spent,
       is_free: params.isFree,
       created_at: nowIso,
     },
@@ -286,15 +288,28 @@ async function insertGiftLogRow(params: {
       sender_id: params.senderId,
       receiver_id: params.receiverId,
       gift_id: params.gift.id,
-      cost: params.isFree ? 0 : params.gift.coinCost,
+      gift_name: params.gift.name,
+      cost: spent,
       is_free: params.isFree,
+      sender_xp: params.senderXp,
+      receiver_xp: params.receiverXp,
+      created_at: nowIso,
+    },
+    {
+      sender_id: params.senderId,
+      receiver_id: params.receiverId,
+      gift_id: params.gift.id,
+      gift_name: params.gift.name,
+      coin_cost: spent,
+      is_free: params.isFree,
+      created_at: nowIso,
     },
     {
       sender_id: params.senderId,
       recipient_id: params.receiverId,
       gift_id: params.gift.id,
       gift_name: params.gift.name,
-      cost: params.isFree ? 0 : params.gift.coinCost,
+      coins_spent: spent,
       is_free: params.isFree,
     },
     {
@@ -380,7 +395,7 @@ export async function fetchIncomingGiftLogsForUser(
       .select('*')
       .eq('receiver_id', userId)
       .order('created_at', { ascending: false })
-      .limit(50);
+      .limit(100);
 
     if (!error && Array.isArray(data)) {
       return data as SupabaseGiftLogRow[];
@@ -391,7 +406,7 @@ export async function fetchIncomingGiftLogsForUser(
         .from('gift_logs')
         .select('*')
         .eq('recipient_id', userId)
-        .limit(50);
+        .limit(100);
       if (!alt.error && Array.isArray(alt.data)) {
         return alt.data as SupabaseGiftLogRow[];
       }
@@ -399,6 +414,93 @@ export async function fetchIncomingGiftLogsForUser(
     return [];
   } catch {
     return [];
+  }
+}
+
+function formatGiftDateLabel(isoDate?: string | null): string {
+  if (!isoDate) return 'Reciente';
+  const ts = Date.parse(isoDate);
+  if (!Number.isFinite(ts)) return 'Reciente';
+  return new Date(ts).toLocaleDateString('es-ES', {
+    day: '2-digit',
+    month: 'short',
+  });
+}
+
+function aggregateGiftLogs(
+  rows: SupabaseGiftLogRow[],
+  direction: 'received' | 'sent',
+  nameById: Record<string, string>
+): import('../types/codlink').UserGiftRecord[] {
+  const byGiftId = new Map<
+    string,
+    { count: number; fromOrToTag: string; lastDateLabel: string }
+  >();
+
+  for (const row of rows) {
+    if (!row?.gift_id) continue;
+    const otherId =
+      direction === 'received'
+        ? row.sender_id
+        : row.receiver_id || row.recipient_id || '';
+    const actorTag = nameById[otherId] || 'Operador';
+    const dateLabel = formatGiftDateLabel(row.created_at);
+    const existing = byGiftId.get(row.gift_id);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      byGiftId.set(row.gift_id, {
+        count: 1,
+        fromOrToTag: actorTag,
+        lastDateLabel: dateLabel,
+      });
+    }
+  }
+
+  return Array.from(byGiftId.entries()).map(([giftId, entry]) => ({
+    giftId,
+    count: entry.count,
+    direction,
+    fromOrToTag: entry.fromOrToTag,
+    lastDateLabel: entry.lastDateLabel,
+  }));
+}
+
+export async function fetchUserGiftLogsSummary(
+  targetUserId: string,
+  nameById: Record<string, string>
+): Promise<{
+  receivedGifts: import('../types/codlink').UserGiftRecord[];
+  sentGifts: import('../types/codlink').UserGiftRecord[];
+  receivedRawLogs: SupabaseGiftLogRow[];
+}> {
+  if (!isSupabaseUuid(targetUserId)) {
+    return { receivedGifts: [], sentGifts: [], receivedRawLogs: [] };
+  }
+
+  try {
+    const [receivedRawLogs, sentRes] = await Promise.all([
+      fetchIncomingGiftLogsForUser(targetUserId),
+      supabase
+        .from('gift_logs')
+        .select('*')
+        .eq('sender_id', targetUserId)
+        .order('created_at', { ascending: false })
+        .limit(100),
+    ]);
+
+    const sentRawLogs =
+      !sentRes.error && Array.isArray(sentRes.data)
+        ? (sentRes.data as SupabaseGiftLogRow[])
+        : [];
+
+    return {
+      receivedGifts: aggregateGiftLogs(receivedRawLogs, 'received', nameById),
+      sentGifts: aggregateGiftLogs(sentRawLogs, 'sent', nameById),
+      receivedRawLogs,
+    };
+  } catch {
+    return { receivedGifts: [], sentGifts: [], receivedRawLogs: [] };
   }
 }
 
@@ -470,3 +572,4 @@ export function describeIncomingGiftLog(
   }
   return `${senderName} te envió ${giftLabel}.`;
 }
+

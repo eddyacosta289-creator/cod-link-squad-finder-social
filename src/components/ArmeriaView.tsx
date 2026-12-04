@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { MEDIA_ASSETS } from '../data/assetRegistry';
 import { getRankById } from '../data/ranks';
+import { uploadArmoryImageMedia } from '../services/mediaStorageService';
 import {
   ArmeriaLoadout,
   OtherPlayerProfile,
@@ -74,6 +75,7 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
   const [attachments, setAttachments] = useState<string[]>(['', '', '', '', '']);
   const [tacticalNote, setTacticalNote] = useState('');
   const [imageUrl, setImageUrl] = useState<string>(DEFAULT_GUNSMITH_IMAGE);
+  const [imageUploading, setImageUploading] = useState(false);
   const [formError, setFormError] = useState('');
   const [publishBanner, setPublishBanner] = useState('');
 
@@ -96,16 +98,24 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
     setAttachments((prev) => prev.map((v, i) => (i === index ? value : v)));
   };
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setImageUrl(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
+    setFormError('');
+    setImageUploading(true);
+    try {
+      const publicUrl = await uploadArmoryImageMedia(file);
+      setImageUrl(publicUrl);
+    } catch (err) {
+      setFormError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo subir la captura a Supabase Storage.'
+      );
+    } finally {
+      setImageUploading(false);
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -378,12 +388,17 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
               <span className="text-xs font-medium text-[#D1D5DB]">
                 Captura de la clase (vista previa)
               </span>
-              <label className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#0D1014] hover:bg-[#191E26] border border-[#252B35] text-xs font-medium text-[#E5E7EB] inline-flex items-center gap-2 cursor-pointer">
+              <label
+                className={`min-h-[40px] px-3.5 py-2 rounded-xl bg-[#0D1014] hover:bg-[#191E26] border border-[#252B35] text-xs font-medium text-[#E5E7EB] inline-flex items-center gap-2 ${
+                  imageUploading ? 'opacity-60 pointer-events-none' : 'cursor-pointer'
+                }`}
+              >
                 <ImagePlus className="w-4 h-4 text-[#E2A43B]" />
-                <span>Subir captura</span>
+                <span>{imageUploading ? 'Subiendo captura...' : 'Subir captura'}</span>
                 <input
                   type="file"
-                  accept="image/*"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  disabled={imageUploading}
                   onChange={handleImageUpload}
                   className="sr-only"
                 />
@@ -421,9 +436,10 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
             </button>
             <button
               type="submit"
-              className="min-h-[44px] px-5 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold cursor-pointer transition-colors"
+              disabled={imageUploading}
+              className="min-h-[44px] px-5 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-50 text-[#0B0D10] text-xs font-semibold cursor-pointer transition-colors"
             >
-              Publicar clase
+              {imageUploading ? 'Subiendo...' : 'Publicar clase'}
             </button>
           </div>
         </form>

@@ -1,0 +1,271 @@
+import { MEDIA_ASSETS } from '../data/assetRegistry';
+import { getRankByOrder } from '../data/ranks';
+import {
+  SupabaseArmoryItemRow,
+  SupabaseProfileRow,
+  supabase,
+} from '../lib/supabase';
+import {
+  ArmeriaLoadout,
+  OtherPlayerProfile,
+  UserProfile,
+  VictoryHighlight,
+} from '../types/codlink';
+import { sanitizeMediaUrl } from './feedService';
+import { isFounderGamerTag } from './sessionService';
+
+function unwrapJoinedProfile(
+  joined: SupabaseProfileRow | SupabaseProfileRow[] | null | undefined
+): SupabaseProfileRow | null {
+  if (!joined) return null;
+  if (Array.isArray(joined)) return joined[0] ?? null;
+  return joined;
+}
+
+function isSchemaQueryError(
+  err: { code?: string; message?: string } | null
+): boolean {
+  if (!err) return false;
+  return (
+    err.code === 'PGRST200' ||
+    err.code === 'PGRST204' ||
+    err.code === '42703' ||
+    err.code === '42P01' ||
+    /relationship|column .* does not exist|schema cache/i.test(
+      err.message ?? ''
+    )
+  );
+}
+
+function mapArmoryRow(
+  row: SupabaseArmoryItemRow,
+  profilesMap: Record<string, OtherPlayerProfile>
+): ArmeriaLoadout | null {
+  if (row.item_type === 'victory') return null;
+  const weaponName = String(row.weapon_name ?? '').trim();
+  const gunsmithCode = String(row.gunsmith_code ?? '').trim();
+  if (!weaponName || !gunsmithCode) return null;
+
+  const joined = unwrapJoinedProfile(row.profiles);
+  const fallback = profilesMap[row.author_id];
+  const authorName = String(
+    joined?.username ||
+      joined?.gamer_tag ||
+      fallback?.gamerTag ||
+      joined?.email?.split('@')[0] ||
+      'Operador'
+  ).trim();
+  const isFounder = Boolean(
+    joined?.is_founder ||
+      fallback?.isFounder ||
+      isFounderGamerTag(authorName, joined?.email ?? undefined)
+  );
+  const rankLevel = isFounder
+    ? 12
+    : typeof joined?.rank_level === 'number' &&
+      Number.isFinite(joined.rank_level)
+    ? Math.max(1, Math.min(12, Math.floor(joined.rank_level)))
+    : fallback?.rankLevel ?? 1;
+
+  return {
+    id: String(row.id),
+    weaponName,
+    weaponClass: String(row.weapon_class || 'Personalizada').trim(),
+    mode: row.mode === 'BR' ? 'BR' : 'MJ',
+    gunsmithCode,
+    authorId: row.author_id,
+    authorName,
+    authorAvatar:
+      sanitizeMediaUrl(joined?.avatar_url) ||
+      fallback?.avatarUrl ||
+      MEDIA_ASSETS.avatarGhost,
+    authorRankId:
+      joined?.equipped_rank_id ||
+      fallback?.equippedRankId ||
+      getRankByOrder(rankLevel).id,
+    authorIsVip: Boolean(
+      isFounder || joined?.is_vip || fallback?.isVip
+    ),
+    authorIsFounder: isFounder,
+    imageUrl:
+      sanitizeMediaUrl(row.image_url) || MEDIA_ASSETS.feedLoadoutSniper,
+    attachments: Array.isArray(row.attachments)
+      ? row.attachments.map((a) => String(a))
+      : [],
+    tacticalNote: String(row.tactical_note ?? '').trim(),
+  };
+}
+
+export async function fetchArmoryLoadoutsFromSupabase(
+  profilesMap: Record<string, OtherPlayerProfile>
+): Promise<ArmeriaLoadout[]> {
+  try {
+    const joinedRes = await supabase
+      .from('armory_items')
+      .select(
+        '*, profiles:author_id(id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, is_founder)'
+      )
+      .order('created_at', { ascending: false })
+      .limit(100);
+
+    if (!joinedRes.error && Array.isArray(joinedRes.data)) {
+      return (joinedRes.data as SupabaseArmoryItemRow[])
+        .map((row) => mapArmoryRow(row, profilesMap))
+        .filter((item): item is ArmeriaLoadout => Boolean(item));
+    }
+
+    if (isSchemaQueryError(joinedRes.error)) {
+      const plainRes = await supabase
+        .from('armory_items')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(100);
+
+      if (!plainRes.error && Array.isArray(plainRes.data)) {
+        return (plainRes.data as SupabaseArmoryItemRow[])
+          .map((row) => mapArmoryRow(row, profilesMap))
+          .filter((item): item is ArmeriaLoadout => Boolean(item));
+      }
+    }
+
+    return [];
+  } catch {
+    return [];
+  }
+}
+
+export async function createArmoryLoadoutInSupabase(input: {
+  profile: UserProfile;
+  weaponName: string;
+  weaponClass: string;
+  mode: 'MJ' | 'BR';
+  gunsmithCode: string;
+  imageUrl: string;
+  attachments: string[];
+  tacticalNote: string;
+}): Promise<ArmeriaLoadout> {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const authUid = session?.user?.id;
+  if (!authUid) {
+    throw new Error('Inicia sesión para guardar clases en la Armería.');
+  }
+
+  const safeImageUrl = sanitizeMediaUrl(input.imageUrl);
+  const fullPayload = {
+    author_id: authUid,
+    item_type: 'loadout',
+    weapon_name: input.weaponName.trim(),
+    weapon_class: input.weaponClass.trim() || 'Personalizada',
+    mode: input.mode,
+    gunsmith_code: input.gunsmithCode.trim(),
+    image_url: safeImageUrl ?? null,
+    attachments: input.attachments,
+    tactical_note: input.tacticalNote.trim(),
+  };
+
+  let inserted: SupabaseArmoryItemRow | null = null;
+  const firstRes = await supabase
+    .from('armory_items')
+    .insert(fullPayload)
+    .select(
+      '*, profiles:author_id(id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, is_founder)'
+    )
+    .single();
+
+  if (!firstRes.error && firstRes.data) {
+    inserted = firstRes.data as SupabaseArmoryItemRow;
+  } else if (isSchemaQueryError(firstRes.error)) {
+    const fallbackRes = await supabase
+      .from('armory_items')
+      .insert({
+        author_id: authUid,
+        weapon_name: input.weaponName.trim(),
+        weapon_class: input.weaponClass.trim() || 'Personalizada',
+        mode: input.mode,
+        gunsmith_code: input.gunsmithCode.trim(),
+        image_url: safeImageUrl ?? null,
+        attachments: input.attachments,
+        tactical_note: input.tacticalNote.trim(),
+      })
+      .select('*')
+      .single();
+
+    if (fallbackRes.error || !fallbackRes.data) {
+      throw new Error('No se pudo guardar la clase en Supabase.');
+    }
+    inserted = fallbackRes.data as SupabaseArmoryItemRow;
+  } else {
+    throw new Error(
+      firstRes.error?.message || 'No se pudo guardar la clase en Supabase.'
+    );
+  }
+
+  return (
+    mapArmoryRow(inserted, {}) ?? {
+      id: String(inserted.id),
+      weaponName: input.weaponName.trim(),
+      weaponClass: input.weaponClass.trim() || 'Personalizada',
+      mode: input.mode,
+      gunsmithCode: input.gunsmithCode.trim(),
+      authorId: authUid,
+      authorName: input.profile.gamerTag,
+      authorAvatar: input.profile.avatarUrl,
+      authorRankId: input.profile.equippedRankId,
+      authorIsVip: Boolean(input.profile.isVip || input.profile.isFounder),
+      authorIsFounder: Boolean(input.profile.isFounder),
+      imageUrl: safeImageUrl || MEDIA_ASSETS.feedLoadoutSniper,
+      attachments: input.attachments,
+      tacticalNote: input.tacticalNote.trim(),
+    }
+  );
+}
+
+export async function createArmoryVictoryInSupabase(input: {
+  tacticalNote: string;
+  imageUrl?: string;
+  victoryMeta?: VictoryHighlight;
+}): Promise<void> {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const authUid = session?.user?.id;
+  if (!authUid) return;
+
+  const safeImageUrl = sanitizeMediaUrl(input.imageUrl);
+  try {
+    await supabase.from('armory_items').insert({
+      author_id: authUid,
+      item_type: 'victory',
+      weapon_name: input.victoryMeta?.result || 'Victoria Destacada',
+      mode: input.victoryMeta?.mode?.includes('BR') ? 'BR' : 'MJ',
+      image_url: safeImageUrl ?? null,
+      tactical_note: input.tacticalNote.trim(),
+      victory_meta: input.victoryMeta ?? null,
+    });
+  } catch {
+    // Ignore optional victory mirror failure
+  }
+}
+
+export function subscribeToArmoryChanges(
+  userId: string,
+  onChange: () => void
+): () => void {
+  if (!userId) return () => {};
+  const channel = supabase
+    .channel(`codlink-armory-${userId}`)
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'armory_items' },
+      () => {
+        onChange();
+      }
+    )
+    .subscribe();
+
+  return () => {
+    supabase.removeChannel(channel);
+  };
+}

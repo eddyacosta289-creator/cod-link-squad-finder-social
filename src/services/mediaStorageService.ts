@@ -1,0 +1,155 @@
+import { supabase } from '../lib/supabase';
+
+export const CODLINK_MEDIA_BUCKET = 'codlink-media';
+const MAX_MEDIA_BYTES = 5 * 1024 * 1024; // 5 MB
+
+const IMAGE_MIME_EXT: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+};
+
+const AUDIO_MIME_EXT: Record<string, string> = {
+  'audio/webm': 'webm',
+  'audio/ogg': 'ogg',
+  'audio/mp4': 'm4a',
+  'audio/mpeg': 'mp3',
+  'audio/wav': 'wav',
+  'audio/aac': 'aac',
+};
+
+function normalizeMime(rawType: string | undefined | null): string {
+  return (rawType ?? '').split(';')[0].trim().toLowerCase();
+}
+
+function randomSuffix(): string {
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    const buf = new Uint32Array(1);
+    crypto.getRandomValues(buf);
+    return buf[0].toString(36);
+  }
+  return Math.random().toString(36).slice(2, 8);
+}
+
+async function requireAuthenticatedUserId(): Promise<string> {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const uid = session?.user?.id;
+  if (!uid) {
+    throw new Error('Inicia sesión para subir archivos a COD LINK.');
+  }
+  return uid;
+}
+
+async function uploadToCodlinkBucket(params: {
+  path: string;
+  file: Blob;
+  contentType: string;
+  upsert: boolean;
+  cacheBuster?: boolean;
+}): Promise<string> {
+  const { error } = await supabase.storage
+    .from(CODLINK_MEDIA_BUCKET)
+    .upload(params.path, params.file, {
+      contentType: params.contentType,
+      upsert: params.upsert,
+      cacheControl: '3600',
+    });
+
+  if (error) {
+    throw new Error(
+      error.message ||
+        'No se pudo subir el archivo a Supabase Storage (codlink-media).'
+    );
+  }
+
+  const { data } = supabase.storage
+    .from(CODLINK_MEDIA_BUCKET)
+    .getPublicUrl(params.path);
+
+  const publicUrl = (data?.publicUrl ?? '').trim();
+  if (!publicUrl) {
+    throw new Error('No se pudo obtener la URL pública del archivo.');
+  }
+
+  if (params.cacheBuster) {
+    const sep = publicUrl.includes('?') ? '&' : '?';
+    return `${publicUrl}${sep}t=${Date.now()}`;
+  }
+  return publicUrl;
+}
+
+function validateImageFile(file: File): { mime: string; ext: string } {
+  const mime = normalizeMime(file.type);
+  const ext = IMAGE_MIME_EXT[mime];
+  if (!ext) {
+    throw new Error(
+      'Formato de imagen no permitido. Usa JPG, PNG, WEBP o GIF.'
+    );
+  }
+  if (file.size <= 0 || file.size > MAX_MEDIA_BYTES) {
+    throw new Error('La imagen debe pesar máximo 5 MB.');
+  }
+  return { mime, ext };
+}
+
+function validateAudioBlob(blob: Blob): { mime: string; ext: string } {
+  const rawMime = normalizeMime(blob.type);
+  const mime = rawMime && AUDIO_MIME_EXT[rawMime] ? rawMime : 'audio/webm';
+  const ext = AUDIO_MIME_EXT[mime] ?? 'webm';
+  if (blob.size <= 0 || blob.size > MAX_MEDIA_BYTES) {
+    throw new Error('La nota de voz debe pesar máximo 5 MB.');
+  }
+  return { mime, ext };
+}
+
+export async function uploadAvatarMedia(file: File): Promise<string> {
+  const authUid = await requireAuthenticatedUserId();
+  const { mime } = validateImageFile(file);
+  return uploadToCodlinkBucket({
+    path: `avatars/${authUid}`,
+    file,
+    contentType: mime,
+    upsert: true,
+    cacheBuster: true,
+  });
+}
+
+export async function uploadPostImageMedia(file: File): Promise<string> {
+  const authUid = await requireAuthenticatedUserId();
+  const { mime, ext } = validateImageFile(file);
+  const path = `posts/${authUid}/${Date.now()}-${randomSuffix()}.${ext}`;
+  return uploadToCodlinkBucket({
+    path,
+    file,
+    contentType: mime,
+    upsert: false,
+  });
+}
+
+export async function uploadArmoryImageMedia(file: File): Promise<string> {
+  const authUid = await requireAuthenticatedUserId();
+  const { mime, ext } = validateImageFile(file);
+  const path = `armory/${authUid}/${Date.now()}-${randomSuffix()}.${ext}`;
+  return uploadToCodlinkBucket({
+    path,
+    file,
+    contentType: mime,
+    upsert: false,
+  });
+}
+
+export async function uploadVoiceNoteMedia(blob: Blob): Promise<string> {
+  const authUid = await requireAuthenticatedUserId();
+  const { mime, ext } = validateAudioBlob(blob);
+  const path = `voice/${authUid}/${Date.now()}-${randomSuffix()}.${ext}`;
+  return uploadToCodlinkBucket({
+    path,
+    file: blob,
+    contentType: mime,
+    upsert: false,
+  });
+}

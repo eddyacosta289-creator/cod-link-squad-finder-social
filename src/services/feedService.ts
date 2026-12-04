@@ -2,6 +2,7 @@ import { MEDIA_ASSETS } from '../data/assetRegistry';
 import { getRankByOrder } from '../data/ranks';
 import {
   SupabasePostCommentRow,
+  SupabasePostLikeRow,
   SupabasePostRow,
   SupabaseProfileRow,
   supabase,
@@ -38,7 +39,6 @@ export function sanitizeMediaUrl(url: string | null | undefined): string | undef
   if (
     clean.startsWith('https://') ||
     clean.startsWith('http://') ||
-    clean.startsWith('data:image/') ||
     clean.startsWith('/')
   ) {
     return clean;
@@ -167,6 +167,11 @@ function parseReactions(raw: unknown): FeedPost['reactions'] {
   };
 }
 
+function sanitizeReactionType(raw: string | null | undefined): ReactionType {
+  if (raw === 'fire' || raw === 'respect') return raw;
+  return 'like';
+}
+
 function mapCommentRow(
   row: SupabasePostCommentRow,
   profilesMap: Record<string, OtherPlayerProfile>
@@ -186,16 +191,112 @@ function mapCommentRow(
   };
 }
 
+interface LikesAggregation {
+  tableAvailable: boolean;
+  hasTypedReactions: boolean;
+  countsByPost: Map<string, FeedPost['reactions']>;
+  userReactionsByPost: Map<string, ReactionType[]>;
+}
+
+async function fetchPostLikesAggregation(
+  currentUserId?: string
+): Promise<LikesAggregation> {
+  const countsByPost = new Map<string, FeedPost['reactions']>();
+  const userReactionsByPost = new Map<string, ReactionType[]>();
+
+  try {
+    const res = await supabase
+      .from('post_likes')
+      .select('*')
+      .limit(1500);
+
+    if (res.error || !Array.isArray(res.data)) {
+      return {
+        tableAvailable: false,
+        hasTypedReactions: false,
+        countsByPost,
+        userReactionsByPost,
+      };
+    }
+
+    let hasTypedReactions = false;
+    const rows = res.data as SupabasePostLikeRow[];
+    const seenPairs = new Set<string>();
+
+    for (const row of rows) {
+      if (!row?.post_id || !row?.user_id) continue;
+      if (row.reaction_type) hasTypedReactions = true;
+      const reaction = sanitizeReactionType(row.reaction_type);
+      const dedupeKey = `${row.post_id}:${row.user_id}:${reaction}`;
+      if (seenPairs.has(dedupeKey)) continue;
+      seenPairs.add(dedupeKey);
+
+      const currentCounts = countsByPost.get(row.post_id) ?? {
+        like: 0,
+        fire: 0,
+        respect: 0,
+      };
+      currentCounts[reaction] += 1;
+      countsByPost.set(row.post_id, currentCounts);
+
+      if (currentUserId && row.user_id === currentUserId) {
+        const list = userReactionsByPost.get(row.post_id) ?? [];
+        if (!list.includes(reaction)) {
+          list.push(reaction);
+          userReactionsByPost.set(row.post_id, list);
+        }
+      }
+    }
+
+    return {
+      tableAvailable: true,
+      hasTypedReactions,
+      countsByPost,
+      userReactionsByPost,
+    };
+  } catch {
+    return {
+      tableAvailable: false,
+      hasTypedReactions: false,
+      countsByPost,
+      userReactionsByPost,
+    };
+  }
+}
+
 function mapPostRow(
   row: SupabasePostRow,
   commentsForPost: FeedComment[],
   profilesMap: Record<string, OtherPlayerProfile>,
+  likesAgg: LikesAggregation,
   previousUserReactions: ReactionType[]
 ): FeedPost {
   const joined = unwrapJoinedProfile(row.profiles);
   const author = resolveAuthorInfo(row.author_id, joined, profilesMap);
+  const postId = String(row.id);
+  const rowParsed = parseReactions(row.reactions);
+  const tableCounts = likesAgg.countsByPost.get(postId) ?? {
+    like: 0,
+    fire: 0,
+    respect: 0,
+  };
+
+  const reactions: FeedPost['reactions'] = likesAgg.tableAvailable
+    ? likesAgg.hasTypedReactions
+      ? tableCounts
+      : {
+          like: tableCounts.like,
+          fire: rowParsed.fire,
+          respect: rowParsed.respect,
+        }
+    : rowParsed;
+
+  const userReactions = likesAgg.tableAvailable
+    ? likesAgg.userReactionsByPost.get(postId) ?? []
+    : previousUserReactions;
+
   return {
-    id: String(row.id),
+    id: postId,
     authorId: row.author_id,
     authorName: author.authorName,
     authorAvatar: author.authorAvatar,
@@ -211,8 +312,8 @@ function mapPostRow(
     victoryMeta: parseVictoryMeta(row.victory_meta),
     armeriaMeta: parseArmeriaMeta(row.armeria_meta),
     createdAtLabel: formatRelativeTimeLabel(row.created_at),
-    reactions: parseReactions(row.reactions),
-    userReactions: previousUserReactions,
+    reactions,
+    userReactions,
     comments: commentsForPost,
   };
 }
@@ -230,7 +331,8 @@ function isSchemaQueryError(err: { code?: string; message?: string } | null): bo
 
 export async function fetchFeedPostsFromSupabase(
   profilesMap: Record<string, OtherPlayerProfile>,
-  previousPosts: FeedPost[] = []
+  previousPosts: FeedPost[] = [],
+  currentUserId?: string
 ): Promise<FeedPost[]> {
   const prevReactionsById = new Map<string, ReactionType[]>();
   for (const p of previousPosts) {
@@ -240,14 +342,16 @@ export async function fetchFeedPostsFromSupabase(
   }
 
   try {
-    // 1) Consulta unida directa a public.posts + public.post_comments + public.profiles
-    const joinedPostsRes = await supabase
-      .from('posts')
-      .select(
-        '*, profiles:author_id(id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, is_founder), post_comments(*, profiles:author_id(id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, is_founder))'
-      )
-      .order('created_at', { ascending: false })
-      .limit(100);
+    const [joinedPostsRes, likesAgg] = await Promise.all([
+      supabase
+        .from('posts')
+        .select(
+          '*, profiles:author_id(id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, is_founder), post_comments(*, profiles:author_id(id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, is_founder))'
+        )
+        .order('created_at', { ascending: false })
+        .limit(100),
+      fetchPostLikesAggregation(currentUserId),
+    ]);
 
     if (!joinedPostsRes.error && Array.isArray(joinedPostsRes.data)) {
       return (joinedPostsRes.data as SupabasePostRow[]).map((row) => {
@@ -264,12 +368,12 @@ export async function fetchFeedPostsFromSupabase(
           row,
           mappedComments,
           profilesMap,
+          likesAgg,
           prevReactionsById.get(String(row.id)) ?? []
         );
       });
     }
 
-    // 2) Respaldo si las llaves foráneas o columnas opcionales difieren en el esquema
     const [postsRes, commentsRes] = await Promise.all([
       supabase
         .from('posts')
@@ -287,7 +391,7 @@ export async function fetchFeedPostsFromSupabase(
       return [];
     }
 
-    let mergedProfilesMap = { ...profilesMap };
+    const mergedProfilesMap = { ...profilesMap };
     if (Object.keys(mergedProfilesMap).length === 0) {
       const profRes = await supabase
         .from('profiles')
@@ -341,6 +445,7 @@ export async function fetchFeedPostsFromSupabase(
         row,
         commentsByPostId.get(String(row.id)) ?? [],
         mergedProfilesMap,
+        likesAgg,
         prevReactionsById.get(String(row.id)) ?? []
       )
     );
@@ -565,16 +670,55 @@ export async function createCommentInSupabase(input: {
 
 export async function togglePostReactionInSupabase(
   postId: string,
+  reaction: ReactionType,
+  isRemoving: boolean,
   reactions: FeedPost['reactions']
 ): Promise<void> {
   if (!isSupabaseUuid(postId)) return;
   try {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    const authUid = session?.user?.id;
+
+    if (authUid) {
+      if (isRemoving) {
+        const delRes = await supabase
+          .from('post_likes')
+          .delete()
+          .eq('post_id', postId)
+          .eq('user_id', authUid)
+          .eq('reaction_type', reaction);
+
+        if (delRes.error && isSchemaQueryError(delRes.error)) {
+          await supabase
+            .from('post_likes')
+            .delete()
+            .eq('post_id', postId)
+            .eq('user_id', authUid);
+        }
+      } else {
+        const insRes = await supabase.from('post_likes').insert({
+          post_id: postId,
+          user_id: authUid,
+          reaction_type: reaction,
+        });
+
+        if (insRes.error && isSchemaQueryError(insRes.error)) {
+          await supabase.from('post_likes').insert({
+            post_id: postId,
+            user_id: authUid,
+          });
+        }
+      }
+    }
+
     await supabase
       .from('posts')
       .update({ reactions })
       .eq('id', postId);
   } catch {
-    // ignore if column differs
+    // ignore optional reactions update failure
   }
 }
 
@@ -600,9 +744,17 @@ export function subscribeToFeedChanges(
         onChange();
       }
     )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'post_likes' },
+      () => {
+        onChange();
+      }
+    )
     .subscribe();
 
   return () => {
     supabase.removeChannel(channel);
   };
 }
+
