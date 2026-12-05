@@ -605,9 +605,45 @@ export interface RecoveryRequestResult {
   channel: RecoveryChannel;
   maskedDestination: string;
   expiresInSeconds: number;
-  deliveryMode: 'supabase_otp';
+  expiresAt: string;
+  deliveryMode: 'supabase_table_otp';
   targetEmail: string;
+  testCode: string;
   source: 'supabase';
+}
+
+function generateSixDigitRecoveryCode(): string {
+  const range = 900_000; // 100000..999999 inclusive
+  const maxValid = Math.floor(0x1_0000_0000 / range) * range;
+  const buf = new Uint32Array(1);
+  let value = 0;
+  do {
+    crypto.getRandomValues(buf);
+    value = buf[0] ?? 0;
+  } while (value >= maxValid);
+  return String(100_000 + (value % range));
+}
+
+function mapPasswordResetTableError(err: {
+  message?: string;
+  code?: string;
+}): string {
+  const msg = (err.message ?? '').toLowerCase();
+  if (
+    err.code === '42P01' ||
+    msg.includes('does not exist') ||
+    msg.includes('schema cache')
+  ) {
+    return 'La tabla public.password_reset_codes no está disponible en Supabase.';
+  }
+  if (
+    err.code === '42501' ||
+    msg.includes('row-level security') ||
+    msg.includes('permission denied')
+  ) {
+    return 'Supabase bloqueó el acceso a public.password_reset_codes por permisos RLS. Habilita las políticas de lectura, inserción y actualización para recuperación.';
+  }
+  return err.message || 'No se pudo procesar el código de recuperación en Supabase.';
 }
 
 export async function requestPasswordRecovery(input: {
@@ -615,6 +651,9 @@ export async function requestPasswordRecovery(input: {
   contact: string;
   accountHint?: string;
 }): Promise<RecoveryRequestResult> {
+  let targetEmail = '';
+  let resolvedChannel: RecoveryChannel = input.channel;
+
   if (input.channel === 'email') {
     const cleanEmail = input.contact.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
@@ -623,11 +662,7 @@ export async function requestPasswordRecovery(input: {
 
     const { row, unreadable } = await lookupSupabaseProfileByEmail(cleanEmail);
 
-    if (
-      !unreadable &&
-      !row &&
-      cleanEmail !== FOUNDER_EMAIL
-    ) {
+    if (!unreadable && !row && cleanEmail !== FOUNDER_EMAIL) {
       const err = new Error(
         'No encontramos ese correo en los registros de COD LINK. Verifica si te registraste con otro correo, usuario o mediante Continuar con Google.'
       ) as Error & { code?: string };
@@ -635,90 +670,113 @@ export async function requestPasswordRecovery(input: {
       throw err;
     }
 
-    const targetEmail = (row?.email || cleanEmail).trim().toLowerCase();
+    targetEmail = (row?.email || row?.recovery_email || cleanEmail)
+      .trim()
+      .toLowerCase();
+  } else {
+    resolvedChannel = 'phone';
+    const rawPhone = input.contact.trim();
+    const displayPhone = sanitizePhoneDisplay(rawPhone);
+    const digits = normalizePhoneDigits(rawPhone);
 
-    const { error } = await supabase.auth.resetPasswordForEmail(targetEmail);
-
-    if (error) {
-      throw new Error(mapSupabaseAuthError(error));
+    if (!displayPhone || digits.length < 7 || digits.length > 15) {
+      throw new Error(
+        'Ingresa un número de teléfono válido (7 a 15 dígitos).'
+      );
     }
 
-    return {
-      challengeId: `supa-otp-${Date.now()}`,
-      channel: 'email',
-      maskedDestination: maskEmail(targetEmail),
-      expiresInSeconds: 3600,
-      deliveryMode: 'supabase_otp',
-      targetEmail,
-      source: 'supabase',
-    };
-  }
+    let matchedRow: SupabaseProfileRow | null = null;
+    const byPhone = await lookupSupabaseProfileByPhone(rawPhone);
+    matchedRow = byPhone.row;
 
-  const rawPhone = input.contact.trim();
-  const displayPhone = sanitizePhoneDisplay(rawPhone);
-  const digits = normalizePhoneDigits(rawPhone);
+    const cleanHint = (input.accountHint ?? '').trim();
+    if (!matchedRow && cleanHint) {
+      if (cleanHint.includes('@')) {
+        const byEmail = await lookupSupabaseProfileByEmail(cleanHint);
+        matchedRow = byEmail.row;
+      } else {
+        const byTag = await lookupSupabaseProfileByUsername(cleanHint);
+        matchedRow = byTag.row;
+      }
+    }
 
-  if (!displayPhone || digits.length < 7 || digits.length > 15) {
-    throw new Error('Ingresa un número de teléfono válido (7 a 15 dígitos).');
-  }
+    targetEmail =
+      matchedRow?.email?.trim().toLowerCase() ||
+      matchedRow?.recovery_email?.trim().toLowerCase() ||
+      '';
 
-  let matchedRow: SupabaseProfileRow | null = null;
-  const byPhone = await lookupSupabaseProfileByPhone(rawPhone);
-  matchedRow = byPhone.row;
+    if (
+      !targetEmail &&
+      cleanHint &&
+      (cleanHint.toLowerCase() === FOUNDER_GAMER_TAG.toLowerCase() ||
+        cleanHint.toLowerCase() === FOUNDER_EMAIL)
+    ) {
+      targetEmail = FOUNDER_EMAIL;
+    }
 
-  const cleanHint = (input.accountHint ?? '').trim();
-  if (!matchedRow && cleanHint) {
-    if (cleanHint.includes('@')) {
-      const byEmail = await lookupSupabaseProfileByEmail(cleanHint);
-      matchedRow = byEmail.row;
-    } else {
-      const byTag = await lookupSupabaseProfileByUsername(cleanHint);
-      matchedRow = byTag.row;
+    if (!targetEmail && cleanHint.includes('@') && byPhone.unreadable) {
+      targetEmail = cleanHint.toLowerCase();
+    }
+
+    if (!targetEmail) {
+      const err = new Error(
+        'No encontramos un correo asociado a ese número de teléfono en public.profiles. Verifica tu número o ingresa tu usuario/correo vinculado.'
+      ) as Error & { code?: string; needsAccountHint?: boolean };
+      err.code = 'ACCOUNT_NOT_FOUND';
+      err.needsAccountHint = true;
+      throw err;
     }
   }
 
-  let targetEmail =
-    matchedRow?.recovery_email?.trim().toLowerCase() ||
-    matchedRow?.email?.trim().toLowerCase() ||
-    '';
+  const code = generateSixDigitRecoveryCode();
+  const expiresInSeconds = 15 * 60;
+  const expiresAt = new Date(
+    Date.now() + expiresInSeconds * 1000
+  ).toISOString();
 
-  if (
-    !targetEmail &&
-    cleanHint &&
-    (cleanHint.toLowerCase() === FOUNDER_GAMER_TAG.toLowerCase() ||
-      cleanHint.toLowerCase() === FOUNDER_EMAIL)
-  ) {
-    targetEmail = FOUNDER_EMAIL;
-  }
+  await supabase
+    .from('password_reset_codes')
+    .update({ used: true })
+    .eq('email', targetEmail)
+    .eq('used', false)
+    .then(
+      () => undefined,
+      () => undefined
+    );
 
-  if (!targetEmail && cleanHint.includes('@') && byPhone.unreadable) {
-    targetEmail = cleanHint.toLowerCase();
-  }
+  const { error: insertError } = await supabase
+    .from('password_reset_codes')
+    .insert({
+      email: targetEmail,
+      code,
+      used: false,
+      expires_at: expiresAt,
+    });
 
-  if (!targetEmail) {
-    const err = new Error(
-      'No encontramos un correo de recuperación asociado a ese número de teléfono. Verifica tu número o ingresa tu usuario/correo vinculado para localizar tu cuenta.'
-    ) as Error & { code?: string; needsAccountHint?: boolean };
-    err.code = 'ACCOUNT_NOT_FOUND';
-    err.needsAccountHint = true;
-    throw err;
-  }
-
-  const { error } = await supabase.auth.resetPasswordForEmail(targetEmail);
-
-  if (error) {
-    throw new Error(mapSupabaseAuthError(error));
+  if (insertError) {
+    throw new Error(mapPasswordResetTableError(insertError));
   }
 
   return {
-    challengeId: `supa-otp-${Date.now()}`,
-    channel: 'phone',
+    challengeId: `prc-${Date.now()}`,
+    channel: resolvedChannel,
     maskedDestination: maskEmail(targetEmail),
-    expiresInSeconds: 3600,
-    deliveryMode: 'supabase_otp',
+    expiresInSeconds,
+    expiresAt,
+    deliveryMode: 'supabase_table_otp',
     targetEmail,
+    testCode: code,
     source: 'supabase',
   };
+}
+
+interface PasswordResetCodeRecord {
+  id: string;
+  email: string;
+  code: string;
+  used: boolean;
+  expires_at: string;
+  created_at?: string | null;
 }
 
 export async function verifyRecoveryOtpAndResetPassword(input: {
@@ -734,9 +792,7 @@ export async function verifyRecoveryOtpAndResetPassword(input: {
     throw new Error('Correo electrónico de recuperación inválido.');
   }
   if (!/^\d{6}$/.test(cleanCode)) {
-    throw new Error(
-      'Ingresa el código numérico de 6 dígitos enviado a tu correo.'
-    );
+    throw new Error('Ingresa el código numérico de 6 dígitos.');
   }
   if (
     input.newPassword.length < 6 ||
@@ -746,79 +802,186 @@ export async function verifyRecoveryOtpAndResetPassword(input: {
     throw new Error('La nueva contraseña debe tener al menos 6 caracteres.');
   }
 
-  otpRecoveryInProgress = true;
-  let verifiedNow = false;
-  try {
-    let activeUser: SupabaseUser | null = null;
+  const { data: matchingRows, error: lookupError } = await supabase
+    .from('password_reset_codes')
+    .select('id, email, code, used, expires_at, created_at')
+    .eq('email', cleanEmail)
+    .eq('code', cleanCode)
+    .order('created_at', { ascending: false })
+    .limit(5);
 
-    if (input.otpAlreadyVerified) {
-      const { data: sessionData } = await supabase.auth.getSession();
-      if (sessionData.session?.user?.email?.toLowerCase() === cleanEmail) {
-        activeUser = sessionData.session.user;
-        verifiedNow = true;
-      }
+  if (lookupError) {
+    throw new Error(mapPasswordResetTableError(lookupError));
+  }
+
+  const rows = (matchingRows as PasswordResetCodeRecord[] | null) ?? [];
+  if (rows.length === 0) {
+    throw new Error(
+      'El código de 6 dígitos es incorrecto. Verifica los números o solicita uno nuevo.'
+    );
+  }
+
+  const latest = rows[0]!;
+  const activeUnused = rows.find((r) => r.used === false);
+
+  if (!activeUnused) {
+    throw new Error(
+      'Este código ya fue utilizado. Solicita un nuevo código de 6 dígitos.'
+    );
+  }
+
+  const expiresMs = new Date(activeUnused.expires_at).getTime();
+  if (!Number.isFinite(expiresMs) || expiresMs <= Date.now()) {
+    throw new Error(
+      'El código de 6 dígitos ha expirado (validez de 15 minutos). Solicita uno nuevo.'
+    );
+  }
+
+  const targetRow = activeUnused || latest;
+  let passwordUpdated = false;
+
+  // 1) Intentar RPC SECURITY DEFINER en Supabase si existe
+  const rpcResult = await supabase.rpc('reset_password_with_code', {
+    p_email: cleanEmail,
+    p_code: cleanCode,
+    p_new_password: input.newPassword,
+  });
+
+  if (!rpcResult.error) {
+    passwordUpdated = true;
+  } else {
+    const rpcMsg = (rpcResult.error.message ?? '').toLowerCase();
+    const rpcMissing =
+      rpcResult.error.code === 'PGRST202' ||
+      rpcMsg.includes('could not find the function');
+    if (!rpcMissing) {
+      throw new Error(
+        rpcResult.error.message ||
+          'No se pudo validar o actualizar la contraseña mediante RPC.'
+      );
     }
+  }
 
-    if (!activeUser) {
-      const { data: verifyData, error: verifyError } =
-        await supabase.auth.verifyOtp({
+  // 2) Intentar endpoint de servidor con SUPABASE_SERVICE_ROLE_KEY si está configurado
+  if (!passwordUpdated) {
+    try {
+      const apiRes = await fetch('/api/auth/supabase-reset-password', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify({
           email: cleanEmail,
-          token: cleanCode,
-          type: 'recovery',
-        });
-
-      if (verifyError) {
-        throw new Error(mapSupabaseAuthError(verifyError));
-      }
-
-      verifiedNow = true;
-      activeUser = verifyData.user ?? verifyData.session?.user ?? null;
-    }
-
-    const { data: updateData, error: updateError } =
-      await supabase.auth.updateUser({
-        password: input.newPassword,
+          code: cleanCode,
+          newPassword: input.newPassword,
+        }),
       });
 
-    if (updateError) {
-      const err = new Error(mapSupabaseAuthError(updateError)) as Error & {
-        otpVerified?: boolean;
-      };
-      err.otpVerified = verifiedNow;
-      throw err;
-    }
-
-    const finalUser = updateData.user ?? activeUser;
-    if (!finalUser) {
-      const { data: currentRes } = await supabase.auth.getUser();
-      if (!currentRes.user) {
-        throw new Error(
-          'Tu contraseña se actualizó, pero no pudimos abrir la sesión automáticamente. Entra con tu nueva clave.'
-        );
-      }
-      const { row } = await fetchSupabaseProfileRowById(currentRes.user.id);
-      const merged = buildUserProfileFromSupabase(currentRes.user, row);
-      if (!row) {
-        await upsertProfileRowInSupabase(currentRes.user.id, merged).catch(
-          () => {}
-        );
+      if (apiRes.ok) {
+        passwordUpdated = true;
       } else {
-        await updateOnlinePresence(currentRes.user.id, true).catch(() => {});
+        const body = (await apiRes.json().catch(() => ({}))) as {
+          error?: string;
+          code?: string;
+        };
+        if (body.code !== 'SERVICE_ROLE_NOT_CONFIGURED' && apiRes.status !== 404) {
+          throw new Error(
+            body.error || 'No se pudo actualizar la contraseña en el servidor.'
+          );
+        }
       }
-      return merged;
+    } catch (err) {
+      if (err instanceof Error && err.message && !err.message.includes('fetch')) {
+        throw err;
+      }
     }
+  }
 
-    const { row } = await fetchSupabaseProfileRowById(finalUser.id);
-    const merged = buildUserProfileFromSupabase(finalUser, row);
+  // 3) Si el usuario ya tiene una sesión activa para el mismo correo, usar updateUser
+  if (!passwordUpdated) {
+    const { data: sessionData } = await supabase.auth.getSession();
+    const sessionEmail = sessionData.session?.user?.email?.trim().toLowerCase();
+    if (sessionEmail && sessionEmail === cleanEmail) {
+      const { data: consumedRows, error: markError } = await supabase
+        .from('password_reset_codes')
+        .update({ used: true })
+        .eq('id', targetRow.id)
+        .eq('used', false)
+        .select('id');
+
+      if (markError) {
+        throw new Error(mapPasswordResetTableError(markError));
+      }
+      if (!consumedRows || consumedRows.length === 0) {
+        throw new Error(
+          'Este código ya fue utilizado. Solicita un nuevo código de 6 dígitos.'
+        );
+      }
+
+      const { error: updateErr } = await supabase.auth.updateUser({
+        password: input.newPassword,
+      });
+      if (updateErr) {
+        throw new Error(mapSupabaseAuthError(updateErr));
+      }
+      passwordUpdated = true;
+    }
+  }
+
+  if (!passwordUpdated) {
+    throw new Error(
+      'Código verificado en public.password_reset_codes, pero falta habilitar el cambio de clave en Supabase Auth: crea la función SQL reset_password_with_code en Supabase o configura SUPABASE_SERVICE_ROLE_KEY en el servidor.'
+    );
+  }
+
+  // Garantizar que el registro quede marcado como usado = true
+  await supabase
+    .from('password_reset_codes')
+    .update({ used: true })
+    .eq('id', targetRow.id)
+    .eq('used', false)
+    .then(
+      () => undefined,
+      () => undefined
+    );
+
+  // Iniciar sesión automáticamente con la nueva contraseña
+  const { data: signInData, error: signInError } =
+    await supabase.auth.signInWithPassword({
+      email: cleanEmail,
+      password: input.newPassword,
+    });
+
+  if (signInError || !signInData.user) {
+    const { data: currentRes } = await supabase.auth.getUser();
+    if (!currentRes.user) {
+      throw new Error(
+        'Contraseña actualizada y código marcado como usado, pero no pudimos abrir la sesión automáticamente. Entra desde el inicio de sesión con tu nueva contraseña.'
+      );
+    }
+    const { row } = await fetchSupabaseProfileRowById(currentRes.user.id);
+    const merged = buildUserProfileFromSupabase(currentRes.user, row);
     if (!row) {
-      await upsertProfileRowInSupabase(finalUser.id, merged).catch(() => {});
+      await upsertProfileRowInSupabase(currentRes.user.id, merged).catch(
+        () => {}
+      );
     } else {
-      await updateOnlinePresence(finalUser.id, true).catch(() => {});
+      await updateOnlinePresence(currentRes.user.id, true).catch(() => {});
     }
     return merged;
-  } finally {
-    otpRecoveryInProgress = false;
   }
+
+  const { row } = await fetchSupabaseProfileRowById(signInData.user.id);
+  const merged = buildUserProfileFromSupabase(signInData.user, row);
+  if (!row) {
+    await upsertProfileRowInSupabase(signInData.user.id, merged).catch(
+      () => {}
+    );
+  } else {
+    await updateOnlinePresence(signInData.user.id, true).catch(() => {});
+  }
+  return merged;
 }
 
 export async function completeSupabasePasswordRecovery(

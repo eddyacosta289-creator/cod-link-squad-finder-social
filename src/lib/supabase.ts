@@ -167,4 +167,11 @@ export interface SupabaseSquadMessageRow {
   created_at?: string | null;
 }
 
-
+export interface SupabasePasswordResetCodeRow {
+  id: string;
+  email: string;
+  code: string;
+  used: boolean;
+  expires_at: string;
+  created_at?: string | null;
+}
