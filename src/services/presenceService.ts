@@ -138,8 +138,18 @@ export function mapSupabaseRowToOtherPlayer(
 function normalizeFriendshipRow(
   row: SupabaseFriendshipRow
 ): NormalizedFriendship | null {
-  const requesterId = (row.requester_id || row.user_id || '').trim();
-  const addresseeId = (row.addressee_id || row.friend_id || '').trim();
+  const requesterId = (
+    row.sender_id ||
+    row.requester_id ||
+    row.user_id ||
+    ''
+  ).trim();
+  const addresseeId = (
+    row.receiver_id ||
+    row.addressee_id ||
+    row.friend_id ||
+    ''
+  ).trim();
   if (!requesterId || !addresseeId) return null;
   const status =
     row.status === 'accepted' || row.status === 'blocked'
@@ -152,6 +162,55 @@ function normalizeFriendshipRow(
     status,
     updatedAt: row.updated_at ?? row.created_at ?? undefined,
   };
+}
+
+function isMissingColumnErr(err: { code?: string; message?: string } | null): boolean {
+  if (!err) return false;
+  return (
+    err.code === 'PGRST204' ||
+    err.code === '42703' ||
+    /column .* does not exist|schema cache/i.test(err.message ?? '')
+  );
+}
+
+async function insertFriendshipRowWithFallback(params: {
+  senderId: string;
+  receiverId: string;
+  status: 'pending' | 'accepted' | 'blocked';
+  nowIso: string;
+}): Promise<void> {
+  const candidates: Record<string, unknown>[] = [
+    {
+      sender_id: params.senderId,
+      receiver_id: params.receiverId,
+      status: params.status,
+      created_at: params.nowIso,
+      updated_at: params.nowIso,
+    },
+    {
+      sender_id: params.senderId,
+      receiver_id: params.receiverId,
+      status: params.status,
+    },
+    {
+      requester_id: params.senderId,
+      addressee_id: params.receiverId,
+      status: params.status,
+      created_at: params.nowIso,
+      updated_at: params.nowIso,
+    },
+    {
+      user_id: params.senderId,
+      friend_id: params.receiverId,
+      status: params.status,
+    },
+  ];
+
+  for (const payload of candidates) {
+    const { error } = await supabase.from('friendships').insert(payload);
+    if (!error) return;
+    if (!isMissingColumnErr(error)) return;
+  }
 }
 
 export async function updateOnlinePresence(
@@ -218,41 +277,35 @@ export async function setCurrentSessionOffline(): Promise<void> {
 async function fetchFriendshipsForUser(
   userId: string
 ): Promise<NormalizedFriendship[]> {
+  const columnPairs: Array<[string, string]> = [
+    ['sender_id', 'receiver_id'],
+    ['requester_id', 'addressee_id'],
+    ['user_id', 'friend_id'],
+  ];
+
   try {
-    const [reqRes, addRes] = await Promise.all([
-      supabase.from('friendships').select('*').eq('requester_id', userId).limit(300),
-      supabase.from('friendships').select('*').eq('addressee_id', userId).limit(300),
-    ]);
+    for (const [colA, colB] of columnPairs) {
+      const [resA, resB] = await Promise.all([
+        supabase.from('friendships').select('*').eq(colA, userId).limit(300),
+        supabase.from('friendships').select('*').eq(colB, userId).limit(300),
+      ]);
 
-    if (!reqRes.error || !addRes.error) {
-      const combined = [
-        ...((reqRes.data as SupabaseFriendshipRow[]) ?? []),
-        ...((addRes.data as SupabaseFriendshipRow[]) ?? []),
-      ];
-      const byId = new Map<string, NormalizedFriendship>();
-      for (const row of combined) {
-        const norm = normalizeFriendshipRow(row);
-        if (norm) byId.set(norm.id, norm);
+      if (!resA.error || !resB.error) {
+        const combined = [
+          ...((resA.data as SupabaseFriendshipRow[]) ?? []),
+          ...((resB.data as SupabaseFriendshipRow[]) ?? []),
+        ];
+        const byId = new Map<string, NormalizedFriendship>();
+        for (const row of combined) {
+          const norm = normalizeFriendshipRow(row);
+          if (norm) byId.set(norm.id, norm);
+        }
+        return Array.from(byId.values());
       }
-      return Array.from(byId.values());
-    }
 
-    // Fallback si la tabla usa columnas user_id / friend_id
-    const [uRes, fRes] = await Promise.all([
-      supabase.from('friendships').select('*').eq('user_id', userId).limit(300),
-      supabase.from('friendships').select('*').eq('friend_id', userId).limit(300),
-    ]);
-    if (!uRes.error || !fRes.error) {
-      const combined = [
-        ...((uRes.data as SupabaseFriendshipRow[]) ?? []),
-        ...((fRes.data as SupabaseFriendshipRow[]) ?? []),
-      ];
-      const byId = new Map<string, NormalizedFriendship>();
-      for (const row of combined) {
-        const norm = normalizeFriendshipRow(row);
-        if (norm) byId.set(norm.id, norm);
+      if (!isMissingColumnErr(resA.error) && !isMissingColumnErr(resB.error)) {
+        return [];
       }
-      return Array.from(byId.values());
     }
 
     return [];
@@ -449,21 +502,12 @@ export async function sendFriendRequestInSupabase(
   }
 
   const nowIso = new Date().toISOString();
-  const { error } = await supabase.from('friendships').insert({
-    requester_id: currentUserId,
-    addressee_id: targetUserId,
+  await insertFriendshipRowWithFallback({
+    senderId: currentUserId,
+    receiverId: targetUserId,
     status: 'pending',
-    created_at: nowIso,
-    updated_at: nowIso,
+    nowIso,
   });
-
-  if (error && (error.code === 'PGRST204' || error.code === '42703')) {
-    await supabase.from('friendships').insert({
-      user_id: currentUserId,
-      friend_id: targetUserId,
-      status: 'pending',
-    });
-  }
 
   return { status: 'pending' };
 }
@@ -478,28 +522,26 @@ export async function acceptFriendRequestInSupabase(
   const nowIso = new Date().toISOString();
 
   if (pending) {
-    await supabase
+    const { error } = await supabase
       .from('friendships')
       .update({ status: 'accepted', updated_at: nowIso })
       .eq('id', pending.id);
+    if (error && isMissingColumnErr(error)) {
+      await supabase
+        .from('friendships')
+        .update({ status: 'accepted' })
+        .eq('id', pending.id);
+    }
     return;
   }
 
   if (!existing.some((r) => r.status === 'accepted')) {
-    const { error } = await supabase.from('friendships').insert({
-      requester_id: currentUserId,
-      addressee_id: targetUserId,
+    await insertFriendshipRowWithFallback({
+      senderId: currentUserId,
+      receiverId: targetUserId,
       status: 'accepted',
-      created_at: nowIso,
-      updated_at: nowIso,
+      nowIso,
     });
-    if (error && (error.code === 'PGRST204' || error.code === '42703')) {
-      await supabase.from('friendships').insert({
-        user_id: currentUserId,
-        friend_id: targetUserId,
-        status: 'accepted',
-      });
-    }
   }
 }
 
@@ -533,6 +575,12 @@ export async function blockUserInSupabase(
         .eq('id', rel.id);
       if (!error) {
         updatedForwardBlock = true;
+      } else if (isMissingColumnErr(error)) {
+        const retry = await supabase
+          .from('friendships')
+          .update({ status: 'blocked' })
+          .eq('id', rel.id);
+        if (!retry.error) updatedForwardBlock = true;
       }
     } else {
       await supabase.from('friendships').delete().eq('id', rel.id);
@@ -540,20 +588,12 @@ export async function blockUserInSupabase(
   }
 
   if (!updatedForwardBlock) {
-    const { error } = await supabase.from('friendships').insert({
-      requester_id: currentUserId,
-      addressee_id: targetUserId,
+    await insertFriendshipRowWithFallback({
+      senderId: currentUserId,
+      receiverId: targetUserId,
       status: 'blocked',
-      created_at: nowIso,
-      updated_at: nowIso,
+      nowIso,
     });
-    if (error && (error.code === 'PGRST204' || error.code === '42703')) {
-      await supabase.from('friendships').insert({
-        user_id: currentUserId,
-        friend_id: targetUserId,
-        status: 'blocked',
-      });
-    }
   }
 }
 

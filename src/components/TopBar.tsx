@@ -12,7 +12,7 @@ interface TopBarProps {
   unreadNotificationsCount: number;
   onlinePlayersCount: number;
   onNavigate: (dest: NavDestination) => void;
-  onOpenEconomy: (focus?: 'coins' | 'vip') => void;
+  onOpenEconomy: (focus?: 'coins' | 'vip' | 'wallet' | 'send' | 'history') => void;
   onOpenNotifications: () => void;
   onOpenConnectedPlayers: () => void;
   onOpenPlayerSearch: () => void;
@@ -38,7 +38,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenPlayerSearch,
 }) => {
   const isFounderAccount = Boolean(
-    profile.isFounder && isFounderGamerTag(profile.gamerTag)
+    profile.isFounder && isFounderGamerTag(profile.gamerTag, profile.email)
   );
   const isVipActive = Boolean(profile.isVip && !isFounderAccount);
 
@@ -79,7 +79,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           })}
         </nav>
 
-        {/* Zone 3: Conectados + Lupa + PWA + Link Coins + VIP + Campana + Perfil */}
+        {/* Zone 3: Conectados + Lupa + PWA + Monedero + VIP + Campana + Perfil */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <div className="flex items-center gap-1.5 shrink-0">
             <button
@@ -110,17 +110,32 @@ export const TopBar: React.FC<TopBarProps> = ({
 
           <button
             type="button"
-            onClick={() => onOpenEconomy('coins')}
-            className="min-h-[36px] px-2 sm:px-3 py-1.5 rounded-xl bg-[#181C23] hover:bg-[#1F242E] border border-[#2B313C] flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            title="Comprar Link Coins vía PayPal"
+            onClick={() => onOpenEconomy('wallet')}
+            className="min-h-[36px] px-2 sm:px-3 py-1.5 rounded-xl bg-[#181C23] hover:bg-[#1F242E] border border-[#2B313C] hover:border-[#E2A43B]/50 flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            title={
+              isFounderAccount
+                ? 'Monedero Link Coins · Saldo Ilimitado (Fundador)'
+                : 'Abrir Monedero de Link Coins'
+            }
           >
             <Coins className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#E2A43B]" aria-hidden="true" />
-            <span className="text-xs font-semibold font-mono-tabular text-[#F1F3F5]">
-              {profile.linkCoins.toLocaleString('es-ES')}
+            <span className="hidden md:inline text-[11px] font-medium text-[#9CA3AF]">
+              Monedero:
             </span>
-            <span className="hidden sm:inline text-[11px] font-medium text-[#9CA3AF]">
-              LC
-            </span>
+            {isFounderAccount ? (
+              <span className="text-xs font-semibold font-mono-tabular text-[#FBBF24]">
+                ∞ Ilimitado
+              </span>
+            ) : (
+              <>
+                <span className="text-xs font-semibold font-mono-tabular text-[#F1F3F5]">
+                  {profile.linkCoins.toLocaleString('es-ES')}
+                </span>
+                <span className="hidden sm:inline text-[11px] font-medium text-[#9CA3AF]">
+                  LC
+                </span>
+              </>
+            )}
           </button>
 
           <button

@@ -109,7 +109,7 @@ export const FounderCoinTransferModal: React.FC<
               <p className="mt-0.5 text-xs text-[#9CA3AF]">
                 Saldo administrativo:{' '}
                 <span className="font-mono-tabular text-[#E2A43B] font-semibold">
-                  {profile.linkCoins.toLocaleString('es-ES')} LC
+                  ∞ Ilimitado (Fundador)
                 </span>
               </p>
             </div>

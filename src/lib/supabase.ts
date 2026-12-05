@@ -53,6 +53,8 @@ export interface SupabaseProfileRow {
 
 export interface SupabaseFriendshipRow {
   id: string;
+  sender_id?: string | null;
+  receiver_id?: string | null;
   requester_id?: string | null;
   addressee_id?: string | null;
   user_id?: string | null;
@@ -75,6 +77,23 @@ export interface SupabaseGiftLogRow {
   is_free: boolean;
   sender_xp?: number | null;
   receiver_xp?: number | null;
+  created_at?: string | null;
+}
+
+export interface SupabaseWalletTransactionRow {
+  id: string;
+  user_id?: string | null;
+  sender_id?: string | null;
+  receiver_id?: string | null;
+  recipient_id?: string | null;
+  tx_type?: string | null;
+  type?: string | null;
+  amount: number;
+  coins?: number | null;
+  gift_name?: string | null;
+  gift_icon?: string | null;
+  description?: string | null;
+  note?: string | null;
   created_at?: string | null;
 }
 
@@ -118,6 +137,7 @@ export interface SupabaseDirectMessageRow {
   sender_id: string;
   receiver_id: string;
   content?: string | null;
+  image_url?: string | null;
   audio_url?: string | null;
   audio_duration_sec?: number | null;
   audio_transcript?: string | null;
@@ -159,6 +179,7 @@ export interface SupabaseSquadMessageRow {
   channel_id: string;
   sender_id: string;
   content?: string | null;
+  image_url?: string | null;
   audio_url?: string | null;
   audio_duration_sec?: number | null;
   audio_transcript?: string | null;

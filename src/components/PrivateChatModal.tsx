@@ -15,7 +15,12 @@ import {
 } from '../types/codlink';
 import { OperatorAvatar } from './OperatorAvatar';
 import { RankEmblem } from './RankEmblem';
-import { VoiceChatBar, VoiceNotePlayer } from './VoiceChatControls';
+import {
+  ChatImageBubble,
+  ChatImageLightbox,
+  VoiceChatBar,
+  VoiceNotePlayer,
+} from './VoiceChatControls';
 
 interface PrivateChatModalProps {
   targetPlayer: OtherPlayerProfile;
@@ -23,7 +28,11 @@ interface PrivateChatModalProps {
   friendshipStatus: FriendshipStatus;
   messages: ChatMessage[];
   initialDraft?: string;
-  onSendMessage: (text: string, voiceNote?: VoiceNoteMeta) => void;
+  onSendMessage: (
+    text: string,
+    voiceNote?: VoiceNoteMeta,
+    imageUrl?: string
+  ) => void;
   onVisitProfile: () => void;
   onOpenSendGift: () => void;
   onClose: () => void;
@@ -47,6 +56,7 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
   onClose,
 }) => {
   const [draft, setDraft] = useState(initialDraft);
+  const [expandedImageUrl, setExpandedImageUrl] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const targetRank = getRankById(targetPlayer.equippedRankId);
   const currentIsFounder =
@@ -74,186 +84,203 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="private-chat-title"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4"
-    >
-      <div className="w-full sm:max-w-lg bg-[#14171C] border-t sm:border border-[#282E3A] rounded-t-3xl sm:rounded-2xl h-[85dvh] sm:h-[560px] flex flex-col overflow-hidden">
-        {/* Cabecera del chat privado 1 a 1 */}
-        <div className="px-4 sm:px-5 py-3.5 border-b border-[#222731] flex items-center justify-between gap-2 bg-[#101318]">
-          <button
-            type="button"
-            onClick={onVisitProfile}
-            className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
-          >
-            <OperatorAvatar
-              src={targetPlayer.avatarUrl}
-              alt={targetPlayer.gamerTag}
-              isVip={targetPlayer.isVip}
-              isFounder={Boolean(targetPlayer.isFounder)}
-              size="md"
-            />
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <h2
-                  id="private-chat-title"
-                  className="text-sm font-semibold text-[#F1F3F5] group-hover:text-[#E2A43B] transition-colors truncate"
-                >
-                  {targetPlayer.gamerTag}
-                </h2>
-                <RankEmblem rank={targetRank} size="xs" />
-                {targetPlayer.isFounder && (
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
-                    <Award className="w-2.5 h-2.5" aria-hidden="true" />
-                    {FOUNDER_BADGE_LABEL}
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px] text-[#9CA3AF] truncate flex items-center gap-1">
-                <Lock className="w-3 h-3 text-[#E2A43B] shrink-0" />
-                <span>
-                  Privado 1 a 1 ·{' '}
-                  {friendshipStatus === 'friends' ? 'Amigos' : targetPlayer.role}
-                </span>
-              </p>
-            </div>
-          </button>
-
-          <div className="flex items-center gap-1 shrink-0">
+    <>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="private-chat-title"
+        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4"
+      >
+        <div className="w-full sm:max-w-lg bg-[#14171C] border-t sm:border border-[#282E3A] rounded-t-3xl sm:rounded-2xl h-[85dvh] sm:h-[560px] flex flex-col overflow-hidden">
+          {/* Cabecera del chat privado 1 a 1 */}
+          <div className="px-4 sm:px-5 py-3.5 border-b border-[#222731] flex items-center justify-between gap-2 bg-[#101318]">
             <button
               type="button"
               onClick={onVisitProfile}
-              aria-label={`Visitar perfil de ${targetPlayer.gamerTag}`}
-              title="Visitar perfil"
-              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#1E232C] cursor-pointer"
+              className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
             >
-              <User className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={onOpenSendGift}
-              aria-label={`Enviar regalo a ${targetPlayer.gamerTag}`}
-              title="Enviar regalo"
-              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[#E2A43B] hover:bg-[#1E232C] cursor-pointer"
-            >
-              <Gift className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Cerrar chat privado"
-              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#1E232C] cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-        </div>
-
-        {/* Lista de mensajes 1 a 1 */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#0B0D10]">
-          {messages.length === 0 ? (
-            <div className="h-full flex flex-col items-center justify-center text-center px-6">
-              <MessageCircle
-                className="w-8 h-8 text-[#374151] mb-2"
-                aria-hidden="true"
+              <OperatorAvatar
+                src={targetPlayer.avatarUrl}
+                alt={targetPlayer.gamerTag}
+                isVip={targetPlayer.isVip}
+                isFounder={Boolean(targetPlayer.isFounder)}
+                size="md"
               />
-              <p className="text-sm font-medium text-[#D1D5DB]">
-                Conversación directa con {targetPlayer.gamerTag}
-              </p>
-              <p className="mt-1 text-xs text-[#6B7280] max-w-xs">
-                Este chat es privado 1 a 1 y se guarda en tu sesión por separado del chat grupal de escuadra.
-              </p>
-            </div>
-          ) : (
-            messages.map((msg) => {
-              const isMine = msg.senderId === currentUser.id;
-              return (
-                <div
-                  key={msg.id}
-                  className={`flex items-end gap-2 ${
-                    isMine ? 'justify-end' : 'justify-start'
-                  }`}
-                >
-                  {!isMine && (
-                    <OperatorAvatar
-                      src={targetPlayer.avatarUrl}
-                      alt={targetPlayer.gamerTag}
-                      isVip={targetPlayer.isVip}
-                      isFounder={Boolean(targetPlayer.isFounder)}
-                      size="xs"
-                    />
-                  )}
-                  <div
-                    className={`max-w-[78%] rounded-2xl px-3.5 py-2.5 text-sm ${
-                      isMine
-                        ? 'bg-[#E2A43B] text-[#0B0D10] rounded-br-sm'
-                        : 'bg-[#161A21] border border-[#242A35] text-[#F1F3F5] rounded-bl-sm'
-                    }`}
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <h2
+                    id="private-chat-title"
+                    className="text-sm font-semibold text-[#F1F3F5] group-hover:text-[#E2A43B] transition-colors truncate"
                   >
-                    {msg.text && (
-                      <p className="leading-relaxed break-words">{msg.text}</p>
-                    )}
-                    {msg.voiceNote && (
-                      <div className={msg.text ? 'mt-2' : ''}>
-                        <VoiceNotePlayer
-                          voiceNote={msg.voiceNote}
-                          variant={isMine ? 'gold' : 'dark'}
-                        />
-                      </div>
-                    )}
-                    <p
-                      className={`mt-1 text-[10px] font-mono-tabular ${
-                        isMine ? 'text-[#0B0D10]/70' : 'text-[#6B7280]'
-                      }`}
-                    >
-                      {msg.timestampLabel}
-                    </p>
-                  </div>
-                  {isMine && (
-                    <OperatorAvatar
-                      src={currentUser.avatarUrl}
-                      alt={currentUser.gamerTag}
-                      isVip={currentIsVip}
-                      isFounder={currentIsFounder}
-                      size="xs"
-                    />
+                    {targetPlayer.gamerTag}
+                  </h2>
+                  <RankEmblem rank={targetRank} size="xs" />
+                  {targetPlayer.isFounder && (
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
+                      <Award className="w-2.5 h-2.5" aria-hidden="true" />
+                      {FOUNDER_BADGE_LABEL}
+                    </span>
                   )}
                 </div>
-              );
-            })
-          )}
-          <div ref={bottomRef} />
-        </div>
-
-        {/* Respuestas rápidas tácticas */}
-        <div className="px-3 sm:px-4 pt-2.5 pb-1 bg-[#14171C] border-t border-[#222731] flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          {QUICK_REPLIES.map((reply) => (
-            <button
-              key={reply}
-              type="button"
-              onClick={() => onSendMessage(reply)}
-              className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#0E1116] hover:bg-[#1C212A] border border-[#262C37] text-[11px] font-medium text-[#D1D5DB] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-            >
-              {reply}
+                <p className="text-[11px] text-[#9CA3AF] truncate flex items-center gap-1">
+                  <Lock className="w-3 h-3 text-[#E2A43B] shrink-0" />
+                  <span>
+                    Privado 1 a 1 ·{' '}
+                    {friendshipStatus === 'friends' ? 'Amigos' : targetPlayer.role}
+                  </span>
+                </p>
+              </div>
             </button>
-          ))}
-        </div>
 
-        {/* Input de envío y chat de voz */}
-        <div className="p-3 sm:p-4 pt-2 bg-[#14171C]">
-          <VoiceChatBar
-            draft={draft}
-            onDraftChange={setDraft}
-            onSubmitText={handleSubmit}
-            onSendVoiceNote={(voiceNote) => onSendMessage('', voiceNote)}
-            placeholder={`Mensaje privado a ${targetPlayer.gamerTag}...`}
-            submitAriaLabel="Enviar mensaje privado"
-            compact
-          />
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={onVisitProfile}
+                aria-label={`Visitar perfil de ${targetPlayer.gamerTag}`}
+                title="Visitar perfil"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#1E232C] cursor-pointer"
+              >
+                <User className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={onOpenSendGift}
+                aria-label={`Enviar regalo a ${targetPlayer.gamerTag}`}
+                title="Enviar regalo"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[#E2A43B] hover:bg-[#1E232C] cursor-pointer"
+              >
+                <Gift className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Cerrar chat privado"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#1E232C] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Lista de mensajes 1 a 1 */}
+          <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#0B0D10]">
+            {messages.length === 0 ? (
+              <div className="h-full flex flex-col items-center justify-center text-center px-6">
+                <MessageCircle
+                  className="w-8 h-8 text-[#374151] mb-2"
+                  aria-hidden="true"
+                />
+                <p className="text-sm font-medium text-[#D1D5DB]">
+                  Conversación directa con {targetPlayer.gamerTag}
+                </p>
+                <p className="mt-1 text-xs text-[#6B7280] max-w-xs">
+                  Este chat es privado 1 a 1 y se guarda en tu sesión por separado del chat grupal de escuadra.
+                </p>
+              </div>
+            ) : (
+              messages.map((msg) => {
+                const isMine = msg.senderId === currentUser.id;
+                return (
+                  <div
+                    key={msg.id}
+                    className={`flex items-end gap-2 ${
+                      isMine ? 'justify-end' : 'justify-start'
+                    }`}
+                  >
+                    {!isMine && (
+                      <OperatorAvatar
+                        src={targetPlayer.avatarUrl}
+                        alt={targetPlayer.gamerTag}
+                        isVip={targetPlayer.isVip}
+                        isFounder={Boolean(targetPlayer.isFounder)}
+                        size="xs"
+                      />
+                    )}
+                    <div
+                      className={`max-w-[78%] rounded-2xl px-3.5 py-2.5 text-sm ${
+                        isMine
+                          ? 'bg-[#E2A43B] text-[#0B0D10] rounded-br-sm'
+                          : 'bg-[#161A21] border border-[#242A35] text-[#F1F3F5] rounded-bl-sm'
+                      }`}
+                    >
+                      {msg.text && (
+                        <p className="leading-relaxed break-words">{msg.text}</p>
+                      )}
+                      {msg.imageUrl && (
+                        <ChatImageBubble
+                          imageUrl={msg.imageUrl}
+                          onExpand={setExpandedImageUrl}
+                          variant={isMine ? 'gold' : 'dark'}
+                        />
+                      )}
+                      {msg.voiceNote && (
+                        <div className={msg.text || msg.imageUrl ? 'mt-2' : ''}>
+                          <VoiceNotePlayer
+                            voiceNote={msg.voiceNote}
+                            variant={isMine ? 'gold' : 'dark'}
+                          />
+                        </div>
+                      )}
+                      <p
+                        className={`mt-1 text-[10px] font-mono-tabular ${
+                          isMine ? 'text-[#0B0D10]/70' : 'text-[#6B7280]'
+                        }`}
+                      >
+                        {msg.timestampLabel}
+                      </p>
+                    </div>
+                    {isMine && (
+                      <OperatorAvatar
+                        src={currentUser.avatarUrl}
+                        alt={currentUser.gamerTag}
+                        isVip={currentIsVip}
+                        isFounder={currentIsFounder}
+                        size="xs"
+                      />
+                    )}
+                  </div>
+                );
+              })
+            )}
+            <div ref={bottomRef} />
+          </div>
+
+          {/* Respuestas rápidas tácticas */}
+          <div className="px-3 sm:px-4 pt-2.5 pb-1 bg-[#14171C] border-t border-[#222731] flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {QUICK_REPLIES.map((reply) => (
+              <button
+                key={reply}
+                type="button"
+                onClick={() => onSendMessage(reply)}
+                className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#0E1116] hover:bg-[#1C212A] border border-[#262C37] text-[11px] font-medium text-[#D1D5DB] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              >
+                {reply}
+              </button>
+            ))}
+          </div>
+
+          {/* Input de envío, adjuntar foto y chat de voz */}
+          <div className="p-3 sm:p-4 pt-2 bg-[#14171C]">
+            <VoiceChatBar
+              draft={draft}
+              onDraftChange={setDraft}
+              onSubmitText={handleSubmit}
+              onSendVoiceNote={(voiceNote) => onSendMessage('', voiceNote)}
+              onSendImageMessage={(imageUrl, caption) =>
+                onSendMessage(caption, undefined, imageUrl)
+              }
+              placeholder={`Mensaje privado a ${targetPlayer.gamerTag}...`}
+              submitAriaLabel="Enviar mensaje privado"
+              compact
+            />
+          </div>
         </div>
       </div>
-    </div>
+
+      <ChatImageLightbox
+        imageUrl={expandedImageUrl}
+        onClose={() => setExpandedImageUrl(null)}
+      />
+    </>
   );
 };

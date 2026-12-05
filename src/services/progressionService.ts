@@ -150,6 +150,7 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
   receiverId: string;
   gift: GiftItem;
   usesLinkCoins: boolean;
+  isFounder?: boolean;
   localSenderCoinsBefore: number;
   senderNextXp: number;
   senderNextRankLevel: number;
@@ -167,6 +168,7 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
     receiverId,
     gift,
     usesLinkCoins,
+    isFounder = false,
     localSenderCoinsBefore,
     senderNextXp,
     senderNextRankLevel,
@@ -178,8 +180,8 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
   const isFree = gift.coinCost === 0 || !usesLinkCoins;
   let startingCoins = Math.max(0, Math.floor(localSenderCoinsBefore));
 
-  // Si hay sesión real de Supabase, verificamos saldo actual en public.profiles
-  if (isSupabaseUuid(senderId)) {
+  // Si hay sesión real de Supabase y no es Fundador, verificamos saldo actual
+  if (isSupabaseUuid(senderId) && !isFounder) {
     try {
       const { data: senderRow } = await supabase
         .from('profiles')
@@ -197,7 +199,7 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
     }
   }
 
-  if (usesLinkCoins && gift.coinCost > 0 && startingCoins < gift.coinCost) {
+  if (!isFounder && usesLinkCoins && gift.coinCost > 0 && startingCoins < gift.coinCost) {
     return {
       ok: false,
       errorMessage: `Te faltan ${(gift.coinCost - startingCoins).toLocaleString(
@@ -207,10 +209,11 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
     };
   }
 
-  const nextSenderCoins =
-    usesLinkCoins && gift.coinCost > 0
-      ? Math.max(0, startingCoins - gift.coinCost)
-      : startingCoins;
+  let nextSenderCoins = isFounder
+    ? startingCoins
+    : usesLinkCoins && gift.coinCost > 0
+    ? Math.max(0, startingCoins - gift.coinCost)
+    : startingCoins;
 
   if (!isSupabaseUuid(senderId)) {
     return {
@@ -219,17 +222,87 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
     };
   }
 
-  // 1. Actualizar saldo (si aplica), xp y rank_level del remitente en public.profiles
+  let rpcAlreadyLoggedGift = false;
+  if (usesLinkCoins && gift.coinCost > 0 && isSupabaseUuid(receiverId)) {
+    try {
+      const { data: rpcData, error: rpcError } = await supabase.rpc(
+        'send_lc_or_gift',
+        {
+          p_recipient_id: receiverId,
+          p_amount: gift.coinCost,
+          p_gift_name: gift.name,
+          p_gift_icon: gift.iconKey || gift.name,
+        }
+      );
+
+      if (!rpcError) {
+        if (rpcData && typeof rpcData === 'object') {
+          const payload = rpcData as Record<string, unknown>;
+          if (payload.ok === false || payload.success === false) {
+            return {
+              ok: false,
+              errorMessage: String(
+                payload.error ||
+                  payload.message ||
+                  'No se pudo enviar el regalo desde tu Monedero.'
+              ),
+              confirmedSenderCoins: startingCoins,
+            };
+          }
+          const rawBal =
+            payload.sender_balance ??
+            payload.new_balance ??
+            payload.balance ??
+            payload.link_coins;
+          if (!isFounder && typeof rawBal === 'number' && Number.isFinite(rawBal)) {
+            nextSenderCoins = Math.max(0, Math.floor(rawBal));
+          }
+        }
+        // Check if RPC already created gift_logs row
+        const cutoffIso = new Date(Date.now() - 12_000).toISOString();
+        const { data: recentGift } = await supabase
+          .from('gift_logs')
+          .select('id')
+          .eq('sender_id', senderId)
+          .eq('receiver_id', receiverId)
+          .eq('gift_id', gift.id)
+          .gte('created_at', cutoffIso)
+          .limit(1);
+        if (Array.isArray(recentGift) && recentGift.length > 0) {
+          rpcAlreadyLoggedGift = true;
+        }
+      } else {
+        const missingRpc =
+          rpcError.code === 'PGRST202' ||
+          rpcError.code === '42883' ||
+          /could not find the function|function .* does not exist/i.test(
+            rpcError.message ?? ''
+          );
+        if (!missingRpc && !isFounder) {
+          return {
+            ok: false,
+            errorMessage:
+              rpcError.message || 'No se pudo enviar el regalo.',
+            confirmedSenderCoins: startingCoins,
+          };
+        }
+      }
+    } catch {
+      // fallback to profile/gift_logs sync below
+    }
+  }
+
+  // 1. Actualizar xp, rank_level y saldo (solo si no es Fundador y no se descontó vía RPC)
   await syncProgressionFieldsToSupabase(senderId, {
     xp: senderNextXp,
     rankLevel: senderNextRankLevel,
     equippedRankId: senderEquippedRankId,
-    linkCoins: usesLinkCoins ? nextSenderCoins : undefined,
+    linkCoins: usesLinkCoins && !isFounder ? nextSenderCoins : undefined,
   });
 
-  // 2. Registrar transacción en public.gift_logs (si el destinatario es usuario real o incluso UUID)
+  // 2. Registrar transacción en public.gift_logs si aún no existe
   let giftLogId: string | undefined;
-  if (isSupabaseUuid(receiverId)) {
+  if (isSupabaseUuid(receiverId) && !rpcAlreadyLoggedGift) {
     giftLogId = await insertGiftLogRow({
       senderId,
       receiverId,

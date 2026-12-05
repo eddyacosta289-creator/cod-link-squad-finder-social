@@ -259,6 +259,7 @@ export interface ChatMessage {
   senderIsVip: boolean;
   senderIsFounder?: boolean;
   text: string;
+  imageUrl?: string;
   timestampLabel: string;
   squadInvite?: SquadInviteMeta;
   voiceNote?: VoiceNoteMeta;
@@ -296,6 +297,19 @@ export interface CoinTransferRecord {
   amount: number;
   note: string;
   grantedBy: string;
+  createdAtLabel: string;
+}
+
+export interface WalletTransactionRecord {
+  id: string;
+  txType: 'sent' | 'received' | 'gift_sent' | 'gift_received' | 'recharge';
+  amount: number;
+  isIncoming: boolean;
+  counterpartyId?: string;
+  counterpartyTag?: string;
+  giftName?: string;
+  giftIcon?: string;
+  description: string;
   createdAtLabel: string;
 }
 

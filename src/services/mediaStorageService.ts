@@ -133,7 +133,19 @@ export async function uploadPostImageMedia(file: File): Promise<string> {
 export async function uploadArmoryImageMedia(file: File): Promise<string> {
   const authUid = await requireAuthenticatedUserId();
   const { mime, ext } = validateImageFile(file);
-  const path = `armory/${authUid}/${Date.now()}-${randomSuffix()}.${ext}`;
+  const path = `posts/${authUid}/armory-${Date.now()}-${randomSuffix()}.${ext}`;
+  return uploadToCodlinkBucket({
+    path,
+    file,
+    contentType: mime,
+    upsert: false,
+  });
+}
+
+export async function uploadChatImageMedia(file: File): Promise<string> {
+  const authUid = await requireAuthenticatedUserId();
+  const { mime, ext } = validateImageFile(file);
+  const path = `chat-images/${authUid}/${Date.now()}-${randomSuffix()}.${ext}`;
   return uploadToCodlinkBucket({
     path,
     file,
@@ -145,7 +157,7 @@ export async function uploadArmoryImageMedia(file: File): Promise<string> {
 export async function uploadVoiceNoteMedia(blob: Blob): Promise<string> {
   const authUid = await requireAuthenticatedUserId();
   const { mime, ext } = validateAudioBlob(blob);
-  const path = `voice/${authUid}/${Date.now()}-${randomSuffix()}.${ext}`;
+  const path = `voice-notes/${authUid}/${Date.now()}-${randomSuffix()}.${ext}`;
   return uploadToCodlinkBucket({
     path,
     file: blob,

@@ -6,6 +6,7 @@ import {
   Plus,
   Search,
   Shield,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
@@ -26,6 +27,8 @@ import {
 import { OperatorAvatar } from './OperatorAvatar';
 import { RankEmblem } from './RankEmblem';
 import {
+  ChatImageBubble,
+  ChatImageLightbox,
   VoiceChatBar,
   VoiceNotePlayer,
   formatVoiceDuration,
@@ -37,11 +40,15 @@ interface EscuadraViewProps {
   privateChats: Record<string, ChatMessage[]>;
   blockedIds?: string[];
   extraPlayersById?: Record<string, OtherPlayerProfile>;
+  incomingPendingPlayers?: OtherPlayerProfile[];
+  onAcceptFriendRequest?: (playerId: string) => void;
+  onRejectFriendRequest?: (playerId: string) => void;
   onSendSquadMessage: (
     channelId: string,
     text: string,
     squadInvite?: SquadInviteMeta,
-    voiceNote?: VoiceNoteMeta
+    voiceNote?: VoiceNoteMeta,
+    imageUrl?: string
   ) => void;
   onToggleJoinSquadInvite: (channelId: string, messageId: string) => void;
   onOpenPrivateChat: (player: OtherPlayerProfile) => void;
@@ -72,6 +79,9 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
   privateChats,
   blockedIds = [],
   extraPlayersById = {},
+  incomingPendingPlayers = [],
+  onAcceptFriendRequest,
+  onRejectFriendRequest,
   onSendSquadMessage,
   onToggleJoinSquadInvite,
   onOpenPrivateChat,
@@ -82,6 +92,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
     SQUAD_CHANNELS[0].id
   );
   const [draft, setDraft] = useState('');
+  const [expandedImageUrl, setExpandedImageUrl] = useState<string | null>(null);
 
   // Formulario "+ Armar escuadra" dentro del chat grupal
   const [recruitOpen, setRecruitOpen] = useState(false);
@@ -206,6 +217,77 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
           </div>
         </div>
       </section>
+
+      {/* Solicitudes de amistad entrantes en tiempo real */}
+      {incomingPendingPlayers.length > 0 && (
+        <section className="bg-[#14171C] border border-[#E2A43B]/35 rounded-2xl p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <UserPlus className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+              <h2 className="text-sm font-semibold text-[#F1F3F5]">
+                Solicitudes de amistad recibidas ({incomingPendingPlayers.length})
+              </h2>
+            </div>
+            <span className="text-[11px] font-mono-tabular text-[#6EE7B7]">
+              +30 XP al aceptar
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {incomingPendingPlayers.map((sender) => (
+              <div
+                key={sender.id}
+                className="p-3 rounded-xl bg-[#0F1216] border border-[#242A35] flex items-center justify-between gap-2.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => onVisitPlayer(sender)}
+                  className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer group"
+                >
+                  <OperatorAvatar
+                    src={sender.avatarUrl}
+                    alt={sender.gamerTag}
+                    isVip={sender.isVip}
+                    isFounder={Boolean(sender.isFounder)}
+                    size="sm"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-[#F1F3F5] group-hover:text-[#E2A43B] truncate">
+                      {sender.gamerTag}
+                    </p>
+                    <p className="text-[11px] text-[#8B93A1] truncate">
+                      {sender.role} · ID: {sender.codUid || 'Operador'}
+                    </p>
+                  </div>
+                </button>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {onAcceptFriendRequest && (
+                    <button
+                      type="button"
+                      onClick={() => onAcceptFriendRequest(sender.id)}
+                      className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Aceptar</span>
+                    </button>
+                  )}
+                  {onRejectFriendRequest && (
+                    <button
+                      type="button"
+                      onClick={() => onRejectFriendRequest(sender.id)}
+                      aria-label={`Rechazar solicitud de ${sender.gamerTag}`}
+                      className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#1A1F27] hover:bg-[#2A1B1E] border border-[#2C3442] text-xs font-medium text-[#FCA5A5] cursor-pointer"
+                    >
+                      Rechazar
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {spaceTab === 'grupal' ? (
         <section className="bg-[#14171C] border border-[#232832] rounded-2xl overflow-hidden flex flex-col">
@@ -462,6 +544,14 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                       </p>
                     )}
 
+                    {msg.imageUrl && (
+                      <ChatImageBubble
+                        imageUrl={msg.imageUrl}
+                        onExpand={setExpandedImageUrl}
+                        variant="dark"
+                      />
+                    )}
+
                     {msg.voiceNote && (
                       <div className="mt-1.5">
                         <VoiceNotePlayer voiceNote={msg.voiceNote} variant="dark" />
@@ -514,6 +604,15 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
               onSubmitText={handleSendGroup}
               onSendVoiceNote={(voiceNote) =>
                 onSendSquadMessage(activeChannel.id, '', undefined, voiceNote)
+              }
+              onSendImageMessage={(imageUrl, caption) =>
+                onSendSquadMessage(
+                  activeChannel.id,
+                  caption,
+                  undefined,
+                  undefined,
+                  imageUrl
+                )
               }
               placeholder={`Escribe en ${activeChannel.name}...`}
               submitAriaLabel="Enviar al chat de escuadra"
@@ -619,6 +718,8 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                                   ? `Nota de voz (${formatVoiceDuration(
                                       lastMsg.voiceNote.durationSec
                                     )})`
+                                  : lastMsg.imageUrl && !lastMsg.text.trim()
+                                  ? '📷 Foto o captura'
                                   : lastMsg.text
                               }`
                             : `${player.role} · Sin mensajes aún`}
@@ -647,6 +748,11 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
           </div>
         </section>
       )}
+
+      <ChatImageLightbox
+        imageUrl={expandedImageUrl}
+        onClose={() => setExpandedImageUrl(null)}
+      />
     </div>
   );
 };

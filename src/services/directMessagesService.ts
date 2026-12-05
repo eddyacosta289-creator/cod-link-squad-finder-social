@@ -7,16 +7,42 @@ import {
   VoiceNoteMeta,
 } from '../types/codlink';
 import { formatRelativeTimeLabel } from './feedService';
-import { uploadVoiceNoteMedia } from './mediaStorageService';
+import {
+  uploadChatImageMedia,
+  uploadVoiceNoteMedia,
+} from './mediaStorageService';
 import { isSupabaseUuid } from './progressionService';
 
-function sanitizeAudioUrl(raw: string | null | undefined): string | undefined {
+const INLINE_IMG_MARKER_REGEX = /\n?\[img:(https?:\/\/[^\]]+)\]\s*$/i;
+
+function sanitizeMediaUrl(raw: string | null | undefined): string | undefined {
   const clean = (raw ?? '').trim();
   if (!clean) return undefined;
   if (clean.startsWith('https://') || clean.startsWith('http://')) {
     return clean;
   }
   return undefined;
+}
+
+function extractImageFromRow(row: SupabaseDirectMessageRow): {
+  text: string;
+  imageUrl?: string;
+} {
+  const directUrl = sanitizeMediaUrl(row.image_url);
+  const rawContent = String(row.content ?? '');
+  const match = rawContent.match(INLINE_IMG_MARKER_REGEX);
+  if (match) {
+    const markerUrl = sanitizeMediaUrl(match[1]);
+    const cleanText = rawContent.replace(INLINE_IMG_MARKER_REGEX, '').trim();
+    return {
+      text: cleanText,
+      imageUrl: directUrl || markerUrl,
+    };
+  }
+  return {
+    text: rawContent,
+    imageUrl: directUrl,
+  };
 }
 
 function formatMessageTimeLabel(isoDate?: string | null): string {
@@ -34,7 +60,9 @@ function formatMessageTimeLabel(isoDate?: string | null): string {
   });
 }
 
-function isMissingColumnError(err: { code?: string; message?: string } | null): boolean {
+function isMissingColumnError(
+  err: { code?: string; message?: string } | null
+): boolean {
   if (!err) return false;
   return (
     err.code === 'PGRST204' ||
@@ -54,7 +82,7 @@ export function mapDirectMessageRow(
   const peerId = isMine ? row.receiver_id : row.sender_id;
   const senderPlayer = isMine ? undefined : playersById[row.sender_id];
 
-  const safeAudioUrl = sanitizeAudioUrl(row.audio_url);
+  const safeAudioUrl = sanitizeMediaUrl(row.audio_url);
   const voiceNote: VoiceNoteMeta | undefined = safeAudioUrl
     ? {
         audioUrl: safeAudioUrl,
@@ -65,6 +93,8 @@ export function mapDirectMessageRow(
           : undefined,
       }
     : undefined;
+
+  const { text, imageUrl } = extractImageFromRow(row);
 
   return {
     peerId,
@@ -86,7 +116,8 @@ export function mapDirectMessageRow(
       senderIsFounder: isMine
         ? Boolean(currentUser.isFounder)
         : Boolean(senderPlayer?.isFounder),
-      text: String(row.content ?? ''),
+      text,
+      imageUrl,
       timestampLabel: formatMessageTimeLabel(row.created_at),
       voiceNote,
     },
@@ -153,6 +184,8 @@ export async function sendDirectMessageInSupabase(input: {
   receiverId: string;
   content: string;
   voiceNote?: VoiceNoteMeta;
+  imageUrl?: string;
+  imageFile?: File;
   currentUser: UserProfile;
   playersById: Record<string, OtherPlayerProfile>;
 }): Promise<ChatMessage | null> {
@@ -164,10 +197,16 @@ export async function sendDirectMessageInSupabase(input: {
     return null;
   }
 
-  let safeAudioUrl = sanitizeAudioUrl(input.voiceNote?.audioUrl);
+  let safeAudioUrl = sanitizeMediaUrl(input.voiceNote?.audioUrl);
   if (input.voiceNote?.audioBlob) {
     safeAudioUrl = await uploadVoiceNoteMedia(input.voiceNote.audioBlob);
   }
+
+  let safeImageUrl = sanitizeMediaUrl(input.imageUrl);
+  if (input.imageFile) {
+    safeImageUrl = await uploadChatImageMedia(input.imageFile);
+  }
+
   const fullPayload = {
     sender_id: authUid,
     receiver_id: input.receiverId,
@@ -176,6 +215,7 @@ export async function sendDirectMessageInSupabase(input: {
     audio_duration_sec: input.voiceNote?.durationSec ?? null,
     audio_transcript: input.voiceNote?.transcript ?? null,
     audio_waveform: input.voiceNote?.waveform ?? null,
+    image_url: safeImageUrl ?? null,
   };
 
   let inserted: SupabaseDirectMessageRow | null = null;
@@ -188,12 +228,16 @@ export async function sendDirectMessageInSupabase(input: {
   if (!firstRes.error && firstRes.data) {
     inserted = firstRes.data as SupabaseDirectMessageRow;
   } else if (isMissingColumnError(firstRes.error)) {
+    const contentWithFallback = safeImageUrl
+      ? `${input.content ? `${input.content}\n` : ''}[img:${safeImageUrl}]`
+      : input.content;
+
     const coreRes = await supabase
       .from('direct_messages')
       .insert({
         sender_id: authUid,
         receiver_id: input.receiverId,
-        content: input.content,
+        content: contentWithFallback,
         audio_url: safeAudioUrl ?? null,
       })
       .select('*')

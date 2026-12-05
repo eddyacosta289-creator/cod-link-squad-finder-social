@@ -5,6 +5,7 @@ import {
   Copy,
   Crosshair,
   ExternalLink,
+  Heart,
   ImagePlus,
   Plus,
   X,
@@ -15,6 +16,7 @@ import { uploadArmoryImageMedia } from '../services/mediaStorageService';
 import { FOUNDER_BADGE_LABEL } from '../services/sessionService';
 import {
   ArmeriaLoadout,
+  FeedPost,
   OtherPlayerProfile,
   UserProfile,
 } from '../types/codlink';
@@ -23,6 +25,7 @@ import { RankEmblem } from './RankEmblem';
 interface ArmeriaViewProps {
   profile: UserProfile;
   loadouts: ArmeriaLoadout[];
+  feedPosts?: FeedPost[];
   extraPlayersById?: Record<string, OtherPlayerProfile>;
   onPublishLoadout: (input: {
     weaponName: string;
@@ -33,6 +36,7 @@ interface ArmeriaViewProps {
     tacticalNote: string;
     imageUrl: string;
   }) => void;
+  onToggleLike?: (postId: string) => void;
   onVisitPlayer: (player: OtherPlayerProfile) => void;
 }
 
@@ -60,8 +64,10 @@ const DEFAULT_GUNSMITH_IMAGE = MEDIA_ASSETS.feedLoadoutSniper;
 export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
   profile,
   loadouts,
+  feedPosts = [],
   extraPlayersById = {},
   onPublishLoadout,
+  onToggleLike,
   onVisitPlayer,
 }) => {
   const [filter, setFilter] = useState<ArmeriaFilter>('Todas');
@@ -560,8 +566,8 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
                     </button>
                   </div>
 
-                  {/* Autor */}
-                  <div className="pt-2 border-t border-[#1F242D] flex items-center justify-between gap-3">
+                  {/* Autor + Me gusta */}
+                  <div className="pt-2 border-t border-[#1F242D] flex items-center justify-between gap-3 flex-wrap">
                     <div className="flex items-center gap-2 text-xs text-[#9CA3AF] flex-wrap">
                       <span>Autor:</span>
                       <span className="font-semibold text-[#F1F3F5]">
@@ -580,16 +586,53 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
                       )}
                     </div>
 
-                    {authorProfile && (
-                      <button
-                        type="button"
-                        onClick={() => onVisitPlayer(authorProfile)}
-                        className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#1A1F27] hover:bg-[#232A35] text-xs font-medium text-[#E5E7EB] inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <span>Visitar perfil</span>
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                    <div className="flex items-center gap-2">
+                      {(() => {
+                        const linkedPost = feedPosts.find(
+                          (fp) =>
+                            fp.id === loadout.id ||
+                            (fp.category === 'Armería' &&
+                              fp.authorId === loadout.authorId &&
+                              fp.armeriaMeta?.gunsmithCode?.toUpperCase() ===
+                                loadout.gunsmithCode.toUpperCase())
+                        );
+                        if (!linkedPost || !onToggleLike) return null;
+                        const likesCount = linkedPost.reactions.fire ?? 0;
+                        const liked = linkedPost.userReactions.includes('fire');
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => onToggleLike(linkedPost.id)}
+                            aria-pressed={liked}
+                            className={`min-h-[36px] px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                              liked
+                                ? 'bg-[#E2A43B]/15 border-[#E2A43B] text-[#E2A43B]'
+                                : 'bg-[#1A1F27] hover:bg-[#232A35] border-[#2C3442] text-[#D1D5DB]'
+                            }`}
+                          >
+                            <Heart
+                              className={`w-3.5 h-3.5 ${liked ? 'fill-current' : ''}`}
+                              aria-hidden="true"
+                            />
+                            <span>Me gusta</span>
+                            <span className="font-mono-tabular">
+                              {likesCount}
+                            </span>
+                          </button>
+                        );
+                      })()}
+
+                      {authorProfile && (
+                        <button
+                          type="button"
+                          onClick={() => onVisitPlayer(authorProfile)}
+                          className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#1A1F27] hover:bg-[#232A35] text-xs font-medium text-[#E5E7EB] inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <span>Visitar perfil</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               </article>

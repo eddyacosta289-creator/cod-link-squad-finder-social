@@ -1,6 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowDownLeft,
   ArrowLeft,
+  ArrowUpRight,
   Award,
   Check,
   CheckCircle2,
@@ -9,36 +11,57 @@ import {
   Crown,
   Download,
   ExternalLink,
+  Gift,
+  History,
   Maximize2,
   MessageCircle,
   QrCode,
+  Search,
+  Send,
   ShieldCheck,
+  Wallet,
   X,
 } from 'lucide-react';
 import { MEDIA_ASSETS } from '../data/assetRegistry';
+import { ALL_GIFTS_CATALOG } from '../data/gifts';
 import {
   LINK_COIN_PACKAGES,
   OFFICIAL_PAYPAL_EMAIL,
   OFFICIAL_PAYPAL_URL,
   VIP_SUBSCRIPTION_PRICE_USD,
 } from '../data/seedFeed';
+import { searchPlayersInSupabase } from '../services/presenceService';
 import {
   FOUNDER_BADGE_LABEL,
   isFounderEmail,
   isFounderGamerTag,
 } from '../services/sessionService';
 import {
+  SendLcOrGiftResult,
+  sendLcOrGiftViaRpc,
+} from '../services/walletService';
+import {
+  GiftItem,
   LinkCoinPackage,
+  OtherPlayerProfile,
   PaymentRequestRecord,
   UserProfile,
+  WalletTransactionRecord,
 } from '../types/codlink';
+import { GiftArtwork } from './GiftArtwork';
+import { OperatorAvatar } from './OperatorAvatar';
 
 const binancePayQr = MEDIA_ASSETS.binancePayQr;
 
+export type EconomyModalFocus = 'coins' | 'vip' | 'wallet' | 'send' | 'history';
+
 interface EconomyModalProps {
   profile: UserProfile;
-  initialFocus?: 'coins' | 'vip';
+  initialFocus?: EconomyModalFocus;
   paymentRequests?: PaymentRequestRecord[];
+  walletTransactions?: WalletTransactionRecord[];
+  extraPlayers?: OtherPlayerProfile[];
+  blockedIds?: string[];
   onClose: () => void;
   onSubmitPaymentRequest: (input: {
     requestType: 'coins' | 'vip';
@@ -48,8 +71,16 @@ interface EconomyModalProps {
     amountUsd: number;
     paymentMethod: 'paypal' | 'binance_qr';
   }) => Promise<void>;
+  onWalletTransferCompleted?: (payload: {
+    recipient: OtherPlayerProfile;
+    amount: number;
+    gift?: GiftItem;
+    result: SendLcOrGiftResult;
+  }) => void;
   onContactFounderReceipt?: (prefillText: string) => void;
 }
+
+type WalletTab = 'comprar' | 'enviar' | 'historial';
 
 type PendingCheckout =
   | { kind: 'coins'; pkg: LinkCoinPackage }
@@ -75,14 +106,25 @@ const STATUS_BADGE: Record<
   },
 };
 
+const QUICK_LC_AMOUNTS = [50, 80, 100, 500, 1000];
+
 export const EconomyModal: React.FC<EconomyModalProps> = ({
   profile,
   initialFocus,
   paymentRequests = [],
+  walletTransactions = [],
+  extraPlayers = [],
+  blockedIds = [],
   onClose,
   onSubmitPaymentRequest,
+  onWalletTransferCompleted,
   onContactFounderReceipt,
 }) => {
+  const [activeTab, setActiveTab] = useState<WalletTab>(() => {
+    if (initialFocus === 'send') return 'enviar';
+    if (initialFocus === 'history') return 'historial';
+    return 'comprar';
+  });
   const [checkout, setCheckout] = useState<PendingCheckout | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('paypal');
   const [copiedEmail, setCopiedEmail] = useState(false);
@@ -90,27 +132,115 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
   const [feedback, setFeedback] = useState('');
   const [submitError, setSubmitError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  // Enviar / Regalar state
+  const [playerQuery, setPlayerQuery] = useState('');
+  const [remoteSearchResults, setRemoteSearchResults] = useState<
+    OtherPlayerProfile[]
+  >([]);
+  const [sendMode, setSendMode] = useState<'coins' | 'gift'>('coins');
+  const [selectedRecipient, setSelectedRecipient] =
+    useState<OtherPlayerProfile | null>(null);
+  const [amountInput, setAmountInput] = useState<string>('80');
+  const [selectedGift, setSelectedGift] = useState<GiftItem>(
+    () =>
+      ALL_GIFTS_CATALOG.find((g) => g.coinCost === 80) ??
+      ALL_GIFTS_CATALOG.find((g) => g.coinCost > 0) ??
+      ALL_GIFTS_CATALOG[0]
+  );
+  const [sendingTransfer, setSendingTransfer] = useState(false);
+  const [transferError, setTransferError] = useState('');
+  const [transferSuccess, setTransferSuccess] = useState('');
+
   const vipSectionRef = useRef<HTMLDivElement | null>(null);
   const coinsSectionRef = useRef<HTMLDivElement | null>(null);
 
   const isFounderAccount =
     isFounderEmail(profile.email) ||
-    Boolean(profile.isFounder && isFounderGamerTag(profile.gamerTag, profile.email));
+    Boolean(
+      profile.isFounder && isFounderGamerTag(profile.gamerTag, profile.email)
+    );
   const effectiveVip = Boolean(profile.isVip || isFounderAccount);
+
+  const eligibleRecipients = useMemo(() => {
+    const blockedSet = new Set(blockedIds);
+    const byId = new Map<string, OtherPlayerProfile>();
+    for (const p of [...remoteSearchResults, ...extraPlayers]) {
+      if (!p?.id || p.id === profile.id) continue;
+      if (p.gamerTag.toLowerCase() === profile.gamerTag.toLowerCase()) continue;
+      if (blockedSet.has(p.id)) continue;
+      if (!byId.has(p.id)) byId.set(p.id, p);
+    }
+    const list = Array.from(byId.values());
+    const cleanQ = playerQuery.trim().toLowerCase();
+    if (!cleanQ) return list;
+    return list.filter(
+      (p) =>
+        p.gamerTag.toLowerCase().includes(cleanQ) ||
+        p.codUid.toLowerCase().includes(cleanQ)
+    );
+  }, [
+    remoteSearchResults,
+    extraPlayers,
+    blockedIds,
+    profile.id,
+    profile.gamerTag,
+    playerQuery,
+  ]);
+
+  useEffect(() => {
+    if (!selectedRecipient && eligibleRecipients.length > 0) {
+      setSelectedRecipient(eligibleRecipients[0]);
+    }
+  }, [eligibleRecipients, selectedRecipient]);
+
+  useEffect(() => {
+    const q = playerQuery.trim();
+    if (q.length < 2) {
+      setRemoteSearchResults([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      const results = await searchPlayersInSupabase(q, profile.id);
+      if (!cancelled) {
+        setRemoteSearchResults(results);
+      }
+    }, 240);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [playerQuery, profile.id]);
 
   useEffect(() => {
     if (initialFocus === 'vip') {
-      vipSectionRef.current?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
-      });
+      setActiveTab('comprar');
+      window.setTimeout(() => {
+        vipSectionRef.current?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'center',
+        });
+      }, 60);
     } else if (initialFocus === 'coins') {
-      coinsSectionRef.current?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'start',
-      });
+      setActiveTab('comprar');
+      window.setTimeout(() => {
+        coinsSectionRef.current?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'start',
+        });
+      }, 60);
+    } else if (initialFocus === 'send') {
+      setActiveTab('enviar');
+    } else if (initialFocus === 'history') {
+      setActiveTab('historial');
     }
   }, [initialFocus]);
+
+  const paidGiftsList = useMemo(
+    () => ALL_GIFTS_CATALOG.filter((g) => g.coinCost > 0),
+    []
+  );
 
   const checkoutTitle = !checkout
     ? ''
@@ -196,6 +326,98 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
     onContactFounderReceipt(text);
   };
 
+  const handleSendTransferOrGift = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (sendingTransfer) return;
+    setTransferError('');
+    setTransferSuccess('');
+
+    if (!selectedRecipient) {
+      setTransferError('Selecciona un jugador destinatario válido.');
+      return;
+    }
+
+    const amountToSend =
+      sendMode === 'gift'
+        ? selectedGift.coinCost
+        : Math.floor(Number(amountInput));
+
+    if (!Number.isFinite(amountToSend) || amountToSend <= 0) {
+      setTransferError('Ingresa una cantidad válida mayor a 0 Link Coins.');
+      return;
+    }
+
+    if (!isFounderAccount && profile.linkCoins < amountToSend) {
+      setTransferError(
+        `Saldo insuficiente. Te faltan ${(
+          amountToSend - profile.linkCoins
+        ).toLocaleString('es-ES')} LC. Puedes recargar en "Comprar LC".`
+      );
+      return;
+    }
+
+    if (
+      sendMode === 'gift' &&
+      selectedGift.isVipExclusive &&
+      !effectiveVip &&
+      !isFounderAccount
+    ) {
+      setTransferError(
+        'Este regalo es exclusivo VIP ($5/mes). Activa VIP o elige un regalo estándar.'
+      );
+      return;
+    }
+
+    setSendingTransfer(true);
+    try {
+      const result = await sendLcOrGiftViaRpc({
+        recipientId: selectedRecipient.id,
+        amount: amountToSend,
+        giftName: sendMode === 'gift' ? selectedGift.name : null,
+        giftIcon:
+          sendMode === 'gift' ? selectedGift.iconKey || selectedGift.name : null,
+        isFounder: isFounderAccount,
+        selectedGift: sendMode === 'gift' ? selectedGift : undefined,
+      });
+
+      if (!result.ok) {
+        setTransferError(
+          result.errorMessage || 'No se pudo completar el envío.'
+        );
+        return;
+      }
+
+      onWalletTransferCompleted?.({
+        recipient: selectedRecipient,
+        amount: amountToSend,
+        gift: sendMode === 'gift' ? selectedGift : undefined,
+        result,
+      });
+
+      if (sendMode === 'gift') {
+        setTransferSuccess(
+          isFounderAccount
+            ? `Enviaste "${selectedGift.name}" a ${selectedRecipient.gamerTag} sin descuento de saldo (Fundador).`
+            : `Enviaste "${selectedGift.name}" (${amountToSend.toLocaleString(
+                'es-ES'
+              )} LC) a ${selectedRecipient.gamerTag}.`
+        );
+      } else {
+        setTransferSuccess(
+          isFounderAccount
+            ? `Enviaste +${amountToSend.toLocaleString(
+                'es-ES'
+              )} LC a ${selectedRecipient.gamerTag} (Privilegio Fundador sin descuento).`
+            : `Enviaste ${amountToSend.toLocaleString(
+                'es-ES'
+              )} LC a ${selectedRecipient.gamerTag}.`
+        );
+      }
+    } finally {
+      setSendingTransfer(false);
+    }
+  };
+
   return (
     <div
       role="dialog"
@@ -210,16 +432,19 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
           <div>
             <h2
               id="economy-modal-title"
-              className="font-display text-2xl font-bold text-[#F1F3F5]"
+              className="font-display text-2xl font-bold text-[#F1F3F5] flex items-center gap-2"
             >
-              {checkout
-                ? 'Completar pago · PayPal o Binance Pay'
-                : 'Tienda Link Coins y VIP ($5/mes)'}
+              <Wallet className="w-5 h-5 text-[#E2A43B]" aria-hidden="true" />
+              <span>
+                {checkout
+                  ? 'Completar pago · PayPal o Binance Pay'
+                  : 'Monedero Link Coins'}
+              </span>
             </h2>
             <p className="mt-1 text-xs sm:text-sm text-[#9CA3AF]">
               {checkout
                 ? 'Elige PayPal o escanea el QR oficial de Binance Pay.'
-                : 'Cualquier jugador puede recargar Link Coins o activar VIP ($5/mes) vía PayPal o Binance Pay.'}
+                : 'Recarga Link Coins, envía saldo o regalos a jugadores y revisa tu historial.'}
             </p>
           </div>
           <button
@@ -233,19 +458,23 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
         </div>
 
         {/* Balance actual */}
-        <div className="mt-4 p-3.5 rounded-xl bg-[#0D1014] border border-[#222731] flex items-center justify-between gap-2">
+        <div className="mt-4 p-3.5 rounded-xl bg-[#0D1014] border border-[#222731] flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2.5">
             <Coins className="w-5 h-5 text-[#E2A43B]" aria-hidden="true" />
             <div>
               <p className="text-xs text-[#8B93A1]">Tu saldo actual</p>
               <p className="text-lg font-bold font-mono-tabular text-[#F1F3F5]">
-                {profile.linkCoins.toLocaleString('es-ES')} Link Coins
+                {isFounderAccount ? (
+                  <span className="text-[#FBBF24]">∞ Ilimitado (Fundador)</span>
+                ) : (
+                  `${profile.linkCoins.toLocaleString('es-ES')} Link Coins`
+                )}
               </p>
             </div>
           </div>
           <div className="text-right">
             {isFounderAccount ? (
-              <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#FBBF24]">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[11px] font-semibold text-[#FBBF24]">
                 <Award className="w-3.5 h-3.5" />
                 {FOUNDER_BADGE_LABEL}
               </span>
@@ -261,6 +490,47 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
           <div className="mt-3 p-3 rounded-xl bg-[#1A241E] border border-[#2B4736] text-xs text-[#A7F3D0] flex items-start gap-2">
             <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#34D399]" />
             <span>{feedback}</span>
+          </div>
+        )}
+
+        {!checkout && (
+          <div className="mt-4 grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#0D1014] border border-[#222731]">
+            <button
+              type="button"
+              onClick={() => setActiveTab('comprar')}
+              className={`min-h-[38px] px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                activeTab === 'comprar'
+                  ? 'bg-[#E2A43B] text-[#0B0D10]'
+                  : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
+              }`}
+            >
+              <Coins className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Comprar LC</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('enviar')}
+              className={`min-h-[38px] px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                activeTab === 'enviar'
+                  ? 'bg-[#E2A43B] text-[#0B0D10]'
+                  : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
+              }`}
+            >
+              <Send className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Enviar / Regalar</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('historial')}
+              className={`min-h-[38px] px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                activeTab === 'historial'
+                  ? 'bg-[#E2A43B] text-[#0B0D10]'
+                  : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
+              }`}
+            >
+              <History className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Historial</span>
+            </button>
           </div>
         )}
 
@@ -477,7 +747,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
               </div>
             </div>
           </div>
-        ) : (
+        ) : activeTab === 'comprar' ? (
           <>
             {/* Paquetes de Link Coins abiertos a cualquier usuario */}
             <div ref={coinsSectionRef} className="mt-5">
@@ -602,15 +872,324 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                 </div>
               </div>
             </div>
+          </>
+        ) : activeTab === 'enviar' ? (
+          <form onSubmit={handleSendTransferOrGift} className="mt-5 space-y-4">
+            {isFounderAccount && (
+              <div className="p-3 rounded-xl bg-[#1A160E] border border-[#E2A43B]/45 text-xs text-[#FDE68A] flex items-start gap-2">
+                <Award className="w-4 h-4 text-[#FBBF24] shrink-0 mt-0.5" />
+                <span>
+                  Privilegio de Fundador activo: puedes enviar Link Coins y regalos a cualquier operador sin descuento de saldo.
+                </span>
+              </div>
+            )}
+
+            {transferSuccess && (
+              <div className="p-3 rounded-xl bg-[#1A241E] border border-[#2B4736] text-xs text-[#A7F3D0] flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 text-[#34D399] shrink-0 mt-0.5" />
+                <span>{transferSuccess}</span>
+              </div>
+            )}
+
+            {transferError && (
+              <p
+                role="alert"
+                className="text-xs font-medium text-[#FCA5A5] bg-[#2C1618] border border-[#5B2228] rounded-xl px-3 py-2"
+              >
+                {transferError}
+              </p>
+            )}
+
+            {/* Buscar jugador destinatario */}
+            <div className="space-y-2">
+              <label
+                htmlFor="wallet-player-search"
+                className="block text-xs font-medium text-[#D1D5DB]"
+              >
+                Buscar operador destinatario (Gamer Tag o ID)
+              </label>
+              <div className="relative">
+                <Search className="w-4 h-4 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  id="wallet-player-search"
+                  type="text"
+                  value={playerQuery}
+                  onChange={(e) => setPlayerQuery(e.target.value)}
+                  placeholder="Ej. ShadowValk o ID de COD Mobile..."
+                  className="w-full min-h-[42px] pl-9 pr-3 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                />
+              </div>
+
+              {eligibleRecipients.length === 0 ? (
+                <p className="text-xs text-[#8B93A1] p-3 rounded-xl bg-[#0B0D10] border border-[#222731]">
+                  No se encontraron operadores disponibles. Escribe al menos 2 caracteres para buscar en COD LINK.
+                </p>
+              ) : (
+                <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
+                  {eligibleRecipients.slice(0, 8).map((player) => {
+                    const active = selectedRecipient?.id === player.id;
+                    return (
+                      <button
+                        key={player.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedRecipient(player);
+                          setTransferError('');
+                        }}
+                        className={`w-full p-2.5 rounded-xl border flex items-center justify-between gap-2 text-left cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-[#1D222C] border-[#E2A43B]'
+                            : 'bg-[#0F1216] border-[#222731] hover:border-[#343C4A]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <OperatorAvatar
+                            src={player.avatarUrl}
+                            alt={player.gamerTag}
+                            isVip={player.isVip}
+                            isFounder={Boolean(player.isFounder)}
+                            size="xs"
+                          />
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-[#F1F3F5] truncate">
+                              {player.gamerTag}
+                            </p>
+                            <p className="text-[11px] text-[#8B93A1] truncate">
+                              {player.role} · ID {player.codUid || 'Operador'}
+                            </p>
+                          </div>
+                        </div>
+                        {active && (
+                          <Check className="w-4 h-4 text-[#E2A43B] shrink-0" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Selector Enviar LC vs Regalar catálogo */}
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#0D1014] border border-[#222731]">
+              <button
+                type="button"
+                onClick={() => {
+                  setSendMode('coins');
+                  setTransferError('');
+                }}
+                className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                  sendMode === 'coins'
+                    ? 'bg-[#1F242D] text-[#E2A43B]'
+                    : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
+                }`}
+              >
+                <Coins className="w-3.5 h-3.5" />
+                <span>Enviar Link Coins</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSendMode('gift');
+                  setTransferError('');
+                }}
+                className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                  sendMode === 'gift'
+                    ? 'bg-[#1F242D] text-[#E2A43B]'
+                    : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
+                }`}
+              >
+                <Gift className="w-3.5 h-3.5" />
+                <span>Regalar con LC</span>
+              </button>
+            </div>
+
+            {sendMode === 'coins' ? (
+              <div className="space-y-3">
+                <div className="flex flex-wrap gap-1.5">
+                  {QUICK_LC_AMOUNTS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setAmountInput(String(preset))}
+                      className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-mono-tabular font-semibold border cursor-pointer ${
+                        Number(amountInput) === preset
+                          ? 'bg-[#E2A43B] border-[#E2A43B] text-[#0B0D10]'
+                          : 'bg-[#0F1216] border-[#242A34] text-[#E5E7EB]'
+                      }`}
+                    >
+                      {preset.toLocaleString('es-ES')} LC
+                    </button>
+                  ))}
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="wallet-custom-amount"
+                    className="block text-xs font-medium text-[#D1D5DB] mb-1.5"
+                  >
+                    Monto personalizado (LC)
+                  </label>
+                  <div className="relative">
+                    <Coins className="w-4 h-4 text-[#E2A43B] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      id="wallet-custom-amount"
+                      type="number"
+                      min={1}
+                      max={100000}
+                      value={amountInput}
+                      onChange={(e) => setAmountInput(e.target.value)}
+                      className="w-full min-h-[42px] pl-10 pr-12 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-sm font-mono-tabular text-[#F1F3F5] focus:outline-none focus:border-[#E2A43B]"
+                    />
+                    <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-mono-tabular text-[#8B93A1]">
+                      LC
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <p className="text-xs font-medium text-[#D1D5DB]">
+                  Elige un regalo de Link Coins para enviar:
+                </p>
+                <div className="grid grid-cols-3 gap-2 max-h-52 overflow-y-auto pr-1">
+                  {paidGiftsList.map((gift) => {
+                    const active = selectedGift.id === gift.id;
+                    return (
+                      <button
+                        key={gift.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedGift(gift);
+                          setTransferError('');
+                        }}
+                        className={`p-2 rounded-xl border flex flex-col items-center text-center cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-[#1D222B] border-[#E2A43B]'
+                            : 'bg-[#0F1216] border-[#222731] hover:border-[#343C4A]'
+                        }`}
+                      >
+                        <GiftArtwork gift={gift} size="sm" />
+                        <span className="mt-1.5 text-[11px] font-semibold text-[#F1F3F5] line-clamp-1">
+                          {gift.name}
+                        </span>
+                        <span className="text-[10px] font-mono-tabular text-[#E2A43B] font-bold">
+                          {isFounderAccount
+                            ? 'Libre'
+                            : `${gift.coinCost.toLocaleString('es-ES')} LC`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={!selectedRecipient || sendingTransfer}
+              className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-50 text-[#0B0D10] text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+            >
+              <Send className="w-4 h-4" aria-hidden="true" />
+              <span>
+                {sendingTransfer
+                  ? 'Procesando envío...'
+                  : !selectedRecipient
+                  ? 'Selecciona un destinatario'
+                  : sendMode === 'gift'
+                  ? isFounderAccount
+                    ? `Enviar "${selectedGift.name}" a ${selectedRecipient.gamerTag} (Fundador)`
+                    : `Enviar "${selectedGift.name}" (${selectedGift.coinCost} LC)`
+                  : isFounderAccount
+                  ? `Enviar ${Number(amountInput || 0).toLocaleString(
+                      'es-ES'
+                    )} LC a ${selectedRecipient.gamerTag} (Sin descuento)`
+                  : `Enviar ${Number(amountInput || 0).toLocaleString(
+                      'es-ES'
+                    )} LC a ${selectedRecipient.gamerTag}`}
+              </span>
+            </button>
+          </form>
+        ) : (
+          <div className="mt-5 space-y-5">
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-[#F1F3F5]">
+                  Movimientos del Monedero
+                </h3>
+                <span className="text-[11px] font-mono-tabular text-[#8B93A1]">
+                  {walletTransactions.length} registros
+                </span>
+              </div>
+
+              {walletTransactions.length === 0 ? (
+                <p className="text-xs text-[#8B93A1] p-3.5 rounded-xl bg-[#0F1216] border border-[#222731]">
+                  Aún no hay movimientos registrados en tu monedero. Cuando envíes o recibas Link Coins o regalos aparecerán aquí en tiempo real.
+                </p>
+              ) : (
+                <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                  {walletTransactions.map((tx) => {
+                    const isIncoming = tx.isIncoming;
+                    const isOutgoing =
+                      !tx.isIncoming &&
+                      (tx.txType === 'sent' || tx.txType === 'gift_sent');
+                    return (
+                      <div
+                        key={tx.id}
+                        className="p-3 rounded-xl bg-[#0F1216] border border-[#242A34] flex items-center justify-between gap-3"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                              isIncoming
+                                ? 'bg-emerald-500/15 text-[#6EE7B7]'
+                                : isOutgoing
+                                ? 'bg-[#E2A43B]/15 text-[#FBBF24]'
+                                : 'bg-[#1D222B] text-[#9CA3AF]'
+                            }`}
+                          >
+                            {isIncoming ? (
+                              <ArrowDownLeft className="w-4 h-4" />
+                            ) : (
+                              <ArrowUpRight className="w-4 h-4" />
+                            )}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-[#F1F3F5] truncate">
+                              {tx.description}
+                            </p>
+                            <p className="text-[11px] text-[#8B93A1] truncate">
+                              {tx.createdAtLabel}
+                            </p>
+                          </div>
+                        </div>
+
+                        <span
+                          className={`text-xs font-bold font-mono-tabular whitespace-nowrap ${
+                            isIncoming
+                              ? 'text-[#6EE7B7]'
+                              : isOutgoing
+                              ? 'text-[#FBBF24]'
+                              : 'text-[#D1D5DB]'
+                          }`}
+                        >
+                          {isIncoming ? '+' : isOutgoing ? '-' : ''}
+                          {tx.amount.toLocaleString('es-ES')} LC
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
 
             {paymentRequests.length > 0 && (
-              <div className="mt-6 pt-5 border-t border-[#222731] space-y-2.5">
+              <div className="pt-4 border-t border-[#222731] space-y-2.5">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-semibold text-[#F1F3F5]">
                     Tus solicitudes de pago
                   </h3>
                   <span className="text-[11px] text-[#8B93A1]">
-                    Verificación en Supabase
+                    PayPal / Binance
                   </span>
                 </div>
                 <div className="space-y-2">
@@ -644,7 +1223,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                 </div>
               </div>
             )}
-          </>
+          </div>
         )}
       </div>
 

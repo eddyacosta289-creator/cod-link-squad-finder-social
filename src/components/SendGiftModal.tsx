@@ -225,7 +225,9 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                 <span>
                   Saldo:{' '}
                   <span className="font-mono-tabular text-[#E2A43B] font-semibold">
-                    {profile.linkCoins.toLocaleString('es-ES')} LC
+                    {isFounderAccount
+                      ? '∞ Ilimitado (Fundador)'
+                      : `${profile.linkCoins.toLocaleString('es-ES')} LC`}
                   </span>
                 </span>
                 {profile.isVip && !isFounderAccount && (

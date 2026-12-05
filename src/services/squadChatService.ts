@@ -9,16 +9,53 @@ import {
   VoiceNoteMeta,
 } from '../types/codlink';
 import { formatRelativeTimeLabel } from './feedService';
-import { uploadVoiceNoteMedia } from './mediaStorageService';
+import {
+  uploadChatImageMedia,
+  uploadVoiceNoteMedia,
+} from './mediaStorageService';
 import { isSupabaseUuid } from './progressionService';
 
-function sanitizeVoiceUrl(raw: string | null | undefined): string | undefined {
+const INLINE_IMG_MARKER_REGEX = /\n?\[img:(https?:\/\/[^\]]+)\]\s*$/i;
+
+function sanitizeMediaUrl(raw: string | null | undefined): string | undefined {
   const clean = (raw ?? '').trim();
   if (!clean) return undefined;
   if (clean.startsWith('https://') || clean.startsWith('http://')) {
     return clean;
   }
   return undefined;
+}
+
+function extractImageFromRow(row: SupabaseSquadMessageRow): {
+  text: string;
+  imageUrl?: string;
+} {
+  const directUrl = sanitizeMediaUrl(row.image_url);
+  const rawContent = String(row.content ?? '');
+  const match = rawContent.match(INLINE_IMG_MARKER_REGEX);
+  if (match) {
+    const markerUrl = sanitizeMediaUrl(match[1]);
+    const cleanText = rawContent.replace(INLINE_IMG_MARKER_REGEX, '').trim();
+    return {
+      text: cleanText,
+      imageUrl: directUrl || markerUrl,
+    };
+  }
+  return {
+    text: rawContent,
+    imageUrl: directUrl,
+  };
+}
+
+function isMissingColumnError(
+  err: { code?: string; message?: string } | null
+): boolean {
+  if (!err) return false;
+  return (
+    err.code === 'PGRST204' ||
+    err.code === '42703' ||
+    /column .* does not exist|schema cache/i.test(err.message ?? '')
+  );
 }
 
 function formatTimeLabel(isoDate?: string | null): string {
@@ -42,7 +79,8 @@ function parseSquadInvite(raw: unknown): SquadInviteMeta | undefined {
   if (!obj.mode) return undefined;
   return {
     mode: obj.mode as SquadInviteMeta['mode'],
-    neededRole: (obj.neededRole as SquadInviteMeta['neededRole']) || 'Cualquier rol',
+    neededRole:
+      (obj.neededRole as SquadInviteMeta['neededRole']) || 'Cualquier rol',
     slotsOpen: Math.max(1, Number(obj.slotsOpen ?? 1) || 1),
     joinedTags: Array.isArray(obj.joinedTags)
       ? obj.joinedTags.map((t) => String(t))
@@ -58,7 +96,7 @@ export function mapSquadMessageRow(
   if (!row?.channel_id || !row?.sender_id) return null;
   const isMine = row.sender_id === currentUser.id;
   const senderPlayer = isMine ? undefined : playersById[row.sender_id];
-  const safeAudioUrl = sanitizeVoiceUrl(row.audio_url);
+  const safeAudioUrl = sanitizeMediaUrl(row.audio_url);
 
   const voiceNote: VoiceNoteMeta | undefined = safeAudioUrl
     ? {
@@ -70,6 +108,8 @@ export function mapSquadMessageRow(
           : undefined,
       }
     : undefined;
+
+  const { text, imageUrl } = extractImageFromRow(row);
 
   return {
     channelId: row.channel_id,
@@ -91,7 +131,8 @@ export function mapSquadMessageRow(
       senderIsFounder: isMine
         ? Boolean(currentUser.isFounder)
         : Boolean(senderPlayer?.isFounder),
-      text: String(row.content ?? ''),
+      text,
+      imageUrl,
       timestampLabel: formatTimeLabel(row.created_at),
       squadInvite: parseSquadInvite(row.squad_invite),
       voiceNote,
@@ -145,6 +186,8 @@ export async function sendSquadMessageInSupabase(input: {
   content: string;
   squadInvite?: SquadInviteMeta;
   voiceNote?: VoiceNoteMeta;
+  imageUrl?: string;
+  imageFile?: File;
   currentUser: UserProfile;
   playersById: Record<string, OtherPlayerProfile>;
 }): Promise<ChatMessage | null> {
@@ -154,9 +197,14 @@ export async function sendSquadMessageInSupabase(input: {
   const authUid = session?.user?.id;
   if (!authUid) return null;
 
-  let uploadedVoiceUrl = sanitizeVoiceUrl(input.voiceNote?.audioUrl);
+  let uploadedVoiceUrl = sanitizeMediaUrl(input.voiceNote?.audioUrl);
   if (input.voiceNote?.audioBlob) {
     uploadedVoiceUrl = await uploadVoiceNoteMedia(input.voiceNote.audioBlob);
+  }
+
+  let uploadedImageUrl = sanitizeMediaUrl(input.imageUrl);
+  if (input.imageFile) {
+    uploadedImageUrl = await uploadChatImageMedia(input.imageFile);
   }
 
   try {
@@ -171,20 +219,48 @@ export async function sendSquadMessageInSupabase(input: {
         audio_transcript: input.voiceNote?.transcript ?? null,
         audio_waveform: input.voiceNote?.waveform ?? null,
         squad_invite: input.squadInvite ?? null,
+        image_url: uploadedImageUrl ?? null,
       })
       .select('*')
       .single();
 
-    if (error || !data) {
-      return null;
+    if (!error && data) {
+      const mapped = mapSquadMessageRow(
+        data as SupabaseSquadMessageRow,
+        input.currentUser,
+        input.playersById
+      );
+      return mapped?.message ?? null;
     }
 
-    const mapped = mapSquadMessageRow(
-      data as SupabaseSquadMessageRow,
-      input.currentUser,
-      input.playersById
-    );
-    return mapped?.message ?? null;
+    if (error && isMissingColumnError(error)) {
+      const fallbackContent = uploadedImageUrl
+        ? `${input.content ? `${input.content}\n` : ''}[img:${uploadedImageUrl}]`
+        : input.content;
+
+      const retry = await supabase
+        .from('squad_messages')
+        .insert({
+          channel_id: input.channelId,
+          sender_id: authUid,
+          content: fallbackContent,
+          audio_url: uploadedVoiceUrl ?? null,
+          squad_invite: input.squadInvite ?? null,
+        })
+        .select('*')
+        .single();
+
+      if (!retry.error && retry.data) {
+        const mapped = mapSquadMessageRow(
+          retry.data as SupabaseSquadMessageRow,
+          input.currentUser,
+          input.playersById
+        );
+        return mapped?.message ?? null;
+      }
+    }
+
+    return null;
   } catch {
     return null;
   }

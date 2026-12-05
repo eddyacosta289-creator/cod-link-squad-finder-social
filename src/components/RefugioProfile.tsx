@@ -54,7 +54,7 @@ interface RefugioProfileProps {
   onUpdateProfile: (next: UserProfile) => void;
   onAcceptFriendRequest?: (playerId: string) => void;
   onRejectFriendRequest?: (playerId: string) => void;
-  onOpenEconomy: (focus?: 'coins' | 'vip') => void;
+  onOpenEconomy: (focus?: 'coins' | 'vip' | 'wallet' | 'send' | 'history') => void;
   onOpenPrivacy: () => void;
   onOpenOnlineFriends: () => void;
   onOpenSendGiftFromShowcase: (giftId?: string) => void;
@@ -706,22 +706,26 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           </div>
         </div>
 
-        {/* Resumen de Economía Virtual: Link Coins + VIP $5 */}
+        {/* Resumen de Economía Virtual: Monedero Link Coins + VIP $5 */}
         <div className="mt-5 pt-4 border-t border-[#20252E] grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="p-3.5 rounded-xl bg-[#0F1216] border border-[#222731] flex items-center justify-between gap-3">
             <div>
-              <p className="text-xs text-[#8B93A1]">Link Coins disponibles</p>
-              <p className="mt-0.5 text-xl font-bold font-mono-tabular text-[#F1F3F5] flex items-center gap-1.5">
-                <Coins className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
-                {profile.linkCoins.toLocaleString('es-ES')}
+              <p className="text-xs text-[#8B93A1]">Monedero Link Coins</p>
+              <p className="mt-0.5 text-lg sm:text-xl font-bold font-mono-tabular text-[#F1F3F5] flex items-center gap-1.5">
+                <Coins className="w-4 h-4 text-[#E2A43B] shrink-0" aria-hidden="true" />
+                {isFounder ? (
+                  <span className="text-[#FBBF24]">∞ Ilimitado (Fundador)</span>
+                ) : (
+                  <span>{profile.linkCoins.toLocaleString('es-ES')} LC</span>
+                )}
               </p>
             </div>
             <button
               type="button"
-              onClick={() => onOpenEconomy('coins')}
+              onClick={() => onOpenEconomy('wallet')}
               className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
             >
-              Comprar
+              Monedero
             </button>
           </div>
 

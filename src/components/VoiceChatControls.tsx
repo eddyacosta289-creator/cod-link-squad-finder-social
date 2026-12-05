@@ -2,14 +2,16 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
+  ImagePlus,
+  Loader2,
+  Maximize2,
   Mic,
-  Pause,
-  Play,
   Send,
   Trash2,
   Volume2,
   X,
 } from 'lucide-react';
+import { uploadChatImageMedia } from '../services/mediaStorageService';
 import { VoiceNoteMeta } from '../types/codlink';
 
 interface SpeechRecognitionAlternativeLike {
@@ -104,142 +106,37 @@ export const VoiceNotePlayer: React.FC<VoiceNotePlayerProps> = ({
   voiceNote,
   variant = 'dark',
 }) => {
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const [playing, setPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(
-    Math.max(1, voiceNote.durationSec || 1)
-  );
   const [playError, setPlayError] = useState(false);
-
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-
-    const onTimeUpdate = () => setCurrentTime(audio.currentTime || 0);
-    const onLoadedMetadata = () => {
-      if (Number.isFinite(audio.duration) && audio.duration > 0) {
-        setDuration(audio.duration);
-      }
-    };
-    const onEnded = () => {
-      setPlaying(false);
-      setCurrentTime(0);
-    };
-    const onError = () => {
-      setPlaying(false);
-      setPlayError(true);
-    };
-
-    audio.addEventListener('timeupdate', onTimeUpdate);
-    audio.addEventListener('loadedmetadata', onLoadedMetadata);
-    audio.addEventListener('ended', onEnded);
-    audio.addEventListener('error', onError);
-
-    return () => {
-      audio.pause();
-      audio.removeEventListener('timeupdate', onTimeUpdate);
-      audio.removeEventListener('loadedmetadata', onLoadedMetadata);
-      audio.removeEventListener('ended', onEnded);
-      audio.removeEventListener('error', onError);
-    };
-  }, [voiceNote.audioUrl]);
-
-  const togglePlay = () => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    setPlayError(false);
-    if (playing) {
-      audio.pause();
-      setPlaying(false);
-    } else {
-      audio
-        .play()
-        .then(() => setPlaying(true))
-        .catch(() => {
-          setPlaying(false);
-          setPlayError(true);
-        });
-    }
-  };
-
-  const bars =
-    voiceNote.waveform && voiceNote.waveform.length > 0
-      ? voiceNote.waveform
-      : [0.35, 0.55, 0.78, 0.45, 0.9, 0.62, 0.48, 0.85, 0.7, 0.4, 0.76, 0.52];
-
-  const progressRatio = duration > 0 ? Math.min(1, currentTime / duration) : 0;
   const isGold = variant === 'gold';
 
   return (
-    <div className="mt-1 space-y-1.5 min-w-[205px]">
-      <audio ref={audioRef} src={voiceNote.audioUrl} preload="metadata" />
+    <div className="mt-1 space-y-1.5 min-w-[220px] max-w-full">
       <div
-        className={`flex items-center gap-2.5 px-2.5 py-2 rounded-xl border ${
+        className={`p-2 rounded-xl border space-y-1.5 ${
           isGold
-            ? 'bg-[#0B0D10]/15 border-[#0B0D10]/20'
+            ? 'bg-[#0B0D10]/15 border-[#0B0D10]/25'
             : 'bg-[#0E1116] border-[#252B36]'
         }`}
       >
-        <button
-          type="button"
-          onClick={togglePlay}
-          aria-label={playing ? 'Pausar nota de voz' : 'Reproducir nota de voz'}
-          className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer ${
-            isGold
-              ? 'bg-[#0B0D10] text-[#E2A43B]'
-              : 'bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10]'
+        <div
+          className={`flex items-center justify-between text-[10px] font-mono-tabular px-0.5 ${
+            isGold ? 'text-[#0B0D10]/85' : 'text-[#9CA3AF]'
           }`}
         >
-          {playing ? (
-            <Pause className="w-4 h-4 fill-current" aria-hidden="true" />
-          ) : (
-            <Play className="w-4 h-4 fill-current ml-0.5" aria-hidden="true" />
-          )}
-        </button>
-
-        <div className="flex-1 min-w-0">
-          <div
-            className="flex items-center gap-[3px] h-6"
-            aria-hidden="true"
-          >
-            {bars.map((amp, idx) => {
-              const barProgress = (idx + 1) / bars.length;
-              const active = barProgress <= progressRatio;
-              return (
-                <span
-                  key={idx}
-                  className={`flex-1 rounded-full transition-colors ${
-                    active
-                      ? isGold
-                        ? 'bg-[#0B0D10]'
-                        : 'bg-[#E2A43B]'
-                      : isGold
-                      ? 'bg-[#0B0D10]/30'
-                      : 'bg-[#374151]'
-                  }`}
-                  style={{ height: `${Math.round(22 + amp * 78)}%` }}
-                />
-              );
-            })}
-          </div>
-
-          <div
-            className={`mt-1 flex items-center justify-between text-[10px] font-mono-tabular ${
-              isGold ? 'text-[#0B0D10]/80' : 'text-[#9CA3AF]'
-            }`}
-          >
-            <span className="inline-flex items-center gap-1">
-              <Volume2 className="w-3 h-3" aria-hidden="true" />
-              <span>{playing ? 'Reproduciendo' : 'Nota de voz'}</span>
-            </span>
-            <span>
-              {playing || currentTime > 0
-                ? `${formatVoiceDuration(currentTime)} / ${formatVoiceDuration(duration)}`
-                : formatVoiceDuration(duration)}
-            </span>
-          </div>
+          <span className="inline-flex items-center gap-1 font-semibold">
+            <Volume2 className="w-3 h-3" aria-hidden="true" />
+            <span>Nota de voz</span>
+          </span>
+          <span>{formatVoiceDuration(Math.max(1, voiceNote.durationSec || 1))}</span>
         </div>
+
+        <audio
+          controls
+          preload="metadata"
+          src={voiceNote.audioUrl}
+          onError={() => setPlayError(true)}
+          className="w-full h-9 rounded-lg"
+        />
       </div>
 
       {voiceNote.transcript && (
@@ -265,11 +162,93 @@ export const VoiceNotePlayer: React.FC<VoiceNotePlayerProps> = ({
   );
 };
 
+interface ChatImageBubbleProps {
+  imageUrl: string;
+  onExpand: (url: string) => void;
+  variant?: 'dark' | 'gold';
+}
+
+export const ChatImageBubble: React.FC<ChatImageBubbleProps> = ({
+  imageUrl,
+  onExpand,
+  variant = 'dark',
+}) => {
+  const isGold = variant === 'gold';
+  return (
+    <button
+      type="button"
+      onClick={() => onExpand(imageUrl)}
+      className={`group relative block mt-1.5 overflow-hidden rounded-xl border cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#E2A43B] ${
+        isGold ? 'border-[#0B0D10]/25' : 'border-[#2A303D]'
+      }`}
+      aria-label="Ampliar imagen adjunta"
+    >
+      <img
+        src={imageUrl}
+        alt="Captura compartida en el chat"
+        className="max-h-56 w-auto max-w-full object-cover rounded-xl transition-transform duration-200 group-hover:scale-[1.02]"
+        loading="lazy"
+      />
+      <span className="absolute bottom-2 right-2 px-2 py-1 rounded-lg bg-black/65 text-[#F1F3F5] text-[10px] font-semibold inline-flex items-center gap-1 backdrop-blur-sm">
+        <Maximize2 className="w-3 h-3" aria-hidden="true" />
+        <span>Ampliar</span>
+      </span>
+    </button>
+  );
+};
+
+interface ChatImageLightboxProps {
+  imageUrl: string | null;
+  onClose: () => void;
+}
+
+export const ChatImageLightbox: React.FC<ChatImageLightboxProps> = ({
+  imageUrl,
+  onClose,
+}) => {
+  useEffect(() => {
+    if (!imageUrl) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [imageUrl, onClose]);
+
+  if (!imageUrl) return null;
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Vista ampliada de imagen"
+      onClick={onClose}
+      className="fixed inset-0 z-[70] bg-black/90 backdrop-blur-sm flex items-center justify-center p-4"
+    >
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Cerrar imagen ampliada"
+        className="absolute top-4 right-4 min-w-[44px] min-h-[44px] rounded-full bg-[#14171C] hover:bg-[#1E242E] border border-[#2C3340] text-[#F1F3F5] flex items-center justify-center cursor-pointer"
+      >
+        <X className="w-5 h-5" />
+      </button>
+      <img
+        src={imageUrl}
+        alt="Vista ampliada"
+        onClick={(e) => e.stopPropagation()}
+        className="max-h-[88dvh] max-w-[94vw] object-contain rounded-2xl border border-[#2A303D] shadow-2xl"
+      />
+    </div>
+  );
+};
+
 interface VoiceChatBarProps {
   draft: string;
   onDraftChange: (value: string) => void;
   onSubmitText: (e: React.FormEvent) => void;
   onSendVoiceNote: (voiceNote: VoiceNoteMeta) => void;
+  onSendImageMessage?: (imageUrl: string, caption: string) => void;
   placeholder: string;
   submitAriaLabel: string;
   compact?: boolean;
@@ -282,6 +261,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   onDraftChange,
   onSubmitText,
   onSendVoiceNote,
+  onSendImageMessage,
   placeholder,
   submitAriaLabel,
   compact = false,
@@ -296,6 +276,12 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   const [micError, setMicError] = useState<string | null>(null);
   const [finalizing, setFinalizing] = useState(false);
 
+  // Staged photo attachment
+  const [stagedImageFile, setStagedImageFile] = useState<File | null>(null);
+  const [stagedImagePreview, setStagedImagePreview] = useState<string | null>(null);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -307,6 +293,25 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   const startMsRef = useRef<number>(0);
   const transcriptRef = useRef<string>('');
   const cancelFlagRef = useRef<boolean>(false);
+
+  const clearStagedImage = () => {
+    if (stagedImagePreview) {
+      URL.revokeObjectURL(stagedImagePreview);
+    }
+    setStagedImageFile(null);
+    setStagedImagePreview(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (stagedImagePreview) {
+        URL.revokeObjectURL(stagedImagePreview);
+      }
+    };
+  }, [stagedImagePreview]);
 
   const cleanupHardware = () => {
     if (timerRef.current !== null) {
@@ -349,6 +354,50 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
     };
   }, []);
 
+  const handleSelectImageFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setMicError(null);
+    if (!file.type.startsWith('image/')) {
+      setMicError('Selecciona una imagen o captura válida (JPG, PNG, WEBP o GIF).');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setMicError('La imagen adjunta debe pesar máximo 5 MB.');
+      return;
+    }
+    if (stagedImagePreview) {
+      URL.revokeObjectURL(stagedImagePreview);
+    }
+    setStagedImageFile(file);
+    setStagedImagePreview(URL.createObjectURL(file));
+  };
+
+  const handleFormSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (stagedImageFile && onSendImageMessage) {
+      setUploadingImage(true);
+      setMicError(null);
+      try {
+        const publicUrl = await uploadChatImageMedia(stagedImageFile);
+        const caption = draft.trim();
+        onSendImageMessage(publicUrl, caption);
+        onDraftChange('');
+        clearStagedImage();
+      } catch (err) {
+        setMicError(
+          err instanceof Error
+            ? err.message
+            : 'No se pudo subir la imagen al chat.'
+        );
+      } finally {
+        setUploadingImage(false);
+      }
+      return;
+    }
+    onSubmitText(e);
+  };
+
   const startVoiceCapture = async () => {
     setMicError(null);
     setLiveTranscript('');
@@ -372,7 +421,6 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
     }
 
     if (!hasMediaRecorder && SpeechCtor) {
-      // Fallback directo a dictado por voz si el navegador no soporta MediaRecorder
       try {
         const rec = new SpeechCtor();
         rec.lang = 'es-ES';
@@ -407,7 +455,14 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true },
+        });
+      } catch {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
       streamRef.current = stream;
 
       const mimeType = getSupportedAudioMimeType();
@@ -463,7 +518,6 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
         }
       };
 
-      // Analizador visual de nivel de micrófono en tiempo real
       const AudioCtx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext?: typeof AudioContext })
@@ -484,18 +538,20 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
             for (let i = 0; i < dataArray.length; i++) {
               sum += dataArray[i];
             }
-            const level = Math.min(1, Math.max(0.15, (sum / dataArray.length) / 110));
+            const level = Math.min(
+              1,
+              Math.max(0.15, sum / dataArray.length / 110)
+            );
             samplesRef.current.push(level);
             setLiveBars((prev) => [...prev.slice(1), level]);
             rafRef.current = window.requestAnimationFrame(updateLevel);
           };
           rafRef.current = window.requestAnimationFrame(updateLevel);
         } catch {
-          // Si AudioContext falla, seguimos grabando sin bloqueo
+          // ignore AudioContext error
         }
       }
 
-      // Dictado paralelo opcional si el navegador lo soporta
       if (SpeechCtor) {
         try {
           const rec = new SpeechCtor();
@@ -512,12 +568,12 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
             setLiveTranscript(cleaned);
           };
           rec.onerror = () => {
-            // El dictado es opcional; la nota de voz continúa normalmente
+            // ignore optional dictation error
           };
           recognitionRef.current = rec;
           rec.start();
         } catch {
-          // Ignorar si SpeechRecognition no puede iniciar junto a MediaRecorder
+          // ignore
         }
       }
 
@@ -601,6 +657,8 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
     }
   };
 
+  const canSubmit = Boolean(draft.trim() || stagedImageFile);
+
   return (
     <div className="space-y-2">
       {micError && (
@@ -623,12 +681,43 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
             <button
               type="button"
               onClick={() => setMicError(null)}
-              aria-label="Cerrar aviso de micrófono"
+              aria-label="Cerrar aviso"
               className="p-1 text-[#FCA5A5]/80 hover:text-white cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
+        </div>
+      )}
+
+      {stagedImagePreview && (
+        <div className="p-2 rounded-xl bg-[#0E1116] border border-[#2B3341] flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src={stagedImagePreview}
+              alt="Vista previa adjunta"
+              className="w-12 h-12 rounded-lg object-cover border border-[#2E3645] shrink-0"
+            />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-[#F1F3F5] truncate">
+                {stagedImageFile?.name || 'Captura adjunta'}
+              </p>
+              <p className="text-[11px] text-[#9CA3AF]">
+                {uploadingImage
+                  ? 'Subiendo captura...'
+                  : 'Lista para enviar (opcionalmente agrega un texto)'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={uploadingImage}
+            onClick={clearStagedImage}
+            aria-label="Quitar imagen adjunta"
+            className="min-w-[34px] min-h-[34px] rounded-lg bg-[#1A2029] hover:bg-[#262E3B] text-[#9CA3AF] hover:text-white flex items-center justify-center cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 
@@ -694,7 +783,13 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
                 className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-50 text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Send className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{dictationOnly ? 'Listo' : finalizing ? 'Enviando...' : 'Enviar voz'}</span>
+                <span>
+                  {dictationOnly
+                    ? 'Listo'
+                    : finalizing
+                    ? 'Enviando...'
+                    : 'Enviar voz'}
+                </span>
               </button>
             </div>
           </div>
@@ -706,18 +801,47 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
           )}
         </div>
       ) : (
-        <form onSubmit={onSubmitText} className="flex items-center gap-2">
+        <form onSubmit={handleFormSubmit} className="flex items-center gap-2">
+          {onSendImageMessage && (
+            <>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                onChange={handleSelectImageFile}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={uploadingImage}
+                onClick={() => fileInputRef.current?.click()}
+                aria-label="Adjuntar foto o captura de pantalla"
+                title="Adjuntar foto o captura"
+                className={`${
+                  compact ? 'min-w-[42px] min-h-[42px]' : 'min-w-[44px] min-h-[44px]'
+                } rounded-xl bg-[#1A2029] hover:bg-[#232B37] border ${
+                  stagedImageFile ? 'border-[#E2A43B]' : 'border-[#2E3644]'
+                } hover:border-[#E2A43B]/60 text-[#D1D5DB] hover:text-[#E2A43B] flex items-center justify-center transition-colors cursor-pointer shrink-0`}
+              >
+                <ImagePlus className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </>
+          )}
+
           <input
             type="text"
             value={draft}
             onChange={(e) => onDraftChange(e.target.value)}
-            placeholder={placeholder}
+            placeholder={
+              stagedImageFile ? 'Agregar comentario a la foto (opcional)...' : placeholder
+            }
             className={`flex-1 ${
               compact ? 'min-h-[42px]' : 'min-h-[44px]'
             } px-3.5 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]`}
           />
           <button
             type="button"
+            disabled={uploadingImage}
             onClick={startVoiceCapture}
             aria-label="Grabar nota de voz o dictar por micrófono"
             title="Chat de voz · Grabar nota de voz"
@@ -729,13 +853,17 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
           </button>
           <button
             type="submit"
-            disabled={!draft.trim()}
+            disabled={!canSubmit || uploadingImage}
             aria-label={submitAriaLabel}
             className={`${
               compact ? 'min-w-[42px] min-h-[42px]' : 'min-w-[44px] min-h-[44px]'
             } rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-40 text-[#0B0D10] flex items-center justify-center transition-colors cursor-pointer shrink-0`}
           >
-            <Send className="w-4 h-4" aria-hidden="true" />
+            {uploadingImage ? (
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Send className="w-4 h-4" aria-hidden="true" />
+            )}
           </button>
         </form>
       )}

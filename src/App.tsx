@@ -15,7 +15,7 @@ import { ArmeriaView } from './components/ArmeriaView';
 import { BottomNav } from './components/BottomNav';
 import { CodLinkLogo } from './components/CodLinkLogo';
 import { ConnectedPlayersModal } from './components/ConnectedPlayersModal';
-import { EconomyModal } from './components/EconomyModal';
+import { EconomyModal, EconomyModalFocus } from './components/EconomyModal';
 import { EscuadraView } from './components/EscuadraView';
 import { FeedView } from './components/FeedView';
 import { FounderCoinTransferModal } from './components/FounderCoinTransferModal';
@@ -101,6 +101,7 @@ import {
   FOUNDER_GAMER_TAG,
   isFounderEmail,
   isFounderGamerTag,
+  normalizeUserProfile,
   toggleReactionOnPost,
   validateFounderReservation,
 } from './services/sessionService';
@@ -110,6 +111,10 @@ import {
   subscribeToSquadMessages,
   updateSquadInviteInSupabase,
 } from './services/squadChatService';
+import {
+  fetchWalletTransactions,
+  subscribeToWalletChanges,
+} from './services/walletService';
 import {
   AnnouncementCategory,
   AnnouncementItem,
@@ -131,6 +136,7 @@ import {
   UserProfile,
   VictoryHighlight,
   VoiceNoteMeta,
+  WalletTransactionRecord,
 } from './types/codlink';
 
 const DESKTOP_NAV: {
@@ -199,6 +205,9 @@ export default function App() {
   const [paymentRequests, setPaymentRequests] = useState<PaymentRequestRecord[]>(
     []
   );
+  const [walletTransactions, setWalletTransactions] = useState<
+    WalletTransactionRecord[]
+  >([]);
 
   const [coinTransfers, setCoinTransfers] = useState<CoinTransferRecord[]>([]);
   const [playerCoinExtras, setPlayerCoinExtras] = useState<
@@ -220,7 +229,7 @@ export default function App() {
 
   const [economyModalState, setEconomyModalState] = useState<{
     open: boolean;
-    focus?: 'coins' | 'vip';
+    focus?: EconomyModalFocus;
   }>({ open: false });
   const [founderTransferModal, setFounderTransferModal] = useState<{
     open: boolean;
@@ -408,6 +417,7 @@ export default function App() {
     let unsubscribeDirectMessages = () => {};
     let unsubscribeSquadMessages = () => {};
     let unsubscribePayments = () => {};
+    let unsubscribeWallet = () => {};
     const pendingTimers: number[] = [];
 
     const buildNameById = (
@@ -640,6 +650,16 @@ export default function App() {
       }
     };
 
+    const refreshWalletFromDb = async (
+      uid: string,
+      playersMap: Record<string, OtherPlayerProfile>
+    ) => {
+      const txs = await fetchWalletTransactions(uid, playersMap);
+      if (active) {
+        setWalletTransactions(txs);
+      }
+    };
+
     const refreshSocial = async (uid: string, initialSeed = false) => {
       if (!uid || !active) return;
       const snap = await fetchSocialRealtimeSnapshot(uid);
@@ -695,6 +715,9 @@ export default function App() {
         updateOnlinePresence(supabaseUserId, true).catch(() => {});
         refreshSocial(supabaseUserId, true).catch(() => {});
         refreshPaymentsFromDb(supabaseUserId).catch(() => {});
+        refreshWalletFromDb(supabaseUserId, playersByIdRef.current).catch(
+          () => {}
+        );
 
         const currentProf = profileRef.current;
         unsubscribeOnlinePresence = subscribeToOnlineUsersPresence(
@@ -744,6 +767,47 @@ export default function App() {
           refreshPaymentsFromDb(supabaseUserId).catch(() => {});
         });
 
+        unsubscribeWallet = subscribeToWalletChanges(
+          supabaseUserId,
+          () => {
+            refreshWalletFromDb(supabaseUserId, playersByIdRef.current).catch(
+              () => {}
+            );
+          },
+          (ownRow) => {
+            if (!active) return;
+            setProfile((current) => {
+              if (!current || current.id !== supabaseUserId) return current;
+              const nextCoins =
+                typeof ownRow.link_coins === 'number' &&
+                Number.isFinite(ownRow.link_coins)
+                  ? Math.max(0, Math.floor(ownRow.link_coins))
+                  : current.linkCoins;
+              const nextXp =
+                typeof ownRow.xp === 'number' && Number.isFinite(ownRow.xp)
+                  ? Math.max(current.xp ?? 0, Math.floor(ownRow.xp))
+                  : current.xp;
+              return normalizeUserProfile({
+                ...current,
+                linkCoins: current.isFounder
+                  ? Math.max(nextCoins, 50000)
+                  : nextCoins,
+                isVip:
+                  typeof ownRow.is_vip === 'boolean'
+                    ? ownRow.is_vip
+                    : current.isVip,
+                xp: nextXp,
+                rankLevel:
+                  typeof ownRow.rank_level === 'number'
+                    ? ownRow.rank_level
+                    : current.rankLevel,
+                equippedRankId:
+                  ownRow.equipped_rank_id || current.equippedRankId,
+              });
+            });
+          }
+        );
+
         unsubscribeDirectMessages = subscribeToDirectMessages(
           supabaseUserId,
           (incomingRow) => {
@@ -768,6 +832,7 @@ export default function App() {
                       (m) =>
                         m.id.startsWith('pm-opt-') &&
                         m.text === mapped.message.text &&
+                        Boolean(m.imageUrl) === Boolean(mapped.message.imageUrl) &&
                         Boolean(m.voiceNote) === Boolean(mapped.message.voiceNote) &&
                         (m.voiceNote?.durationSec ?? 0) ===
                           (mapped.message.voiceNote?.durationSec ?? 0)
@@ -793,6 +858,8 @@ export default function App() {
               const actorName = sender?.gamerTag || mapped.message.senderName;
               const previewText = mapped.message.voiceNote
                 ? 'Nota de voz recibida'
+                : mapped.message.imageUrl
+                ? '📷 Foto o captura recibida'
                 : mapped.message.text.slice(0, 90);
               setNotifications((prev) => {
                 const notifId = `notif-dm-${incomingRow.id}`;
@@ -841,6 +908,9 @@ export default function App() {
         updateOnlinePresence(supabaseUserId, true).catch(() => {});
         refreshSocial(supabaseUserId, false).catch(() => {});
         refreshPaymentsFromDb(supabaseUserId).catch(() => {});
+        refreshWalletFromDb(supabaseUserId, playersByIdRef.current).catch(
+          () => {}
+        );
       }
     };
 
@@ -873,6 +943,7 @@ export default function App() {
       unsubscribeDirectMessages();
       unsubscribeSquadMessages();
       unsubscribePayments();
+      unsubscribeWallet();
     };
   }, [profile?.id]);
 
@@ -942,7 +1013,7 @@ export default function App() {
         ))
   );
 
-  const openEconomy = (focus?: 'coins' | 'vip') => {
+  const openEconomy = (focus?: EconomyModalFocus) => {
     setEconomyModalState({ open: true, focus });
   };
 
@@ -1164,22 +1235,6 @@ export default function App() {
     if (!profile) return;
 
     try {
-      const createdLoadout = await createArmoryLoadoutInSupabase({
-        profile,
-        weaponName: input.weaponName,
-        weaponClass: input.weaponClass,
-        mode: input.mode,
-        gunsmithCode: input.gunsmithCode,
-        imageUrl: input.imageUrl,
-        attachments: input.attachments,
-        tacticalNote: input.tacticalNote,
-      });
-      setLoadouts((prev) =>
-        prev.some((item) => item.id === createdLoadout.id)
-          ? prev
-          : [createdLoadout, ...prev]
-      );
-
       const savedPost = await createPostInSupabase({
         profile,
         category: 'Armería',
@@ -1197,13 +1252,38 @@ export default function App() {
       setPosts((prev) =>
         prev.some((p) => p.id === savedPost.id) ? prev : [savedPost, ...prev]
       );
+
+      // Sync optional mirror in armory_items without blocking open publishing
+      createArmoryLoadoutInSupabase({
+        profile,
+        weaponName: input.weaponName,
+        weaponClass: input.weaponClass,
+        mode: input.mode,
+        gunsmithCode: input.gunsmithCode,
+        imageUrl: input.imageUrl,
+        attachments: input.attachments,
+        tacticalNote: input.tacticalNote,
+      })
+        .then((createdLoadout) => {
+          setLoadouts((prev) =>
+            prev.some((item) => item.id === createdLoadout.id)
+              ? prev
+              : [createdLoadout, ...prev]
+          );
+        })
+        .catch(() => {});
+
       awardXpToCurrentProfile(
         profile,
         XP_REWARDS.CREATE_POST,
         'Publicar clase en Armería'
       );
-    } catch {
-      showXpFeedback('No se pudo publicar la clase en la Armería.');
+    } catch (err) {
+      showXpFeedback(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo publicar la clase en la Armería.'
+      );
     }
   };
 
@@ -1648,7 +1728,8 @@ export default function App() {
   const handleSendPrivateMessage = async (
     targetPlayerId: string,
     text: string,
-    voiceNote?: VoiceNoteMeta
+    voiceNote?: VoiceNoteMeta,
+    imageUrl?: string
   ) => {
     if (!profile || mutuallyBlockedIds.includes(targetPlayerId)) return;
     const optimisticId = `pm-opt-${Date.now()}`;
@@ -1661,6 +1742,7 @@ export default function App() {
       senderIsVip: Boolean(profile.isVip || profile.isFounder),
       senderIsFounder: Boolean(profile.isFounder || isFounderAccount),
       text,
+      imageUrl,
       timestampLabel: nowTimeLabel(),
       voiceNote,
     };
@@ -1674,6 +1756,7 @@ export default function App() {
         receiverId: targetPlayerId,
         content: text,
         voiceNote,
+        imageUrl,
         currentUser: profile,
         playersById: socialSnapshot.playersById,
       });
@@ -1711,7 +1794,8 @@ export default function App() {
     channelId: string,
     text: string,
     squadInvite?: SquadInviteMeta,
-    voiceNote?: VoiceNoteMeta
+    voiceNote?: VoiceNoteMeta,
+    imageUrl?: string
   ) => {
     if (!profile) return;
     const optimisticId = `sqm-opt-${Date.now()}`;
@@ -1724,6 +1808,7 @@ export default function App() {
       senderIsVip: Boolean(profile.isVip || profile.isFounder),
       senderIsFounder: Boolean(profile.isFounder || isFounderAccount),
       text,
+      imageUrl,
       timestampLabel: nowTimeLabel(),
       squadInvite,
       voiceNote,
@@ -1740,6 +1825,7 @@ export default function App() {
         content: text,
         squadInvite,
         voiceNote,
+        imageUrl,
         currentUser: profile,
         playersById: socialSnapshot.playersById,
       });
@@ -1846,6 +1932,7 @@ export default function App() {
       receiverId: target.id,
       gift,
       usesLinkCoins,
+      isFounder: isFounderAccount,
       localSenderCoinsBefore: profile.linkCoins,
       senderNextXp: xpApplied.profile.xp,
       senderNextRankLevel: xpApplied.profile.rankLevel,
@@ -1889,6 +1976,10 @@ export default function App() {
       linkCoins: txResult.confirmedSenderCoins,
       sentGifts: nextSent,
     });
+
+    fetchWalletTransactions(profile.id, socialSnapshot.playersById)
+      .then(setWalletTransactions)
+      .catch(() => {});
 
     if (xpApplied.rankedUp) {
       showXpFeedback(
@@ -2069,6 +2160,7 @@ export default function App() {
     setPrivateChats({});
     setSquadChats({});
     setPaymentRequests([]);
+    setWalletTransactions([]);
     setVisitedReceivedGifts([]);
     setCoinTransfers([]);
     setPlayerCoinExtras({});
@@ -2135,6 +2227,39 @@ export default function App() {
   const derivedAnnouncements: AnnouncementItem[] = posts
     .filter((p) => p.category === 'Anuncio')
     .map(mapAnnouncementFromPost);
+
+  const derivedArmoryLoadouts: ArmeriaLoadout[] = (() => {
+    const seenKeys = new Set<string>();
+    const combined: ArmeriaLoadout[] = [];
+    for (const item of loadouts) {
+      const key = `${item.authorId}:${item.gunsmithCode.toUpperCase()}`;
+      seenKeys.add(key);
+      combined.push(item);
+    }
+    for (const post of posts) {
+      if (post.category !== 'Armería' || !post.armeriaMeta) continue;
+      const key = `${post.authorId}:${post.armeriaMeta.gunsmithCode.toUpperCase()}`;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      combined.push({
+        id: post.id,
+        weaponName: post.armeriaMeta.weaponName,
+        weaponClass: 'Personalizada',
+        mode: post.armeriaMeta.mode,
+        gunsmithCode: post.armeriaMeta.gunsmithCode,
+        authorId: post.authorId,
+        authorName: post.authorName,
+        authorAvatar: post.authorAvatar,
+        authorRankId: post.authorRankId,
+        authorIsVip: Boolean(post.authorIsVip),
+        authorIsFounder: Boolean(post.authorIsFounder),
+        imageUrl: post.imageUrl || MEDIA_ASSETS.feedLoadoutSniper,
+        attachments: post.armeriaMeta.attachments,
+        tacticalNote: post.content,
+      });
+    }
+    return combined;
+  })();
 
   const resolvedVisitedPlayer = visitedPlayer
     ? socialSnapshot.playersById[visitedPlayer.id] ?? visitedPlayer
@@ -2328,9 +2453,13 @@ export default function App() {
                 {activeNav === 'armeria' && (
                   <ArmeriaView
                     profile={profile}
-                    loadouts={loadouts}
+                    loadouts={derivedArmoryLoadouts}
+                    feedPosts={posts}
                     extraPlayersById={socialSnapshot.playersById}
                     onPublishLoadout={handlePublishLoadout}
+                    onToggleLike={(postId) =>
+                      handleToggleReaction(postId, 'fire')
+                    }
                     onVisitPlayer={safeVisitPlayer}
                   />
                 )}
@@ -2347,6 +2476,9 @@ export default function App() {
                     privateChats={privateChats}
                     blockedIds={mutuallyBlockedIds}
                     extraPlayersById={socialSnapshot.playersById}
+                    incomingPendingPlayers={incomingPendingPlayers}
+                    onAcceptFriendRequest={handleAcceptFriendRequest}
+                    onRejectFriendRequest={handleRemoveFriend}
                     onSendSquadMessage={handleSendSquadMessage}
                     onToggleJoinSquadInvite={handleToggleJoinSquadInvite}
                     onOpenPrivateChat={safeOpenPrivateChat}
@@ -2406,7 +2538,7 @@ export default function App() {
             <div className="bg-[#14171C] border border-[#232832] rounded-2xl p-4 space-y-3.5">
               <div className="flex items-center justify-between">
                 <h2 className="font-display text-lg font-bold text-[#F1F3F5]">
-                  Economía COD LINK
+                  Monedero COD LINK
                 </h2>
                 <Coins className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
               </div>
@@ -2414,10 +2546,16 @@ export default function App() {
               <div className="p-3 rounded-xl bg-[#0E1116] border border-[#20252E]">
                 <p className="text-xs text-[#8B93A1]">Link Coins disponibles</p>
                 <p className="mt-0.5 text-xl font-bold font-mono-tabular text-[#F1F3F5]">
-                  {profile.linkCoins.toLocaleString('es-ES')} LC
+                  {isFounderAccount ? (
+                    <span className="text-[#FBBF24]">∞ Ilimitado (Fundador)</span>
+                  ) : (
+                    `${profile.linkCoins.toLocaleString('es-ES')} LC`
+                  )}
                 </p>
                 <p className="mt-1 text-[11px] text-[#9CA3AF]">
-                  Disponible para usuarios estándar y VIP vía PayPal.
+                  {isFounderAccount
+                    ? 'Envía Link Coins y regalos sin descuento de saldo.'
+                    : 'Recarga o envía Link Coins desde tu monedero.'}
                 </p>
               </div>
 
@@ -2437,14 +2575,14 @@ export default function App() {
                       ? 'Suscripción VIP activa'
                       : 'VIP Comunitario'}
                   </p>
-                  <p className="text-[11px] text-[#8B93A1]">$5 / mes · PayPal</p>
+                  <p className="text-[11px] text-[#8B93A1]">$5 / mes · PayPal / QR</p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => openEconomy('vip')}
+                  onClick={() => openEconomy('wallet')}
                   className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
                 >
-                  Tienda
+                  Monedero
                 </button>
               </div>
 
@@ -2503,8 +2641,53 @@ export default function App() {
           profile={profile}
           initialFocus={economyModalState.focus}
           paymentRequests={paymentRequests}
+          walletTransactions={walletTransactions}
+          extraPlayers={Object.values(socialSnapshot.playersById)}
+          blockedIds={mutuallyBlockedIds}
           onClose={() => setEconomyModalState({ open: false })}
           onSubmitPaymentRequest={handleSubmitPaymentRequest}
+          onWalletTransferCompleted={({ recipient, amount, gift, result }) => {
+            if (
+              !isFounderAccount &&
+              typeof result.updatedBalance === 'number'
+            ) {
+              handleUpdateProfile({
+                ...profile,
+                linkCoins: result.updatedBalance,
+              });
+            } else if (!isFounderAccount) {
+              handleUpdateProfile({
+                ...profile,
+                linkCoins: Math.max(0, profile.linkCoins - amount),
+              });
+            }
+
+            if (gift) {
+              const { senderXp } = resolveGiftXpSummary(gift, isFounderAccount);
+              awardXpToCurrentProfile(
+                profile,
+                senderXp,
+                `Regalo enviado (${gift.name})`
+              );
+            }
+
+            fetchWalletTransactions(profile.id, socialSnapshot.playersById)
+              .then(setWalletTransactions)
+              .catch(() => {});
+
+            if (visitedPlayer && visitedPlayer.id === recipient.id) {
+              const names: Record<string, string> = {};
+              for (const [id, p] of Object.entries(socialSnapshot.playersById)) {
+                names[id] = p.gamerTag;
+              }
+              names[profile.id] = profile.gamerTag;
+              fetchUserGiftLogsSummary(recipient.id, names)
+                .then((summary) =>
+                  setVisitedReceivedGifts(summary.receivedGifts)
+                )
+                .catch(() => {});
+            }
+          }}
           onContactFounderReceipt={(prefillText) => {
             const admin = Object.values(socialSnapshot.playersById).find(
               (p) =>
@@ -2548,8 +2731,13 @@ export default function App() {
           friendshipStatus={getFriendshipStatus(privateChatTarget.id)}
           messages={privateChats[privateChatTarget.id] ?? []}
           initialDraft={privateChatInitialDraft}
-          onSendMessage={(text, voiceNote) =>
-            handleSendPrivateMessage(privateChatTarget.id, text, voiceNote)
+          onSendMessage={(text, voiceNote, imageUrl) =>
+            handleSendPrivateMessage(
+              privateChatTarget.id,
+              text,
+              voiceNote,
+              imageUrl
+            )
           }
           onVisitProfile={() => {
             const target = privateChatTarget;
