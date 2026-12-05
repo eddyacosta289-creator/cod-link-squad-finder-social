@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import {
+  ArrowDownLeft,
+  ArrowUpRight,
   Award,
   Camera,
   Check,
@@ -8,14 +10,17 @@ import {
   Crown,
   Edit3,
   Gift,
+  History,
   Lock,
   LogOut,
   MessageCircle,
   Phone,
+  Plus,
   Send,
   Settings,
   Shield,
   Users,
+  Wallet,
 } from 'lucide-react';
 import { GIFTS_CATALOG, VIP_GIFTS_CATALOG, getGiftById } from '../data/gifts';
 import {
@@ -40,6 +45,7 @@ import {
   OtherPlayerProfile,
   PlayerRole,
   UserProfile,
+  WalletTransactionRecord,
 } from '../types/codlink';
 import { AccountSettingsPanel } from './AccountSettingsPanel';
 import { GiftArtwork } from './GiftArtwork';
@@ -49,6 +55,7 @@ import { RankEmblem } from './RankEmblem';
 interface RefugioProfileProps {
   profile: UserProfile;
   onlineFriendsCount: number;
+  walletTransactions?: WalletTransactionRecord[];
   incomingPendingPlayers?: OtherPlayerProfile[];
   extraPlayersById?: Record<string, OtherPlayerProfile>;
   onUpdateProfile: (next: UserProfile) => void;
@@ -78,6 +85,7 @@ const PRIVACY_LABEL = {
 export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   profile,
   onlineFriendsCount,
+  walletTransactions = [],
   incomingPendingPlayers = [],
   extraPlayersById = {},
   onUpdateProfile,
@@ -268,8 +276,11 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   );
 
   const blockedSet = new Set(profile.blockedIds ?? []);
-  const friendsProfiles = profile.friendIds
-    .filter((id) => !blockedSet.has(id))
+  const acceptedFriendIds = Array.from(
+    new Set(profile.friendIds.filter((id) => !blockedSet.has(id)))
+  );
+  const acceptedFriendsCount = acceptedFriendIds.length;
+  const friendsProfiles = acceptedFriendIds
     .map((id) => extraPlayersById[id])
     .filter((p): p is OtherPlayerProfile => Boolean(p));
 
@@ -788,6 +799,10 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
             <h2 className="font-display text-xl font-bold tracking-wide text-[#F1F3F5]">
               Amistades en COD LINK
             </h2>
+            <span className="px-2 py-0.5 rounded-lg bg-[#1A2029] border border-[#2C3442] text-xs font-mono-tabular font-semibold text-[#E2A43B]">
+              {acceptedFriendsCount}{' '}
+              {acceptedFriendsCount === 1 ? 'amigo' : 'amigos'}
+            </span>
           </div>
           <div className="flex items-center gap-2.5 flex-wrap">
             <button
@@ -905,6 +920,151 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
             ))}
           </div>
         )}
+      </section>
+
+      {/* TARJETA DESTACADA: MI MONEDERO DE LINK COINS */}
+      <section className="bg-gradient-to-br from-[#191610] via-[#14171C] to-[#11151B] border border-[#E2A43B]/45 rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <Wallet className="w-5 h-5 text-[#E2A43B]" aria-hidden="true" />
+              <h2 className="font-display text-xl sm:text-2xl font-bold tracking-wide text-[#F1F3F5]">
+                Mi Monedero de Link Coins
+              </h2>
+            </div>
+            <p className="mt-1 text-xs sm:text-sm text-[#9CA3AF]">
+              {isFounder
+                ? 'Privilegio de Director Fundador activo: saldo ilimitado para enviar LC y regalos sin descuento.'
+                : 'Consulta tu saldo en tiempo real, recarga paquetes o envía Link Coins y regalos a tus amigos.'}
+            </p>
+          </div>
+
+          <span
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${
+              isFounder
+                ? 'bg-[#E2A43B]/20 border-[#E2A43B]/50 text-[#FBBF24]'
+                : 'bg-[#16231C] border-emerald-500/40 text-[#6EE7B7]'
+            }`}
+          >
+            {isFounder ? 'Fundador · Sin descuento' : 'Sincronizado en vivo'}
+          </span>
+        </div>
+
+        <div className="p-4 sm:p-5 rounded-2xl bg-[#0B0D10]/90 border border-[#2B261C] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <p className="text-xs font-medium uppercase tracking-wider text-[#9CA3AF]">
+              Saldo disponible
+            </p>
+            <div className="mt-1 flex items-center gap-2.5">
+              <Coins className="w-7 h-7 text-[#FBBF24] shrink-0" aria-hidden="true" />
+              {isFounder ? (
+                <span className="text-2xl sm:text-4xl font-bold font-mono-tabular text-[#FBBF24]">
+                  ∞ Ilimitado
+                </span>
+              ) : (
+                <span className="text-3xl sm:text-4xl font-bold font-mono-tabular text-[#F1F3F5]">
+                  {profile.linkCoins.toLocaleString('es-ES')}{' '}
+                  <span className="text-lg sm:text-xl text-[#E2A43B]">LC</span>
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => onOpenEconomy('coins')}
+              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              <span>Comprar más LC</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenEconomy('send')}
+              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1A2029] hover:bg-[#232B37] border border-[#E2A43B]/45 text-[#FDE68A] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Send className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+              <span>Enviar / Regalar LC</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Historial de movimientos en tiempo real */}
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-[#E5E7EB] flex items-center gap-1.5">
+              <History className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+              <span>Historial de movimientos en tiempo real</span>
+            </p>
+            <button
+              type="button"
+              onClick={() => onOpenEconomy('history')}
+              className="text-xs font-semibold text-[#E2A43B] hover:text-[#FBBF24] cursor-pointer"
+            >
+              Ver todo ({walletTransactions.length})
+            </button>
+          </div>
+
+          {walletTransactions.length === 0 ? (
+            <p className="text-xs text-[#8B93A1] p-3.5 rounded-xl bg-[#0F1216] border border-[#222731]">
+              Aún no hay movimientos registrados. Cuando envíes o recibas Link Coins o regalos aparecerán aquí al instante.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {walletTransactions.slice(0, 6).map((tx) => {
+                const isIncoming = tx.isIncoming;
+                const isOutgoing =
+                  !tx.isIncoming &&
+                  (tx.txType === 'sent' || tx.txType === 'gift_sent');
+                return (
+                  <div
+                    key={tx.id}
+                    className="p-3 rounded-xl bg-[#0F1216] border border-[#222731] flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                          isIncoming
+                            ? 'bg-emerald-500/15 text-[#6EE7B7]'
+                            : isOutgoing
+                            ? 'bg-[#E2A43B]/15 text-[#FBBF24]'
+                            : 'bg-[#1D222B] text-[#9CA3AF]'
+                        }`}
+                      >
+                        {isIncoming ? (
+                          <ArrowDownLeft className="w-4 h-4" aria-hidden="true" />
+                        ) : (
+                          <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
+                        )}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-[#F1F3F5] truncate">
+                          {tx.description}
+                        </p>
+                        <p className="text-[11px] text-[#8B93A1] truncate">
+                          {tx.createdAtLabel}
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className={`text-xs font-bold font-mono-tabular whitespace-nowrap ${
+                        isIncoming
+                          ? 'text-[#6EE7B7]'
+                          : isOutgoing
+                          ? 'text-[#FBBF24]'
+                          : 'text-[#D1D5DB]'
+                      }`}
+                    >
+                      {isIncoming ? '+' : isOutgoing ? '-' : ''}
+                      {tx.amount.toLocaleString('es-ES')} LC
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </section>
 
       {/* VITRINA 1: PROGRESIÓN GRATUITA DE 12 RANGOS POR TAREAS (XP) */}

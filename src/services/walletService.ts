@@ -211,7 +211,7 @@ async function ensureGiftShowcaseRow(params: {
   }
 }
 
-function mapWalletTransactionRow(
+export function mapWalletTransactionRow(
   row: SupabaseWalletTransactionRow,
   currentUserId: string,
   playersById: Record<string, OtherPlayerProfile>
@@ -267,10 +267,18 @@ function mapWalletTransactionRow(
   let description = row.description?.trim() || '';
   if (!description) {
     if (giftName) {
-      description =
-        direction === 'out'
-          ? `Regalo "${giftName}" enviado a ${counterpartyTag || 'un jugador'}`
-          : `Regalo "${giftName}" recibido de ${counterpartyTag || 'un jugador'}`;
+      if (direction === 'out') {
+        description = `Regalo "${giftName}" enviado a ${
+          counterpartyTag || 'un jugador'
+        }`;
+      } else {
+        description =
+          absAmount > 0
+            ? `${counterpartyTag || 'Un jugador'} te envió ${absAmount.toLocaleString(
+                'es-ES'
+              )} LC / ${giftName}`
+            : `${counterpartyTag || 'Un jugador'} te envió ${giftName}`;
+      }
     } else if (
       rawType.includes('recharge') ||
       rawType.includes('purchase') ||
@@ -282,9 +290,9 @@ function mapWalletTransactionRow(
         counterpartyTag || 'un jugador'
       }`;
     } else if (direction === 'in') {
-      description = `Recibiste ${absAmount.toLocaleString('es-ES')} LC de ${
-        counterpartyTag || 'un jugador'
-      }`;
+      description = `${
+        counterpartyTag || 'Un jugador'
+      } te envió ${absAmount.toLocaleString('es-ES')} LC`;
     } else {
       description = `Movimiento de ${absAmount.toLocaleString('es-ES')} Link Coins`;
     }
@@ -337,45 +345,32 @@ export async function fetchWalletTransactions(
 ): Promise<WalletTransactionRecord[]> {
   if (!isSupabaseUuid(userId)) return [];
 
+  const filterCandidates = [
+    `sender_id.eq.${userId},recipient_id.eq.${userId},receiver_id.eq.${userId},user_id.eq.${userId}`,
+    `user_id.eq.${userId},sender_id.eq.${userId},recipient_id.eq.${userId}`,
+    `user_id.eq.${userId},sender_id.eq.${userId},receiver_id.eq.${userId}`,
+    `sender_id.eq.${userId},recipient_id.eq.${userId}`,
+    `sender_id.eq.${userId},receiver_id.eq.${userId}`,
+    `user_id.eq.${userId}`,
+  ];
+
   try {
-    const { data, error } = await supabase
-      .from('wallet_transactions')
-      .select('*')
-      .or(`user_id.eq.${userId},sender_id.eq.${userId},receiver_id.eq.${userId}`)
-      .order('created_at', { ascending: false })
-      .limit(40);
-
-    if (!error && Array.isArray(data)) {
-      return (data as SupabaseWalletTransactionRow[])
-        .map((r) => mapWalletTransactionRow(r, userId, playersById))
-        .filter((r): r is WalletTransactionRecord => Boolean(r));
-    }
-
-    if (error && isMissingColumnOrTableError(error)) {
-      const alt = await supabase
+    for (const orFilter of filterCandidates) {
+      const { data, error } = await supabase
         .from('wallet_transactions')
         .select('*')
-        .eq('user_id', userId)
+        .or(orFilter)
         .order('created_at', { ascending: false })
-        .limit(40);
+        .limit(50);
 
-      if (!alt.error && Array.isArray(alt.data)) {
-        return (alt.data as SupabaseWalletTransactionRow[])
+      if (!error && Array.isArray(data)) {
+        return (data as SupabaseWalletTransactionRow[])
           .map((r) => mapWalletTransactionRow(r, userId, playersById))
           .filter((r): r is WalletTransactionRecord => Boolean(r));
       }
 
-      const altPair = await supabase
-        .from('wallet_transactions')
-        .select('*')
-        .or(`sender_id.eq.${userId},recipient_id.eq.${userId}`)
-        .order('created_at', { ascending: false })
-        .limit(40);
-
-      if (!altPair.error && Array.isArray(altPair.data)) {
-        return (altPair.data as SupabaseWalletTransactionRow[])
-          .map((r) => mapWalletTransactionRow(r, userId, playersById))
-          .filter((r): r is WalletTransactionRecord => Boolean(r));
+      if (error && !isMissingColumnOrTableError(error)) {
+        return [];
       }
     }
 
@@ -387,7 +382,7 @@ export async function fetchWalletTransactions(
 
 export function subscribeToWalletChanges(
   currentUserId: string,
-  onWalletTxChange: () => void,
+  onWalletTxChange: (insertedRow?: SupabaseWalletTransactionRow) => void,
   onOwnProfileChange: (row: SupabaseProfileRow) => void
 ): () => void {
   if (!isSupabaseUuid(currentUserId)) return () => {};
@@ -397,8 +392,12 @@ export function subscribeToWalletChanges(
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'wallet_transactions' },
-      () => {
-        onWalletTxChange();
+      (payload) => {
+        const newRow =
+          payload.eventType === 'INSERT'
+            ? (payload.new as SupabaseWalletTransactionRow | undefined)
+            : undefined;
+        onWalletTxChange(newRow);
       }
     )
     .on(

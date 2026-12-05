@@ -13,11 +13,14 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { SystemNotificationPermission } from '../services/systemNotificationsService';
 import { NotificationCategory, NotificationItem } from '../types/codlink';
 import { OperatorAvatar } from './OperatorAvatar';
 
 interface NotificationsModalProps {
   notifications: NotificationItem[];
+  systemNotificationPermission?: SystemNotificationPermission;
+  onRequestSystemNotifications?: () => void;
   onMarkAllRead: () => void;
   onMarkRead: (notifId: string) => void;
   onAcceptRequest: (notif: NotificationItem) => void;
@@ -38,6 +41,8 @@ const TABS: { id: NotificationCategory; label: string }[] = [
 
 export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   notifications,
+  systemNotificationPermission,
+  onRequestSystemNotifications,
   onMarkAllRead,
   onMarkRead,
   onAcceptRequest,
@@ -175,6 +180,22 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
               </button>
             </div>
           </div>
+
+          {systemNotificationPermission === 'default' &&
+            onRequestSystemNotifications && (
+              <div className="mt-3 p-2.5 rounded-xl bg-[#1A160E] border border-[#E2A43B]/45 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-[#FDE68A]">
+                  Recibe alertas en la barra superior de tu teléfono aunque no estés mirando el chat.
+                </span>
+                <button
+                  type="button"
+                  onClick={onRequestSystemNotifications}
+                  className="min-h-[32px] px-3 py-1 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold cursor-pointer transition-colors"
+                >
+                  Activar notificaciones en este teléfono
+                </button>
+              </div>
+            )}
 
           <div className="mt-4 flex items-center gap-1.5 p-1 rounded-xl bg-[#0D1014] border border-[#222731] overflow-x-auto no-scrollbar">
             {TABS.map((tab) => {

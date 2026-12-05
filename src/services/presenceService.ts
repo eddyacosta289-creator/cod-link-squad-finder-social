@@ -314,6 +314,38 @@ async function fetchFriendshipsForUser(
   }
 }
 
+export async function fetchAcceptedFriendsForPlayer(
+  targetUserId: string,
+  playersById: Record<string, OtherPlayerProfile>
+): Promise<{ id: string; gamerTag: string; role: PlayerRole }[]> {
+  if (!targetUserId) return [];
+  const friendships = await fetchFriendshipsForUser(targetUserId);
+  const blockedIds = new Set<string>();
+  const acceptedIds = new Set<string>();
+
+  for (const rel of friendships) {
+    const otherId =
+      rel.requesterId === targetUserId ? rel.addresseeId : rel.requesterId;
+    if (!otherId || otherId === targetUserId) continue;
+    if (rel.status === 'blocked') {
+      blockedIds.add(otherId);
+    } else if (rel.status === 'accepted') {
+      acceptedIds.add(otherId);
+    }
+  }
+
+  return Array.from(acceptedIds)
+    .filter((id) => !blockedIds.has(id))
+    .map((id) => {
+      const player = playersById[id];
+      return {
+        id,
+        gamerTag: player?.gamerTag || 'Operador',
+        role: player?.role || 'Rusher',
+      };
+    });
+}
+
 export async function fetchSocialRealtimeSnapshot(
   currentUserId: string
 ): Promise<SocialRealtimeSnapshot> {

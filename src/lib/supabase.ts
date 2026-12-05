@@ -17,6 +17,7 @@ export const SUPABASE_ANON_KEY = envAnonKey || FALLBACK_SUPABASE_PUBLISHABLE_KEY
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
+    storageKey: 'codlink-auth-token',
     persistSession: true,
     autoRefreshToken: true,
     detectSessionInUrl: true,

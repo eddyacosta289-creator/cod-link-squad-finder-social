@@ -119,6 +119,7 @@ export function mapDirectMessageRow(
       text,
       imageUrl,
       timestampLabel: formatMessageTimeLabel(row.created_at),
+      createdAtIso: row.created_at ?? undefined,
       voiceNote,
     },
   };

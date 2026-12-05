@@ -80,13 +80,13 @@ export const TopBar: React.FC<TopBarProps> = ({
         </nav>
 
         {/* Zone 3: Conectados + Lupa + PWA + Monedero + VIP + Campana + Perfil */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
               onClick={onOpenConnectedPlayers}
               title="Ver jugadores conectados en tiempo real"
-              className="min-h-[36px] px-2 sm:px-3 py-1.5 rounded-full bg-[#16231C] hover:bg-[#1C2D24] border border-emerald-500/45 text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[34px] sm:min-h-[36px] px-1.5 sm:px-3 py-1 rounded-full bg-[#16231C] hover:bg-[#1C2D24] border border-emerald-500/45 text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.85)]" />
               <span className="hidden md:inline">Conectados</span>
@@ -100,7 +100,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               onClick={onOpenPlayerSearch}
               aria-label="Buscar jugadores"
               title="Buscar jugador por Gamer Tag o ID de COD Mobile"
-              className="w-[36px] h-[36px] rounded-full bg-[#181C23] hover:bg-[#212733] border border-[#2B313C] hover:border-[#E2A43B]/60 flex items-center justify-center text-[#E5E7EB] hover:text-[#E2A43B] transition-colors shrink-0 cursor-pointer"
+              className="w-[34px] h-[34px] sm:w-[36px] sm:h-[36px] rounded-full bg-[#181C23] hover:bg-[#212733] border border-[#2B313C] hover:border-[#E2A43B]/60 flex items-center justify-center text-[#E5E7EB] hover:text-[#E2A43B] transition-colors shrink-0 cursor-pointer"
             >
               <Search className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -111,30 +111,25 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={() => onOpenEconomy('wallet')}
-            className="min-h-[36px] px-2 sm:px-3 py-1.5 rounded-xl bg-[#181C23] hover:bg-[#1F242E] border border-[#2B313C] hover:border-[#E2A43B]/50 flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[36px] px-2.5 sm:px-3.5 py-1 rounded-full bg-gradient-to-r from-[#2E220D] via-[#3D2D12] to-[#2E220D] hover:from-[#3D2D12] hover:to-[#4E3A17] border border-[#E2A43B]/75 shadow-[0_0_12px_rgba(226,164,59,0.22)] flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             title={
               isFounderAccount
                 ? 'Monedero Link Coins · Saldo Ilimitado (Fundador)'
                 : 'Abrir Monedero de Link Coins'
             }
           >
-            <Coins className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#E2A43B]" aria-hidden="true" />
-            <span className="hidden md:inline text-[11px] font-medium text-[#9CA3AF]">
-              Monedero:
-            </span>
+            <Coins className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FBBF24] shrink-0" aria-hidden="true" />
             {isFounderAccount ? (
-              <span className="text-xs font-semibold font-mono-tabular text-[#FBBF24]">
+              <span className="text-[11px] sm:text-xs font-bold font-mono-tabular text-[#FDE68A]">
                 ∞ Ilimitado
               </span>
             ) : (
-              <>
-                <span className="text-xs font-semibold font-mono-tabular text-[#F1F3F5]">
-                  {profile.linkCoins.toLocaleString('es-ES')}
+              <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold">
+                <span className="font-mono-tabular text-[#FBBF24]">
+                  {profile.linkCoins.toLocaleString('es-ES')} LC
                 </span>
-                <span className="hidden sm:inline text-[11px] font-medium text-[#9CA3AF]">
-                  LC
-                </span>
-              </>
+                <span className="text-[#FDE68A] font-semibold">· Monedero</span>
+              </span>
             )}
           </button>
 
@@ -148,7 +143,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 ? 'Suscripción VIP activa · Ver beneficios y tienda'
                 : 'Suscribirse al plan VIP ($5/mes) vía PayPal'
             }
-            className={`min-h-[36px] px-2 sm:px-3.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+            className={`min-h-[34px] sm:min-h-[36px] px-2 sm:px-3.5 py-1 rounded-xl text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
               isFounderAccount
                 ? 'bg-[#211B10] hover:bg-[#2B2314] border-[#E2A43B]/55 text-[#FBBF24]'
                 : isVipActive
@@ -169,7 +164,8 @@ export const TopBar: React.FC<TopBarProps> = ({
             ) : (
               <>
                 <Crown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>VIP $5</span>
+                <span>VIP</span>
+                <span className="hidden min-[400px]:inline">$5</span>
                 <span className="hidden sm:inline">/mes</span>
               </>
             )}
@@ -184,11 +180,14 @@ export const TopBar: React.FC<TopBarProps> = ({
                 : 'Notificaciones'
             }
             title="Centro de Notificaciones"
-            className="relative min-w-[38px] min-h-[38px] px-2 rounded-xl bg-[#181C23] hover:bg-[#1F242E] border border-[#2B313C] flex items-center justify-center text-[#E5E7EB] hover:text-[#FBBF24] transition-colors shrink-0 cursor-pointer"
+            className="relative min-w-[36px] min-h-[36px] sm:min-w-[38px] sm:min-h-[38px] px-1.5 sm:px-2 rounded-xl bg-[#181C23] hover:bg-[#1F242E] border border-[#2B313C] flex items-center justify-center text-[#E5E7EB] hover:text-[#FBBF24] transition-colors shrink-0 cursor-pointer"
           >
             <Bell className="w-4 h-4" aria-hidden="true" />
             {unreadNotificationsCount > 0 && (
-              <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-gradient-to-r from-red-500 to-amber-500 text-[#FFFFFF] text-[10px] font-bold font-mono-tabular flex items-center justify-center shadow-[0_0_8px_rgba(239,68,68,0.65)] ring-2 ring-[#0E1116]">
+              <span
+                aria-label={`${unreadNotificationsCount} alertas sin leer`}
+                className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#EF4444] text-[#FFFFFF] text-[10px] font-bold font-mono-tabular flex items-center justify-center shadow-[0_0_8px_rgba(239,68,68,0.85)] ring-2 ring-[#0E1116]"
+              >
                 {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
               </span>
             )}

@@ -1,6 +1,7 @@
 import { type ComponentType, useEffect, useRef, useState } from 'react';
 import {
   Award,
+  BellRing,
   Coins,
   Crosshair,
   Crown,
@@ -9,6 +10,7 @@ import {
   Megaphone,
   Shield,
   Users,
+  X,
 } from 'lucide-react';
 import { AnnouncementsView } from './components/AnnouncementsView';
 import { ArmeriaView } from './components/ArmeriaView';
@@ -40,7 +42,12 @@ import {
   calculateRankProgress,
   getRankById,
 } from './data/ranks';
-import { SupabaseGiftLogRow, SupabaseProfileRow, supabase } from './lib/supabase';
+import {
+  SupabaseGiftLogRow,
+  SupabaseProfileRow,
+  SupabaseWalletTransactionRow,
+  supabase,
+} from './lib/supabase';
 import {
   fetchArmoryLoadoutsFromSupabase,
   createArmoryLoadoutInSupabase,
@@ -76,6 +83,7 @@ import {
   SocialRealtimeSnapshot,
   acceptFriendRequestInSupabase,
   blockUserInSupabase,
+  fetchAcceptedFriendsForPlayer,
   fetchSocialRealtimeSnapshot,
   removeFriendshipInSupabase,
   sendFriendRequestInSupabase,
@@ -112,7 +120,14 @@ import {
   updateSquadInviteInSupabase,
 } from './services/squadChatService';
 import {
+  SystemNotificationPermission,
+  dispatchSystemNotification,
+  getNotificationPermissionState,
+  requestSystemNotificationPermission,
+} from './services/systemNotificationsService';
+import {
   fetchWalletTransactions,
+  mapWalletTransactionRow,
   subscribeToWalletChanges,
 } from './services/walletService';
 import {
@@ -128,6 +143,7 @@ import {
   NotificationItem,
   OtherPlayerProfile,
   PaymentRequestRecord,
+  PlayerRole,
   PostCategory,
   PrivacySettings,
   ReactionType,
@@ -185,6 +201,32 @@ function mapAnnouncementFromPost(post: FeedPost): AnnouncementItem {
     pinnedToFeed: Boolean(post.isPinned),
     createdAtLabel: post.createdAtLabel,
   };
+}
+
+function loadReadNotificationIds(userId: string): Set<string> {
+  if (!userId || typeof window === 'undefined') return new Set();
+  try {
+    const raw = window.localStorage.getItem(`codlink-read-notifs-${userId}`);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? new Set(parsed.map((item) => String(item)))
+      : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function saveReadNotificationIds(userId: string, ids: Set<string>): void {
+  if (!userId || typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      `codlink-read-notifs-${userId}`,
+      JSON.stringify(Array.from(ids).slice(-250))
+    );
+  } catch {
+    // ignore storage quota errors
+  }
 }
 
 export default function App() {
@@ -266,6 +308,16 @@ export default function App() {
     rankedUp?: boolean;
   } | null>(null);
 
+  const [socialLoaded, setSocialLoaded] = useState(false);
+  const [visitedFriendsList, setVisitedFriendsList] = useState<
+    { id: string; gamerTag: string; role: PlayerRole }[]
+  >([]);
+  const [notifPermission, setNotifPermission] =
+    useState<SystemNotificationPermission>(() =>
+      getNotificationPermissionState()
+    );
+  const [notifBannerDismissed, setNotifBannerDismissed] = useState(false);
+
   const profileRef = useRef<UserProfile | null>(profile);
   profileRef.current = profile;
 
@@ -274,6 +326,11 @@ export default function App() {
   );
   playersByIdRef.current = socialSnapshot.playersById;
 
+  const privateChatTargetRef = useRef<OtherPlayerProfile | null>(
+    privateChatTarget
+  );
+  privateChatTargetRef.current = privateChatTarget;
+
   const postsRef = useRef<FeedPost[]>(posts);
   postsRef.current = posts;
 
@@ -281,7 +338,24 @@ export default function App() {
   squadChatsRef.current = squadChats;
 
   const seenGiftLogIdsRef = useRef<Set<string>>(new Set());
+  const seenWalletTxIdsRef = useRef<Set<string>>(new Set());
+  const prevIncomingPendingIdsRef = useRef<Set<string> | null>(null);
+  const readNotifIdsRef = useRef<Set<string>>(new Set());
   const paymentStatusMapRef = useRef<Map<string, string>>(new Map());
+
+  const persistNotifAsRead = (userId: string, notifIds: string[]) => {
+    if (!userId || notifIds.length === 0) return;
+    let changed = false;
+    for (const nid of notifIds) {
+      if (!readNotifIdsRef.current.has(nid)) {
+        readNotifIdsRef.current.add(nid);
+        changed = true;
+      }
+    }
+    if (changed) {
+      saveReadNotificationIds(userId, readNotifIdsRef.current);
+    }
+  };
 
   const mergeIncomingFriendNotifications = (
     snap: SocialRealtimeSnapshot,
@@ -333,12 +407,130 @@ export default function App() {
         title: `${actorName} te envió una solicitud de amistad`,
         preview: 'Acepta para conectarte y aparecer en Amigos conectados.',
         createdAtLabel: 'Pendiente',
-        read: false,
+        read: readNotifIdsRef.current.has(notifId),
         requestStatus: 'pending',
       });
     }
 
     return updated;
+  };
+
+  const buildWalletNotificationItem = (
+    tx: WalletTransactionRecord,
+    playersMap: Record<string, OtherPlayerProfile>
+  ): NotificationItem | null => {
+    if (
+      !tx.isIncoming ||
+      (tx.txType !== 'received' && tx.txType !== 'gift_received')
+    ) {
+      return null;
+    }
+    const notifId = `notif-wallet-${tx.id}`;
+    const actor = tx.counterpartyId ? playersMap[tx.counterpartyId] : undefined;
+    const actorName = actor?.gamerTag || tx.counterpartyTag || 'Operador';
+    const isGift = Boolean(tx.giftName || tx.txType === 'gift_received');
+    const title = isGift
+      ? `${actorName} te envió ${tx.giftName || 'un regalo'}`
+      : `${actorName} te envió ${tx.amount.toLocaleString('es-ES')} LC`;
+
+    return {
+      id: notifId,
+      category: 'actividad',
+      subtype: isGift ? 'gift' : 'coins',
+      actorId: tx.counterpartyId || 'system',
+      actorName,
+      actorAvatar: actor?.avatarUrl || MEDIA_ASSETS.avatarGhost,
+      actorIsVip: Boolean(actor?.isVip),
+      actorIsFounder: Boolean(actor?.isFounder),
+      title,
+      preview: tx.description,
+      createdAtLabel: tx.createdAtLabel,
+      read: readNotifIdsRef.current.has(notifId),
+    };
+  };
+
+  const mergeWalletNotifications = (
+    txs: WalletTransactionRecord[],
+    playersMap: Record<string, OtherPlayerProfile>,
+    prev: NotificationItem[]
+  ): NotificationItem[] => {
+    const next = [...prev];
+    for (const tx of txs) {
+      const item = buildWalletNotificationItem(tx, playersMap);
+      if (!item) continue;
+      const idx = next.findIndex((n) => n.id === item.id);
+      if (idx >= 0) {
+        next[idx] = {
+          ...next[idx],
+          actorName: item.actorName,
+          actorAvatar: item.actorAvatar,
+          title: item.title,
+          preview: item.preview,
+          read: next[idx].read || item.read,
+        };
+      } else {
+        next.unshift(item);
+      }
+    }
+    return next;
+  };
+
+  const mergeRecentDmNotifications = (
+    dmMap: Record<string, ChatMessage[]>,
+    currentUserId: string,
+    playersMap: Record<string, OtherPlayerProfile>,
+    prev: NotificationItem[]
+  ): NotificationItem[] => {
+    const next = [...prev];
+    const cutoffMs = Date.now() - 72 * 60 * 60 * 1000;
+    const openPeerId = privateChatTargetRef.current?.id;
+
+    for (const [peerId, msgs] of Object.entries(dmMap)) {
+      const incoming = msgs.filter((m) => m.senderId !== currentUserId);
+      if (incoming.length === 0) continue;
+      const recentIncoming = incoming.filter((m) => {
+        if (!m.createdAtIso) return false;
+        const ts = Date.parse(m.createdAtIso);
+        return Number.isFinite(ts) && ts >= cutoffMs;
+      });
+      const candidates =
+        recentIncoming.length > 0
+          ? recentIncoming.slice(-3)
+          : incoming.slice(-1);
+
+      for (const msg of candidates) {
+        const notifId = `notif-dm-${msg.id}`;
+        if (next.some((n) => n.id === notifId)) continue;
+        const sender = playersMap[peerId];
+        const actorName = sender?.gamerTag || msg.senderName || 'Operador';
+        const preview = msg.voiceNote
+          ? 'Nota de voz recibida'
+          : msg.imageUrl
+          ? '📷 Foto o captura recibida'
+          : msg.text.slice(0, 90) || 'Mensaje privado recibido.';
+        const alreadyRead =
+          readNotifIdsRef.current.has(notifId) || peerId === openPeerId;
+        if (peerId === openPeerId) {
+          readNotifIdsRef.current.add(notifId);
+        }
+        next.unshift({
+          id: notifId,
+          category: 'mensajes',
+          subtype: 'private_message',
+          actorId: peerId,
+          actorName,
+          actorAvatar: sender?.avatarUrl || msg.senderAvatar || MEDIA_ASSETS.avatarGhost,
+          actorIsVip: Boolean(sender?.isVip ?? msg.senderIsVip),
+          actorIsFounder: Boolean(sender?.isFounder ?? msg.senderIsFounder),
+          title: `Nuevo mensaje de ${actorName}`,
+          preview,
+          createdAtLabel: msg.timestampLabel,
+          read: alreadyRead,
+        });
+      }
+    }
+
+    return next;
   };
 
   const showXpFeedback = (text: string, rankedUp = false) => {
@@ -386,7 +578,29 @@ export default function App() {
         restoreSupabaseSession()
           .then((supaProfile) => {
             if (active && supaProfile) {
-              setProfile(supaProfile);
+              setProfile((current) => {
+                if (current && current.id === supaProfile.id) {
+                  return normalizeUserProfile({
+                    ...current,
+                    ...supaProfile,
+                    receivedGifts:
+                      current.receivedGifts.length > 0
+                        ? current.receivedGifts
+                        : supaProfile.receivedGifts,
+                    sentGifts:
+                      current.sentGifts.length > 0
+                        ? current.sentGifts
+                        : supaProfile.sentGifts,
+                    friendIds:
+                      current.friendIds.length > 0
+                        ? current.friendIds
+                        : supaProfile.friendIds,
+                    awardedFriendXpIds: current.awardedFriendXpIds,
+                    syncedGiftLogIds: current.syncedGiftLogIds,
+                  });
+                }
+                return supaProfile;
+              });
               setAuthRestoring(false);
             }
           })
@@ -573,9 +787,10 @@ export default function App() {
       if (fromRealtime) {
         const msg = describeIncomingGiftLog(row, senderName);
         showXpFeedback(msg, rankedUp);
+        const notifId = `notif-gift-${logId}`;
         setNotifications((prev) => {
           const notif: NotificationItem = {
-            id: `notif-gift-${logId}`,
+            id: notifId,
             category: 'actividad',
             subtype: 'gift',
             actorId: row.sender_id || 'system',
@@ -584,11 +799,18 @@ export default function App() {
             title: `${senderName} te envió un regalo`,
             preview: msg,
             createdAtLabel: 'Ahora mismo',
-            read: false,
+            read: readNotifIdsRef.current.has(notifId),
           };
           if (prev.some((n) => n.id === notif.id)) return prev;
           return [notif, ...prev];
         });
+        if (row.is_free) {
+          dispatchSystemNotification({
+            title: `${senderName} te envió un regalo`,
+            body: msg,
+            tag: `codlink-gift-${logId}`,
+          }).catch(() => {});
+        }
       }
     };
 
@@ -652,18 +874,60 @@ export default function App() {
 
     const refreshWalletFromDb = async (
       uid: string,
-      playersMap: Record<string, OtherPlayerProfile>
+      playersMap: Record<string, OtherPlayerProfile>,
+      initialSeed = false
     ) => {
       const txs = await fetchWalletTransactions(uid, playersMap);
-      if (active) {
-        setWalletTransactions(txs);
+      if (!active) return;
+
+      for (const tx of txs) {
+        const isNewIncoming =
+          !initialSeed &&
+          !seenWalletTxIdsRef.current.has(tx.id) &&
+          tx.isIncoming &&
+          (tx.txType === 'received' || tx.txType === 'gift_received');
+
+        seenWalletTxIdsRef.current.add(tx.id);
+
+        if (isNewIncoming) {
+          const item = buildWalletNotificationItem(tx, playersMap);
+          if (item) {
+            dispatchSystemNotification({
+              title: item.title,
+              body: item.preview,
+              tag: `codlink-wallet-${tx.id}`,
+            }).catch(() => {});
+          }
+        }
       }
+
+      setWalletTransactions(txs);
+      setNotifications((prev) => mergeWalletNotifications(txs, playersMap, prev));
     };
 
     const refreshSocial = async (uid: string, initialSeed = false) => {
       if (!uid || !active) return;
       const snap = await fetchSocialRealtimeSnapshot(uid);
       if (!active) return;
+      setSocialLoaded(true);
+
+      if (initialSeed || prevIncomingPendingIdsRef.current === null) {
+        prevIncomingPendingIdsRef.current = new Set(snap.incomingPendingIds);
+      } else {
+        for (const requesterId of snap.incomingPendingIds) {
+          if (!prevIncomingPendingIdsRef.current.has(requesterId)) {
+            const sender = snap.playersById[requesterId];
+            const actorName = sender?.gamerTag || 'Un operador';
+            dispatchSystemNotification({
+              title: 'Nueva solicitud de amistad',
+              body: `${actorName} quiere agregarte en COD LINK.`,
+              tag: `codlink-fr-${requesterId}`,
+            }).catch(() => {});
+          }
+        }
+        prevIncomingPendingIdsRef.current = new Set(snap.incomingPendingIds);
+      }
+
       setSocialSnapshot(snap);
       setNotifications((prev) => mergeIncomingFriendNotifications(snap, prev));
 
@@ -676,7 +940,18 @@ export default function App() {
         latestUser
           ? fetchDirectMessagesForUser(latestUser, snap.playersById).then(
               (dmMap) => {
-                if (active) setPrivateChats(dmMap);
+                if (!active) return;
+                setPrivateChats(dmMap);
+                if (initialSeed) {
+                  setNotifications((prev) =>
+                    mergeRecentDmNotifications(
+                      dmMap,
+                      uid,
+                      snap.playersById,
+                      prev
+                    )
+                  );
+                }
               }
             )
           : Promise.resolve(),
@@ -712,10 +987,20 @@ export default function App() {
         if (!active || !session?.user?.id) return;
         supabaseUserId = session.user.id;
         supabaseAccessToken = session.access_token ?? '';
+        readNotifIdsRef.current = loadReadNotificationIds(supabaseUserId);
+        const currentPerm = getNotificationPermissionState();
+        setNotifPermission(currentPerm);
+        if (currentPerm === 'default') {
+          requestSystemNotificationPermission()
+            .then((nextPerm) => {
+              if (active) setNotifPermission(nextPerm);
+            })
+            .catch(() => {});
+        }
         updateOnlinePresence(supabaseUserId, true).catch(() => {});
         refreshSocial(supabaseUserId, true).catch(() => {});
         refreshPaymentsFromDb(supabaseUserId).catch(() => {});
-        refreshWalletFromDb(supabaseUserId, playersByIdRef.current).catch(
+        refreshWalletFromDb(supabaseUserId, playersByIdRef.current, true).catch(
           () => {}
         );
 
@@ -769,10 +1054,43 @@ export default function App() {
 
         unsubscribeWallet = subscribeToWalletChanges(
           supabaseUserId,
-          () => {
-            refreshWalletFromDb(supabaseUserId, playersByIdRef.current).catch(
-              () => {}
-            );
+          (insertedRow?: SupabaseWalletTransactionRow) => {
+            if (insertedRow && insertedRow.id) {
+              const mapped = mapWalletTransactionRow(
+                insertedRow,
+                supabaseUserId,
+                playersByIdRef.current
+              );
+              if (
+                mapped &&
+                mapped.isIncoming &&
+                (mapped.txType === 'received' ||
+                  mapped.txType === 'gift_received') &&
+                !seenWalletTxIdsRef.current.has(mapped.id)
+              ) {
+                seenWalletTxIdsRef.current.add(mapped.id);
+                const notifItem = buildWalletNotificationItem(
+                  mapped,
+                  playersByIdRef.current
+                );
+                if (notifItem) {
+                  setNotifications((prev) => {
+                    if (prev.some((n) => n.id === notifItem.id)) return prev;
+                    return [notifItem, ...prev];
+                  });
+                  dispatchSystemNotification({
+                    title: notifItem.title,
+                    body: notifItem.preview,
+                    tag: `codlink-wallet-${mapped.id}`,
+                  }).catch(() => {});
+                }
+              }
+            }
+            refreshWalletFromDb(
+              supabaseUserId,
+              playersByIdRef.current,
+              false
+            ).catch(() => {});
           },
           (ownRow) => {
             if (!active) return;
@@ -861,8 +1179,22 @@ export default function App() {
                 : mapped.message.imageUrl
                 ? '📷 Foto o captura recibida'
                 : mapped.message.text.slice(0, 90);
+              const notifId = `notif-dm-${incomingRow.id}`;
+              const isChatCurrentlyOpen =
+                privateChatTargetRef.current?.id === incomingRow.sender_id &&
+                document.visibilityState === 'visible';
+
+              if (isChatCurrentlyOpen) {
+                persistNotifAsRead(supabaseUserId, [notifId]);
+              } else {
+                dispatchSystemNotification({
+                  title: `Nuevo mensaje de ${actorName}`,
+                  body: previewText || 'Mensaje privado recibido.',
+                  tag: `codlink-dm-${incomingRow.sender_id}`,
+                }).catch(() => {});
+              }
+
               setNotifications((prev) => {
-                const notifId = `notif-dm-${incomingRow.id}`;
                 if (prev.some((n) => n.id === notifId)) return prev;
                 const notif: NotificationItem = {
                   id: notifId,
@@ -876,7 +1208,7 @@ export default function App() {
                   title: `Nuevo mensaje de ${actorName}`,
                   preview: previewText || 'Mensaje privado recibido.',
                   createdAtLabel: 'Ahora mismo',
-                  read: false,
+                  read: isChatCurrentlyOpen || readNotifIdsRef.current.has(notifId),
                 };
                 return [notif, ...prev];
               });
@@ -905,10 +1237,11 @@ export default function App() {
     const handleVisibilityChange = () => {
       if (!supabaseUserId) return;
       if (document.visibilityState === 'visible') {
+        supabase.auth.getSession().catch(() => {});
         updateOnlinePresence(supabaseUserId, true).catch(() => {});
         refreshSocial(supabaseUserId, false).catch(() => {});
         refreshPaymentsFromDb(supabaseUserId).catch(() => {});
-        refreshWalletFromDb(supabaseUserId, playersByIdRef.current).catch(
+        refreshWalletFromDb(supabaseUserId, playersByIdRef.current, false).catch(
           () => {}
         );
       }
@@ -947,10 +1280,11 @@ export default function App() {
     };
   }, [profile?.id]);
 
-  // Cargar historial real de regalos recibidos cuando se visita el perfil de otro operador
+  // Cargar historial real de regalos y amistades aceptadas cuando se visita el perfil de otro operador
   useEffect(() => {
     if (!visitedPlayer) {
       setVisitedReceivedGifts([]);
+      setVisitedFriendsList([]);
       return;
     }
     let active = true;
@@ -970,6 +1304,16 @@ export default function App() {
       })
       .catch(() => {
         if (active) setVisitedReceivedGifts([]);
+      });
+
+    fetchAcceptedFriendsForPlayer(visitedPlayer.id, socialSnapshot.playersById)
+      .then((friends) => {
+        if (active) {
+          setVisitedFriendsList(friends);
+        }
+      })
+      .catch(() => {
+        if (active) setVisitedFriendsList([]);
       });
 
     return () => {
@@ -1022,11 +1366,25 @@ export default function App() {
     setActiveNav(dest);
   };
 
+  const handleRequestSystemNotifications = async () => {
+    const result = await requestSystemNotificationPermission();
+    setNotifPermission(result);
+    if (result === 'granted') {
+      setNotifBannerDismissed(true);
+      showXpFeedback('Notificaciones activadas en este teléfono.');
+    }
+  };
+
   const handleAuthenticated = (authenticatedProfile: UserProfile) => {
     setProfile(authenticatedProfile);
     setAuthRestoring(false);
     setVisitedPlayer(null);
     setActiveNav('feed');
+    if (getNotificationPermissionState() === 'default') {
+      requestSystemNotificationPermission()
+        .then(setNotifPermission)
+        .catch(() => {});
+    }
   };
 
   const handleUpdateProfile = (next: UserProfile) => {
@@ -1392,10 +1750,9 @@ export default function App() {
   );
 
   const effectiveFriendIds = Array.from(
-    new Set([
-      ...(profile?.friendIds ?? []),
-      ...socialSnapshot.acceptedFriendIds,
-    ])
+    new Set(
+      socialLoaded ? socialSnapshot.acceptedFriendIds : profile?.friendIds ?? []
+    )
   ).filter((id) => !mutuallyBlockedIds.includes(id));
 
   const effectivePendingIds = Array.from(
@@ -1534,6 +1891,25 @@ export default function App() {
   const safeOpenPrivateChat = (player: OtherPlayerProfile) => {
     if (mutuallyBlockedIds.includes(player.id)) return;
     setPrivateChatTarget(player);
+    if (profile) {
+      const dmNotifIds: string[] = [];
+      setNotifications((prev) =>
+        prev.map((n) => {
+          if (
+            n.subtype === 'private_message' &&
+            n.actorId === player.id &&
+            !n.read
+          ) {
+            dmNotifIds.push(n.id);
+            return { ...n, read: true };
+          }
+          return n;
+        })
+      );
+      if (dmNotifIds.length > 0) {
+        persistNotifAsRead(profile.id, dmNotifIds);
+      }
+    }
   };
 
   const getFriendshipStatus = (playerId: string): FriendshipStatus => {
@@ -1619,6 +1995,15 @@ export default function App() {
       },
       playerId
     );
+    setSocialSnapshot((prev) => ({
+      ...prev,
+      acceptedFriendIds: prev.acceptedFriendIds.includes(playerId)
+        ? prev.acceptedFriendIds
+        : [...prev.acceptedFriendIds, playerId],
+      incomingPendingIds: prev.incomingPendingIds.filter(
+        (id) => id !== playerId
+      ),
+    }));
     setNotifications((prev) =>
       prev.map((n) =>
         n.subtype === 'friend_request' && n.actorId === playerId
@@ -1645,6 +2030,16 @@ export default function App() {
   const handleRemoveFriend = async (playerId: string) => {
     if (!profile) return;
     setSocialBusyPlayerId(playerId);
+    setSocialSnapshot((prev) => ({
+      ...prev,
+      acceptedFriendIds: prev.acceptedFriendIds.filter((id) => id !== playerId),
+      incomingPendingIds: prev.incomingPendingIds.filter(
+        (id) => id !== playerId
+      ),
+      outgoingPendingIds: prev.outgoingPendingIds.filter(
+        (id) => id !== playerId
+      ),
+    }));
     handleUpdateProfile({
       ...profile,
       friendIds: profile.friendIds.filter((id) => id !== playerId),
@@ -2076,14 +2471,44 @@ export default function App() {
     showXpFeedback('Solicitud de pago enviada para verificación.');
   };
 
+  const handleOpenNotifications = () => {
+    setNotificationsOpen(true);
+    if (!profile) return;
+    const newlyReadIds: string[] = [];
+    setNotifications((prev) =>
+      prev.map((n) => {
+        const isPendingFriendRequest =
+          n.subtype === 'friend_request' && n.requestStatus === 'pending';
+        if (!n.read && !isPendingFriendRequest) {
+          newlyReadIds.push(n.id);
+          return { ...n, read: true };
+        }
+        return n;
+      })
+    );
+    persistNotifAsRead(profile.id, newlyReadIds);
+  };
+
   const handleMarkAllNotificationsRead = () => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    const allIds: string[] = [];
+    setNotifications((prev) =>
+      prev.map((n) => {
+        allIds.push(n.id);
+        return { ...n, read: true };
+      })
+    );
+    if (profile) {
+      persistNotifAsRead(profile.id, allIds);
+    }
   };
 
   const handleMarkNotificationRead = (notifId: string) => {
     setNotifications((prev) =>
       prev.map((n) => (n.id === notifId ? { ...n, read: true } : n))
     );
+    if (profile) {
+      persistNotifAsRead(profile.id, [notifId]);
+    }
   };
 
   const handleAcceptNotificationRequest = (notif: NotificationItem) => {
@@ -2153,7 +2578,12 @@ export default function App() {
   const handleResetSession = async () => {
     await logoutSession();
     seenGiftLogIdsRef.current.clear();
+    seenWalletTxIdsRef.current.clear();
+    prevIncomingPendingIdsRef.current = null;
+    readNotifIdsRef.current.clear();
     paymentStatusMapRef.current.clear();
+    setSocialLoaded(false);
+    setVisitedFriendsList([]);
     setProfile(null);
     setPosts([]);
     setLoadouts([]);
@@ -2261,8 +2691,17 @@ export default function App() {
     return combined;
   })();
 
-  const resolvedVisitedPlayer = visitedPlayer
+  const baseVisitedPlayer = visitedPlayer
     ? socialSnapshot.playersById[visitedPlayer.id] ?? visitedPlayer
+    : null;
+  const resolvedVisitedPlayer = baseVisitedPlayer
+    ? {
+        ...baseVisitedPlayer,
+        friendsList:
+          visitedFriendsList.length > 0
+            ? visitedFriendsList
+            : baseVisitedPlayer.friendsList,
+      }
     : null;
 
   const rankProgress = calculateRankProgress(
@@ -2289,7 +2728,7 @@ export default function App() {
         onlinePlayersCount={visibleOnlinePublicPlayers.length}
         onNavigate={handleNavigate}
         onOpenEconomy={(focus) => openEconomy(focus)}
-        onOpenNotifications={() => setNotificationsOpen(true)}
+        onOpenNotifications={handleOpenNotifications}
         onOpenConnectedPlayers={() => {
           refreshSupabaseSocialNow().catch(() => {});
           setConnectedPlayersOpen(true);
@@ -2298,6 +2737,38 @@ export default function App() {
       />
 
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-24 lg:pb-10">
+        {notifPermission === 'default' && !notifBannerDismissed && (
+          <div className="mb-4 px-3.5 py-2.5 rounded-2xl bg-[#15181F] border border-[#E2A43B]/45 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-8 h-8 rounded-xl bg-[#E2A43B]/15 border border-[#E2A43B]/40 flex items-center justify-center text-[#FBBF24] shrink-0">
+                <BellRing className="w-4 h-4" aria-hidden="true" />
+              </span>
+              <p className="text-xs sm:text-sm text-[#E5E7EB]">
+                Recibe alertas de mensajes, solicitudes y Link Coins en la barra de estado de tu teléfono.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 ml-auto">
+              <button
+                type="button"
+                onClick={() => {
+                  handleRequestSystemNotifications().catch(() => {});
+                }}
+                className="min-h-[34px] px-3 py-1 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold cursor-pointer transition-colors"
+              >
+                Activar notificaciones en este teléfono
+              </button>
+              <button
+                type="button"
+                onClick={() => setNotifBannerDismissed(true)}
+                aria-label="Ocultar aviso de notificaciones"
+                className="min-w-[32px] min-h-[32px] rounded-lg text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#1E242E] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)_300px] gap-6 items-start">
           {/* Columna izquierda escritorio */}
           <aside className="hidden lg:block sticky top-[72px] space-y-4">
@@ -2495,6 +2966,7 @@ export default function App() {
                       blockedIds: mutuallyBlockedIds,
                     }}
                     onlineFriendsCount={visibleOnlineFriends.length}
+                    walletTransactions={walletTransactions}
                     incomingPendingPlayers={incomingPendingPlayers}
                     extraPlayersById={socialSnapshot.playersById}
                     onUpdateProfile={handleUpdateProfile}
@@ -2774,6 +3246,10 @@ export default function App() {
       {notificationsOpen && (
         <NotificationsModal
           notifications={visibleNotifications}
+          systemNotificationPermission={notifPermission}
+          onRequestSystemNotifications={() => {
+            handleRequestSystemNotifications().catch(() => {});
+          }}
           onMarkAllRead={handleMarkAllNotificationsRead}
           onMarkRead={handleMarkNotificationRead}
           onAcceptRequest={handleAcceptNotificationRequest}

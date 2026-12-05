@@ -261,6 +261,7 @@ export interface ChatMessage {
   text: string;
   imageUrl?: string;
   timestampLabel: string;
+  createdAtIso?: string;
   squadInvite?: SquadInviteMeta;
   voiceNote?: VoiceNoteMeta;
 }
