@@ -4,7 +4,9 @@ import {
   Ban,
   Check,
   Clock,
+  Eye,
   Gift,
+  MessageCircle,
   Search,
   ShieldOff,
   UserCheck,
@@ -19,7 +21,9 @@ import { OperatorAvatar } from './OperatorAvatar';
 import { RankEmblem } from './RankEmblem';
 
 interface ConnectedPlayersModalProps {
+  currentUserId: string;
   players: OtherPlayerProfile[];
+  recentPlayers: OtherPlayerProfile[];
   acceptedFriendIds: string[];
   outgoingPendingIds: string[];
   incomingPendingIds: string[];
@@ -27,6 +31,7 @@ interface ConnectedPlayersModalProps {
   busyPlayerId?: string | null;
   onSendFriendRequest: (playerId: string) => void;
   onAcceptFriendRequest: (playerId: string) => void;
+  onOpenPrivateChat: (player: OtherPlayerProfile) => void;
   onOpenSendGift: (player: OtherPlayerProfile) => void;
   onBlockPlayer: (playerId: string) => void;
   onUnblockPlayer: (playerId: string) => void;
@@ -35,7 +40,9 @@ interface ConnectedPlayersModalProps {
 }
 
 export const ConnectedPlayersModal: React.FC<ConnectedPlayersModalProps> = ({
+  currentUserId,
   players,
+  recentPlayers,
   acceptedFriendIds,
   outgoingPendingIds,
   incomingPendingIds,
@@ -43,6 +50,7 @@ export const ConnectedPlayersModal: React.FC<ConnectedPlayersModalProps> = ({
   busyPlayerId,
   onSendFriendRequest,
   onAcceptFriendRequest,
+  onOpenPrivateChat,
   onOpenSendGift,
   onBlockPlayer,
   onUnblockPlayer,
@@ -53,13 +61,179 @@ export const ConnectedPlayersModal: React.FC<ConnectedPlayersModalProps> = ({
   const [showBlocked, setShowBlocked] = useState(false);
 
   const cleanQuery = query.trim().toLowerCase();
-  const filteredPlayers = cleanQuery
-    ? players.filter(
-        (p) =>
-          p.gamerTag.toLowerCase().includes(cleanQuery) ||
-          p.role.toLowerCase().includes(cleanQuery)
-      )
-    : players;
+  const matchesQuery = (p: OtherPlayerProfile) =>
+    !cleanQuery ||
+    p.gamerTag.toLowerCase().includes(cleanQuery) ||
+    p.role.toLowerCase().includes(cleanQuery) ||
+    (p.codUid ?? '').toLowerCase().includes(cleanQuery);
+
+  const onlineIds = new Set(players.map((p) => p.id));
+  const filteredOnline = players.filter(matchesQuery);
+  const filteredRecent = recentPlayers
+    .filter((p) => !onlineIds.has(p.id))
+    .filter(matchesQuery);
+
+  const renderPlayerCard = (player: OtherPlayerProfile, isLiveOnline: boolean) => {
+    const rank = getRankById(player.equippedRankId);
+    const isSelf = player.id === currentUserId;
+    const isFriend = acceptedFriendIds.includes(player.id);
+    const isOutgoingPending = outgoingPendingIds.includes(player.id);
+    const isIncomingPending = incomingPendingIds.includes(player.id);
+    const isBusy = busyPlayerId === player.id;
+
+    return (
+      <div
+        key={player.id}
+        className="p-3.5 rounded-2xl bg-[#0F1216] border border-[#232934] space-y-3"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              if (isSelf) return;
+              onClose();
+              onVisitPlayer(player);
+            }}
+            className={`flex items-center gap-3 min-w-0 text-left flex-1 ${
+              isSelf ? 'cursor-default' : 'cursor-pointer group'
+            }`}
+          >
+            <div className="relative shrink-0">
+              <OperatorAvatar
+                src={player.avatarUrl}
+                alt={player.gamerTag}
+                isVip={player.isVip}
+                isFounder={Boolean(player.isFounder)}
+                size="md"
+              />
+              {isLiveOnline && (
+                <span
+                  title="En línea"
+                  className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-400 ring-2 ring-[#0F1216] shadow-[0_0_8px_rgba(52,211,153,0.8)]"
+                />
+              )}
+            </div>
+
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-sm font-semibold text-[#F1F3F5] group-hover:text-[#E2A43B] transition-colors truncate">
+                  {player.gamerTag}
+                </span>
+                {isSelf && (
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-[10px] font-semibold text-[#6EE7B7]">
+                    Tú
+                  </span>
+                )}
+                <RankEmblem rank={rank} size="xs" />
+                {player.isFounder && (
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
+                    <Award className="w-2.5 h-2.5" aria-hidden="true" />
+                    {FOUNDER_BADGE_LABEL}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-[#9CA3AF] truncate">
+                <span
+                  className={
+                    isLiveOnline
+                      ? 'text-[#34D399] font-medium'
+                      : 'text-[#8B93A1]'
+                  }
+                >
+                  {isLiveOnline ? 'En línea' : 'Registrado recientemente'}
+                </span>{' '}
+                · {player.role} · Rango {rank.order}: {rank.name}
+              </p>
+            </div>
+          </button>
+        </div>
+
+        {!isSelf && (
+          <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-[#1C212B]">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onVisitPlayer(player);
+              }}
+              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#181D25] hover:bg-[#222936] border border-[#2D3544] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Eye className="w-3.5 h-3.5 text-[#9CA3AF]" aria-hidden="true" />
+              <span>Ver perfil</span>
+            </button>
+
+            {isFriend ? (
+              <span className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#16241D] border border-[#274636] text-xs font-semibold text-[#6EE7B7] inline-flex items-center gap-1.5">
+                <UserCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Amigos</span>
+              </span>
+            ) : isIncomingPending ? (
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => onAcceptFriendRequest(player.id)}
+                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
+              >
+                <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Aceptar</span>
+              </button>
+            ) : isOutgoingPending ? (
+              <span className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#191D24] border border-[#2C3340] text-xs font-semibold text-[#E2A43B] inline-flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Solicitud enviada</span>
+              </span>
+            ) : (
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => onSendFriendRequest(player.id)}
+                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
+              >
+                <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Agregar amigo</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenPrivateChat(player);
+              }}
+              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#181D25] hover:bg-[#222936] border border-[#2D3544] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <MessageCircle className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+              <span>Chatear</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => {
+                onClose();
+                onOpenSendGift(player);
+              }}
+              className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-[#1C1811] hover:bg-[#272116] border border-[#E2A43B]/45 text-xs font-semibold text-[#FBBF24] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
+              title="Enviar regalo"
+            >
+              <Gift className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Regalar</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => onBlockPlayer(player.id)}
+              className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-[#1E1517] hover:bg-[#2B1C20] border border-[#4A252B] text-xs font-semibold text-[#FCA5A5] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors ml-auto"
+              title="Bloquear jugador"
+            >
+              <Ban className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div
@@ -87,7 +261,7 @@ export const ConnectedPlayersModal: React.FC<ConnectedPlayersModalProps> = ({
                 </span>
               </h2>
               <p className="mt-0.5 text-xs text-[#9CA3AF]">
-                Operadores en línea con perfil público disponibles para jugar, regalar o agregar.
+                Jugadores activos en este momento y miembros registrados recientemente.
               </p>
             </div>
             <button
@@ -100,7 +274,7 @@ export const ConnectedPlayersModal: React.FC<ConnectedPlayersModalProps> = ({
             </button>
           </div>
 
-          {players.length > 3 && (
+          {(players.length + recentPlayers.length > 3 || cleanQuery.length > 0) && (
             <div className="mt-3 relative">
               <Search
                 className="w-4 h-4 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -110,146 +284,50 @@ export const ConnectedPlayersModal: React.FC<ConnectedPlayersModalProps> = ({
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Buscar por nombre de usuario o rol..."
+                placeholder="Filtrar por Gamer Tag, UID o rol..."
                 className="w-full min-h-[40px] pl-9 pr-3 py-2 rounded-xl bg-[#0B0D10] border border-[#252B36] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
               />
             </div>
           )}
         </div>
 
-        <div className="p-4 sm:p-5 overflow-y-auto space-y-3 flex-1">
-          {filteredPlayers.length === 0 ? (
-            <div className="py-10 text-center space-y-2.5">
-              <div className="w-12 h-12 rounded-2xl bg-[#0F1216] border border-[#222731] mx-auto flex items-center justify-center text-[#6B7280]">
-                <Users className="w-6 h-6" aria-hidden="true" />
-              </div>
-              <p className="text-sm font-semibold text-[#E5E7EB]">
-                {cleanQuery
-                  ? 'Sin coincidencias en jugadores conectados'
-                  : 'No hay otros jugadores públicos conectados ahora'}
-              </p>
-              <p className="text-xs text-[#8B93A1] max-w-xs mx-auto leading-relaxed">
-                Cuando otros operadores inicien sesión con visibilidad Pública aparecerán aquí automáticamente en tiempo real.
-              </p>
+        <div className="p-4 sm:p-5 overflow-y-auto space-y-5 flex-1">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-[#6EE7B7]">
+                En línea ahora ({filteredOnline.length})
+              </h3>
             </div>
-          ) : (
-            filteredPlayers.map((player) => {
-              const rank = getRankById(player.equippedRankId);
-              const isFriend = acceptedFriendIds.includes(player.id);
-              const isOutgoingPending = outgoingPendingIds.includes(player.id);
-              const isIncomingPending = incomingPendingIds.includes(player.id);
-              const isBusy = busyPlayerId === player.id;
+            {filteredOnline.length === 0 ? (
+              <div className="py-6 text-center space-y-2 rounded-2xl bg-[#0F1216] border border-[#222731] px-4">
+                <Users
+                  className="w-5 h-5 text-[#6B7280] mx-auto"
+                  aria-hidden="true"
+                />
+                <p className="text-xs font-semibold text-[#E5E7EB]">
+                  {cleanQuery
+                    ? 'Sin coincidencias en jugadores en línea'
+                    : 'No hay otros operadores conectados en este instante'}
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {filteredOnline.map((player) => renderPlayerCard(player, true))}
+              </div>
+            )}
+          </div>
 
-              return (
-                <div
-                  key={player.id}
-                  className="p-3.5 rounded-2xl bg-[#0F1216] border border-[#232934] space-y-3"
-                >
-                  <div className="flex items-center justify-between gap-3">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        onVisitPlayer(player);
-                      }}
-                      className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
-                    >
-                      <div className="relative shrink-0">
-                        <OperatorAvatar
-                          src={player.avatarUrl}
-                          alt={player.gamerTag}
-                          isVip={player.isVip}
-                          isFounder={Boolean(player.isFounder)}
-                          size="md"
-                        />
-                        <span
-                          title="En línea"
-                          className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-400 ring-2 ring-[#0F1216] shadow-[0_0_8px_rgba(52,211,153,0.8)]"
-                        />
-                      </div>
-
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-sm font-semibold text-[#F1F3F5] group-hover:text-[#E2A43B] transition-colors truncate">
-                            {player.gamerTag}
-                          </span>
-                          <RankEmblem rank={rank} size="xs" />
-                          {player.isFounder && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
-                              <Award className="w-2.5 h-2.5" aria-hidden="true" />
-                              {FOUNDER_BADGE_LABEL}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs text-[#9CA3AF] truncate">
-                          <span className="text-[#34D399] font-medium">
-                            En línea
-                          </span>{' '}
-                          · {player.role} · Rango {rank.order}: {rank.name}
-                        </p>
-                      </div>
-                    </button>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[#1C212B]">
-                    {isFriend ? (
-                      <span className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#16241D] border border-[#274636] text-xs font-semibold text-[#6EE7B7] inline-flex items-center gap-1.5">
-                        <UserCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Amigos</span>
-                      </span>
-                    ) : isIncomingPending ? (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => onAcceptFriendRequest(player.id)}
-                        className="min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
-                      >
-                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Aceptar solicitud</span>
-                      </button>
-                    ) : isOutgoingPending ? (
-                      <span className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#191D24] border border-[#2C3340] text-xs font-semibold text-[#E2A43B] inline-flex items-center gap-1.5">
-                        <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Solicitud enviada</span>
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => onSendFriendRequest(player.id)}
-                        className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
-                      >
-                        <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Enviar solicitud de amistad</span>
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => {
-                        onClose();
-                        onOpenSendGift(player);
-                      }}
-                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#1C1811] hover:bg-[#272116] border border-[#E2A43B]/45 text-xs font-semibold text-[#FBBF24] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
-                    >
-                      <Gift className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Enviar regalo</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => onBlockPlayer(player.id)}
-                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#1E1517] hover:bg-[#2B1C20] border border-[#4A252B] text-xs font-semibold text-[#FCA5A5] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors ml-auto"
-                    >
-                      <Ban className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Bloquear</span>
-                    </button>
-                  </div>
-                </div>
-              );
-            })
+          {filteredRecent.length > 0 && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between pt-1 border-t border-[#222731]">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-[#9CA3AF]">
+                  Registrados recientemente ({filteredRecent.length})
+                </h3>
+              </div>
+              <div className="space-y-3">
+                {filteredRecent.map((player) => renderPlayerCard(player, false))}
+              </div>
+            </div>
           )}
         </div>
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Award, Bell, Coins, Crown } from 'lucide-react';
+import { Award, Bell, Coins, Crown, Search } from 'lucide-react';
 import { isFounderGamerTag } from '../services/sessionService';
 import { NavDestination, UserProfile } from '../types/codlink';
 import { CodLinkLogo } from './CodLinkLogo';
@@ -10,9 +10,12 @@ interface TopBarProps {
   profile: UserProfile;
   activeNav: NavDestination;
   unreadNotificationsCount: number;
+  onlinePlayersCount: number;
   onNavigate: (dest: NavDestination) => void;
   onOpenEconomy: (focus?: 'coins' | 'vip') => void;
   onOpenNotifications: () => void;
+  onOpenConnectedPlayers: () => void;
+  onOpenPlayerSearch: () => void;
 }
 
 const NAV_ITEMS: { id: NavDestination; label: string }[] = [
@@ -27,9 +30,12 @@ export const TopBar: React.FC<TopBarProps> = ({
   profile,
   activeNav,
   unreadNotificationsCount,
+  onlinePlayersCount,
   onNavigate,
   onOpenEconomy,
   onOpenNotifications,
+  onOpenConnectedPlayers,
+  onOpenPlayerSearch,
 }) => {
   const isFounderAccount = Boolean(
     profile.isFounder && isFounderGamerTag(profile.gamerTag)
@@ -38,15 +44,15 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   return (
     <header className="sticky top-0 z-30 h-[54px] bg-[#0E1116]/90 backdrop-blur-md border-b border-[#222730]">
-      <div className="max-w-7xl mx-auto h-full px-3 sm:px-6 flex items-center justify-between gap-2.5 sm:gap-6">
+      <div className="max-w-7xl mx-auto h-full px-2.5 sm:px-6 flex items-center justify-between gap-2 sm:gap-5">
         {/* Zone 1: Logo Oficial COD LINK + Título */}
         <button
           type="button"
           onClick={() => onNavigate('feed')}
-          className="inline-flex items-center gap-2 sm:gap-2.5 font-display text-lg sm:text-xl font-bold tracking-wider text-[#F1F3F5] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2A43B] rounded-xl pr-1"
+          className="inline-flex items-center gap-2 sm:gap-2.5 font-display text-base sm:text-xl font-bold tracking-wider text-[#F1F3F5] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2A43B] rounded-xl pr-1"
         >
           <CodLinkLogo size="sm" shape="rounded" />
-          <span>COD LINK</span>
+          <span className="hidden xs:inline sm:inline">COD LINK</span>
         </button>
 
         {/* Zone 2: Desktop Single-Line Navigation */}
@@ -73,8 +79,33 @@ export const TopBar: React.FC<TopBarProps> = ({
           })}
         </nav>
 
-        {/* Zone 3: Instalar PWA + Saldo Link Coins + Botón visible VIP ($5/mes) + Campana Notificaciones + Perfil */}
-        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+        {/* Zone 3: Conectados + Lupa + PWA + Link Coins + VIP + Campana + Perfil */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenConnectedPlayers}
+              title="Ver jugadores conectados en tiempo real"
+              className="min-h-[36px] px-2 sm:px-3 py-1.5 rounded-full bg-[#16231C] hover:bg-[#1C2D24] border border-emerald-500/45 text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.85)]" />
+              <span className="hidden md:inline">Conectados</span>
+              <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/20 text-[#6EE7B7] font-mono-tabular font-bold text-[11px] leading-none">
+                {onlinePlayersCount}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenPlayerSearch}
+              aria-label="Buscar jugadores"
+              title="Buscar jugador por Gamer Tag o ID de COD Mobile"
+              className="w-[36px] h-[36px] rounded-full bg-[#181C23] hover:bg-[#212733] border border-[#2B313C] hover:border-[#E2A43B]/60 flex items-center justify-center text-[#E5E7EB] hover:text-[#E2A43B] transition-colors shrink-0 cursor-pointer"
+            >
+              <Search className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+
           <PWAInstallButton />
 
           <button

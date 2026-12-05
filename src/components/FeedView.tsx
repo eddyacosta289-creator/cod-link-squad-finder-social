@@ -16,6 +16,7 @@ import {
   MessageSquare,
   Pin,
   Plus,
+  Search,
   Send,
   Shield,
   ThumbsUp,
@@ -56,6 +57,7 @@ interface FeedViewProps {
   incomingPendingIds?: string[];
   extraPlayersById?: Record<string, OtherPlayerProfile>;
   onOpenConnectedPlayers: () => void;
+  onOpenPlayerSearch: () => void;
   onCreatePost: (input: {
     category: PostCategory;
     content: string;
@@ -132,6 +134,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
   incomingPendingIds = [],
   extraPlayersById = {},
   onOpenConnectedPlayers,
+  onOpenPlayerSearch,
   onCreatePost,
   onToggleReaction,
   onAddComment,
@@ -290,17 +293,29 @@ export const FeedView: React.FC<FeedViewProps> = ({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenConnectedPlayers}
-          className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#16231C] hover:bg-[#1C2D24] border border-emerald-500/45 text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-2 transition-colors cursor-pointer shrink-0"
-        >
-          <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.85)]" />
-          <span>Conectados</span>
-          <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/20 text-[#6EE7B7] font-mono-tabular font-bold text-[11px]">
-            {onlinePlayersCount}
-          </span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenConnectedPlayers}
+            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#16231C] hover:bg-[#1C2D24] border border-emerald-500/45 text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-2 transition-colors cursor-pointer shrink-0"
+          >
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.85)]" />
+            <span>Conectados</span>
+            <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/20 text-[#6EE7B7] font-mono-tabular font-bold text-[11px]">
+              {onlinePlayersCount}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenPlayerSearch}
+            aria-label="Buscar jugadores"
+            title="Buscar jugador por Gamer Tag o ID de COD Mobile"
+            className="w-[42px] h-[42px] rounded-full bg-[#181C23] hover:bg-[#212733] border border-[#2B313C] hover:border-[#E2A43B]/60 flex items-center justify-center text-[#E5E7EB] hover:text-[#E2A43B] transition-colors shrink-0 cursor-pointer"
+          >
+            <Search className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
       </section>
 
       {/* Accesos rápidos a módulos */}

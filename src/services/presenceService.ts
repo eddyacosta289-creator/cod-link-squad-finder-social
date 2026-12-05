@@ -27,6 +27,7 @@ import { fromSupabaseVisibility } from './storageAdapter';
 export interface SocialRealtimeSnapshot {
   onlinePublicPlayers: OtherPlayerProfile[];
   onlineFriends: OtherPlayerProfile[];
+  recentRegisteredPlayers: OtherPlayerProfile[];
   acceptedFriendIds: string[];
   outgoingPendingIds: string[];
   incomingPendingIds: string[];
@@ -34,6 +35,26 @@ export interface SocialRealtimeSnapshot {
   mutuallyBlockedIds: string[];
   playersById: Record<string, OtherPlayerProfile>;
   friendships: NormalizedFriendship[];
+}
+
+export interface OnlinePresenceUser {
+  user_id: string;
+  username: string;
+  avatar_url: string;
+  cod_uid: string;
+  online_at?: string;
+}
+
+const RECENT_LAST_SEEN_MS = 95_000;
+
+export function isRecentlyActiveLastSeen(
+  lastSeen?: string | null,
+  nowMs = Date.now()
+): boolean {
+  if (!lastSeen) return false;
+  const ts = new Date(lastSeen).getTime();
+  if (!Number.isFinite(ts)) return false;
+  return nowMs - ts <= RECENT_LAST_SEEN_MS;
 }
 
 const VALID_ROLES: PlayerRole[] = [
@@ -246,6 +267,7 @@ export async function fetchSocialRealtimeSnapshot(
   const empty: SocialRealtimeSnapshot = {
     onlinePublicPlayers: [],
     onlineFriends: [],
+    recentRegisteredPlayers: [],
     acceptedFriendIds: [],
     outgoingPendingIds: [],
     incomingPendingIds: [],
@@ -259,7 +281,11 @@ export async function fetchSocialRealtimeSnapshot(
 
   try {
     const [profilesRes, friendships] = await Promise.all([
-      supabase.from('profiles').select('*').limit(300),
+      supabase
+        .from('profiles')
+        .select('*')
+        .order('last_seen', { ascending: false, nullsFirst: false })
+        .limit(300),
       fetchFriendshipsForUser(currentUserId),
     ]);
 
@@ -312,11 +338,25 @@ export async function fetchSocialRealtimeSnapshot(
       }
     }
 
+    const nowMs = Date.now();
+    const rowTimestampById: Record<string, number> = {};
+    for (const row of profileRows) {
+      if (!row.id) continue;
+      const seenMs = row.last_seen ? new Date(row.last_seen).getTime() : 0;
+      const createdMs = row.created_at ? new Date(row.created_at).getTime() : 0;
+      rowTimestampById[row.id] = Math.max(
+        Number.isFinite(seenMs) ? seenMs : 0,
+        Number.isFinite(createdMs) ? createdMs : 0
+      );
+    }
+
     const onlinePublicPlayers = Object.values(playersById)
       .filter((p) => {
         if (p.id === currentUserId) return false;
         if (mutuallyBlockedSet.has(p.id)) return false;
-        if (!p.isOnline) return false;
+        if (!p.isOnline || !isRecentlyActiveLastSeen(p.lastSeen, nowMs)) {
+          return false;
+        }
         return p.privacy.contactMode !== 'privado';
       })
       .sort((a, b) => a.gamerTag.localeCompare(b.gamerTag, 'es'));
@@ -326,13 +366,26 @@ export async function fetchSocialRealtimeSnapshot(
         if (p.id === currentUserId) return false;
         if (mutuallyBlockedSet.has(p.id)) return false;
         if (!acceptedSet.has(p.id)) return false;
-        return Boolean(p.isOnline);
+        return Boolean(p.isOnline) && isRecentlyActiveLastSeen(p.lastSeen, nowMs);
       })
       .sort((a, b) => a.gamerTag.localeCompare(b.gamerTag, 'es'));
+
+    const recentRegisteredPlayers = Object.values(playersById)
+      .filter((p) => {
+        if (p.id === currentUserId) return false;
+        if (mutuallyBlockedSet.has(p.id)) return false;
+        return p.privacy.contactMode !== 'privado';
+      })
+      .sort(
+        (a, b) =>
+          (rowTimestampById[b.id] ?? 0) - (rowTimestampById[a.id] ?? 0)
+      )
+      .slice(0, 20);
 
     return {
       onlinePublicPlayers,
       onlineFriends,
+      recentRegisteredPlayers,
       acceptedFriendIds: Array.from(acceptedSet),
       outgoingPendingIds: Array.from(outgoingPendingSet),
       incomingPendingIds: Array.from(incomingPendingSet),
@@ -515,6 +568,98 @@ export async function unblockUserInSupabase(
       await supabase.from('friendships').delete().eq('id', rel.id);
     }
   }
+}
+
+export async function searchPlayersInSupabase(
+  query: string,
+  currentUserId: string
+): Promise<OtherPlayerProfile[]> {
+  const safeQ = query
+    .trim()
+    .replace(/[,()%*_\\]/g, '')
+    .slice(0, 48);
+  if (safeQ.length < 2 || !currentUserId) return [];
+
+  try {
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .neq('id', currentUserId)
+      .or(`username.ilike.%${safeQ}%,cod_uid.ilike.%${safeQ}%`)
+      .limit(25);
+
+    if (error || !Array.isArray(data)) {
+      return [];
+    }
+
+    return (data as SupabaseProfileRow[])
+      .map(mapSupabaseRowToOtherPlayer)
+      .filter((p): p is OtherPlayerProfile => Boolean(p));
+  } catch {
+    return [];
+  }
+}
+
+export function subscribeToOnlineUsersPresence(
+  currentUser: OnlinePresenceUser,
+  onPresenceSync: (usersById: Record<string, OnlinePresenceUser>) => void
+): () => void {
+  if (!currentUser.user_id) return () => {};
+
+  const channel = supabase.channel('codlink-online-users', {
+    config: {
+      presence: {
+        key: currentUser.user_id,
+      },
+    },
+  });
+
+  const emitSync = () => {
+    const state = channel.presenceState<OnlinePresenceUser>();
+    const byId: Record<string, OnlinePresenceUser> = {};
+
+    for (const [presenceKey, entries] of Object.entries(state)) {
+      if (!Array.isArray(entries) || entries.length === 0) continue;
+      const latest = entries[entries.length - 1];
+      const uid = (latest?.user_id || presenceKey || '').trim();
+      if (!uid) continue;
+      byId[uid] = {
+        user_id: uid,
+        username: String(latest?.username || 'Operador'),
+        avatar_url: String(latest?.avatar_url || ''),
+        cod_uid: String(latest?.cod_uid || ''),
+        online_at: latest?.online_at,
+      };
+    }
+
+    onPresenceSync(byId);
+  };
+
+  channel
+    .on('presence', { event: 'sync' }, emitSync)
+    .on('presence', { event: 'join' }, emitSync)
+    .on('presence', { event: 'leave' }, emitSync)
+    .subscribe(async (status) => {
+      if (status === 'SUBSCRIBED') {
+        try {
+          await channel.track({
+            user_id: currentUser.user_id,
+            username: currentUser.username,
+            avatar_url: currentUser.avatar_url,
+            cod_uid: currentUser.cod_uid,
+            online_at: new Date().toISOString(),
+          });
+          emitSync();
+        } catch {
+          // ignore transient track failure
+        }
+      }
+    });
+
+  return () => {
+    channel.untrack().catch(() => {});
+    supabase.removeChannel(channel);
+  };
 }
 
 export function subscribeToSocialPresence(

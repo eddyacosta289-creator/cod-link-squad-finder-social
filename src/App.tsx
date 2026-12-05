@@ -24,6 +24,7 @@ import { OnboardingScreen } from './components/OnboardingScreen';
 import { OnlineFriendsModal } from './components/OnlineFriendsModal';
 import { OperatorAvatar } from './components/OperatorAvatar';
 import { PasswordRecoveryModal } from './components/PasswordRecoveryModal';
+import { PlayerSearchModal } from './components/PlayerSearchModal';
 import { PrivacySettingsModal } from './components/PrivacySettingsModal';
 import { PrivateChatModal } from './components/PrivateChatModal';
 import { RankEmblem } from './components/RankEmblem';
@@ -71,12 +72,14 @@ import {
   subscribeToPaymentRequests,
 } from './services/paymentService';
 import {
+  OnlinePresenceUser,
   SocialRealtimeSnapshot,
   acceptFriendRequestInSupabase,
   blockUserInSupabase,
   fetchSocialRealtimeSnapshot,
   removeFriendshipInSupabase,
   sendFriendRequestInSupabase,
+  subscribeToOnlineUsersPresence,
   subscribeToSocialPresence,
   unblockUserInSupabase,
   updateOnlinePresence,
@@ -226,7 +229,11 @@ export default function App() {
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [connectedPlayersOpen, setConnectedPlayersOpen] = useState(false);
+  const [playerSearchOpen, setPlayerSearchOpen] = useState(false);
   const [onlineFriendsOpen, setOnlineFriendsOpen] = useState(false);
+  const [realtimeOnlineUsers, setRealtimeOnlineUsers] = useState<
+    Record<string, OnlinePresenceUser>
+  >({});
   const [socialBusyPlayerId, setSocialBusyPlayerId] = useState<string | null>(
     null
   );
@@ -235,6 +242,7 @@ export default function App() {
   const [socialSnapshot, setSocialSnapshot] = useState<SocialRealtimeSnapshot>({
     onlinePublicPlayers: [],
     onlineFriends: [],
+    recentRegisteredPlayers: [],
     acceptedFriendIds: [],
     outgoingPendingIds: [],
     incomingPendingIds: [],
@@ -393,6 +401,7 @@ export default function App() {
     let supabaseUserId = '';
     let supabaseAccessToken = '';
     let unsubscribeRealtime = () => {};
+    let unsubscribeOnlinePresence = () => {};
     let unsubscribeGiftLogs = () => {};
     let unsubscribeFeed = () => {};
     let unsubscribeArmory = () => {};
@@ -687,6 +696,24 @@ export default function App() {
         refreshSocial(supabaseUserId, true).catch(() => {});
         refreshPaymentsFromDb(supabaseUserId).catch(() => {});
 
+        const currentProf = profileRef.current;
+        unsubscribeOnlinePresence = subscribeToOnlineUsersPresence(
+          {
+            user_id: supabaseUserId,
+            username:
+              currentProf?.gamerTag ||
+              session.user.email?.split('@')[0] ||
+              'Operador',
+            avatar_url: currentProf?.avatarUrl || MEDIA_ASSETS.avatarGhost,
+            cod_uid: currentProf?.codUid || '',
+          },
+          (usersById) => {
+            if (active) {
+              setRealtimeOnlineUsers(usersById);
+            }
+          }
+        );
+
         unsubscribeRealtime = subscribeToSocialPresence(supabaseUserId, () => {
           refreshSocial(supabaseUserId, false).catch(() => {});
         });
@@ -806,7 +833,7 @@ export default function App() {
       if (supabaseUserId && document.visibilityState === 'visible') {
         updateOnlinePresence(supabaseUserId, true).catch(() => {});
       }
-    }, 45000);
+    }, 30000);
 
     const handleVisibilityChange = () => {
       if (!supabaseUserId) return;
@@ -838,6 +865,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('pagehide', handlePageHide);
       window.removeEventListener('beforeunload', handlePageHide);
+      unsubscribeOnlinePresence();
       unsubscribeRealtime();
       unsubscribeGiftLogs();
       unsubscribeFeed();
@@ -1299,13 +1327,110 @@ export default function App() {
     (id) => !mutuallyBlockedIds.includes(id) && !effectiveFriendIds.includes(id)
   );
 
-  const visibleOnlinePublicPlayers = socialSnapshot.onlinePublicPlayers.filter(
-    (p) => !mutuallyBlockedIds.includes(p.id)
+  const onlinePublicMap = new Map<string, OtherPlayerProfile>();
+  for (const p of socialSnapshot.onlinePublicPlayers) {
+    if (!mutuallyBlockedIds.includes(p.id)) {
+      onlinePublicMap.set(p.id, p);
+    }
+  }
+  for (const pres of Object.values(realtimeOnlineUsers)) {
+    const uid = pres.user_id;
+    if (!uid || mutuallyBlockedIds.includes(uid)) continue;
+    if (profile && uid === profile.id) {
+      onlinePublicMap.set(uid, {
+        id: profile.id,
+        gamerTag: profile.gamerTag,
+        codUid: profile.codUid,
+        role: profile.role,
+        statusText: profile.statusText,
+        avatarUrl: profile.avatarUrl,
+        xp: profile.xp,
+        rankLevel: profile.rankLevel,
+        equippedRankId: profile.equippedRankId,
+        unlockedRankIds: profile.unlockedRankIds,
+        isVip: profile.isVip,
+        isFounder: profile.isFounder,
+        isOnline: true,
+        lastSeen: pres.online_at,
+        friendsList: [],
+        receivedGifts: [],
+        privacy: profile.privacy,
+      });
+      continue;
+    }
+    const known = socialSnapshot.playersById[uid];
+    if (known) {
+      if (known.privacy.contactMode === 'privado') continue;
+      onlinePublicMap.set(uid, {
+        ...known,
+        isOnline: true,
+        lastSeen: pres.online_at ?? known.lastSeen,
+      });
+    } else {
+      onlinePublicMap.set(uid, {
+        id: uid,
+        gamerTag: pres.username || 'Operador',
+        codUid: pres.cod_uid || '',
+        role: 'Rusher',
+        statusText: 'Conectado en COD LINK',
+        avatarUrl: pres.avatar_url || MEDIA_ASSETS.avatarGhost,
+        xp: 0,
+        rankLevel: 1,
+        equippedRankId: 'rank-01',
+        unlockedRankIds: ['rank-01'],
+        isVip: false,
+        isFounder: isFounderGamerTag(pres.username),
+        isOnline: true,
+        lastSeen: pres.online_at,
+        friendsList: [],
+        receivedGifts: [],
+        privacy: {
+          badges: 'todos',
+          rank: 'todos',
+          friends: 'todos',
+          wall: 'todos',
+          gifts: 'todos',
+          contactMode: 'publico',
+        },
+      });
+    }
+  }
+
+  const visibleOnlinePublicPlayers = Array.from(onlinePublicMap.values()).sort(
+    (a, b) => {
+      if (profile && a.id === profile.id) return -1;
+      if (profile && b.id === profile.id) return 1;
+      return a.gamerTag.localeCompare(b.gamerTag, 'es');
+    }
   );
 
-  const visibleOnlineFriends = socialSnapshot.onlineFriends.filter(
-    (p) => !mutuallyBlockedIds.includes(p.id)
+  const onlinePublicIdsSet = new Set(
+    visibleOnlinePublicPlayers.map((p) => p.id)
   );
+
+  const visibleRecentRegisteredPlayers =
+    socialSnapshot.recentRegisteredPlayers.filter(
+      (p) =>
+        p.id !== profile?.id &&
+        !mutuallyBlockedIds.includes(p.id) &&
+        !onlinePublicIdsSet.has(p.id)
+    );
+
+  const onlineFriendMap = new Map<string, OtherPlayerProfile>();
+  for (const f of socialSnapshot.onlineFriends) {
+    if (!mutuallyBlockedIds.includes(f.id)) {
+      onlineFriendMap.set(f.id, f);
+    }
+  }
+  for (const friendId of effectiveFriendIds) {
+    if (realtimeOnlineUsers[friendId] && !mutuallyBlockedIds.includes(friendId)) {
+      const known = socialSnapshot.playersById[friendId];
+      if (known) {
+        onlineFriendMap.set(friendId, { ...known, isOnline: true });
+      }
+    }
+  }
+  const visibleOnlineFriends = Array.from(onlineFriendMap.values());
 
   const blockedByMePlayers: OtherPlayerProfile[] = Array.from(
     new Set([...(profile?.blockedIds ?? []), ...socialSnapshot.blockedByMeIds])
@@ -1951,6 +2076,7 @@ export default function App() {
     setSocialSnapshot({
       onlinePublicPlayers: [],
       onlineFriends: [],
+      recentRegisteredPlayers: [],
       acceptedFriendIds: [],
       outgoingPendingIds: [],
       incomingPendingIds: [],
@@ -1959,6 +2085,7 @@ export default function App() {
       playersById: {},
       friendships: [],
     });
+    setRealtimeOnlineUsers({});
     setVisitedPlayer(null);
     setPrivateChatTarget(null);
     setSendGiftModalState(null);
@@ -1967,6 +2094,7 @@ export default function App() {
     setPrivacyOpen(false);
     setNotificationsOpen(false);
     setConnectedPlayersOpen(false);
+    setPlayerSearchOpen(false);
     setOnlineFriendsOpen(false);
     setActiveNav('feed');
   };
@@ -2033,9 +2161,15 @@ export default function App() {
         profile={profile}
         activeNav={activeNav}
         unreadNotificationsCount={unreadNotificationsCount}
+        onlinePlayersCount={visibleOnlinePublicPlayers.length}
         onNavigate={handleNavigate}
         onOpenEconomy={(focus) => openEconomy(focus)}
         onOpenNotifications={() => setNotificationsOpen(true)}
+        onOpenConnectedPlayers={() => {
+          refreshSupabaseSocialNow().catch(() => {});
+          setConnectedPlayersOpen(true);
+        }}
+        onOpenPlayerSearch={() => setPlayerSearchOpen(true)}
       />
 
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-24 lg:pb-10">
@@ -2175,6 +2309,7 @@ export default function App() {
                       refreshSupabaseSocialNow().catch(() => {});
                       setConnectedPlayersOpen(true);
                     }}
+                    onOpenPlayerSearch={() => setPlayerSearchOpen(true)}
                     onCreatePost={handleCreatePost}
                     onToggleReaction={handleToggleReaction}
                     onAddComment={handleAddComment}
@@ -2465,7 +2600,9 @@ export default function App() {
 
       {connectedPlayersOpen && (
         <ConnectedPlayersModal
+          currentUserId={profile.id}
           players={visibleOnlinePublicPlayers}
+          recentPlayers={visibleRecentRegisteredPlayers}
           acceptedFriendIds={effectiveFriendIds}
           outgoingPendingIds={effectivePendingIds}
           incomingPendingIds={socialSnapshot.incomingPendingIds}
@@ -2473,11 +2610,29 @@ export default function App() {
           busyPlayerId={socialBusyPlayerId}
           onSendFriendRequest={handleSendFriendRequest}
           onAcceptFriendRequest={handleAcceptFriendRequest}
+          onOpenPrivateChat={safeOpenPrivateChat}
           onOpenSendGift={(player) => setSendGiftModalState({ recipient: player })}
           onBlockPlayer={handleBlockPlayer}
           onUnblockPlayer={handleUnblockPlayer}
           onVisitPlayer={safeVisitPlayer}
           onClose={() => setConnectedPlayersOpen(false)}
+        />
+      )}
+
+      {playerSearchOpen && (
+        <PlayerSearchModal
+          currentUserId={profile.id}
+          acceptedFriendIds={effectiveFriendIds}
+          outgoingPendingIds={effectivePendingIds}
+          incomingPendingIds={socialSnapshot.incomingPendingIds}
+          blockedIds={mutuallyBlockedIds}
+          onlinePlayerIds={onlinePublicIdsSet}
+          busyPlayerId={socialBusyPlayerId}
+          onSendFriendRequest={handleSendFriendRequest}
+          onAcceptFriendRequest={handleAcceptFriendRequest}
+          onOpenPrivateChat={safeOpenPrivateChat}
+          onVisitPlayer={safeVisitPlayer}
+          onClose={() => setPlayerSearchOpen(false)}
         />
       )}
 
