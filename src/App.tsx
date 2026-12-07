@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { AnnouncementsView } from './components/AnnouncementsView';
-import { ArmeriaView } from './components/ArmeriaView';
+import { ArmeriaView, PostInteractionSnapshot } from './components/ArmeriaView';
 import { BottomNav } from './components/BottomNav';
 import { CodLinkLogo } from './components/CodLinkLogo';
 import { ConnectedPlayersModal } from './components/ConnectedPlayersModal';
@@ -28,6 +28,7 @@ import { OnlineFriendsModal } from './components/OnlineFriendsModal';
 import { OperatorAvatar } from './components/OperatorAvatar';
 import { PasswordRecoveryModal } from './components/PasswordRecoveryModal';
 import { PlayerSearchModal } from './components/PlayerSearchModal';
+import { PostShareContext } from './components/PostInteractionsBar';
 import { PrivacySettingsModal } from './components/PrivacySettingsModal';
 import { PrivateChatModal } from './components/PrivateChatModal';
 import { RankEmblem } from './components/RankEmblem';
@@ -65,13 +66,16 @@ import {
 import {
   fetchDirectMessagesForUser,
   mapDirectMessageRow,
+  markDirectMessagesAsReadInSupabase,
   sendDirectMessageInSupabase,
   subscribeToDirectMessages,
 } from './services/directMessagesService';
 import {
   createCommentInSupabase,
   createPostInSupabase,
+  fetchExtraInteractionsFromSupabase,
   fetchFeedPostsFromSupabase,
+  sharePostInSupabase,
   subscribeToFeedChanges,
   togglePostReactionInSupabase,
 } from './services/feedService';
@@ -120,6 +124,7 @@ import {
 } from './services/sessionService';
 import {
   fetchSquadMessagesFromSupabase,
+  mapSquadMessageRow,
   sendSquadMessageInSupabase,
   subscribeToSquadMessages,
   updateSquadInviteInSupabase,
@@ -129,6 +134,7 @@ import {
   dispatchSystemNotification,
   getNotificationPermissionState,
   initAudioUnlockOnFirstInteraction,
+  initNotificationPermissionOnFirstAction,
   playTacticalMessageChime,
   requestSystemNotificationPermission,
   unlockTacticalAudio,
@@ -171,6 +177,7 @@ import {
   PostCategory,
   PrivacySettings,
   ReactionType,
+  ShareChannel,
   SquadInviteMeta,
   TacticalSquad,
   UserGiftRecord,
@@ -221,6 +228,7 @@ function mapAnnouncementFromPost(post: FeedPost): AnnouncementItem {
     title: rawTitle || 'Comunicado Oficial',
     category,
     body: body || rawTitle,
+    authorId: post.authorId,
     authorName: post.authorName,
     authorIsFounder: Boolean(post.authorIsFounder),
     pinnedToFeed: Boolean(post.isPinned),
@@ -258,6 +266,9 @@ export default function App() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [authRestoring, setAuthRestoring] = useState<boolean>(true);
   const [posts, setPosts] = useState<FeedPost[]>([]);
+  const [extraInteractionsById, setExtraInteractionsById] = useState<
+    Record<string, PostInteractionSnapshot>
+  >({});
   const [loadouts, setLoadouts] = useState<ArmeriaLoadout[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [visitedReceivedGifts, setVisitedReceivedGifts] = useState<
@@ -614,9 +625,19 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [xpToast?.id]);
 
-  // Desbloquea Web Audio API en el primer toque/clic del usuario en móvil o escritorio
+  // Desbloquea Web Audio API en el primer toque/clic y solicita permiso de notificaciones tras la primera acción
   useEffect(() => {
-    return initAudioUnlockOnFirstInteraction();
+    const unsubAudio = initAudioUnlockOnFirstInteraction();
+    const unsubNotifPerm = initNotificationPermissionOnFirstAction((perm) => {
+      setNotifPermission(perm);
+      if (perm === 'granted') {
+        setNotifBannerDismissed(true);
+      }
+    });
+    return () => {
+      unsubAudio();
+      unsubNotifPerm();
+    };
   }, []);
 
   useEffect(() => {
@@ -934,8 +955,21 @@ export default function App() {
         postsRef.current,
         uid
       );
-      if (active) {
-        setPosts(feedList);
+      if (!active) return;
+      setPosts(feedList);
+
+      const postIdSet = new Set(feedList.map((p) => p.id));
+      const extraMap = await fetchExtraInteractionsFromSupabase(
+        playersMap,
+        uid,
+        postIdSet
+      );
+      if (!active) return;
+      if (Object.keys(extraMap).length > 0) {
+        setExtraInteractionsById((prev) => ({
+          ...prev,
+          ...extraMap,
+        }));
       }
     };
 
@@ -1144,13 +1178,6 @@ export default function App() {
         readNotifIdsRef.current = loadReadNotificationIds(supabaseUserId);
         const currentPerm = getNotificationPermissionState();
         setNotifPermission(currentPerm);
-        if (currentPerm === 'default') {
-          requestSystemNotificationPermission()
-            .then((nextPerm) => {
-              if (active) setNotifPermission(nextPerm);
-            })
-            .catch(() => {});
-        }
         updateOnlinePresence(supabaseUserId, true).catch(() => {});
         refreshSocial(supabaseUserId, true).catch(() => {});
         refreshPaymentsFromDb(supabaseUserId).catch(() => {});
@@ -1192,15 +1219,88 @@ export default function App() {
 
         unsubscribeSquadMessages = subscribeToSquadMessages(
           supabaseUserId,
-          (insertedRow) => {
+          (event) => {
+            if (!active) return;
             const latestUser = profileRef.current;
+
+            if (event.eventType === 'DELETE' && event.oldRow?.id) {
+              const deletedId = String(event.oldRow.id);
+              setSquadChats((prev) => {
+                let changed = false;
+                const next: Record<string, ChatMessage[]> = {};
+                for (const [cid, list] of Object.entries(prev)) {
+                  const filtered = list.filter((m) => m.id !== deletedId);
+                  if (filtered.length !== list.length) changed = true;
+                  next[cid] = filtered;
+                }
+                return changed ? next : prev;
+              });
+              return;
+            }
+
+            if (
+              (event.eventType === 'INSERT' || event.eventType === 'UPDATE') &&
+              event.row &&
+              latestUser
+            ) {
+              const mappedSquadMsg = mapSquadMessageRow(
+                event.row,
+                latestUser,
+                playersByIdRef.current
+              );
+              if (mappedSquadMsg) {
+                setSquadChats((prev) => {
+                  const existing = prev[mappedSquadMsg.channelId] ?? [];
+                  if (event.eventType === 'UPDATE') {
+                    const idx = existing.findIndex(
+                      (m) => m.id === mappedSquadMsg.message.id
+                    );
+                    if (idx >= 0) {
+                      const nextList = [...existing];
+                      nextList[idx] = mappedSquadMsg.message;
+                      return { ...prev, [mappedSquadMsg.channelId]: nextList };
+                    }
+                  }
+                  if (existing.some((m) => m.id === mappedSquadMsg.message.id)) {
+                    return prev;
+                  }
+                  const optIdx =
+                    mappedSquadMsg.message.senderId === latestUser.id
+                      ? existing.findIndex(
+                          (m) =>
+                            m.id.startsWith('sqm-opt-') &&
+                            m.text === mappedSquadMsg.message.text &&
+                            Boolean(m.imageUrl) ===
+                              Boolean(mappedSquadMsg.message.imageUrl) &&
+                            Boolean(m.voiceNote) ===
+                              Boolean(mappedSquadMsg.message.voiceNote)
+                        )
+                      : -1;
+                  if (optIdx >= 0) {
+                    const nextList = [...existing];
+                    nextList[optIdx] = mappedSquadMsg.message;
+                    return { ...prev, [mappedSquadMsg.channelId]: nextList };
+                  }
+                  return {
+                    ...prev,
+                    [mappedSquadMsg.channelId]: [
+                      ...existing,
+                      mappedSquadMsg.message,
+                    ],
+                  };
+                });
+              }
+            }
+
             if (latestUser) {
               refreshSquadFromDb(latestUser, playersByIdRef.current).catch(
                 () => {}
               );
             }
 
-            // Notificación y sonido en tiempo real SOLO a los demás miembros de la escuadra (nunca al remitente)
+            // Notificación y sonido en tiempo real SOLO en INSERT para otros miembros (nunca al remitente)
+            const insertedRow =
+              event.eventType === 'INSERT' ? event.row : undefined;
             if (
               insertedRow &&
               insertedRow.sender_id &&
@@ -1237,7 +1337,7 @@ export default function App() {
               if (isViewingSquadChat) {
                 persistNotifAsRead(supabaseUserId, [notifId]);
               } else {
-                playTacticalMessageChime();
+                playTacticalMessageChime().catch(() => {});
                 dispatchSystemNotification({
                   title: `${squad.name} · ${actorName}`,
                   body: previewText,
@@ -1313,12 +1413,19 @@ export default function App() {
               privateChatTargetRef.current?.id === mapped.actorId &&
               document.visibilityState === 'visible';
 
+            const dedupTag =
+              mapped.subtype === 'private_message'
+                ? `codlink-dm-${mapped.actorId}`
+                : mapped.subtype === 'squad_message' && targetSq
+                ? `codlink-sq-${targetSq}`
+                : `codlink-notif-${notifRow.id}`;
+
             if (!isViewingSquadChat && !isViewingPrivateChat) {
               playTacticalMessageChime().catch(() => {});
               dispatchSystemNotification({
                 title: mapped.title,
                 body: mapped.preview || 'Nueva alerta táctica en COD LINK.',
-                tag: `codlink-notif-${notifRow.id}`,
+                tag: dedupTag,
               }).catch(() => {});
             } else {
               persistNotifAsRead(supabaseUserId, [mapped.id]);
@@ -1379,6 +1486,34 @@ export default function App() {
                 ...filteredPrev,
               ];
             });
+          },
+          (updatedRow) => {
+            if (!active) return;
+            const mapped = mapSupabaseNotificationRow(
+              updatedRow,
+              supabaseUserId,
+              playersByIdRef.current
+            );
+            if (!mapped) return;
+            if (mapped.read) {
+              persistNotifAsRead(supabaseUserId, [mapped.id]);
+            }
+            setNotifications((prev) =>
+              prev.map((n) =>
+                n.id === mapped.id
+                  ? { ...n, ...mapped, read: n.read || mapped.read }
+                  : n
+              )
+            );
+          },
+          (deletedId) => {
+            if (!active) return;
+            const targetNotifId = `notif-db-${deletedId}`;
+            setNotifications((prev) =>
+              prev.filter(
+                (n) => n.id !== targetNotifId && n.id !== deletedId
+              )
+            );
           }
         );
 
@@ -1581,10 +1716,29 @@ export default function App() {
 
         unsubscribeDirectMessages = subscribeToDirectMessages(
           supabaseUserId,
-          (incomingRow) => {
+          (dmEvent) => {
             if (!active) return;
             const currentUser = profileRef.current;
             if (!currentUser) return;
+
+            if (dmEvent.eventType === 'DELETE' && dmEvent.oldRow?.id) {
+              const deletedId = String(dmEvent.oldRow.id);
+              setPrivateChats((prev) => {
+                let changed = false;
+                const next: Record<string, ChatMessage[]> = {};
+                for (const [peerId, list] of Object.entries(prev)) {
+                  const filtered = list.filter((m) => m.id !== deletedId);
+                  if (filtered.length !== list.length) changed = true;
+                  next[peerId] = filtered;
+                }
+                return changed ? next : prev;
+              });
+              return;
+            }
+
+            const incomingRow = dmEvent.row;
+            if (!incomingRow) return;
+
             const mapped = mapDirectMessageRow(
               incomingRow,
               currentUser,
@@ -1592,21 +1746,73 @@ export default function App() {
             );
             if (!mapped) return;
 
+            if (dmEvent.eventType === 'UPDATE') {
+              setPrivateChats((prev) => {
+                const existing = prev[mapped.peerId] ?? [];
+                const idx = existing.findIndex(
+                  (m) => m.id === mapped.message.id
+                );
+                if (idx >= 0) {
+                  const updated = [...existing];
+                  updated[idx] = {
+                    ...existing[idx],
+                    ...mapped.message,
+                    readAt: mapped.message.readAt ?? existing[idx].readAt ?? null,
+                    isOptimistic: false,
+                  };
+                  return { ...prev, [mapped.peerId]: updated };
+                }
+                return {
+                  ...prev,
+                  [mapped.peerId]: [...existing, mapped.message],
+                };
+              });
+              return;
+            }
+
+            const isIncomingToMe =
+              Boolean(incomingRow.sender_id) &&
+              incomingRow.sender_id !== supabaseUserId &&
+              (!incomingRow.receiver_id ||
+                incomingRow.receiver_id === supabaseUserId);
+            const isChatCurrentlyOpen =
+              isIncomingToMe &&
+              privateChatTargetRef.current?.id === incomingRow.sender_id &&
+              document.visibilityState === 'visible';
+            const resolvedMessage: ChatMessage = isChatCurrentlyOpen
+              ? {
+                  ...mapped.message,
+                  readAt: mapped.message.readAt || new Date().toISOString(),
+                }
+              : mapped.message;
+
             setPrivateChats((prev) => {
               const existing = prev[mapped.peerId] ?? [];
-              if (existing.some((m) => m.id === mapped.message.id)) {
+              const existingIdx = existing.findIndex(
+                (m) => m.id === resolvedMessage.id
+              );
+              if (existingIdx >= 0) {
+                const prevMsg = existing[existingIdx];
+                if (resolvedMessage.readAt && !prevMsg.readAt) {
+                  const updated = [...existing];
+                  updated[existingIdx] = {
+                    ...prevMsg,
+                    readAt: resolvedMessage.readAt,
+                  };
+                  return { ...prev, [mapped.peerId]: updated };
+                }
                 return prev;
               }
               const optIdx =
-                mapped.message.senderId === currentUser.id
+                resolvedMessage.senderId === currentUser.id
                   ? existing.findIndex(
                       (m) =>
                         m.id.startsWith('pm-opt-') &&
-                        m.text === mapped.message.text &&
-                        Boolean(m.imageUrl) === Boolean(mapped.message.imageUrl) &&
-                        Boolean(m.voiceNote) === Boolean(mapped.message.voiceNote) &&
+                        m.text === resolvedMessage.text &&
+                        Boolean(m.imageUrl) === Boolean(resolvedMessage.imageUrl) &&
+                        Boolean(m.voiceNote) === Boolean(resolvedMessage.voiceNote) &&
                         (m.voiceNote?.durationSec ?? 0) ===
-                          (mapped.message.voiceNote?.durationSec ?? 0)
+                          (resolvedMessage.voiceNote?.durationSec ?? 0)
                     )
                   : -1;
               if (optIdx >= 0) {
@@ -1615,21 +1821,16 @@ export default function App() {
                   URL.revokeObjectURL(optAudioUrl);
                 }
                 const replaced = [...existing];
-                replaced[optIdx] = mapped.message;
+                replaced[optIdx] = resolvedMessage;
                 return { ...prev, [mapped.peerId]: replaced };
               }
               return {
                 ...prev,
-                [mapped.peerId]: [...existing, mapped.message],
+                [mapped.peerId]: [...existing, resolvedMessage],
               };
             });
 
-            if (
-              incomingRow.sender_id &&
-              incomingRow.sender_id !== supabaseUserId &&
-              (!incomingRow.receiver_id ||
-                incomingRow.receiver_id === supabaseUserId)
-            ) {
+            if (isIncomingToMe) {
               const sender = playersByIdRef.current[incomingRow.sender_id];
               const actorName = sender?.gamerTag || mapped.message.senderName;
               const previewText = mapped.message.voiceNote
@@ -1638,12 +1839,13 @@ export default function App() {
                 ? '📷 Foto o captura recibida'
                 : mapped.message.text.slice(0, 90);
               const notifId = `notif-dm-${incomingRow.id}`;
-              const isChatCurrentlyOpen =
-                privateChatTargetRef.current?.id === incomingRow.sender_id &&
-                document.visibilityState === 'visible';
 
               if (isChatCurrentlyOpen) {
                 persistNotifAsRead(supabaseUserId, [notifId]);
+                markDirectMessagesAsReadInSupabase(
+                  incomingRow.sender_id,
+                  supabaseUserId
+                ).catch(() => {});
               } else {
                 playTacticalMessageChime().catch(() => {});
                 dispatchSystemNotification({
@@ -2008,8 +2210,9 @@ export default function App() {
       victoryMeta: resolvedVictoryMeta,
       imageUrl: input.imageUrl,
       createdAtLabel: 'Ahora mismo',
-      reactions: { like: 0, fire: 0, respect: 0 },
+      reactions: { like: 0, dislike: 0, fire: 0, heart: 0 },
       userReactions: [],
+      sharesCount: 0,
       comments: [],
     };
     setPosts((prev) => [optimisticPost, ...prev]);
@@ -2136,23 +2339,119 @@ export default function App() {
     }
   };
 
-  const handleToggleReaction = (postId: string, reaction: ReactionType) => {
+  const handleToggleReaction = (
+    postId: string,
+    reaction: ReactionType,
+    targetAuthorId?: string
+  ) => {
     const targetPost = posts.find((p) => p.id === postId);
-    const wasReacted = targetPost?.userReactions.includes(reaction) ?? false;
-    const nextPosts = toggleReactionOnPost(posts, postId, reaction);
-    setPosts(nextPosts);
+    let wasReacted = false;
+    let recipientAuthorId = targetAuthorId;
+    let itemLabel = 'tu publicación';
 
-    const updatedPost = nextPosts.find((p) => p.id === postId);
-    if (updatedPost) {
-      togglePostReactionInSupabase(
-        postId,
-        reaction,
-        wasReacted,
-        updatedPost.reactions
-      ).catch(() => {});
+    if (targetPost) {
+      wasReacted = targetPost.userReactions.includes(reaction);
+      recipientAuthorId = targetPost.authorId;
+      itemLabel = targetPost.armeriaMeta
+        ? `tu clase ${targetPost.armeriaMeta.weaponName}`
+        : targetPost.victoryMeta
+        ? `tu victoria (${targetPost.victoryMeta.result})`
+        : `"${targetPost.content.slice(0, 65)}"`;
+
+      const nextPosts = toggleReactionOnPost(posts, postId, reaction);
+      setPosts(nextPosts);
+
+      const updatedPost = nextPosts.find((p) => p.id === postId);
+      if (updatedPost) {
+        togglePostReactionInSupabase(
+          postId,
+          reaction,
+          wasReacted,
+          updatedPost.reactions
+        ).catch(() => {});
+      }
+    } else {
+      const currentSnapshot: PostInteractionSnapshot = extraInteractionsById[
+        postId
+      ] ?? {
+        reactions: { like: 0, dislike: 0, fire: 0, heart: 0 },
+        userReactions: [],
+        sharesCount: 0,
+        comments: [],
+      };
+      wasReacted = currentSnapshot.userReactions.includes(reaction);
+      const opposite: ReactionType | null =
+        reaction === 'like'
+          ? 'dislike'
+          : reaction === 'dislike'
+          ? 'like'
+          : null;
+      const hadOpposite =
+        !wasReacted &&
+        opposite !== null &&
+        currentSnapshot.userReactions.includes(opposite);
+
+      const nextReactions = { ...currentSnapshot.reactions };
+      let nextUserReactions: ReactionType[];
+      if (wasReacted) {
+        nextUserReactions = currentSnapshot.userReactions.filter(
+          (r) => r !== reaction
+        );
+        nextReactions[reaction] = Math.max(0, nextReactions[reaction] - 1);
+      } else {
+        nextUserReactions = currentSnapshot.userReactions.filter(
+          (r) => r !== opposite
+        );
+        nextUserReactions.push(reaction);
+        nextReactions[reaction] = nextReactions[reaction] + 1;
+        if (hadOpposite && opposite) {
+          nextReactions[opposite] = Math.max(0, nextReactions[opposite] - 1);
+        }
+      }
+
+      setExtraInteractionsById((prev) => ({
+        ...prev,
+        [postId]: {
+          ...currentSnapshot,
+          reactions: nextReactions,
+          userReactions: nextUserReactions,
+        },
+      }));
+
+      if (isSupabaseUuid(postId)) {
+        togglePostReactionInSupabase(
+          postId,
+          reaction,
+          wasReacted,
+          nextReactions
+        ).catch(() => {});
+      }
     }
 
     if (profile && !wasReacted) {
+      if (
+        recipientAuthorId &&
+        recipientAuthorId !== profile.id &&
+        isSupabaseUuid(recipientAuthorId)
+      ) {
+        const reactionPhrase =
+          reaction === 'like'
+            ? 'le dio Me gusta (👍)'
+            : reaction === 'dislike'
+            ? 'reaccionó (👎)'
+            : reaction === 'fire'
+            ? 'reaccionó con Fuego (🔥)'
+            : 'reaccionó con Corazón (❤️)';
+        sendNotificationToRecipientsInSupabase({
+          recipientIds: [recipientAuthorId],
+          senderId: profile.id,
+          type: 'reaction',
+          title: `${profile.gamerTag} ${reactionPhrase}`,
+          message: `${profile.gamerTag} ${reactionPhrase} en ${itemLabel}.`,
+          postId: isSupabaseUuid(postId) ? postId : undefined,
+        }).catch(() => {});
+      }
+
       const likedIds = profile.likedPostXpIds ?? [];
       if (!likedIds.includes(postId)) {
         awardXpToCurrentProfile(
@@ -2161,16 +2460,23 @@ export default function App() {
             likedPostXpIds: [...likedIds, postId],
           },
           XP_REWARDS.COMMENT_OR_LIKE,
-          'Me gusta en publicación'
+          'Reaccionar en publicación'
         );
       }
     }
   };
 
-  const handleAddComment = async (postId: string, text: string) => {
+  const handleAddComment = async (
+    postId: string,
+    text: string,
+    targetAuthorId?: string
+  ) => {
     if (!profile) return;
     const cleanText = text.trim();
     if (!cleanText) return;
+
+    const targetPost = posts.find((p) => p.id === postId);
+    const recipientAuthorId = targetPost?.authorId ?? targetAuthorId;
 
     const optimisticCommentId = `c-opt-${Date.now()}`;
     const optimisticComment = {
@@ -2188,51 +2494,201 @@ export default function App() {
       createdAtLabel: 'Ahora mismo',
     };
 
-    setPosts((prev) =>
-      prev.map((post) =>
-        post.id === postId
-          ? { ...post, comments: [...post.comments, optimisticComment] }
-          : post
-      )
-    );
-
-    try {
-      const savedComment = await createCommentInSupabase({
-        postId,
-        text: cleanText,
-        profile,
-      });
-      setPosts((prev) =>
-        prev.map((post) => {
-          if (post.id !== postId) return post;
-          const withoutOpt = post.comments.filter(
-            (c) => c.id !== optimisticCommentId
-          );
-          if (withoutOpt.some((c) => c.id === savedComment.id)) {
-            return { ...post, comments: withoutOpt };
-          }
-          return { ...post, comments: [...withoutOpt, savedComment] };
-        })
-      );
-      awardXpToCurrentProfile(
-        profile,
-        XP_REWARDS.COMMENT_OR_LIKE,
-        'Comentar publicación'
-      );
-    } catch {
+    if (targetPost) {
       setPosts((prev) =>
         prev.map((post) =>
           post.id === postId
-            ? {
-                ...post,
-                comments: post.comments.filter(
-                  (c) => c.id !== optimisticCommentId
-                ),
-              }
+            ? { ...post, comments: [...post.comments, optimisticComment] }
             : post
         )
       );
-      showXpFeedback('No se pudo guardar el comentario. Intenta nuevamente.');
+
+      try {
+        const savedComment = await createCommentInSupabase({
+          postId,
+          text: cleanText,
+          profile,
+        });
+        setPosts((prev) =>
+          prev.map((post) => {
+            if (post.id !== postId) return post;
+            const withoutOpt = post.comments.filter(
+              (c) => c.id !== optimisticCommentId
+            );
+            if (withoutOpt.some((c) => c.id === savedComment.id)) {
+              return { ...post, comments: withoutOpt };
+            }
+            return { ...post, comments: [...withoutOpt, savedComment] };
+          })
+        );
+        if (
+          recipientAuthorId &&
+          recipientAuthorId !== profile.id &&
+          isSupabaseUuid(recipientAuthorId)
+        ) {
+          sendNotificationToRecipientsInSupabase({
+            recipientIds: [recipientAuthorId],
+            senderId: profile.id,
+            type: 'comment',
+            title: `${profile.gamerTag} comentó tu publicación`,
+            message: `${profile.gamerTag}: "${cleanText.slice(0, 90)}"`,
+            postId,
+          }).catch(() => {});
+        }
+        awardXpToCurrentProfile(
+          profile,
+          XP_REWARDS.COMMENT_OR_LIKE,
+          'Comentar publicación'
+        );
+      } catch {
+        setPosts((prev) =>
+          prev.map((post) =>
+            post.id === postId
+              ? {
+                  ...post,
+                  comments: post.comments.filter(
+                    (c) => c.id !== optimisticCommentId
+                  ),
+                }
+              : post
+          )
+        );
+        showXpFeedback('No se pudo guardar el comentario. Intenta nuevamente.');
+      }
+      return;
+    }
+
+    // Comentario sobre tarjeta estática o elemento de armería sin fila de posts
+    setExtraInteractionsById((prev) => {
+      const currentSnapshot: PostInteractionSnapshot = prev[postId] ?? {
+        reactions: { like: 0, dislike: 0, fire: 0, heart: 0 },
+        userReactions: [],
+        sharesCount: 0,
+        comments: [],
+      };
+      return {
+        ...prev,
+        [postId]: {
+          ...currentSnapshot,
+          comments: [...currentSnapshot.comments, optimisticComment],
+        },
+      };
+    });
+
+    if (isSupabaseUuid(postId)) {
+      createCommentInSupabase({ postId, text: cleanText, profile }).catch(
+        () => {}
+      );
+    }
+
+    if (
+      recipientAuthorId &&
+      recipientAuthorId !== profile.id &&
+      isSupabaseUuid(recipientAuthorId)
+    ) {
+      sendNotificationToRecipientsInSupabase({
+        recipientIds: [recipientAuthorId],
+        senderId: profile.id,
+        type: 'comment',
+        title: `${profile.gamerTag} comentó tu clase o anuncio`,
+        message: `${profile.gamerTag}: "${cleanText.slice(0, 90)}"`,
+        postId: isSupabaseUuid(postId) ? postId : undefined,
+      }).catch(() => {});
+    }
+  };
+
+  const handleSharePost = async (
+    channel: ShareChannel,
+    context: PostShareContext
+  ) => {
+    if (!profile) return;
+    const origPost = posts.find((p) => p.id === context.postId);
+
+    if (origPost) {
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === context.postId
+            ? { ...p, sharesCount: (p.sharesCount ?? 0) + 1 }
+            : p
+        )
+      );
+    } else {
+      setExtraInteractionsById((prev) => {
+        const currentSnapshot: PostInteractionSnapshot = prev[
+          context.postId
+        ] ?? {
+          reactions: { like: 0, dislike: 0, fire: 0, heart: 0 },
+          userReactions: [],
+          sharesCount: 0,
+          comments: [],
+        };
+        return {
+          ...prev,
+          [context.postId]: {
+            ...currentSnapshot,
+            sharesCount: (currentSnapshot.sharesCount ?? 0) + 1,
+          },
+        };
+      });
+    }
+
+    let createdRepostId: string | undefined;
+    if (channel === 'internal_feed') {
+      const repostText = context.gunsmithCode
+        ? `Compartido de @${context.authorName} · ${context.weaponName || 'Clase de Armería'} (${context.gunsmithCode})\n\n${context.text}`
+        : `Compartido de @${context.authorName} · ${context.title}\n\n${context.text}`;
+      try {
+        const savedRepost = await createPostInSupabase({
+          profile,
+          category:
+            origPost?.category === 'Armería' || context.gunsmithCode
+              ? 'Armería'
+              : origPost?.category === 'Victoria'
+              ? 'Victoria'
+              : 'Comunidad',
+          content: repostText,
+          matchSummary:
+            origPost?.matchSummary ??
+            (context.gunsmithCode
+              ? `${context.weaponName || 'Clase'} · Compartido`
+              : `Compartido de ${context.authorName}`),
+          victoryMeta: origPost?.victoryMeta,
+          armeriaMeta: origPost?.armeriaMeta,
+          imageUrl: origPost?.imageUrl,
+        });
+        createdRepostId = savedRepost.id;
+        setPosts((prev) =>
+          prev.some((p) => p.id === savedRepost.id) ? prev : [savedRepost, ...prev]
+        );
+      } catch {
+        // ignore internal repost error if offline/schema
+      }
+    }
+
+    if (isSupabaseUuid(context.postId)) {
+      sharePostInSupabase({
+        postId: context.postId,
+        shareChannel: channel,
+        targetPostId: createdRepostId,
+      }).catch(() => {});
+    }
+
+    if (
+      context.authorId &&
+      context.authorId !== profile.id &&
+      isSupabaseUuid(context.authorId)
+    ) {
+      sendNotificationToRecipientsInSupabase({
+        recipientIds: [context.authorId],
+        senderId: profile.id,
+        type: 'share',
+        title: `${profile.gamerTag} compartió tu contenido`,
+        message:
+          channel === 'internal_feed'
+            ? `${profile.gamerTag} compartió "${context.title.slice(0, 65)}" en el muro de COD LINK.`
+            : `${profile.gamerTag} compartió "${context.title.slice(0, 65)}".`,
+        postId: isSupabaseUuid(context.postId) ? context.postId : undefined,
+      }).catch(() => {});
     }
   };
 
@@ -2392,28 +2848,52 @@ export default function App() {
     setVisitedPlayer(player);
   };
 
+  const handleMarkDirectMessagesAsRead = async (peerId: string) => {
+    const currentUser = profileRef.current;
+    if (!currentUser || !peerId) return;
+
+    const dmNotifIds: string[] = [];
+    setNotifications((prev) =>
+      prev.map((n) => {
+        if (
+          n.subtype === 'private_message' &&
+          n.actorId === peerId &&
+          !n.read
+        ) {
+          dmNotifIds.push(n.id);
+          return { ...n, read: true };
+        }
+        return n;
+      })
+    );
+    if (dmNotifIds.length > 0) {
+      persistNotifAsRead(currentUser.id, dmNotifIds);
+    }
+
+    const readIso = await markDirectMessagesAsReadInSupabase(
+      peerId,
+      currentUser.id
+    );
+    const resolvedIso = readIso || new Date().toISOString();
+    setPrivateChats((prev) => {
+      const existing = prev[peerId];
+      if (!existing || existing.length === 0) return prev;
+      let changed = false;
+      const updated = existing.map((m) => {
+        if (m.senderId === peerId && !m.readAt) {
+          changed = true;
+          return { ...m, readAt: resolvedIso };
+        }
+        return m;
+      });
+      return changed ? { ...prev, [peerId]: updated } : prev;
+    });
+  };
+
   const safeOpenPrivateChat = (player: OtherPlayerProfile) => {
     if (mutuallyBlockedIds.includes(player.id)) return;
     setPrivateChatTarget(player);
-    if (profile) {
-      const dmNotifIds: string[] = [];
-      setNotifications((prev) =>
-        prev.map((n) => {
-          if (
-            n.subtype === 'private_message' &&
-            n.actorId === player.id &&
-            !n.read
-          ) {
-            dmNotifIds.push(n.id);
-            return { ...n, read: true };
-          }
-          return n;
-        })
-      );
-      if (dmNotifIds.length > 0) {
-        persistNotifAsRead(profile.id, dmNotifIds);
-      }
-    }
+    handleMarkDirectMessagesAsRead(player.id).catch(() => {});
   };
 
   const getFriendshipStatus = (playerId: string): FriendshipStatus => {
@@ -2654,6 +3134,8 @@ export default function App() {
       text,
       imageUrl,
       timestampLabel: nowTimeLabel(),
+      readAt: null,
+      isOptimistic: true,
       voiceNote,
     };
     setPrivateChats((prev) => ({
@@ -2738,6 +3220,7 @@ export default function App() {
       text,
       imageUrl,
       timestampLabel: nowTimeLabel(),
+      isOptimistic: true,
       squadInvite,
       voiceNote,
     };
@@ -3415,6 +3898,7 @@ export default function App() {
     setSelectedSquadChannelId(null);
     setProfile(null);
     setPosts([]);
+    setExtraInteractionsById({});
     setLoadouts([]);
     setPrivateChats({});
     setSquadChats({});
@@ -3718,8 +4202,12 @@ export default function App() {
           <div className="min-w-0">
             {resolvedVisitedPlayer ? (
               <VisitedProfileView
+                currentUser={profile}
                 player={resolvedVisitedPlayer}
                 posts={posts}
+                loadouts={derivedArmoryLoadouts}
+                extraPlayersById={socialSnapshot.playersById}
+                extraInteractionsById={extraInteractionsById}
                 extraReceivedGifts={visitedReceivedGifts}
                 canGrantCoins={isFounderAccount}
                 canGrantVip={isFounderAccount}
@@ -3744,6 +4232,9 @@ export default function App() {
                 onGrantFounderVip={
                   isFounderAccount ? handleGrantFounderVip : undefined
                 }
+                onToggleReaction={handleToggleReaction}
+                onAddComment={handleAddComment}
+                onSharePost={handleSharePost}
               />
             ) : (
               <>
@@ -3760,6 +4251,7 @@ export default function App() {
                     blockedIds={mutuallyBlockedIds}
                     incomingPendingIds={socialSnapshot.incomingPendingIds}
                     extraPlayersById={socialSnapshot.playersById}
+                    extraInteractionsById={extraInteractionsById}
                     onOpenConnectedPlayers={() => {
                       refreshSupabaseSocialNow().catch(() => {});
                       setConnectedPlayersOpen(true);
@@ -3768,6 +4260,7 @@ export default function App() {
                     onCreatePost={handleCreatePost}
                     onToggleReaction={handleToggleReaction}
                     onAddComment={handleAddComment}
+                    onSharePost={handleSharePost}
                     onNavigate={handleNavigate}
                     onOpenEconomy={(focus) => openEconomy(focus)}
                     onVisitPlayer={safeVisitPlayer}
@@ -3786,10 +4279,11 @@ export default function App() {
                     loadouts={derivedArmoryLoadouts}
                     feedPosts={posts}
                     extraPlayersById={socialSnapshot.playersById}
+                    extraInteractionsById={extraInteractionsById}
                     onPublishLoadout={handlePublishLoadout}
-                    onToggleLike={(postId) =>
-                      handleToggleReaction(postId, 'fire')
-                    }
+                    onToggleReaction={handleToggleReaction}
+                    onAddComment={handleAddComment}
+                    onSharePost={handleSharePost}
                     onVisitPlayer={safeVisitPlayer}
                   />
                 )}
@@ -3839,6 +4333,11 @@ export default function App() {
                     incomingPendingPlayers={incomingPendingPlayers}
                     extraPlayersById={socialSnapshot.playersById}
                     tacticalSquads={tacticalSquads}
+                    myPosts={posts.filter((p) => p.authorId === profile.id)}
+                    myLoadouts={derivedArmoryLoadouts.filter(
+                      (l) => l.authorId === profile.id
+                    )}
+                    extraInteractionsById={extraInteractionsById}
                     onOpenCreateSquad={() => {
                       setCreateSquadError('');
                       setCreateSquadOpen(true);
@@ -3870,6 +4369,10 @@ export default function App() {
                     coinTransfersCount={coinTransfers.length}
                     onVisitPlayer={safeVisitPlayer}
                     onOpenPrivateChat={safeOpenPrivateChat}
+                    onToggleReaction={handleToggleReaction}
+                    onAddComment={handleAddComment}
+                    onSharePost={handleSharePost}
+                    onOpenArmeria={() => handleNavigate('armeria')}
                     onResetSession={handleResetSession}
                   />
                 )}
@@ -3878,7 +4381,13 @@ export default function App() {
                   <AnnouncementsView
                     profile={profile}
                     announcements={derivedAnnouncements}
+                    feedPosts={posts}
+                    extraPlayersById={socialSnapshot.playersById}
+                    extraInteractionsById={extraInteractionsById}
                     onPublishAnnouncement={handlePublishAnnouncement}
+                    onToggleReaction={handleToggleReaction}
+                    onAddComment={handleAddComment}
+                    onSharePost={handleSharePost}
                     onBackToFeed={() => handleNavigate('feed')}
                   />
                 )}
@@ -4122,6 +4631,9 @@ export default function App() {
             setPrivateChatInitialDraft('');
             setPrivateChatTarget(null);
             setSendGiftModalState({ recipient: target });
+          }}
+          onMarkMessagesAsRead={(peerId) => {
+            handleMarkDirectMessagesAsRead(peerId).catch(() => {});
           }}
           onClose={() => {
             setPrivateChatInitialDraft('');

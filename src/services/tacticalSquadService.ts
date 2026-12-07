@@ -427,6 +427,9 @@ export async function sendNotificationToRecipientsInSupabase(input: {
     | 'squad_message'
     | 'private_message'
     | 'friend_request'
+    | 'reaction'
+    | 'comment'
+    | 'share'
     | 'gift'
     | 'coins'
     | 'vip_paid'
@@ -435,6 +438,7 @@ export async function sendNotificationToRecipientsInSupabase(input: {
   title: string;
   message: string;
   squadId?: string;
+  postId?: string;
 }): Promise<boolean> {
   if (!isSupabaseUuid(input.senderId)) return false;
   const uniqueRecipients = Array.from(
@@ -451,12 +455,28 @@ export async function sendNotificationToRecipientsInSupabase(input: {
       ? 'coins'
       : input.type === 'vip_paid' || input.type === 'vip_gift'
       ? 'gift'
+      : input.type === 'share'
+      ? 'reaction'
       : input.type;
+
+  const validPostId =
+    input.postId && isSupabaseUuid(input.postId) ? input.postId : null;
 
   let anyInserted = false;
   for (const recipientId of uniqueRecipients) {
     if (recipientId === input.senderId) continue;
     const candidates: Record<string, unknown>[] = [
+      {
+        user_id: recipientId,
+        recipient_id: recipientId,
+        sender_id: input.senderId,
+        type: input.type,
+        title: input.title,
+        message: input.message,
+        squad_id: input.squadId ?? null,
+        post_id: validPostId,
+        read: false,
+      },
       {
         user_id: recipientId,
         recipient_id: recipientId,
@@ -787,6 +807,15 @@ export function mapSupabaseNotificationRow(
   } else if (rawType === 'private_message') {
     subtype = 'private_message';
     category = 'mensajes';
+  } else if (rawType === 'reaction') {
+    subtype = 'reaction';
+    category = 'actividad';
+  } else if (rawType === 'comment') {
+    subtype = 'comment';
+    category = 'actividad';
+  } else if (rawType === 'share') {
+    subtype = 'share';
+    category = 'actividad';
   } else if (rawType === 'vip_paid') {
     subtype = 'vip_paid';
     category = 'actividad';
@@ -815,10 +844,11 @@ export function mapSupabaseNotificationRow(
     actorGender: actor?.gender ?? null,
     actorIsFounder: Boolean(actor?.isFounder),
     actorFounderFrameStyle: actor?.founderFrameStyle ?? null,
-    title: String(row.title || 'Notificación de escuadra'),
+    title: String(row.title || 'Notificación de COD LINK'),
     preview: String(row.message || row.body || ''),
     createdAtLabel: formatRelativeTimeLabel(row.created_at),
     read: Boolean(row.read ?? row.is_read ?? false),
+    targetPostId: row.post_id ? String(row.post_id) : undefined,
     targetChannelId: squadId ? String(squadId) : undefined,
     targetSquadId: squadId ? String(squadId) : undefined,
     requestStatus: subtype === 'squad_invite' ? 'accepted' : undefined,
@@ -918,37 +948,59 @@ export function subscribeToTacticalSquads(
 
 export function subscribeToNotificationsTable(
   currentUserId: string,
-  onInsert: (row: SupabaseNotificationRow) => void
+  onInsert: (row: SupabaseNotificationRow) => void,
+  onUpdate?: (row: SupabaseNotificationRow) => void,
+  onDelete?: (deletedId: string) => void
 ): () => void {
   if (!isSupabaseUuid(currentUserId)) return () => {};
   const seenRowIds = new Set<string>();
 
-  const handleInsertPayload = (payload: { new?: unknown }) => {
-    const row = payload.new as SupabaseNotificationRow | undefined;
-    if (!row) return;
-
-    const rawId = row.id ? String(row.id) : '';
-    if (rawId && seenRowIds.has(rawId)) return;
-
+  const matchesRecipientGuard = (
+    row: SupabaseNotificationRow | undefined
+  ): row is SupabaseNotificationRow => {
+    if (!row) return false;
     const userId = String(row.user_id || '').trim();
     const recipientId = String(row.recipient_id || '').trim();
     const targetId = userId || recipientId;
     const senderId = String(row.sender_id || row.actor_id || '').trim();
 
-    if (!targetId || targetId !== currentUserId) return;
-    if (recipientId && recipientId !== currentUserId) return;
-    if (!senderId || senderId === currentUserId) return;
-    if (recipientId && recipientId === senderId) return;
+    if (!targetId || targetId !== currentUserId) return false;
+    if (recipientId && recipientId !== currentUserId) return false;
+    if (!senderId || senderId === currentUserId) return false;
+    if (recipientId && recipientId === senderId) return false;
+    return true;
+  };
 
-    if (rawId) {
-      seenRowIds.add(rawId);
-      if (seenRowIds.size > 300) {
-        const first = seenRowIds.values().next().value;
-        if (first) seenRowIds.delete(first);
+  const handleScopedChange = (payload: {
+    eventType?: string;
+    new?: unknown;
+    old?: unknown;
+  }) => {
+    const ev = payload.eventType;
+    if (ev === 'INSERT') {
+      const row = payload.new as SupabaseNotificationRow | undefined;
+      if (!matchesRecipientGuard(row)) return;
+
+      const rawId = row.id ? String(row.id) : '';
+      if (rawId && seenRowIds.has(rawId)) return;
+      if (rawId) {
+        seenRowIds.add(rawId);
+        if (seenRowIds.size > 300) {
+          const first = seenRowIds.values().next().value;
+          if (first) seenRowIds.delete(first);
+        }
+      }
+      onInsert(row);
+    } else if (ev === 'UPDATE') {
+      const row = payload.new as SupabaseNotificationRow | undefined;
+      if (!matchesRecipientGuard(row)) return;
+      onUpdate?.(row);
+    } else if (ev === 'DELETE') {
+      const oldRow = payload.old as Partial<SupabaseNotificationRow> | undefined;
+      if (oldRow?.id) {
+        onDelete?.(String(oldRow.id));
       }
     }
-
-    onInsert(row);
   };
 
   const channel = supabase
@@ -956,22 +1008,36 @@ export function subscribeToNotificationsTable(
     .on(
       'postgres_changes',
       {
-        event: 'INSERT',
+        event: '*',
         schema: 'public',
         table: 'notifications',
         filter: `user_id=eq.${currentUserId}`,
       },
-      handleInsertPayload
+      handleScopedChange
     )
     .on(
       'postgres_changes',
       {
-        event: 'INSERT',
+        event: '*',
         schema: 'public',
         table: 'notifications',
         filter: `recipient_id=eq.${currentUserId}`,
       },
-      handleInsertPayload
+      handleScopedChange
+    )
+    .on(
+      'postgres_changes',
+      {
+        event: 'DELETE',
+        schema: 'public',
+        table: 'notifications',
+      },
+      (payload) => {
+        const oldRow = payload.old as Partial<SupabaseNotificationRow> | undefined;
+        if (oldRow?.id) {
+          onDelete?.(String(oldRow.id));
+        }
+      }
     )
     .subscribe();
 

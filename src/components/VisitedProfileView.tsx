@@ -6,12 +6,15 @@ import {
   CheckCircle2,
   Clock,
   Coins,
+  Copy,
+  Crosshair,
   Crown,
   Gift,
   Lock,
   MessageCircle,
   Shield,
   Sparkles,
+  Trophy,
   UserCheck,
   UserPlus,
   Users,
@@ -21,19 +24,32 @@ import { getGiftById } from '../data/gifts';
 import { RANKS_CATALOG, getRankById } from '../data/ranks';
 import { FOUNDER_BADGE_LABEL, isVipActive } from '../services/sessionService';
 import {
+  ArmeriaLoadout,
   FeedPost,
   FriendshipStatus,
   OtherPlayerProfile,
   PrivacyLevel,
+  ReactionType,
+  ShareChannel,
   UserGiftRecord,
+  UserProfile,
 } from '../types/codlink';
+import { PostInteractionSnapshot } from './ArmeriaView';
 import { GiftArtwork } from './GiftArtwork';
 import { OperatorAvatar } from './OperatorAvatar';
+import {
+  PostInteractionsBar,
+  PostShareContext,
+} from './PostInteractionsBar';
 import { RankEmblem } from './RankEmblem';
 
 interface VisitedProfileViewProps {
+  currentUser: UserProfile;
   player: OtherPlayerProfile;
   posts: FeedPost[];
+  loadouts?: ArmeriaLoadout[];
+  extraPlayersById?: Record<string, OtherPlayerProfile>;
+  extraInteractionsById?: Record<string, PostInteractionSnapshot>;
   extraReceivedGifts?: UserGiftRecord[];
   canGrantCoins?: boolean;
   canGrantVip?: boolean;
@@ -51,6 +67,17 @@ interface VisitedProfileViewProps {
   onGrantFounderVip?: (
     player: OtherPlayerProfile
   ) => Promise<{ ok: boolean; message: string; vipExpiresAt?: string }>;
+  onToggleReaction?: (
+    postId: string,
+    reaction: ReactionType,
+    targetAuthorId?: string
+  ) => void;
+  onAddComment?: (
+    postId: string,
+    text: string,
+    targetAuthorId?: string
+  ) => void;
+  onSharePost?: (channel: ShareChannel, context: PostShareContext) => void;
 }
 
 function canViewSection(
@@ -82,8 +109,12 @@ const LockedNotice: React.FC<{
 );
 
 export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
+  currentUser,
   player,
   posts,
+  loadouts = [],
+  extraPlayersById = {},
+  extraInteractionsById = {},
   extraReceivedGifts = [],
   canGrantCoins = false,
   canGrantVip = false,
@@ -97,9 +128,13 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
   onOpenFounderCoinTransfer,
   onActivatePaidVip,
   onGrantFounderVip,
+  onToggleReaction,
+  onAddComment,
+  onSharePost,
 }) => {
   const [grantingVip, setGrantingVip] = useState(false);
   const [activatingPaidVip, setActivatingPaidVip] = useState(false);
+  const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
   const [founderVipFeedback, setFounderVipFeedback] = useState<{
     ok: boolean;
     message: string;
@@ -120,6 +155,15 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
     player.privacy.contactMode === 'privado' && friendshipStatus !== 'friends';
 
   const playerPosts = posts.filter((p) => p.authorId === player.id);
+  const playerLoadouts = loadouts.filter((l) => l.authorId === player.id);
+
+  const handleCopyWeaponCode = (id: string, code: string) => {
+    navigator.clipboard?.writeText(code).catch(() => {});
+    setCopiedCodeId(id);
+    window.setTimeout(() => {
+      setCopiedCodeId((prev) => (prev === id ? null : prev));
+    }, 1800);
+  };
 
   // Combinar los regalos base del jugador con los nuevos enviados en la sesión
   const mergedReceivedGifts: UserGiftRecord[] = [...player.receivedGifts];
@@ -629,12 +673,160 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
         )}
       </section>
 
-      {/* Apartado Muro / Publicaciones */}
+      {/* Apartado Armas Favoritas y Clases de Armería */}
+      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Crosshair className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+            <h2 className="font-display text-xl font-bold text-[#F1F3F5]">
+              Armas Favoritas y Armería
+            </h2>
+          </div>
+          {canSeeWall && (
+            <span className="text-xs font-mono-tabular text-[#9CA3AF]">
+              {playerLoadouts.length} clases
+            </span>
+          )}
+        </div>
+
+        {!canSeeWall ? (
+          <LockedNotice
+            title="Armas favoritas y clases"
+            level={player.privacy.wall}
+          />
+        ) : playerLoadouts.length === 0 ? (
+          <p className="text-xs text-[#8B93A1]">
+            Aún no ha guardado armas favoritas ni clases de armería.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {playerLoadouts.map((loadout) => {
+              const linkedPost = posts.find(
+                (fp) =>
+                  fp.id === loadout.id ||
+                  (fp.category === 'Armería' &&
+                    fp.authorId === loadout.authorId &&
+                    fp.armeriaMeta?.gunsmithCode?.toUpperCase() ===
+                      loadout.gunsmithCode.toUpperCase())
+              );
+              const targetPostId = linkedPost?.id ?? loadout.id;
+              const fallbackState = extraInteractionsById[targetPostId];
+              const isCodeCopied = copiedCodeId === loadout.id;
+              return (
+                <div
+                  key={loadout.id}
+                  className="rounded-xl bg-[#0F1216] border border-[#222731] overflow-hidden"
+                >
+                  <div className="p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div>
+                        <p className="text-sm font-bold text-[#F1F3F5]">
+                          {loadout.weaponName}
+                        </p>
+                        <p className="text-xs text-[#9CA3AF]">
+                          {loadout.weaponClass} · {loadout.mode}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopyWeaponCode(loadout.id, loadout.gunsmithCode)
+                        }
+                        className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                          isCodeCopied
+                            ? 'bg-[#172C22] text-[#6EE7B7]'
+                            : 'bg-[#E2A43B] text-[#0B0D10]'
+                        }`}
+                      >
+                        {isCodeCopied ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Copiado</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            <span className="font-mono-tabular">
+                              {loadout.gunsmithCode}
+                            </span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    {loadout.tacticalNote && (
+                      <p className="text-xs text-[#D1D5DB]">
+                        {loadout.tacticalNote}
+                      </p>
+                    )}
+                    {loadout.attachments.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {loadout.attachments.map((att, idx) => (
+                          <span
+                            key={`${att}-${idx}`}
+                            className="px-2 py-0.5 rounded bg-[#161B23] border border-[#252C38] text-[11px] text-[#D1D5DB]"
+                          >
+                            {att}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <PostInteractionsBar
+                    postId={targetPostId}
+                    profile={currentUser}
+                    reactions={
+                      linkedPost?.reactions ??
+                      fallbackState?.reactions ?? {
+                        like: 0,
+                        dislike: 0,
+                        fire: 0,
+                        heart: 0,
+                      }
+                    }
+                    userReactions={
+                      linkedPost?.userReactions ??
+                      fallbackState?.userReactions ??
+                      []
+                    }
+                    sharesCount={
+                      linkedPost?.sharesCount ?? fallbackState?.sharesCount ?? 0
+                    }
+                    comments={
+                      linkedPost?.comments ?? fallbackState?.comments ?? []
+                    }
+                    extraPlayersById={extraPlayersById}
+                    compact
+                    shareContext={{
+                      postId: targetPostId,
+                      authorId: player.id,
+                      authorName: player.gamerTag,
+                      title: `Armería ${loadout.mode}: ${loadout.weaponName}`,
+                      text: loadout.tacticalNote,
+                      gunsmithCode: loadout.gunsmithCode,
+                      weaponName: loadout.weaponName,
+                    }}
+                    onToggleReaction={(pid, reaction) =>
+                      onToggleReaction?.(pid, reaction, player.id)
+                    }
+                    onAddComment={(pid, text) =>
+                      onAddComment?.(pid, text, player.id)
+                    }
+                    onShare={(channel, ctx) => onSharePost?.(channel, ctx)}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Apartado Muro / Publicaciones y Victorias */}
       <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 space-y-3">
         <div className="flex items-center gap-2">
-          <Check className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+          <Trophy className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
           <h2 className="font-display text-xl font-bold text-[#F1F3F5]">
-            Muro y Publicaciones
+            Muro de Victorias y Publicaciones
           </h2>
         </div>
 
@@ -652,18 +844,60 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
             {playerPosts.map((post) => (
               <div
                 key={post.id}
-                className="p-3.5 rounded-xl bg-[#0F1216] border border-[#222731]"
+                className="rounded-xl bg-[#0F1216] border border-[#222731] overflow-hidden"
               >
-                <div className="flex items-center gap-1.5 text-xs text-[#9CA3AF]">
-                  <span className="font-semibold text-[#E2A43B]">
-                    {post.category}
-                  </span>
-                  <span>·</span>
-                  <span>{post.createdAtLabel}</span>
+                <div className="p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs text-[#9CA3AF] flex-wrap">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-semibold text-[#E2A43B]">
+                        {post.category === 'Victoria'
+                          ? 'Muro de Victorias'
+                          : post.category}
+                      </span>
+                      <span>·</span>
+                      <span>{post.createdAtLabel}</span>
+                    </div>
+                    {post.victoryMeta && (
+                      <span className="px-2 py-0.5 rounded bg-[#E2A43B]/15 text-[#FBBF24] font-semibold">
+                        {post.victoryMeta.mode} · {post.victoryMeta.result}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-sm text-[#E5E7EB] leading-relaxed whitespace-pre-line">
+                    {post.content}
+                  </p>
                 </div>
-                <p className="mt-1.5 text-sm text-[#E5E7EB] leading-relaxed">
-                  {post.content}
-                </p>
+
+                <PostInteractionsBar
+                  postId={post.id}
+                  profile={currentUser}
+                  reactions={post.reactions}
+                  userReactions={post.userReactions}
+                  sharesCount={post.sharesCount ?? 0}
+                  comments={post.comments}
+                  extraPlayersById={extraPlayersById}
+                  compact
+                  shareContext={{
+                    postId: post.id,
+                    authorId: post.authorId,
+                    authorName: player.gamerTag,
+                    title: post.armeriaMeta
+                      ? `Armería ${post.armeriaMeta.mode}: ${post.armeriaMeta.weaponName}`
+                      : post.victoryMeta
+                      ? `Victoria ${post.victoryMeta.mode}: ${post.victoryMeta.result}`
+                      : `${post.category} · ${player.gamerTag}`,
+                    text: post.content,
+                    gunsmithCode: post.armeriaMeta?.gunsmithCode,
+                    weaponName: post.armeriaMeta?.weaponName,
+                  }}
+                  onToggleReaction={(pid, reaction) =>
+                    onToggleReaction?.(pid, reaction, post.authorId)
+                  }
+                  onAddComment={(pid, text) =>
+                    onAddComment?.(pid, text, post.authorId)
+                  }
+                  onShare={(channel, ctx) => onSharePost?.(channel, ctx)}
+                />
               </div>
             ))}
           </div>

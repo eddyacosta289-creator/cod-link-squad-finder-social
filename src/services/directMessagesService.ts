@@ -139,6 +139,8 @@ export function mapDirectMessageRow(
       imageUrl,
       timestampLabel: formatMessageTimeLabel(row.created_at),
       createdAtIso: row.created_at ?? undefined,
+      readAt: row.read_at ?? null,
+      isOptimistic: false,
       voiceNote,
     },
   };
@@ -280,39 +282,121 @@ export async function sendDirectMessageInSupabase(input: {
   return mapped?.message ?? null;
 }
 
+export async function markDirectMessagesAsReadInSupabase(
+  peerId: string,
+  currentUserId: string
+): Promise<string | null> {
+  if (!isSupabaseUuid(peerId) || !isSupabaseUuid(currentUserId)) {
+    return null;
+  }
+  const nowIso = new Date().toISOString();
+  try {
+    const res = await supabase
+      .from('direct_messages')
+      .update({ read_at: nowIso })
+      .eq('sender_id', peerId)
+      .eq('receiver_id', currentUserId)
+      .is('read_at', null);
+
+    if (res.error) {
+      if (isMissingColumnError(res.error)) return null;
+      return null;
+    }
+    return nowIso;
+  } catch {
+    return null;
+  }
+}
+
+export interface DirectMessageRealtimeEvent {
+  eventType: 'INSERT' | 'UPDATE' | 'DELETE';
+  row?: SupabaseDirectMessageRow;
+  oldRow?: Partial<SupabaseDirectMessageRow>;
+}
+
 export function subscribeToDirectMessages(
   currentUserId: string,
-  onIncomingRow: (row: SupabaseDirectMessageRow) => void
+  onEvent: (event: DirectMessageRealtimeEvent) => void
 ): () => void {
   if (!isSupabaseUuid(currentUserId)) return () => {};
+
+  const seenEventKeys = new Set<string>();
+  const dispatchUnique = (event: DirectMessageRealtimeEvent) => {
+    const rowId = event.row?.id || event.oldRow?.id || '';
+    const marker =
+      event.eventType === 'UPDATE'
+        ? `${event.eventType}:${rowId}:${event.row?.read_at ?? ''}:${event.row?.content ?? ''}`
+        : `${event.eventType}:${rowId}`;
+    if (rowId && seenEventKeys.has(marker)) return;
+    if (rowId) {
+      seenEventKeys.add(marker);
+      if (seenEventKeys.size > 400) {
+        const first = seenEventKeys.values().next().value;
+        if (first) seenEventKeys.delete(first);
+      }
+    }
+    onEvent(event);
+  };
+
+  const handleScopedChange = (payload: {
+    eventType?: string;
+    new?: unknown;
+    old?: unknown;
+  }) => {
+    const ev = payload.eventType;
+    if (ev === 'INSERT' && payload.new) {
+      dispatchUnique({
+        eventType: 'INSERT',
+        row: payload.new as SupabaseDirectMessageRow,
+      });
+    } else if (ev === 'UPDATE' && payload.new) {
+      dispatchUnique({
+        eventType: 'UPDATE',
+        row: payload.new as SupabaseDirectMessageRow,
+      });
+    } else if (ev === 'DELETE' && payload.old) {
+      dispatchUnique({
+        eventType: 'DELETE',
+        oldRow: payload.old as Partial<SupabaseDirectMessageRow>,
+      });
+    }
+  };
 
   const channel = supabase
     .channel(`codlink-dm-${currentUserId}`)
     .on(
       'postgres_changes',
       {
-        event: 'INSERT',
+        event: '*',
         schema: 'public',
         table: 'direct_messages',
         filter: `receiver_id=eq.${currentUserId}`,
       },
-      (payload) => {
-        if (payload.new) {
-          onIncomingRow(payload.new as SupabaseDirectMessageRow);
-        }
-      }
+      handleScopedChange
     )
     .on(
       'postgres_changes',
       {
-        event: 'INSERT',
+        event: '*',
         schema: 'public',
         table: 'direct_messages',
         filter: `sender_id=eq.${currentUserId}`,
       },
+      handleScopedChange
+    )
+    .on(
+      'postgres_changes',
+      {
+        event: 'DELETE',
+        schema: 'public',
+        table: 'direct_messages',
+      },
       (payload) => {
-        if (payload.new) {
-          onIncomingRow(payload.new as SupabaseDirectMessageRow);
+        if (payload.old) {
+          dispatchUnique({
+            eventType: 'DELETE',
+            oldRow: payload.old as Partial<SupabaseDirectMessageRow>,
+          });
         }
       }
     )

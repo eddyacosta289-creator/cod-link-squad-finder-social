@@ -29,6 +29,8 @@ export async function requestSystemNotificationPermission(): Promise<SystemNotif
   }
 }
 
+const recentSystemTags = new Map<string, number>();
+
 export async function dispatchSystemNotification(input: {
   title: string;
   body: string;
@@ -37,6 +39,18 @@ export async function dispatchSystemNotification(input: {
 }): Promise<void> {
   if (!isNotificationApiSupported()) return;
   if (Notification.permission !== 'granted') return;
+
+  const resolvedTag = input.tag || `codlink-${Date.now()}`;
+  const nowMs = Date.now();
+  const prevSent = recentSystemTags.get(resolvedTag);
+  if (input.tag && prevSent && nowMs - prevSent < 2500) {
+    return;
+  }
+  recentSystemTags.set(resolvedTag, nowMs);
+  if (recentSystemTags.size > 120) {
+    const oldestKey = recentSystemTags.keys().next().value;
+    if (oldestKey) recentSystemTags.delete(oldestKey);
+  }
 
   const title = input.title.trim() || 'COD LINK';
   const body = input.body.trim();
@@ -48,15 +62,19 @@ export async function dispatchSystemNotification(input: {
     icon: '/icon-192.png',
     badge: '/icon-192.png',
     vibrate: [200, 100, 200],
-    tag: input.tag || `codlink-${Date.now()}`,
+    tag: resolvedTag,
     renotify: true,
     data: { url: input.url || '/' },
   };
 
   if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
     try {
-      const registration = await navigator.serviceWorker.ready;
-      if (registration && typeof registration.showNotification === 'function') {
+      const registration = await navigator.serviceWorker.getRegistration();
+      if (
+        registration &&
+        registration.active &&
+        typeof registration.showNotification === 'function'
+      ) {
         await registration.showNotification(title, options);
         return;
       }
@@ -68,8 +86,43 @@ export async function dispatchSystemNotification(input: {
   try {
     new Notification(title, options);
   } catch {
-    // Some Android WebViews require ServiceWorkerRegistration.showNotification only
+    // Fallback silent if WebView disallows constructor notifications
   }
+}
+
+export function initNotificationPermissionOnFirstAction(
+  onResolved?: (permission: SystemNotificationPermission) => void
+): () => void {
+  if (typeof window === 'undefined' || !isNotificationApiSupported()) {
+    return () => {};
+  }
+  if (Notification.permission !== 'default') {
+    return () => {};
+  }
+
+  let requested = false;
+  const handleAction = () => {
+    if (requested || Notification.permission !== 'default') {
+      cleanup();
+      return;
+    }
+    requested = true;
+    cleanup();
+    requestSystemNotificationPermission()
+      .then((perm) => onResolved?.(perm))
+      .catch(() => {});
+  };
+
+  const cleanup = () => {
+    window.removeEventListener('click', handleAction, { capture: true });
+  };
+
+  window.addEventListener('click', handleAction, {
+    capture: true,
+    passive: true,
+  });
+
+  return cleanup;
 }
 
 let sharedAudioCtx: AudioContext | null = null;

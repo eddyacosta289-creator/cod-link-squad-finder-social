@@ -127,6 +127,24 @@ export interface SupabasePostLikeRow {
   created_at?: string | null;
 }
 
+export interface SupabasePostReactionRow {
+  id?: string;
+  post_id: string;
+  user_id: string;
+  reaction_type?: string | null;
+  created_at?: string | null;
+}
+
+export interface SupabasePostShareRow {
+  id?: string;
+  post_id: string;
+  user_id: string;
+  share_channel?: string | null;
+  channel?: string | null;
+  target_post_id?: string | null;
+  created_at?: string | null;
+}
+
 export interface SupabasePostCommentRow {
   id: string;
   post_id: string;
@@ -147,6 +165,7 @@ export interface SupabaseDirectMessageRow {
   audio_duration_sec?: number | null;
   audio_transcript?: string | null;
   audio_waveform?: number[] | null;
+  read_at?: string | null;
   created_at?: string | null;
 }
 
@@ -231,6 +250,7 @@ export interface SupabaseNotificationRow {
   body?: string | null;
   squad_id?: string | null;
   channel_id?: string | null;
+  post_id?: string | null;
   read?: boolean | null;
   is_read?: boolean | null;
   created_at?: string | null;

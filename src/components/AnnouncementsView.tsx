@@ -18,18 +18,41 @@ import {
 import {
   AnnouncementCategory,
   AnnouncementItem,
+  FeedPost,
+  OtherPlayerProfile,
+  ReactionType,
+  ShareChannel,
   UserProfile,
 } from '../types/codlink';
+import { PostInteractionSnapshot } from './ArmeriaView';
+import {
+  PostInteractionsBar,
+  PostShareContext,
+} from './PostInteractionsBar';
 
 interface AnnouncementsViewProps {
   profile: UserProfile;
   announcements: AnnouncementItem[];
+  feedPosts?: FeedPost[];
+  extraPlayersById?: Record<string, OtherPlayerProfile>;
+  extraInteractionsById?: Record<string, PostInteractionSnapshot>;
   onPublishAnnouncement: (input: {
     title: string;
     category: AnnouncementCategory;
     body: string;
     pinnedToFeed: boolean;
   }) => void;
+  onToggleReaction?: (
+    postId: string,
+    reaction: ReactionType,
+    targetAuthorId?: string
+  ) => void;
+  onAddComment?: (
+    postId: string,
+    text: string,
+    targetAuthorId?: string
+  ) => void;
+  onSharePost?: (channel: ShareChannel, context: PostShareContext) => void;
   onBackToFeed: () => void;
 }
 
@@ -43,7 +66,13 @@ const CATEGORIES: AnnouncementCategory[] = [
 export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
   profile,
   announcements,
+  feedPosts = [],
+  extraPlayersById = {},
+  extraInteractionsById = {},
   onPublishAnnouncement,
+  onToggleReaction,
+  onAddComment,
+  onSharePost,
   onBackToFeed,
 }) => {
   const [filter, setFilter] = useState<'Todos' | AnnouncementCategory>('Todos');
@@ -284,50 +313,105 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
             </p>
           </div>
         ) : (
-          visibleAnnouncements.map((item) => (
-          <article
-            key={item.id}
-            className={`bg-[#14171C] border rounded-2xl p-5 ${
-              item.pinnedToFeed ? 'border-[#E2A43B]/40' : 'border-[#232832]'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-2 text-xs">
-                <span className="font-semibold text-[#E2A43B]">
-                  {item.category}
-                </span>
-                <span className="text-[#6B7280]">·</span>
-                <span className="text-[#9CA3AF]">{item.createdAtLabel}</span>
-              </div>
+          visibleAnnouncements.map((item) => {
+            const linkedPost = feedPosts.find((fp) => fp.id === item.id);
+            const fallbackState = extraInteractionsById[item.id];
+            const reactions = linkedPost?.reactions ??
+              fallbackState?.reactions ?? {
+                like: 0,
+                dislike: 0,
+                fire: 0,
+                heart: 0,
+              };
+            const userReactions =
+              linkedPost?.userReactions ?? fallbackState?.userReactions ?? [];
+            const sharesCount =
+              linkedPost?.sharesCount ?? fallbackState?.sharesCount ?? 0;
+            const comments =
+              linkedPost?.comments ?? fallbackState?.comments ?? [];
 
-              {item.pinnedToFeed && (
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#FBBF24]">
-                  <Pin className="w-3 h-3" />
-                  Fijado en Feed
-                </span>
-              )}
-            </div>
+            return (
+              <article
+                key={item.id}
+                className={`bg-[#14171C] border rounded-2xl overflow-hidden ${
+                  item.pinnedToFeed ? 'border-[#E2A43B]/40' : 'border-[#232832]'
+                }`}
+              >
+                <div className="p-5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="font-semibold text-[#E2A43B]">
+                        {item.category}
+                      </span>
+                      <span className="text-[#6B7280]">·</span>
+                      <span className="text-[#9CA3AF]">
+                        {item.createdAtLabel}
+                      </span>
+                    </div>
 
-            <h2 className="mt-2 font-display text-xl font-bold text-[#F1F3F5]">
-              {item.title}
-            </h2>
-            <p className="mt-1.5 text-sm text-[#D1D5DB] leading-relaxed whitespace-pre-line">
-              {item.body}
-            </p>
+                    {item.pinnedToFeed && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#FBBF24]">
+                        <Pin className="w-3 h-3" />
+                        Fijado en Feed
+                      </span>
+                    )}
+                  </div>
 
-            <div className="mt-3 pt-3 border-t border-[#1F242D] flex items-center gap-2 text-xs text-[#9CA3AF]">
-              <span className="font-semibold text-[#F1F3F5]">
-                {item.authorName}
-              </span>
-              {item.authorIsFounder && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#E2A43B]/15 border border-[#E2A43B]/40 text-[11px] font-semibold text-[#FBBF24]">
-                  <Award className="w-3 h-3" />
-                  {FOUNDER_BADGE_LABEL}
-                </span>
-              )}
-            </div>
-          </article>
-          ))
+                  <h2 className="mt-2 font-display text-xl font-bold text-[#F1F3F5]">
+                    {item.title}
+                  </h2>
+                  <p className="mt-1.5 text-sm text-[#D1D5DB] leading-relaxed whitespace-pre-line">
+                    {item.body}
+                  </p>
+
+                  <div className="mt-3 pt-3 border-t border-[#1F242D] flex items-center gap-2 text-xs text-[#9CA3AF]">
+                    <span className="font-semibold text-[#F1F3F5]">
+                      {item.authorName}
+                    </span>
+                    {item.authorIsFounder && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#E2A43B]/15 border border-[#E2A43B]/40 text-[11px] font-semibold text-[#FBBF24]">
+                        <Award className="w-3 h-3" />
+                        {FOUNDER_BADGE_LABEL}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <PostInteractionsBar
+                  postId={item.id}
+                  profile={profile}
+                  reactions={reactions}
+                  userReactions={userReactions}
+                  sharesCount={sharesCount}
+                  comments={comments}
+                  extraPlayersById={extraPlayersById}
+                  shareContext={{
+                    postId: item.id,
+                    authorId:
+                      linkedPost?.authorId ?? item.authorId ?? 'founder',
+                    authorName: item.authorName,
+                    title: item.title,
+                    text: item.body,
+                  }}
+                  onToggleReaction={(pid, reaction) =>
+                    onToggleReaction?.(
+                      pid,
+                      reaction,
+                      linkedPost?.authorId ?? item.authorId
+                    )
+                  }
+                  onAddComment={(pid, text) =>
+                    onAddComment?.(
+                      pid,
+                      text,
+                      linkedPost?.authorId ?? item.authorId
+                    )
+                  }
+                  onShare={(channel, ctx) => onSharePost?.(channel, ctx)}
+                />
+              </article>
+            );
+          })
         )}
       </div>
 

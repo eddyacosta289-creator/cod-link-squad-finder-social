@@ -355,17 +355,38 @@ export function toggleReactionOnPost(
   return posts.map((post) => {
     if (post.id !== postId) return post;
     const hasReacted = post.userReactions.includes(reaction);
-    const nextUserReactions = hasReacted
-      ? post.userReactions.filter((r) => r !== reaction)
-      : [...post.userReactions, reaction];
-    const delta = hasReacted ? -1 : 1;
+    let nextUserReactions: ReactionType[];
+    const nextReactions = {
+      like: Math.max(0, post.reactions.like ?? 0),
+      dislike: Math.max(0, post.reactions.dislike ?? 0),
+      fire: Math.max(0, post.reactions.fire ?? 0),
+      heart: Math.max(0, post.reactions.heart ?? 0),
+    };
+
+    if (hasReacted) {
+      nextUserReactions = post.userReactions.filter((r) => r !== reaction);
+      nextReactions[reaction] = Math.max(0, nextReactions[reaction] - 1);
+    } else {
+      const opposite: ReactionType | null =
+        reaction === 'like'
+          ? 'dislike'
+          : reaction === 'dislike'
+          ? 'like'
+          : null;
+      const hadOpposite =
+        opposite !== null && post.userReactions.includes(opposite);
+      nextUserReactions = post.userReactions.filter((r) => r !== opposite);
+      nextUserReactions.push(reaction);
+      nextReactions[reaction] = nextReactions[reaction] + 1;
+      if (hadOpposite && opposite) {
+        nextReactions[opposite] = Math.max(0, nextReactions[opposite] - 1);
+      }
+    }
+
     return {
       ...post,
       userReactions: nextUserReactions,
-      reactions: {
-        ...post.reactions,
-        [reaction]: Math.max(0, post.reactions[reaction] + delta),
-      },
+      reactions: nextReactions,
     };
   });
 }

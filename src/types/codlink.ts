@@ -170,7 +170,9 @@ export interface FeedComment {
   createdAtLabel: string;
 }
 
-export type ReactionType = 'like' | 'fire' | 'respect';
+export type ReactionType = 'like' | 'dislike' | 'fire' | 'heart';
+
+export type ShareChannel = 'internal_feed' | 'link_copy' | 'external_share';
 
 export interface VictoryHighlight {
   mode: string;
@@ -207,10 +209,12 @@ export interface FeedPost {
   createdAtLabel: string;
   reactions: {
     like: number;
+    dislike: number;
     fire: number;
-    respect: number;
+    heart: number;
   };
   userReactions: ReactionType[];
+  sharesCount?: number;
   comments: FeedComment[];
 }
 
@@ -221,6 +225,7 @@ export interface AnnouncementItem {
   title: string;
   category: AnnouncementCategory;
   body: string;
+  authorId?: string;
   authorName: string;
   authorIsFounder: boolean;
   pinnedToFeed: boolean;
@@ -281,6 +286,8 @@ export interface ChatMessage {
   imageUrl?: string;
   timestampLabel: string;
   createdAtIso?: string;
+  readAt?: string | null;
+  isOptimistic?: boolean;
   squadInvite?: SquadInviteMeta;
   voiceNote?: VoiceNoteMeta;
 }
@@ -374,6 +381,7 @@ export interface NotificationItem {
     | 'squad_invite'
     | 'reaction'
     | 'comment'
+    | 'share'
     | 'gift'
     | 'coins'
     | 'vip_paid'

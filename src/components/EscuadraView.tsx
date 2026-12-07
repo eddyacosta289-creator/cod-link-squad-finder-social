@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Award,
   Check,
+  CheckCheck,
+  Clock,
   Crown,
   LogOut,
   MessageCircle,
@@ -1171,8 +1173,20 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                                 Privado
                               </button>
                             )}
-                            <span className="text-[11px] font-mono-tabular text-[#6B7280]">
-                              {msg.timestampLabel}
+                            <span className="inline-flex items-center gap-1 text-[11px] font-mono-tabular text-[#6B7280]">
+                              <span>{msg.timestampLabel}</span>
+                              {isMine &&
+                                (msg.isOptimistic || msg.id.startsWith('sqm-opt-') ? (
+                                  <Clock
+                                    className="w-3 h-3 text-[#6B7280]"
+                                    aria-label="Enviando"
+                                  />
+                                ) : (
+                                  <Check
+                                    className="w-3 h-3 text-emerald-400"
+                                    aria-label="Enviado"
+                                  />
+                                ))}
                             </span>
                           </div>
                         </div>
@@ -1387,8 +1401,23 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
 
                     <div className="flex items-center gap-2 shrink-0">
                       {lastMsg && (
-                        <span className="hidden sm:inline text-[11px] font-mono-tabular text-[#6B7280]">
-                          {lastMsg.timestampLabel}
+                        <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-mono-tabular text-[#6B7280]">
+                          <span>{lastMsg.timestampLabel}</span>
+                          {lastMsg.senderId === profile.id &&
+                            (lastMsg.isOptimistic ||
+                            lastMsg.id.startsWith('pm-opt-') ? (
+                              <Clock className="w-3 h-3 text-[#6B7280]" />
+                            ) : lastMsg.readAt ? (
+                              <CheckCheck
+                                className="w-3.5 h-3.5 text-sky-400"
+                                aria-label="Visto"
+                              />
+                            ) : (
+                              <Check
+                                className="w-3 h-3 text-[#9CA3AF]"
+                                aria-label="Enviado"
+                              />
+                            ))}
                         </span>
                       )}
                       <button

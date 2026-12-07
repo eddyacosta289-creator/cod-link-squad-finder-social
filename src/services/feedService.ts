@@ -3,7 +3,9 @@ import { getRankByOrder } from '../data/ranks';
 import {
   SupabasePostCommentRow,
   SupabasePostLikeRow,
+  SupabasePostReactionRow,
   SupabasePostRow,
+  SupabasePostShareRow,
   SupabaseProfileRow,
   supabase,
 } from '../lib/supabase';
@@ -15,6 +17,7 @@ import {
   PlayerGender,
   PostCategory,
   ReactionType,
+  ShareChannel,
   UserProfile,
   VictoryHighlight,
 } from '../types/codlink';
@@ -189,18 +192,20 @@ function parseArmeriaMeta(raw: unknown): FeedPost['armeriaMeta'] | undefined {
 
 function parseReactions(raw: unknown): FeedPost['reactions'] {
   if (!raw || typeof raw !== 'object') {
-    return { like: 0, fire: 0, respect: 0 };
+    return { like: 0, dislike: 0, fire: 0, heart: 0 };
   }
   const obj = raw as Record<string, unknown>;
   return {
     like: Math.max(0, Number(obj.like ?? 0) || 0),
+    dislike: Math.max(0, Number(obj.dislike ?? 0) || 0),
     fire: Math.max(0, Number(obj.fire ?? 0) || 0),
-    respect: Math.max(0, Number(obj.respect ?? 0) || 0),
+    heart: Math.max(0, Number(obj.heart ?? obj.respect ?? 0) || 0),
   };
 }
 
 function sanitizeReactionType(raw: string | null | undefined): ReactionType {
-  if (raw === 'fire' || raw === 'respect') return raw;
+  if (raw === 'dislike' || raw === 'fire' || raw === 'heart') return raw;
+  if (raw === 'respect') return 'heart';
   return 'like';
 }
 
@@ -226,26 +231,45 @@ function mapCommentRow(
   };
 }
 
-interface LikesAggregation {
+interface ReactionsAggregation {
   tableAvailable: boolean;
   hasTypedReactions: boolean;
   countsByPost: Map<string, FeedPost['reactions']>;
   userReactionsByPost: Map<string, ReactionType[]>;
 }
 
-async function fetchPostLikesAggregation(
+async function fetchPostReactionsAggregation(
   currentUserId?: string
-): Promise<LikesAggregation> {
+): Promise<ReactionsAggregation> {
   const countsByPost = new Map<string, FeedPost['reactions']>();
   const userReactionsByPost = new Map<string, ReactionType[]>();
 
   try {
-    const res = await supabase
-      .from('post_likes')
+    const reactionsRes = await supabase
+      .from('post_reactions')
       .select('*')
-      .limit(1500);
+      .limit(2000);
 
-    if (res.error || !Array.isArray(res.data)) {
+    let tableAvailable = !reactionsRes.error && Array.isArray(reactionsRes.data);
+    let combinedRows: (SupabasePostReactionRow | SupabasePostLikeRow)[] =
+      tableAvailable ? (reactionsRes.data as SupabasePostReactionRow[]) : [];
+
+    // Fallback o complemento para filas heredadas en post_likes si existieran
+    if (!tableAvailable || combinedRows.length === 0) {
+      const legacyRes = await supabase
+        .from('post_likes')
+        .select('*')
+        .limit(1500);
+      if (!legacyRes.error && Array.isArray(legacyRes.data)) {
+        tableAvailable = true;
+        combinedRows = [
+          ...combinedRows,
+          ...(legacyRes.data as SupabasePostLikeRow[]),
+        ];
+      }
+    }
+
+    if (!tableAvailable) {
       return {
         tableAvailable: false,
         hasTypedReactions: false,
@@ -255,10 +279,9 @@ async function fetchPostLikesAggregation(
     }
 
     let hasTypedReactions = false;
-    const rows = res.data as SupabasePostLikeRow[];
     const seenPairs = new Set<string>();
 
-    for (const row of rows) {
+    for (const row of combinedRows) {
       if (!row?.post_id || !row?.user_id) continue;
       if (row.reaction_type) hasTypedReactions = true;
       const reaction = sanitizeReactionType(row.reaction_type);
@@ -268,8 +291,9 @@ async function fetchPostLikesAggregation(
 
       const currentCounts = countsByPost.get(row.post_id) ?? {
         like: 0,
+        dislike: 0,
         fire: 0,
-        respect: 0,
+        heart: 0,
       };
       currentCounts[reaction] += 1;
       countsByPost.set(row.post_id, currentCounts);
@@ -299,35 +323,59 @@ async function fetchPostLikesAggregation(
   }
 }
 
+async function fetchPostSharesAggregation(): Promise<Map<string, number>> {
+  const sharesByPost = new Map<string, number>();
+  try {
+    const res = await supabase
+      .from('post_shares')
+      .select('post_id')
+      .limit(2000);
+    if (res.error || !Array.isArray(res.data)) {
+      return sharesByPost;
+    }
+    for (const row of res.data as SupabasePostShareRow[]) {
+      const postId = String(row.post_id ?? '').trim();
+      if (!postId) continue;
+      sharesByPost.set(postId, (sharesByPost.get(postId) ?? 0) + 1);
+    }
+    return sharesByPost;
+  } catch {
+    return sharesByPost;
+  }
+}
+
 function mapPostRow(
   row: SupabasePostRow,
   commentsForPost: FeedComment[],
   profilesMap: Record<string, OtherPlayerProfile>,
-  likesAgg: LikesAggregation,
+  reactionsAgg: ReactionsAggregation,
+  sharesByPost: Map<string, number>,
   previousUserReactions: ReactionType[]
 ): FeedPost {
   const joined = unwrapJoinedProfile(row.profiles);
   const author = resolveAuthorInfo(row.author_id, joined, profilesMap);
   const postId = String(row.id);
   const rowParsed = parseReactions(row.reactions);
-  const tableCounts = likesAgg.countsByPost.get(postId) ?? {
+  const tableCounts = reactionsAgg.countsByPost.get(postId) ?? {
     like: 0,
+    dislike: 0,
     fire: 0,
-    respect: 0,
+    heart: 0,
   };
 
-  const reactions: FeedPost['reactions'] = likesAgg.tableAvailable
-    ? likesAgg.hasTypedReactions
+  const reactions: FeedPost['reactions'] = reactionsAgg.tableAvailable
+    ? reactionsAgg.hasTypedReactions
       ? tableCounts
       : {
           like: tableCounts.like,
+          dislike: rowParsed.dislike,
           fire: rowParsed.fire,
-          respect: rowParsed.respect,
+          heart: rowParsed.heart,
         }
     : rowParsed;
 
-  const userReactions = likesAgg.tableAvailable
-    ? likesAgg.userReactionsByPost.get(postId) ?? []
+  const userReactions = reactionsAgg.tableAvailable
+    ? reactionsAgg.userReactionsByPost.get(postId) ?? []
     : previousUserReactions;
 
   return {
@@ -352,6 +400,7 @@ function mapPostRow(
     createdAtLabel: formatRelativeTimeLabel(row.created_at),
     reactions,
     userReactions,
+    sharesCount: sharesByPost.get(postId) ?? 0,
     comments: commentsForPost,
   };
 }
@@ -361,9 +410,12 @@ function isSchemaQueryError(err: { code?: string; message?: string } | null): bo
   return (
     err.code === 'PGRST200' ||
     err.code === 'PGRST204' ||
+    err.code === 'PGRST205' ||
     err.code === '42703' ||
     err.code === '42P01' ||
-    /relationship|column .* does not exist|schema cache/i.test(err.message ?? '')
+    /relationship|column .* does not exist|schema cache|could not find the table/i.test(
+      err.message ?? ''
+    )
   );
 }
 
@@ -380,7 +432,7 @@ export async function fetchFeedPostsFromSupabase(
   }
 
   try {
-    const [joinedPostsRes, likesAgg] = await Promise.all([
+    const [joinedPostsRes, reactionsAgg, sharesByPost] = await Promise.all([
       supabase
         .from('posts')
         .select(
@@ -388,7 +440,8 @@ export async function fetchFeedPostsFromSupabase(
         )
         .order('created_at', { ascending: false })
         .limit(100),
-      fetchPostLikesAggregation(currentUserId),
+      fetchPostReactionsAggregation(currentUserId),
+      fetchPostSharesAggregation(),
     ]);
 
     if (!joinedPostsRes.error && Array.isArray(joinedPostsRes.data)) {
@@ -406,7 +459,8 @@ export async function fetchFeedPostsFromSupabase(
           row,
           mappedComments,
           profilesMap,
-          likesAgg,
+          reactionsAgg,
+          sharesByPost,
           prevReactionsById.get(String(row.id)) ?? []
         );
       });
@@ -486,7 +540,8 @@ export async function fetchFeedPostsFromSupabase(
         row,
         commentsByPostId.get(String(row.id)) ?? [],
         mergedProfilesMap,
-        likesAgg,
+        reactionsAgg,
+        sharesByPost,
         prevReactionsById.get(String(row.id)) ?? []
       )
     );
@@ -537,7 +592,7 @@ export async function createPostInSupabase(input: {
     image_url: safeImageUrl ?? null,
     image_alt: input.imageAlt ?? null,
     is_pinned: Boolean(input.isPinned),
-    reactions: { like: 0, fire: 0, respect: 0 },
+    reactions: { like: 0, dislike: 0, fire: 0, heart: 0 },
   };
 
   let insertedRow: SupabasePostRow | null = null;
@@ -623,6 +678,7 @@ export async function createPostInSupabase(input: {
     createdAtLabel: 'Ahora mismo',
     reactions: parseReactions(insertedRow.reactions),
     userReactions: [],
+    sharesCount: 0,
     comments: [],
   };
 }
@@ -743,7 +799,7 @@ export async function togglePostReactionInSupabase(
     if (authUid) {
       if (isRemoving) {
         const delRes = await supabase
-          .from('post_likes')
+          .from('post_reactions')
           .delete()
           .eq('post_id', postId)
           .eq('user_id', authUid)
@@ -754,20 +810,58 @@ export async function togglePostReactionInSupabase(
             .from('post_likes')
             .delete()
             .eq('post_id', postId)
-            .eq('user_id', authUid);
+            .eq('user_id', authUid)
+            .eq('reaction_type', reaction);
+        } else {
+          // Limpiar también posible fila heredada en post_likes
+          await supabase
+            .from('post_likes')
+            .delete()
+            .eq('post_id', postId)
+            .eq('user_id', authUid)
+            .eq('reaction_type', reaction);
         }
       } else {
-        const insRes = await supabase.from('post_likes').insert({
+        // Exclusión mutua: al marcar like desmarcar dislike y viceversa
+        const opposite: ReactionType | null =
+          reaction === 'like'
+            ? 'dislike'
+            : reaction === 'dislike'
+            ? 'like'
+            : null;
+        if (opposite) {
+          await supabase
+            .from('post_reactions')
+            .delete()
+            .eq('post_id', postId)
+            .eq('user_id', authUid)
+            .eq('reaction_type', opposite);
+          await supabase
+            .from('post_likes')
+            .delete()
+            .eq('post_id', postId)
+            .eq('user_id', authUid)
+            .eq('reaction_type', opposite);
+        }
+
+        const insRes = await supabase.from('post_reactions').insert({
           post_id: postId,
           user_id: authUid,
           reaction_type: reaction,
         });
 
         if (insRes.error && isSchemaQueryError(insRes.error)) {
-          await supabase.from('post_likes').insert({
+          const legacyIns = await supabase.from('post_likes').insert({
             post_id: postId,
             user_id: authUid,
+            reaction_type: reaction,
           });
+          if (legacyIns.error && isSchemaQueryError(legacyIns.error)) {
+            await supabase.from('post_likes').insert({
+              post_id: postId,
+              user_id: authUid,
+            });
+          }
         }
       }
     }
@@ -778,6 +872,134 @@ export async function togglePostReactionInSupabase(
       .eq('id', postId);
   } catch {
     // ignore optional reactions update failure
+  }
+}
+
+export async function sharePostInSupabase(input: {
+  postId: string;
+  shareChannel: ShareChannel;
+  targetPostId?: string;
+}): Promise<boolean> {
+  if (!isSupabaseUuid(input.postId)) return false;
+  try {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    const authUid = session?.user?.id;
+    if (!authUid) return false;
+
+    const validTarget =
+      input.targetPostId && isSupabaseUuid(input.targetPostId)
+        ? input.targetPostId
+        : null;
+
+    const payloads: Record<string, unknown>[] = [
+      {
+        post_id: input.postId,
+        user_id: authUid,
+        share_channel: input.shareChannel,
+        target_post_id: validTarget,
+      },
+      {
+        post_id: input.postId,
+        user_id: authUid,
+        share_channel: input.shareChannel,
+      },
+      {
+        post_id: input.postId,
+        user_id: authUid,
+        channel: input.shareChannel,
+      },
+      {
+        post_id: input.postId,
+        user_id: authUid,
+      },
+    ];
+
+    for (const payload of payloads) {
+      const res = await supabase.from('post_shares').insert(payload);
+      if (!res.error) return true;
+      if (!isSchemaQueryError(res.error) && res.error.code !== '23514') {
+        break;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchExtraInteractionsFromSupabase(
+  profilesMap: Record<string, OtherPlayerProfile>,
+  currentUserId: string | undefined,
+  excludedPostIds: Set<string>
+): Promise<
+  Record<
+    string,
+    {
+      reactions: FeedPost['reactions'];
+      userReactions: ReactionType[];
+      sharesCount: number;
+      comments: FeedComment[];
+    }
+  >
+> {
+  const result: Record<
+    string,
+    {
+      reactions: FeedPost['reactions'];
+      userReactions: ReactionType[];
+      sharesCount: number;
+      comments: FeedComment[];
+    }
+  > = {};
+
+  try {
+    const [reactionsAgg, sharesByPost, commentsRes] = await Promise.all([
+      fetchPostReactionsAggregation(currentUserId),
+      fetchPostSharesAggregation(),
+      supabase
+        .from('post_comments')
+        .select('*, profiles:author_id(id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, vip_expires_at, gender, is_founder)')
+        .order('created_at', { ascending: true })
+        .limit(400),
+    ]);
+
+    const commentsByPost = new Map<string, FeedComment[]>();
+    if (!commentsRes.error && Array.isArray(commentsRes.data)) {
+      for (const row of commentsRes.data as SupabasePostCommentRow[]) {
+        const pid = String(row.post_id ?? '').trim();
+        if (!pid || excludedPostIds.has(pid)) continue;
+        const list = commentsByPost.get(pid) ?? [];
+        list.push(mapCommentRow(row, profilesMap));
+        commentsByPost.set(pid, list);
+      }
+    }
+
+    const extraIds = new Set<string>([
+      ...reactionsAgg.countsByPost.keys(),
+      ...sharesByPost.keys(),
+      ...commentsByPost.keys(),
+    ]);
+
+    for (const pid of extraIds) {
+      if (excludedPostIds.has(pid)) continue;
+      result[pid] = {
+        reactions: reactionsAgg.countsByPost.get(pid) ?? {
+          like: 0,
+          dislike: 0,
+          fire: 0,
+          heart: 0,
+        },
+        userReactions: reactionsAgg.userReactionsByPost.get(pid) ?? [],
+        sharesCount: sharesByPost.get(pid) ?? 0,
+        comments: commentsByPost.get(pid) ?? [],
+      };
+    }
+
+    return result;
+  } catch {
+    return result;
   }
 }
 
@@ -799,6 +1021,20 @@ export function subscribeToFeedChanges(
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'post_comments' },
+      () => {
+        onChange();
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'post_reactions' },
+      () => {
+        onChange();
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'post_shares' },
       () => {
         onChange();
       }

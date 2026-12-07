@@ -1,5 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Award, Gift, Lock, MessageCircle, User, X } from 'lucide-react';
+import {
+  Award,
+  Check,
+  CheckCheck,
+  Clock,
+  Gift,
+  Lock,
+  MessageCircle,
+  User,
+  X,
+} from 'lucide-react';
 import { getRankById } from '../data/ranks';
 import {
   FOUNDER_BADGE_LABEL,
@@ -36,6 +46,7 @@ interface PrivateChatModalProps {
   ) => void;
   onVisitProfile: () => void;
   onOpenSendGift: () => void;
+  onMarkMessagesAsRead?: (peerId: string) => void;
   onClose: () => void;
 }
 
@@ -54,6 +65,7 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
   onSendMessage,
   onVisitProfile,
   onOpenSendGift,
+  onMarkMessagesAsRead,
   onClose,
 }) => {
   const [draft, setDraft] = useState(initialDraft);
@@ -84,6 +96,26 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, targetPlayer.id]);
+
+  const hasUnreadIncoming = messages.some(
+    (m) => m.senderId === targetPlayer.id && !m.readAt
+  );
+
+  useEffect(() => {
+    if (!onMarkMessagesAsRead) return;
+    if (document.visibilityState === 'visible') {
+      onMarkMessagesAsRead(targetPlayer.id);
+    }
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        onMarkMessagesAsRead(targetPlayer.id);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [targetPlayer.id, hasUnreadIncoming, messages.length, onMarkMessagesAsRead]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -237,13 +269,36 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                           />
                         </div>
                       )}
-                      <p
-                        className={`mt-1 text-[10px] font-mono-tabular ${
-                          isMine ? 'text-[#0B0D10]/70' : 'text-[#6B7280]'
+                      <div
+                        className={`mt-1 flex items-center justify-end gap-1 text-[10px] font-mono-tabular ${
+                          isMine ? 'text-[#0B0D10]/75' : 'text-[#6B7280]'
                         }`}
                       >
-                        {msg.timestampLabel}
-                      </p>
+                        <span>{msg.timestampLabel}</span>
+                        {isMine &&
+                          (msg.isOptimistic || msg.id.startsWith('pm-opt-') ? (
+                            <Clock
+                              className="w-3 h-3 opacity-70"
+                              aria-label="Enviando mensaje"
+                            />
+                          ) : msg.readAt ? (
+                            <span
+                              className="inline-flex items-center text-[#0369A1]"
+                              title="Visto"
+                              aria-label="Visto"
+                            >
+                              <CheckCheck className="w-3.5 h-3.5 stroke-[2.5]" />
+                            </span>
+                          ) : (
+                            <span
+                              className="inline-flex items-center text-[#0B0D10]/75"
+                              title="Enviado"
+                              aria-label="Enviado"
+                            >
+                              <Check className="w-3 h-3 stroke-[2.25]" />
+                            </span>
+                          ))}
+                      </div>
                     </div>
                     {isMine && (
                       <OperatorAvatar

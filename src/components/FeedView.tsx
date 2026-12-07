@@ -9,19 +9,15 @@ import {
   Crosshair,
   Crown,
   Eye,
-  Flame,
   Gift,
   ImagePlus,
   Lock,
   Megaphone,
   MessageCircle,
-  MessageSquare,
   Pin,
   Plus,
   Search,
-  Send,
   Shield,
-  ThumbsUp,
   Trophy,
   UserCheck,
   UserPlus,
@@ -30,6 +26,7 @@ import {
 } from 'lucide-react';
 import { MEDIA_ASSETS } from '../data/assetRegistry';
 import {
+  FOUNDER_OFFICIAL_NEWS_ANNOUNCEMENT,
   FOUNDER_OFFICIAL_NEWS_BULLETS,
   FOUNDER_OFFICIAL_NEWS_TITLE,
 } from '../data/seedFeed';
@@ -51,10 +48,16 @@ import {
   PostCategory,
   PrivacyLevel,
   ReactionType,
+  ShareChannel,
   UserProfile,
   VictoryHighlight,
 } from '../types/codlink';
+import { PostInteractionSnapshot } from './ArmeriaView';
 import { OperatorAvatar } from './OperatorAvatar';
+import {
+  PostInteractionsBar,
+  PostShareContext,
+} from './PostInteractionsBar';
 import { RankEmblem } from './RankEmblem';
 
 interface FeedViewProps {
@@ -64,6 +67,7 @@ interface FeedViewProps {
   blockedIds?: string[];
   incomingPendingIds?: string[];
   extraPlayersById?: Record<string, OtherPlayerProfile>;
+  extraInteractionsById?: Record<string, PostInteractionSnapshot>;
   onOpenConnectedPlayers: () => void;
   onOpenPlayerSearch: () => void;
   onCreatePost: (input: {
@@ -73,8 +77,17 @@ interface FeedViewProps {
     victoryMeta?: VictoryHighlight;
     imageUrl?: string;
   }) => void;
-  onToggleReaction: (postId: string, reaction: ReactionType) => void;
-  onAddComment: (postId: string, text: string) => void;
+  onToggleReaction: (
+    postId: string,
+    reaction: ReactionType,
+    targetAuthorId?: string
+  ) => void;
+  onAddComment: (
+    postId: string,
+    text: string,
+    targetAuthorId?: string
+  ) => void;
+  onSharePost: (channel: ShareChannel, context: PostShareContext) => void;
   onNavigate: (dest: NavDestination) => void;
   onOpenEconomy: (focus?: 'coins' | 'vip') => void;
   onVisitPlayer: (player: OtherPlayerProfile) => void;
@@ -141,11 +154,13 @@ export const FeedView: React.FC<FeedViewProps> = ({
   blockedIds = [],
   incomingPendingIds = [],
   extraPlayersById = {},
+  extraInteractionsById = {},
   onOpenConnectedPlayers,
   onOpenPlayerSearch,
   onCreatePost,
   onToggleReaction,
   onAddComment,
+  onSharePost,
   onNavigate,
   onOpenEconomy,
   onVisitPlayer,
@@ -169,12 +184,6 @@ export const FeedView: React.FC<FeedViewProps> = ({
   const [victoryMap, setVictoryMap] = useState('');
   const [victoryIsMvp, setVictoryIsMvp] = useState(true);
 
-  const [expandedComments, setExpandedComments] = useState<
-    Record<string, boolean>
-  >({});
-  const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>(
-    {}
-  );
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
   const [officialGuideCollapsed, setOfficialGuideCollapsed] = useState(false);
@@ -277,15 +286,6 @@ export const FeedView: React.FC<FeedViewProps> = ({
     } finally {
       setImageUploading(false);
     }
-  };
-
-  const handleCommentSubmit = (postId: string, e: React.FormEvent) => {
-    e.preventDefault();
-    const draft = (commentDrafts[postId] ?? '').trim();
-    if (!draft) return;
-    onAddComment(postId, draft);
-    setCommentDrafts((prev) => ({ ...prev, [postId]: '' }));
-    setExpandedComments((prev) => ({ ...prev, [postId]: true }));
   };
 
   const handleCopyArmeriaCode = (postId: string, code: string) => {
@@ -894,6 +894,47 @@ export const FeedView: React.FC<FeedViewProps> = ({
                 </>
               )}
             </div>
+
+            {(() => {
+              const pinnedId = FOUNDER_OFFICIAL_NEWS_ANNOUNCEMENT.id;
+              const pinnedInteraction = extraInteractionsById[pinnedId];
+              const founderId =
+                founderPlayerProfile?.id ??
+                (isCurrentUserFounder ? profile.id : 'founder');
+              return (
+                <PostInteractionsBar
+                  postId={pinnedId}
+                  profile={profile}
+                  reactions={
+                    pinnedInteraction?.reactions ?? {
+                      like: 0,
+                      dislike: 0,
+                      fire: 0,
+                      heart: 0,
+                    }
+                  }
+                  userReactions={pinnedInteraction?.userReactions ?? []}
+                  sharesCount={pinnedInteraction?.sharesCount ?? 0}
+                  comments={pinnedInteraction?.comments ?? []}
+                  blockedIds={blockedIds}
+                  extraPlayersById={extraPlayersById}
+                  shareContext={{
+                    postId: pinnedId,
+                    authorId: founderId,
+                    authorName: FOUNDER_GAMER_TAG,
+                    title: FOUNDER_OFFICIAL_NEWS_TITLE,
+                    text: FOUNDER_OFFICIAL_NEWS_ANNOUNCEMENT.body,
+                  }}
+                  onToggleReaction={(pid, reaction) =>
+                    onToggleReaction(pid, reaction, founderId)
+                  }
+                  onAddComment={(pid, text) =>
+                    onAddComment(pid, text, founderId)
+                  }
+                  onShare={onSharePost}
+                />
+              );
+            })()}
           </article>
         )}
 
@@ -956,13 +997,6 @@ export const FeedView: React.FC<FeedViewProps> = ({
             ? canSeeAuthorWall(otherPlayer.privacy.wall, friendshipStatus)
             : true;
 
-          const commentsVisible = Boolean(expandedComments[post.id]);
-          const visibleComments =
-            blockedIds.length > 0
-              ? post.comments.filter(
-                  (c) => !c.authorId || !blockedIds.includes(c.authorId)
-                )
-              : post.comments;
           const imageFailed = Boolean(failedImages[post.id]);
           const isVictory = post.category === 'Victoria';
           const isArmeriaCopied = copiedCodeId === post.id;
@@ -1284,68 +1318,31 @@ export const FeedView: React.FC<FeedViewProps> = ({
                 </div>
               )}
 
-              {/* Barra de interacciones visibles debajo de cada publicación */}
+              {/* Barra completa de interacciones, comentarios y compartir */}
               {wallAllowed && (
-                <>
-                  <div className="px-3.5 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#1D222B] bg-[#11141A]/75">
-                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                      <button
-                        type="button"
-                        onClick={() => onToggleReaction(post.id, 'like')}
-                        aria-pressed={post.userReactions.includes('like')}
-                        className={`min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl border flex items-center gap-1.5 text-xs font-semibold transition-all cursor-pointer ${
-                          post.userReactions.includes('like')
-                            ? 'bg-sky-500/20 border-sky-400/55 text-sky-300 shadow-[0_0_12px_rgba(56,189,248,0.2)]'
-                            : 'bg-[#161A21] border-[#252B36] text-[#B4BCC8] hover:bg-[#1E242E] hover:text-[#F1F3F5]'
-                        }`}
-                      >
-                        <ThumbsUp className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        <span>Me gusta</span>
-                        <span className="font-mono-tabular tabular-nums opacity-90">
-                          {post.reactions.like}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => onToggleReaction(post.id, 'fire')}
-                        aria-pressed={post.userReactions.includes('fire')}
-                        className={`min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl border flex items-center gap-1.5 text-xs font-semibold transition-all cursor-pointer ${
-                          post.userReactions.includes('fire')
-                            ? 'bg-gradient-to-r from-orange-500/25 to-amber-500/20 border-orange-500/60 text-orange-300 shadow-[0_0_14px_rgba(249,115,22,0.32)]'
-                            : 'bg-[#161A21] border-[#252B36] text-[#B4BCC8] hover:bg-[#1E242E] hover:text-orange-300'
-                        }`}
-                      >
-                        <Flame className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        <span>Fuego</span>
-                        <span className="font-mono-tabular tabular-nums opacity-90">
-                          {post.reactions.fire}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setExpandedComments((prev) => ({
-                            ...prev,
-                            [post.id]: !prev[post.id],
-                          }))
-                        }
-                        aria-expanded={commentsVisible}
-                        className={`min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl border flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                          commentsVisible
-                            ? 'bg-[#E2A43B]/15 border-[#E2A43B]/45 text-[#FBBF24]'
-                            : 'bg-[#161A21] border-[#252B36] text-[#B4BCC8] hover:bg-[#1E242E] hover:text-[#F1F3F5]'
-                        }`}
-                      >
-                        <MessageSquare className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        <span>Comentarios</span>
-                        <span className="font-mono-tabular tabular-nums opacity-90">
-                          {visibleComments.length}
-                        </span>
-                      </button>
-                    </div>
-
+                <PostInteractionsBar
+                  postId={post.id}
+                  profile={profile}
+                  reactions={post.reactions}
+                  userReactions={post.userReactions}
+                  sharesCount={post.sharesCount ?? 0}
+                  comments={post.comments}
+                  blockedIds={blockedIds}
+                  extraPlayersById={extraPlayersById}
+                  shareContext={{
+                    postId: post.id,
+                    authorId: post.authorId,
+                    authorName: displayName,
+                    title: post.armeriaMeta
+                      ? `Armería ${post.armeriaMeta.mode}: ${post.armeriaMeta.weaponName}`
+                      : post.victoryMeta
+                      ? `Victoria ${post.victoryMeta.mode}: ${post.victoryMeta.result}`
+                      : `${post.category} · ${displayName}`,
+                    text: post.content,
+                    gunsmithCode: post.armeriaMeta?.gunsmithCode,
+                    weaponName: post.armeriaMeta?.weaponName,
+                  }}
+                  rightSlot={
                     <button
                       type="button"
                       onClick={() => onOpenSendGift(otherPlayer ?? null)}
@@ -1354,144 +1351,15 @@ export const FeedView: React.FC<FeedViewProps> = ({
                       <Gift className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                       <span>Enviar Regalo</span>
                     </button>
-                  </div>
-
-                  {commentsVisible && (
-                    <div className="px-4 sm:px-5 pb-4 pt-3 border-t border-[#1D222B] bg-[#101318] space-y-3">
-                      {visibleComments.length > 0 ? (
-                        <div className="space-y-2.5">
-                          {visibleComments.map((comment) => {
-                            const isOwnComment =
-                              comment.authorId === profile.id ||
-                              comment.authorName === profile.gamerTag;
-                            const commentPlayer =
-                              !isOwnComment && comment.authorId
-                                ? extraPlayersById[comment.authorId]
-                                : undefined;
-                            const cRank = getRankById(
-                              isOwnComment
-                                ? profile.equippedRankId
-                                : commentPlayer?.equippedRankId ||
-                                    comment.authorRankId
-                            );
-                            const cAvatar = isOwnComment
-                              ? profile.avatarUrl
-                              : commentPlayer?.avatarUrl || comment.authorAvatar;
-                            const cIsFounder = isOwnComment
-                              ? isFounderEmail(profile.email) ||
-                                Boolean(
-                                  profile.isFounder &&
-                                    isFounderGamerTag(
-                                      profile.gamerTag,
-                                      profile.email
-                                    )
-                                )
-                              : Boolean(
-                                  comment.authorIsFounder ||
-                                    commentPlayer?.isFounder ||
-                                    isFounderGamerTag(comment.authorName)
-                                );
-                            const cGender = isOwnComment
-                              ? profile.gender ?? null
-                              : commentPlayer?.gender ??
-                                comment.authorGender ??
-                                null;
-                            const cVipExpiresAt = isOwnComment
-                              ? profile.vipExpiresAt ?? null
-                              : commentPlayer?.vipExpiresAt ??
-                                comment.authorVipExpiresAt ??
-                                null;
-                            const cIsVip = isOwnComment
-                              ? isVipActive(
-                                  profile.isVip,
-                                  profile.vipExpiresAt,
-                                  cIsFounder
-                                )
-                              : isVipActive(
-                                  comment.authorIsVip || commentPlayer?.isVip,
-                                  cVipExpiresAt,
-                                  cIsFounder
-                                );
-                            const cFounderFrame = isOwnComment
-                              ? profile.founderFrameStyle
-                              : commentPlayer?.founderFrameStyle ??
-                                comment.authorFounderFrameStyle;
-                            return (
-                              <div
-                                key={comment.id}
-                                className="flex items-start gap-2.5"
-                              >
-                                <OperatorAvatar
-                                  src={cAvatar}
-                                  alt={comment.authorName}
-                                  isVip={cIsVip}
-                                  vipExpiresAt={cVipExpiresAt}
-                                  isFounder={cIsFounder}
-                                  founderFrameStyle={cFounderFrame}
-                                  gender={cGender}
-                                  size="xs"
-                                  className="mt-0.5"
-                                />
-                                <div className="flex-1 min-w-0 bg-[#161A21] border border-[#232934] rounded-xl px-3 py-2">
-                                  <div className="flex items-center gap-1.5 text-xs flex-wrap">
-                                    <span className="font-semibold text-[#F1F3F5]">
-                                      {isOwnComment
-                                        ? profile.gamerTag
-                                        : comment.authorName}
-                                    </span>
-                                    <RankEmblem rank={cRank} size="xs" />
-                                    {cIsFounder && (
-                                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
-                                        <Award className="w-2.5 h-2.5" aria-hidden="true" />
-                                        {FOUNDER_BADGE_LABEL}
-                                      </span>
-                                    )}
-                                    <span className="text-[#6B7280]">·</span>
-                                    <span className="text-[#6B7280]">
-                                      {comment.createdAtLabel}
-                                    </span>
-                                  </div>
-                                  <p className="mt-1 text-xs sm:text-sm text-[#D1D5DB] leading-relaxed">
-                                    {comment.text}
-                                  </p>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      ) : (
-                        <p className="text-xs text-[#6B7280]">
-                          Sé el primero en responder a esta publicación.
-                        </p>
-                      )}
-
-                      <form
-                        onSubmit={(e) => handleCommentSubmit(post.id, e)}
-                        className="flex items-center gap-2"
-                      >
-                        <input
-                          type="text"
-                          value={commentDrafts[post.id] ?? ''}
-                          onChange={(e) =>
-                            setCommentDrafts((prev) => ({
-                              ...prev,
-                              [post.id]: e.target.value,
-                            }))
-                          }
-                          placeholder="Escribe un comentario..."
-                          className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
-                        />
-                        <button
-                          type="submit"
-                          aria-label="Enviar comentario"
-                          className="min-w-[40px] min-h-[40px] rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] flex items-center justify-center transition-colors cursor-pointer shrink-0"
-                        >
-                          <Send className="w-4 h-4" />
-                        </button>
-                      </form>
-                    </div>
-                  )}
-                </>
+                  }
+                  onToggleReaction={(pid, reaction) =>
+                    onToggleReaction(pid, reaction, post.authorId)
+                  }
+                  onAddComment={(pid, text) =>
+                    onAddComment(pid, text, post.authorId)
+                  }
+                  onShare={onSharePost}
+                />
               )}
             </article>
           );

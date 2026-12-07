@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Coins,
   Copy,
+  Crosshair,
   Crown,
   Edit3,
   Gift,
@@ -22,6 +23,7 @@ import {
   Settings,
   Shield,
   Sparkles,
+  Trophy,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -47,17 +49,26 @@ import {
   validateFounderReservation,
 } from '../services/sessionService';
 import {
+  ArmeriaLoadout,
+  FeedPost,
   FounderFrameStyle,
   OtherPlayerProfile,
   PlayerGender,
   PlayerRole,
+  ReactionType,
+  ShareChannel,
   TacticalSquad,
   UserProfile,
   WalletTransactionRecord,
 } from '../types/codlink';
 import { AccountSettingsPanel } from './AccountSettingsPanel';
+import { PostInteractionSnapshot } from './ArmeriaView';
 import { GiftArtwork } from './GiftArtwork';
 import { OperatorAvatar } from './OperatorAvatar';
+import {
+  PostInteractionsBar,
+  PostShareContext,
+} from './PostInteractionsBar';
 import { RankEmblem } from './RankEmblem';
 
 interface RefugioProfileProps {
@@ -67,6 +78,9 @@ interface RefugioProfileProps {
   incomingPendingPlayers?: OtherPlayerProfile[];
   extraPlayersById?: Record<string, OtherPlayerProfile>;
   tacticalSquads?: TacticalSquad[];
+  myPosts?: FeedPost[];
+  myLoadouts?: ArmeriaLoadout[];
+  extraInteractionsById?: Record<string, PostInteractionSnapshot>;
   onOpenCreateSquad?: () => void;
   onOpenTacticalSquad?: (squadId: string) => void;
   onUpdateProfile: (next: UserProfile) => void;
@@ -86,6 +100,18 @@ interface RefugioProfileProps {
   coinTransfersCount?: number;
   onVisitPlayer: (player: OtherPlayerProfile) => void;
   onOpenPrivateChat: (player: OtherPlayerProfile) => void;
+  onToggleReaction?: (
+    postId: string,
+    reaction: ReactionType,
+    targetAuthorId?: string
+  ) => void;
+  onAddComment?: (
+    postId: string,
+    text: string,
+    targetAuthorId?: string
+  ) => void;
+  onSharePost?: (channel: ShareChannel, context: PostShareContext) => void;
+  onOpenArmeria?: () => void;
   onResetSession: () => void;
 }
 
@@ -106,6 +132,9 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   incomingPendingPlayers = [],
   extraPlayersById = {},
   tacticalSquads = [],
+  myPosts = [],
+  myLoadouts = [],
+  extraInteractionsById = {},
   onOpenCreateSquad,
   onOpenTacticalSquad,
   onUpdateProfile,
@@ -121,6 +150,10 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   coinTransfersCount = 0,
   onVisitPlayer,
   onOpenPrivateChat,
+  onToggleReaction,
+  onAddComment,
+  onSharePost,
+  onOpenArmeria,
   onResetSession,
 }) => {
   const [editingStatus, setEditingStatus] = useState(false);
@@ -1395,6 +1428,179 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                 </div>
               );
             })}
+          </div>
+        )}
+      </section>
+
+      {/* Mis Armas Favoritas y Muro de Victorias */}
+      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <Crosshair className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+              <h2 className="font-display text-xl font-bold tracking-wide text-[#F1F3F5]">
+                Mis Armas Favoritas y Muro de Victorias
+              </h2>
+            </div>
+            <p className="mt-1 text-xs text-[#9CA3AF]">
+              Tus clases de Armería, victorias destacadas y publicaciones con reacciones, comentarios y compartir en vivo.
+            </p>
+          </div>
+          {onOpenArmeria && (
+            <button
+              type="button"
+              onClick={onOpenArmeria}
+              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#1A2029] hover:bg-[#232B37] border border-[#2C3442] text-xs font-semibold text-[#FBBF24] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Ir a Armería</span>
+            </button>
+          )}
+        </div>
+
+        {myLoadouts.length === 0 && myPosts.length === 0 ? (
+          <div className="p-4 rounded-xl bg-[#0F1216] border border-[#222731] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-xs text-[#9CA3AF]">
+              Aún no has publicado armas favoritas o victorias en tu muro. Comparte una clase en Armería o una partida en el Feed.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {myLoadouts.map((loadout) => {
+              const linkedPost = myPosts.find(
+                (fp) =>
+                  fp.id === loadout.id ||
+                  (fp.category === 'Armería' &&
+                    fp.armeriaMeta?.gunsmithCode?.toUpperCase() ===
+                      loadout.gunsmithCode.toUpperCase())
+              );
+              const targetPostId = linkedPost?.id ?? loadout.id;
+              const fallbackState = extraInteractionsById[targetPostId];
+              return (
+                <div
+                  key={`fav-weapon-${loadout.id}`}
+                  className="rounded-xl bg-[#0F1216] border border-[#222731] overflow-hidden"
+                >
+                  <div className="p-3.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-2">
+                        <span className="px-2 py-0.5 rounded bg-[#E2A43B]/15 text-[#E2A43B] text-[11px] font-bold">
+                          Arma Favorita · {loadout.mode}
+                        </span>
+                        <span className="text-sm font-bold text-[#F1F3F5]">
+                          {loadout.weaponName}
+                        </span>
+                      </div>
+                      <span className="text-xs font-mono-tabular text-[#E2A43B]">
+                        {loadout.gunsmithCode}
+                      </span>
+                    </div>
+                    {loadout.tacticalNote && (
+                      <p className="text-xs text-[#D1D5DB]">
+                        {loadout.tacticalNote}
+                      </p>
+                    )}
+                  </div>
+                  <PostInteractionsBar
+                    postId={targetPostId}
+                    profile={profile}
+                    reactions={
+                      linkedPost?.reactions ??
+                      fallbackState?.reactions ?? {
+                        like: 0,
+                        dislike: 0,
+                        fire: 0,
+                        heart: 0,
+                      }
+                    }
+                    userReactions={
+                      linkedPost?.userReactions ??
+                      fallbackState?.userReactions ??
+                      []
+                    }
+                    sharesCount={
+                      linkedPost?.sharesCount ?? fallbackState?.sharesCount ?? 0
+                    }
+                    comments={
+                      linkedPost?.comments ?? fallbackState?.comments ?? []
+                    }
+                    extraPlayersById={extraPlayersById}
+                    compact
+                    shareContext={{
+                      postId: targetPostId,
+                      authorId: profile.id,
+                      authorName: profile.gamerTag,
+                      title: `Armería ${loadout.mode}: ${loadout.weaponName}`,
+                      text: loadout.tacticalNote,
+                      gunsmithCode: loadout.gunsmithCode,
+                      weaponName: loadout.weaponName,
+                    }}
+                    onToggleReaction={(pid, reaction) =>
+                      onToggleReaction?.(pid, reaction, profile.id)
+                    }
+                    onAddComment={(pid, text) =>
+                      onAddComment?.(pid, text, profile.id)
+                    }
+                    onShare={(channel, ctx) => onSharePost?.(channel, ctx)}
+                  />
+                </div>
+              );
+            })}
+
+            {myPosts
+              .filter((p) => p.category !== 'Armería')
+              .slice(0, 6)
+              .map((post) => (
+                <div
+                  key={`my-post-${post.id}`}
+                  className="rounded-xl bg-[#0F1216] border border-[#222731] overflow-hidden"
+                >
+                  <div className="p-3.5 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-xs text-[#9CA3AF] flex-wrap">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-[#E2A43B]">
+                        {post.category === 'Victoria' && (
+                          <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                        <span>
+                          {post.category === 'Victoria'
+                            ? 'Muro de Victorias'
+                            : post.category}
+                        </span>
+                      </span>
+                      <span>{post.createdAtLabel}</span>
+                    </div>
+                    <p className="text-sm text-[#E5E7EB] leading-relaxed whitespace-pre-line">
+                      {post.content}
+                    </p>
+                  </div>
+                  <PostInteractionsBar
+                    postId={post.id}
+                    profile={profile}
+                    reactions={post.reactions}
+                    userReactions={post.userReactions}
+                    sharesCount={post.sharesCount ?? 0}
+                    comments={post.comments}
+                    extraPlayersById={extraPlayersById}
+                    compact
+                    shareContext={{
+                      postId: post.id,
+                      authorId: post.authorId,
+                      authorName: profile.gamerTag,
+                      title: post.victoryMeta
+                        ? `Victoria ${post.victoryMeta.mode}: ${post.victoryMeta.result}`
+                        : `${post.category} · ${profile.gamerTag}`,
+                      text: post.content,
+                    }}
+                    onToggleReaction={(pid, reaction) =>
+                      onToggleReaction?.(pid, reaction, post.authorId)
+                    }
+                    onAddComment={(pid, text) =>
+                      onAddComment?.(pid, text, post.authorId)
+                    }
+                    onShare={(channel, ctx) => onSharePost?.(channel, ctx)}
+                  />
+                </div>
+              ))}
           </div>
         )}
       </section>

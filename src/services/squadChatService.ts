@@ -154,6 +154,8 @@ export function mapSquadMessageRow(
       text,
       imageUrl,
       timestampLabel: formatTimeLabel(row.created_at),
+      createdAtIso: row.created_at ?? undefined,
+      isOptimistic: false,
       squadInvite: parseSquadInvite(row.squad_invite),
       voiceNote,
     },
@@ -312,9 +314,15 @@ export async function updateSquadInviteInSupabase(
   }
 }
 
+export interface SquadMessageRealtimeEvent {
+  eventType: 'INSERT' | 'UPDATE' | 'DELETE';
+  row?: SupabaseSquadMessageRow;
+  oldRow?: Partial<SupabaseSquadMessageRow>;
+}
+
 export function subscribeToSquadMessages(
   currentUserId: string,
-  onRowEvent: (insertedRow?: SupabaseSquadMessageRow) => void
+  onEvent: (event: SquadMessageRealtimeEvent) => void
 ): () => void {
   if (!isSupabaseUuid(currentUserId)) return () => {};
   const channel = supabase
@@ -323,11 +331,23 @@ export function subscribeToSquadMessages(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'squad_messages' },
       (payload) => {
-        const insertedRow =
-          payload.eventType === 'INSERT'
-            ? (payload.new as SupabaseSquadMessageRow | undefined)
-            : undefined;
-        onRowEvent(insertedRow);
+        const ev = payload.eventType;
+        if (ev === 'INSERT' && payload.new) {
+          onEvent({
+            eventType: 'INSERT',
+            row: payload.new as SupabaseSquadMessageRow,
+          });
+        } else if (ev === 'UPDATE' && payload.new) {
+          onEvent({
+            eventType: 'UPDATE',
+            row: payload.new as SupabaseSquadMessageRow,
+          });
+        } else if (ev === 'DELETE' && payload.old) {
+          onEvent({
+            eventType: 'DELETE',
+            oldRow: payload.old as Partial<SupabaseSquadMessageRow>,
+          });
+        }
       }
     )
     .subscribe();

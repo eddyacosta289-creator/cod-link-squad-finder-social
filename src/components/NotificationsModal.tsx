@@ -9,6 +9,7 @@ import {
   Gift,
   MessageCircle,
   MessageSquare,
+  Share2,
   Shield,
   UserPlus,
   Users,
@@ -188,6 +189,13 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#222834] border border-[#323B4B] text-[10px] font-semibold text-[#D1D5DB]">
             <MessageSquare className="w-3 h-3" aria-hidden="true" />
             Comentario
+          </span>
+        );
+      case 'share':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/35 text-[10px] font-semibold text-emerald-300">
+            <Share2 className="w-3 h-3" aria-hidden="true" />
+            Compartido
           </span>
         );
       case 'reaction':
@@ -504,7 +512,8 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                         )}
 
                         {(notif.subtype === 'reaction' ||
-                          notif.subtype === 'comment') && (
+                          notif.subtype === 'comment' ||
+                          notif.subtype === 'share') && (
                           <button
                             type="button"
                             onClick={(e) => {
