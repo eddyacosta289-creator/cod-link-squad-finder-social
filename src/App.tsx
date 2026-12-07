@@ -43,6 +43,7 @@ import {
   calculateRankProgress,
   getRankById,
 } from './data/ranks';
+import { FOUNDER_OFFICIAL_NEWS_ANNOUNCEMENT } from './data/seedFeed';
 import {
   SupabaseGiftLogRow,
   SupabaseProfileRow,
@@ -3391,9 +3392,15 @@ export default function App() {
     );
   }
 
-  const derivedAnnouncements: AnnouncementItem[] = posts
+  const dbAnnouncements: AnnouncementItem[] = posts
     .filter((p) => p.category === 'Anuncio')
     .map(mapAnnouncementFromPost);
+  const derivedAnnouncements: AnnouncementItem[] = [
+    FOUNDER_OFFICIAL_NEWS_ANNOUNCEMENT,
+    ...dbAnnouncements.filter(
+      (item) => item.id !== FOUNDER_OFFICIAL_NEWS_ANNOUNCEMENT.id
+    ),
+  ];
 
   const derivedArmoryLoadouts: ArmeriaLoadout[] = (() => {
     const seenKeys = new Set<string>();

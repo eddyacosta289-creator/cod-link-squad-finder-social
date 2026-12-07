@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import {
   Award,
   Check,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Copy,
   Crosshair,
@@ -27,10 +29,15 @@ import {
   X,
 } from 'lucide-react';
 import { MEDIA_ASSETS } from '../data/assetRegistry';
+import {
+  FOUNDER_OFFICIAL_NEWS_BULLETS,
+  FOUNDER_OFFICIAL_NEWS_TITLE,
+} from '../data/seedFeed';
 import { getRankById } from '../data/ranks';
 import { uploadPostImageMedia } from '../services/mediaStorageService';
 import {
   FOUNDER_BADGE_LABEL,
+  FOUNDER_GAMER_TAG,
   isFounderEmail,
   isFounderGamerTag,
   isVipActive,
@@ -170,6 +177,16 @@ export const FeedView: React.FC<FeedViewProps> = ({
   );
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
+  const [officialGuideCollapsed, setOfficialGuideCollapsed] = useState(false);
+
+  const isCurrentUserFounder =
+    isFounderEmail(profile.email) ||
+    Boolean(
+      profile.isFounder && isFounderGamerTag(profile.gamerTag, profile.email)
+    );
+  const founderPlayerProfile = Object.values(extraPlayersById).find(
+    (p) => Boolean(p.isFounder) || isFounderGamerTag(p.gamerTag)
+  );
 
   const visiblePosts =
     blockedIds.length > 0
@@ -723,6 +740,163 @@ export const FeedView: React.FC<FeedViewProps> = ({
 
       {/* Lista de publicaciones */}
       <div className="space-y-4">
+        {/* Publicación oficial fijada del Director Fundador */}
+        {(activeFilter === 'Todo' || activeFilter === 'Anuncio') && (
+          <article
+            aria-label="Novedades oficiales fijadas de COD LINK"
+            className="bg-[#14171C] border border-[#E2A43B]/45 rounded-2xl overflow-hidden shadow-[0_0_24px_rgba(226,164,59,0.08)]"
+          >
+            <div className="px-4 sm:px-5 py-2.5 bg-[#1A1610] border-b border-[#E2A43B]/30 flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#FBBF24]">
+                  <Pin className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Anuncio oficial fijado</span>
+                </span>
+                <span className="px-2 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FDE68A]">
+                  {FOUNDER_BADGE_LABEL}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setOfficialGuideCollapsed((v) => !v)}
+                className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#14171C]/80 hover:bg-[#1E232D] border border-[#E2A43B]/30 text-[11px] font-semibold text-[#FDE68A] inline-flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                <span>{officialGuideCollapsed ? 'Expandir' : 'Contraer'}</span>
+                {officialGuideCollapsed ? (
+                  <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                ) : (
+                  <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 space-y-3.5">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-3 min-w-0">
+                  <OperatorAvatar
+                    src={
+                      isCurrentUserFounder
+                        ? profile.avatarUrl
+                        : founderPlayerProfile?.avatarUrl ||
+                          MEDIA_ASSETS.avatarValkyrie
+                    }
+                    alt={FOUNDER_GAMER_TAG}
+                    isVip={true}
+                    isFounder={true}
+                    founderFrameStyle={
+                      isCurrentUserFounder
+                        ? profile.founderFrameStyle
+                        : founderPlayerProfile?.founderFrameStyle ??
+                          'founder_png'
+                    }
+                    gender={
+                      isCurrentUserFounder
+                        ? profile.gender
+                        : founderPlayerProfile?.gender ?? 'male'
+                    }
+                    size="md"
+                  />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {founderPlayerProfile &&
+                      founderPlayerProfile.id !== profile.id ? (
+                        <button
+                          type="button"
+                          onClick={() => onVisitPlayer(founderPlayerProfile)}
+                          className="text-sm font-bold text-[#F1F3F5] hover:text-[#E2A43B] cursor-pointer transition-colors"
+                        >
+                          {FOUNDER_GAMER_TAG}
+                        </button>
+                      ) : (
+                        <span className="text-sm font-bold text-[#F1F3F5]">
+                          {FOUNDER_GAMER_TAG}
+                        </span>
+                      )}
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#E2A43B]/15 border border-[#E2A43B]/40 text-[10px] font-semibold text-[#FBBF24]">
+                        <Award className="w-3 h-3" aria-hidden="true" />
+                        {FOUNDER_BADGE_LABEL}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#9CA3AF]">
+                      Comunicado oficial · Funciones actuales de COD LINK
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <h2 className="font-display text-lg sm:text-xl font-bold text-[#F1F3F5] leading-snug">
+                {FOUNDER_OFFICIAL_NEWS_TITLE}
+              </h2>
+
+              {!officialGuideCollapsed && (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {FOUNDER_OFFICIAL_NEWS_BULLETS.map((item, idx) => {
+                      const BulletIcon =
+                        idx === 0
+                          ? Shield
+                          : idx === 1
+                          ? Users
+                          : idx === 2
+                          ? Gift
+                          : idx === 3
+                          ? Lock
+                          : idx === 4
+                          ? Crown
+                          : MessageCircle;
+                      return (
+                        <div
+                          key={item.id}
+                          className="p-3 rounded-xl bg-[#0F1216] border border-[#232934] space-y-1"
+                        >
+                          <p className="text-xs font-bold text-[#FDE68A] flex items-start gap-1.5 leading-snug">
+                            <BulletIcon
+                              className="w-3.5 h-3.5 text-[#E2A43B] shrink-0 mt-0.5"
+                              aria-hidden="true"
+                            />
+                            <span>{item.title}</span>
+                          </p>
+                          <p className="text-[11px] text-[#C5CCD6] leading-relaxed">
+                            {item.detail}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="pt-2 border-t border-[#202631] flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('anuncios')}
+                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#1A1F28] hover:bg-[#232A36] border border-[#2E3646] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <Megaphone className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+                      <span>Ver en Anuncios</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('escuadra')}
+                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#1A1F28] hover:bg-[#232A36] border border-[#2E3646] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <Users className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+                      <span>Ir a Escuadras</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenEconomy('vip')}
+                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#1E1A11] hover:bg-[#2A2315] border border-[#E2A43B]/45 text-xs font-semibold text-[#FBBF24] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <Crown className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Ver Suscripción VIP ($5/mes)</span>
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </article>
+        )}
+
         {filteredPosts.length === 0 && (
           <div className="bg-[#14171C] border border-[#232832] rounded-2xl p-8 text-center">
             <p className="text-sm font-semibold text-[#F1F3F5]">

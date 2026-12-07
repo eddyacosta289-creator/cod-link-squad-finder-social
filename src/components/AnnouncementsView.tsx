@@ -60,10 +60,13 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
       profile.isFounder && isFounderGamerTag(profile.gamerTag, profile.email)
     );
 
-  const visibleAnnouncements =
+  const baseAnnouncements =
     filter === 'Todos'
       ? announcements
       : announcements.filter((a) => a.category === filter);
+  const visibleAnnouncements = [...baseAnnouncements].sort(
+    (a, b) => Number(Boolean(b.pinnedToFeed)) - Number(Boolean(a.pinnedToFeed))
+  );
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

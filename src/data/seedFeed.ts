@@ -70,7 +70,69 @@ export const LINK_COIN_PACKAGES: LinkCoinPackage[] = [
   },
 ];
 
+export interface OfficialFeatureHighlight {
+  id: string;
+  title: string;
+  detail: string;
+}
+
+export const FOUNDER_OFFICIAL_NEWS_TITLE =
+  'Novedades Oficiales de COD LINK — Por Eddyboom28 (Director Fundador)';
+
+export const FOUNDER_OFFICIAL_NEWS_BULLETS: OfficialFeatureHighlight[] = [
+  {
+    id: 'refugio-armeria-victorias',
+    title: 'Tu Refugio, Armería Meta, Mis Armas Favoritas y Muro de Victorias',
+    detail:
+      'Personaliza tu Refugio táctico, publica y copia clases meta con código de Armero, guarda Mis Armas Favoritas y presume tus mejores partidas en el Muro de Victorias.',
+  },
+  {
+    id: 'escuadras-tacticas',
+    title: 'Múltiples Escuadras Tácticas y Chat Grupal en tiempo real',
+    detail:
+      'Crea varias escuadras por especialidad (Sniper, Rush, Escopetas, Ranked y más), invita hasta 4 amigos (5 operadores en total) y coordina en su chat grupal con audio, imágenes e invitaciones.',
+  },
+  {
+    id: 'identidad-rangos-vitrina',
+    title: 'Identidad de género, Rangos, Insignias y Vitrina de Regalos',
+    detail:
+      'Elige tu género (Hombre / Mujer), desbloquea los 12 rangos gratuitos mediante XP por tareas, equipa tus insignias y muestra tus regalos recibidos y enviados en tu vitrina.',
+  },
+  {
+    id: 'privacidad-monedero',
+    title: 'Privacidad total del Monedero de Link Coins',
+    detail:
+      'Tu saldo de Link Coins está protegido por privacidad: únicamente tú como dueño de la cuenta puedes ver tu balance disponible y tu historial.',
+  },
+  {
+    id: 'suscripcion-vip',
+    title: 'Suscripción VIP ($5/mes): Marcos Animados y 10 Regalos VIP',
+    detail:
+      'Obtén marco VIP animado según tu género (Azul Neón para Hombre o Rosado/Fucsia con destellos para Mujer) y desbloquea los 10 Regalos VIP exclusivos. Las Link Coins se adquieren por separado.',
+  },
+  {
+    id: 'mensajes-voz-notificaciones',
+    title: 'Mensajes privados y Notas de Voz con alertas exclusivas',
+    detail:
+      'Envía mensajes privados, capturas y notas de voz con notificaciones y sonido dirigidos únicamente al destinatario correspondiente.',
+  },
+];
+
+export const FOUNDER_OFFICIAL_NEWS_ANNOUNCEMENT: AnnouncementItem = {
+  id: 'ann-official-founder-guide',
+  title: FOUNDER_OFFICIAL_NEWS_TITLE,
+  category: 'Novedad',
+  body: FOUNDER_OFFICIAL_NEWS_BULLETS.map(
+    (item) => `• ${item.title}: ${item.detail}`
+  ).join('\n\n'),
+  authorName: 'Eddyboom28',
+  authorIsFounder: true,
+  pinnedToFeed: true,
+  createdAtLabel: 'Fijado · Oficial',
+};
+
 export const SEED_ANNOUNCEMENTS: AnnouncementItem[] = [
+  FOUNDER_OFFICIAL_NEWS_ANNOUNCEMENT,
   {
     id: 'ann-1',
     title: 'Economía Link Coins y Membresía VIP ($5/mes) Activa',
