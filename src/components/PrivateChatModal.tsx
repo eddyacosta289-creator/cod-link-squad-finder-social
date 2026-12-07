@@ -116,6 +116,7 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                 vipExpiresAt={targetPlayer.vipExpiresAt}
                 gender={targetPlayer.gender}
                 isFounder={Boolean(targetPlayer.isFounder)}
+                founderFrameStyle={targetPlayer.founderFrameStyle}
                 size="md"
               />
               <div className="min-w-0">
@@ -207,6 +208,7 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                         vipExpiresAt={targetPlayer.vipExpiresAt}
                         gender={targetPlayer.gender}
                         isFounder={Boolean(targetPlayer.isFounder)}
+                        founderFrameStyle={targetPlayer.founderFrameStyle}
                         size="xs"
                       />
                     )}
@@ -251,6 +253,7 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                         vipExpiresAt={currentUser.vipExpiresAt}
                         gender={currentUser.gender}
                         isFounder={currentIsFounder}
+                        founderFrameStyle={currentUser.founderFrameStyle}
                         size="xs"
                       />
                     )}

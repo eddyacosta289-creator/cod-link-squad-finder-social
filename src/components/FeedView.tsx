@@ -398,6 +398,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                       isFounderGamerTag(profile.gamerTag, profile.email)
                   )
                 }
+                founderFrameStyle={profile.founderFrameStyle}
                 gender={profile.gender}
                 size="md"
               />
@@ -449,6 +450,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                         isFounderGamerTag(profile.gamerTag, profile.email)
                     )
                   }
+                  founderFrameStyle={profile.founderFrameStyle}
                   gender={profile.gender}
                   size="sm"
                 />
@@ -767,6 +769,9 @@ export const FeedView: React.FC<FeedViewProps> = ({
                 displayVipExpiresAt,
                 displayFounder
               );
+          const displayFounderFrame = isOwnPost
+            ? profile.founderFrameStyle
+            : otherPlayer?.founderFrameStyle ?? post.authorFounderFrameStyle;
           const friendshipStatus: FriendshipStatus = otherPlayer
             ? getFriendshipStatus(otherPlayer.id)
             : 'none';
@@ -859,6 +864,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                       isVip={displayVip}
                       vipExpiresAt={displayVipExpiresAt}
                       isFounder={displayFounder}
+                      founderFrameStyle={displayFounderFrame}
                       gender={displayGender}
                       size="md"
                     />
@@ -1232,6 +1238,10 @@ export const FeedView: React.FC<FeedViewProps> = ({
                                   cVipExpiresAt,
                                   cIsFounder
                                 );
+                            const cFounderFrame = isOwnComment
+                              ? profile.founderFrameStyle
+                              : commentPlayer?.founderFrameStyle ??
+                                comment.authorFounderFrameStyle;
                             return (
                               <div
                                 key={comment.id}
@@ -1243,6 +1253,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                                   isVip={cIsVip}
                                   vipExpiresAt={cVipExpiresAt}
                                   isFounder={cIsFounder}
+                                  founderFrameStyle={cFounderFrame}
                                   gender={cGender}
                                   size="xs"
                                   className="mt-0.5"

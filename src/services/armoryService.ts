@@ -17,6 +17,7 @@ import {
   isFounderEmail,
   isFounderGamerTag,
   isVipActive,
+  normalizeFounderFrameStyle,
   normalizePlayerGender,
 } from './sessionService';
 
@@ -109,6 +110,11 @@ function mapArmoryRow(
     authorVipExpiresAt,
     authorGender,
     authorIsFounder: isFounder,
+    authorFounderFrameStyle: isFounder
+      ? normalizeFounderFrameStyle(
+          joined?.founder_frame_style ?? fallback?.founderFrameStyle
+        )
+      : null,
     imageUrl:
       sanitizeMediaUrl(row.image_url) || MEDIA_ASSETS.feedLoadoutSniper,
     attachments: Array.isArray(row.attachments)
@@ -243,6 +249,9 @@ export async function createArmoryLoadoutInSupabase(input: {
       authorVipExpiresAt: input.profile.vipExpiresAt ?? null,
       authorGender: input.profile.gender ?? null,
       authorIsFounder: Boolean(input.profile.isFounder),
+      authorFounderFrameStyle: input.profile.isFounder
+        ? normalizeFounderFrameStyle(input.profile.founderFrameStyle)
+        : null,
       imageUrl: safeImageUrl || MEDIA_ASSETS.feedLoadoutSniper,
       attachments: input.attachments,
       tacticalNote: input.tacticalNote.trim(),

@@ -131,6 +131,7 @@ export const OnlineFriendsModal: React.FC<OnlineFriendsModalProps> = ({
                           vipExpiresAt={reqPlayer.vipExpiresAt}
                           gender={reqPlayer.gender}
                           isFounder={Boolean(reqPlayer.isFounder)}
+                          founderFrameStyle={reqPlayer.founderFrameStyle}
                           size="sm"
                         />
                         <div className="min-w-0">
@@ -215,6 +216,7 @@ export const OnlineFriendsModal: React.FC<OnlineFriendsModalProps> = ({
                           vipExpiresAt={friend.vipExpiresAt}
                           gender={friend.gender}
                           isFounder={Boolean(friend.isFounder)}
+                          founderFrameStyle={friend.founderFrameStyle}
                           size="md"
                         />
                         <span

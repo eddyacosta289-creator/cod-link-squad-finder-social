@@ -256,6 +256,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                     vipExpiresAt={sender.vipExpiresAt}
                     gender={sender.gender}
                     isFounder={Boolean(sender.isFounder)}
+                    founderFrameStyle={sender.founderFrameStyle}
                     size="sm"
                   />
                   <div className="min-w-0">
@@ -481,6 +482,9 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
               const senderVipExpiresAt = isMine
                 ? profile.vipExpiresAt
                 : targetPlayer?.vipExpiresAt;
+              const senderFounderFrameStyle = isMine
+                ? profile.founderFrameStyle
+                : targetPlayer?.founderFrameStyle ?? msg.senderFounderFrameStyle;
 
               const invite = msg.squadInvite;
               const hasJoined = invite?.joinedTags.includes(profile.gamerTag);
@@ -502,6 +506,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                       vipExpiresAt={senderVipExpiresAt}
                       gender={senderGender}
                       isFounder={senderIsFounder}
+                      founderFrameStyle={senderFounderFrameStyle}
                       size="sm"
                     />
                   </button>
@@ -716,6 +721,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                         vipExpiresAt={player.vipExpiresAt}
                         gender={player.gender}
                         isFounder={Boolean(player.isFounder)}
+                        founderFrameStyle={player.founderFrameStyle}
                         size="md"
                       />
                       <div className="min-w-0">

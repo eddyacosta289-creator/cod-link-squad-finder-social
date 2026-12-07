@@ -5,6 +5,7 @@ import {
   Award,
   Camera,
   Check,
+  CheckCircle2,
   Coins,
   Copy,
   Crown,
@@ -16,9 +17,11 @@ import {
   MessageCircle,
   Phone,
   Plus,
+  Search,
   Send,
   Settings,
   Shield,
+  Sparkles,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -44,6 +47,7 @@ import {
   validateFounderReservation,
 } from '../services/sessionService';
 import {
+  FounderFrameStyle,
   OtherPlayerProfile,
   PlayerGender,
   PlayerRole,
@@ -69,6 +73,9 @@ interface RefugioProfileProps {
   onOpenOnlineFriends: () => void;
   onOpenSendGiftFromShowcase: (giftId?: string) => void;
   onOpenFounderTransfer?: () => void;
+  onGrantFounderVip?: (
+    player: OtherPlayerProfile
+  ) => Promise<{ ok: boolean; message: string; vipExpiresAt?: string }>;
   coinTransfersCount?: number;
   onVisitPlayer: (player: OtherPlayerProfile) => void;
   onOpenPrivateChat: (player: OtherPlayerProfile) => void;
@@ -99,6 +106,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   onOpenOnlineFriends,
   onOpenSendGiftFromShowcase,
   onOpenFounderTransfer,
+  onGrantFounderVip,
   coinTransfersCount = 0,
   onVisitPlayer,
   onOpenPrivateChat,
@@ -119,8 +127,17 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   const [giftTab, setGiftTab] = useState<GiftTab>('recibidos');
   const [photoPickerOpen, setPhotoPickerOpen] = useState(false);
   const [photoSavedHint, setPhotoSavedHint] = useState(false);
+  const [frameSavedHint, setFrameSavedHint] = useState(false);
   const [avatarUploading, setAvatarUploading] = useState(false);
   const [avatarUploadError, setAvatarUploadError] = useState('');
+  const [vipSearchQuery, setVipSearchQuery] = useState('');
+  const [selectedVipTarget, setSelectedVipTarget] =
+    useState<OtherPlayerProfile | null>(null);
+  const [grantingVip, setGrantingVip] = useState(false);
+  const [founderVipFeedback, setFounderVipFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
 
   const equippedRank = getRankById(profile.equippedRankId);
   const rankProgress = calculateRankProgress(profile.xp ?? 0);
@@ -247,6 +264,33 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     onUpdateProfile({ ...profile, gender });
   };
 
+  const handleFounderFrameChange = (style: FounderFrameStyle) => {
+    if (!isFounder) return;
+    onUpdateProfile({ ...profile, founderFrameStyle: style });
+    setFrameSavedHint(true);
+    window.setTimeout(() => setFrameSavedHint(false), 2500);
+  };
+
+  const handleGrantVipFromRefugio = async () => {
+    if (
+      !isFounder ||
+      !onGrantFounderVip ||
+      !selectedVipTarget ||
+      selectedVipTarget.isFounder ||
+      grantingVip
+    ) {
+      return;
+    }
+    setFounderVipFeedback(null);
+    setGrantingVip(true);
+    try {
+      const res = await onGrantFounderVip(selectedVipTarget);
+      setFounderVipFeedback({ ok: res.ok, message: res.message });
+    } finally {
+      setGrantingVip(false);
+    }
+  };
+
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -308,6 +352,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                 isVip={effectiveVip}
                 vipExpiresAt={profile.vipExpiresAt}
                 isFounder={isFounder}
+                founderFrameStyle={profile.founderFrameStyle}
                 gender={profile.gender}
                 size="profile"
               />
@@ -748,6 +793,11 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
 
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-xs text-[#8B93A1] mr-1">Género:</span>
+            {!profile.gender && (
+              <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-[10px] font-semibold text-amber-300">
+                Sin definir
+              </span>
+            )}
             {(
               [
                 {
@@ -817,52 +867,296 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           </div>
 
           <div className="p-3.5 rounded-xl bg-[#0F1216] border border-[#222731] flex items-center justify-between gap-3">
-            <div>
+            <div className="min-w-0">
               <p className="text-xs text-[#8B93A1]">Membresía comunitaria</p>
               <p className="mt-0.5 text-base font-semibold text-[#F1F3F5] flex items-center gap-1.5">
                 <Crown
-                  className={`w-4 h-4 ${
+                  className={`w-4 h-4 shrink-0 ${
                     effectiveVip ? 'text-[#FBBF24]' : 'text-[#6B7280]'
                   }`}
                   aria-hidden="true"
                 />
-                {isFounder
-                  ? 'VIP incluido (Fundador)'
-                  : effectiveVip
-                  ? 'Estado VIP activo'
-                  : 'Operador estándar'}
+                <span className="truncate">
+                  {isFounder
+                    ? 'VIP incluido (Fundador)'
+                    : effectiveVip
+                    ? 'Estado VIP activo'
+                    : 'Operador estándar'}
+                </span>
               </p>
+              {!isFounder && effectiveVip && profile.vipExpiresAt && (
+                <p className="mt-0.5 text-[11px] text-[#6EE7B7]">
+                  Activo hasta el{' '}
+                  {new Date(profile.vipExpiresAt).toLocaleDateString('es-ES', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                  })}
+                </p>
+              )}
             </div>
             <button
               type="button"
               onClick={() => onOpenEconomy('vip')}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#1D222B] hover:bg-[#262C37] border border-[#313846] text-[#F1F3F5] text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#1D222B] hover:bg-[#262C37] border border-[#313846] text-[#F1F3F5] text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors shrink-0"
             >
               {effectiveVip ? 'Ver VIP' : 'VIP $5'}
             </button>
           </div>
         </div>
 
-        {/* Herramienta exclusiva del Fundador (Eddyboom28): regalar/transferir Link Coins */}
-        {isFounder && onOpenFounderTransfer && (
-          <div className="mt-3 p-3.5 rounded-xl bg-[#1A160E] border border-[#E2A43B]/45 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-bold text-[#FBBF24] flex items-center gap-1.5">
-                <Award className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Administración Fundador · Eddyboom28</span>
-              </p>
-              <p className="mt-0.5 text-xs text-[#D1D5DB]">
-                Envía regalos sin costo y transfiere Link Coins gratis a cualquier operador ({coinTransfersCount} envíos registrados).
-              </p>
+        {/* Herramientas exclusivas del Director Fundador (Eddyboom28) */}
+        {isFounder && (
+          <div className="mt-3 space-y-3">
+            {/* Selector de marco del Fundador */}
+            <div className="p-3.5 sm:p-4 rounded-xl bg-[#16130D] border border-[#E2A43B]/40 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold text-[#FBBF24] flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Selector de marco (Fundador)</span>
+                  </p>
+                  <p className="mt-0.5 text-xs text-[#9CA3AF]">
+                    Elige cómo quieres mostrar tu avatar en el feed, chats, conectados y tu Refugio conservando todos tus privilegios.
+                  </p>
+                </div>
+                {frameSavedHint && (
+                  <span className="text-[11px] font-semibold text-[#6EE7B7]">
+                    Marco actualizado en todo COD LINK
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {(
+                  [
+                    {
+                      id: 'founder_png',
+                      title: 'Marco Fundador',
+                      desc: 'Marco dorado oficial de Director Fundador.',
+                    },
+                    {
+                      id: 'original_glow',
+                      title: 'Estilo resplandeciente original',
+                      desc: 'Resplandor dorado animado clásico sin marco PNG.',
+                    },
+                    {
+                      id: 'none',
+                      title: 'Sin marco',
+                      desc: 'Avatar limpio con borde táctico discreto.',
+                    },
+                  ] as { id: FounderFrameStyle; title: string; desc: string }[]
+                ).map((option) => {
+                  const currentFrame: FounderFrameStyle =
+                    profile.founderFrameStyle ?? 'founder_png';
+                  const active = currentFrame === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      onClick={() => handleFounderFrameChange(option.id)}
+                      className={`p-3 rounded-xl border text-left flex items-center gap-3 transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#211B10] border-[#E2A43B] ring-1 ring-[#E2A43B]/35'
+                          : 'bg-[#0F1216] border-[#252B36] hover:border-[#394252]'
+                      }`}
+                    >
+                      <OperatorAvatar
+                        src={profile.avatarUrl}
+                        alt={option.title}
+                        isVip={true}
+                        isFounder={true}
+                        founderFrameStyle={option.id}
+                        gender={profile.gender}
+                        size="md"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold text-[#F1F3F5] leading-tight">
+                          {option.title}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-[#9CA3AF] leading-snug">
+                          {option.desc}
+                        </p>
+                      </div>
+                      {active && (
+                        <Check
+                          className="w-4 h-4 text-[#FBBF24] shrink-0"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={onOpenFounderTransfer}
-              className="min-h-[40px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
-            >
-              <Coins className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Regalar Link Coins</span>
-            </button>
+
+            {/* Administración Fundador: Regalar Link Coins y Regalar 30 días VIP */}
+            <div className="p-3.5 sm:p-4 rounded-xl bg-[#1A160E] border border-[#E2A43B]/45 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold text-[#FBBF24] flex items-center gap-1.5">
+                    <Award className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Administración Fundador · Eddyboom28</span>
+                  </p>
+                  <p className="mt-0.5 text-xs text-[#D1D5DB]">
+                    Envía regalos ilimitados sin costo, transfiere Link Coins gratis ({coinTransfersCount} envíos) o regala 30 días VIP directamente.
+                  </p>
+                </div>
+                {onOpenFounderTransfer && (
+                  <button
+                    type="button"
+                    onClick={onOpenFounderTransfer}
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+                  >
+                    <Coins className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Regalar Link Coins</span>
+                  </button>
+                )}
+              </div>
+
+              {onGrantFounderVip && (
+                <div className="pt-3 border-t border-[#E2A43B]/25 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <p className="text-xs font-semibold text-[#FDE68A] flex items-center gap-1.5">
+                      <Crown className="w-3.5 h-3.5 text-[#FBBF24]" aria-hidden="true" />
+                      <span>Regalar 30 días VIP a un jugador</span>
+                    </p>
+                    {selectedVipTarget && (
+                      <span className="text-[11px] font-semibold text-[#FBBF24]">
+                        Destinatario: {selectedVipTarget.gamerTag}
+                      </span>
+                    )}
+                  </div>
+
+                  {(() => {
+                    const cleanVipQuery = vipSearchQuery.trim().toLowerCase();
+                    const vipCandidates = Object.values(extraPlayersById)
+                      .filter((p) => p.id !== profile.id && !p.isFounder)
+                      .filter((p) => {
+                        if (!cleanVipQuery) return true;
+                        return (
+                          p.gamerTag.toLowerCase().includes(cleanVipQuery) ||
+                          (p.codUid ?? '').toLowerCase().includes(cleanVipQuery)
+                        );
+                      })
+                      .sort((a, b) => a.gamerTag.localeCompare(b.gamerTag, 'es'));
+
+                    return (
+                      <div className="space-y-2.5">
+                        <div className="relative">
+                          <Search
+                            className="w-4 h-4 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                            aria-hidden="true"
+                          />
+                          <input
+                            type="text"
+                            value={vipSearchQuery}
+                            onChange={(e) => setVipSearchQuery(e.target.value)}
+                            placeholder="Buscar destinatario por Gamer Tag o ID de COD Mobile..."
+                            className="w-full min-h-[40px] pl-9 pr-3 py-2 rounded-xl bg-[#0B0D10] border border-[#2B2518] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                          />
+                        </div>
+
+                        {vipCandidates.length === 0 ? (
+                          <p className="text-xs text-[#8B93A1] p-3 rounded-xl bg-[#0F1216] border border-[#222731]">
+                            No se encontraron jugadores registrados con ese criterio.
+                          </p>
+                        ) : (
+                          <div className="max-h-44 overflow-y-auto space-y-1.5 pr-1">
+                            {vipCandidates.slice(0, 10).map((player) => {
+                              const isSelected = selectedVipTarget?.id === player.id;
+                              const playerHasVip = isVipActive(
+                                player.isVip,
+                                player.vipExpiresAt,
+                                player.isFounder
+                              );
+                              return (
+                                <button
+                                  key={player.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedVipTarget(player);
+                                    setFounderVipFeedback(null);
+                                  }}
+                                  className={`w-full p-2.5 rounded-xl border flex items-center justify-between gap-2 text-left cursor-pointer transition-colors ${
+                                    isSelected
+                                      ? 'bg-[#211B10] border-[#E2A43B]'
+                                      : 'bg-[#0F1216] border-[#222731] hover:border-[#343C4A]'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <OperatorAvatar
+                                      src={player.avatarUrl}
+                                      alt={player.gamerTag}
+                                      isVip={playerHasVip}
+                                      vipExpiresAt={player.vipExpiresAt}
+                                      isFounder={Boolean(player.isFounder)}
+                                      founderFrameStyle={player.founderFrameStyle}
+                                      gender={player.gender}
+                                      size="xs"
+                                    />
+                                    <div className="min-w-0">
+                                      <p className="text-xs font-semibold text-[#F1F3F5] truncate">
+                                        {player.gamerTag}
+                                      </p>
+                                      <p className="text-[11px] text-[#8B93A1] truncate">
+                                        ID {player.codUid || 'Operador'} ·{' '}
+                                        {playerHasVip
+                                          ? 'VIP Activo'
+                                          : 'Estándar'}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  {isSelected && (
+                                    <Check
+                                      className="w-4 h-4 text-[#FBBF24] shrink-0"
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] text-[#9CA3AF]">
+                            El destinatario recibirá notificación y su marco VIP por 30 días.
+                          </span>
+                          <button
+                            type="button"
+                            disabled={!selectedVipTarget || grantingVip}
+                            onClick={handleGrantVipFromRefugio}
+                            className="min-h-[40px] px-4 py-2 rounded-xl bg-[#241E13] hover:bg-[#312818] disabled:opacity-45 disabled:pointer-events-none border border-[#E2A43B]/60 text-[#FDE68A] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+                          >
+                            <Sparkles className="w-3.5 h-3.5 text-[#FBBF24]" aria-hidden="true" />
+                            <span>
+                              {grantingVip
+                                ? 'Activando VIP...'
+                                : 'Regalar 30 días VIP'}
+                            </span>
+                          </button>
+                        </div>
+
+                        {founderVipFeedback && (
+                          <div
+                            role="status"
+                            className={`p-3 rounded-xl border text-xs flex items-center gap-2 ${
+                              founderVipFeedback.ok
+                                ? 'bg-[#1A241E] border-[#2B4736] text-[#A7F3D0]'
+                                : 'bg-[#2C1618] border-[#5B2228] text-[#FCA5A5]'
+                            }`}
+                          >
+                            <CheckCircle2 className="w-4 h-4 shrink-0" />
+                            <span>{founderVipFeedback.message}</span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
+            </div>
           </div>
         )}
       </section>
@@ -917,6 +1211,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                       isVip={reqPlayer.isVip}
                       vipExpiresAt={reqPlayer.vipExpiresAt}
                       isFounder={Boolean(reqPlayer.isFounder)}
+                      founderFrameStyle={reqPlayer.founderFrameStyle}
                       gender={reqPlayer.gender}
                       size="sm"
                     />
@@ -975,6 +1270,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                     isVip={friend.isVip}
                     vipExpiresAt={friend.vipExpiresAt}
                     isFounder={Boolean(friend.isFounder)}
+                    founderFrameStyle={friend.founderFrameStyle}
                     gender={friend.gender}
                     size="md"
                   />

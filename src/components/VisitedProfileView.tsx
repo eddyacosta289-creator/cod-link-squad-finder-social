@@ -180,6 +180,7 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
               isVip={effectiveVip}
               vipExpiresAt={player.vipExpiresAt}
               isFounder={Boolean(player.isFounder)}
+              founderFrameStyle={player.founderFrameStyle}
               gender={player.gender}
               size="xl"
             />

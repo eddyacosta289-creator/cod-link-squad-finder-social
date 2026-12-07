@@ -9,6 +9,8 @@ import {
   FOUNDER_COD_UID,
   FOUNDER_GAMER_TAG,
   isFounderEmail,
+  normalizeFounderFrameStyle,
+  saveCachedFounderFrameStyle,
   validateFounderReservation,
 } from './sessionService';
 
@@ -68,9 +70,16 @@ export async function upsertProfileRowInSupabase(
   const safeCodUid = isOfficialFounder
     ? FOUNDER_COD_UID
     : profile.codUid || null;
+  const founderFrame = isOfficialFounder
+    ? normalizeFounderFrameStyle(profile.founderFrameStyle)
+    : null;
+
+  if (isOfficialFounder && founderFrame) {
+    saveCachedFounderFrameStyle(userId, founderFrame);
+  }
 
   const nowIso = new Date().toISOString();
-  const fullPayload: SupabaseProfileRow = {
+  const baseFullPayload: SupabaseProfileRow = {
     id: userId,
     email: profile.email ?? null,
     username: safeUsername,
@@ -98,14 +107,25 @@ export async function upsertProfileRowInSupabase(
     updated_at: nowIso,
   };
 
+  const fullPayloadWithFrame: SupabaseProfileRow = founderFrame
+    ? { ...baseFullPayload, founder_frame_style: founderFrame }
+    : baseFullPayload;
+
   const { error } = await supabase
     .from('profiles')
-    .upsert(fullPayload, { onConflict: 'id' });
+    .upsert(fullPayloadWithFrame, { onConflict: 'id' });
 
   if (!error) return true;
 
-  // Respaldo compatible si la tabla `profiles` usa esquema mínimo o `gamer_tag`
+  // Respaldo compatible si la tabla `profiles` aún no tiene `founder_frame_style` o usa esquema mínimo
   if (isMissingColumnOrSchemaError(error)) {
+    if (founderFrame) {
+      const retryBaseFull = await supabase
+        .from('profiles')
+        .upsert(baseFullPayload, { onConflict: 'id' });
+      if (!retryBaseFull.error) return true;
+    }
+
     const legacyFullPayload: SupabaseProfileRow = {
       id: userId,
       email: profile.email ?? null,

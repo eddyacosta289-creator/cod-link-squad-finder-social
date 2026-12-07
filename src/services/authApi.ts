@@ -28,12 +28,15 @@ import {
   createOneTimeProfile,
   isFounderEmail,
   isVipActive,
+  loadCachedFounderFrameStyle,
   maskEmail,
   normalizeCodUidDigits,
+  normalizeFounderFrameStyle,
   normalizePhoneDigits,
   normalizePlayerGender,
   normalizeUserProfile,
   sanitizePhoneDisplay,
+  saveCachedFounderFrameStyle,
   validateFounderReservation,
 } from './sessionService';
 import {
@@ -212,6 +215,17 @@ function buildUserProfileFromSupabase(
         fallbackProfile?.gender
     ) ?? (isFounder ? 'male' : null);
 
+  const resolvedFounderFrame = isFounder
+    ? normalizeFounderFrameStyle(
+        row?.founder_frame_style ??
+          (typeof meta.founder_frame_style === 'string'
+            ? meta.founder_frame_style
+            : undefined) ??
+          fallbackProfile?.founderFrameStyle ??
+          loadCachedFounderFrameStyle(supaUser.id)
+      )
+    : 'founder_png';
+
   const vipExpiresAt = isFounder
     ? null
     : row?.vip_expires_at ?? fallbackProfile?.vipExpiresAt ?? null;
@@ -310,6 +324,7 @@ function buildUserProfileFromSupabase(
         rankProgress.currentRank.id
     ),
     isFounder,
+    founderFrameStyle: resolvedFounderFrame,
     isVip: activeVip,
     vipExpiresAt,
     linkCoins: isFounder
@@ -917,6 +932,33 @@ export async function syncProfileToServer(
   profile: UserProfile
 ): Promise<UserProfile> {
   const normalized = normalizeUserProfile(profile);
+  if (normalized.isFounder && normalized.founderFrameStyle) {
+    saveCachedFounderFrameStyle(normalized.id, normalized.founderFrameStyle);
+  }
+
+  try {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    const meta = (session?.user?.user_metadata ?? {}) as Record<string, unknown>;
+    const metaUpdate: Record<string, unknown> = {};
+    if (normalized.gender && meta.gender !== normalized.gender) {
+      metaUpdate.gender = normalized.gender;
+    }
+    if (
+      normalized.isFounder &&
+      normalized.founderFrameStyle &&
+      meta.founder_frame_style !== normalized.founderFrameStyle
+    ) {
+      metaUpdate.founder_frame_style = normalized.founderFrameStyle;
+    }
+    if (Object.keys(metaUpdate).length > 0) {
+      await supabase.auth.updateUser({ data: metaUpdate }).catch(() => {});
+    }
+  } catch {
+    // non-blocking metadata sync
+  }
+
   await syncProfileToSupabaseIfConfigured(normalized);
   return normalized;
 }

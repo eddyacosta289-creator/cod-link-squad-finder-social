@@ -5,6 +5,7 @@ import {
 } from '../data/ranks';
 import {
   FeedPost,
+  FounderFrameStyle,
   PlayerGender,
   PlayerRole,
   PrivacySettings,
@@ -87,6 +88,41 @@ export function normalizePlayerGender(
   return null;
 }
 
+export function normalizeFounderFrameStyle(
+  raw: unknown
+): FounderFrameStyle {
+  if (typeof raw !== 'string') return 'founder_png';
+  const clean = raw.trim().toLowerCase();
+  if (clean === 'original_glow') return 'original_glow';
+  if (clean === 'none') return 'none';
+  return 'founder_png';
+}
+
+export function loadCachedFounderFrameStyle(
+  userId: string | undefined
+): FounderFrameStyle | null {
+  if (!userId || typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(`codlink-founder-frame-${userId}`);
+    if (!raw) return null;
+    return normalizeFounderFrameStyle(raw);
+  } catch {
+    return null;
+  }
+}
+
+export function saveCachedFounderFrameStyle(
+  userId: string | undefined,
+  style: FounderFrameStyle
+): void {
+  if (!userId || typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(`codlink-founder-frame-${userId}`, style);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function isVipActive(
   isVip?: boolean | null,
   vipExpiresAt?: string | null,
@@ -156,6 +192,11 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
     : progress.currentRank.id;
 
   const normalizedGender = normalizePlayerGender(raw.gender);
+  const resolvedFounderFrame = isFounder
+    ? normalizeFounderFrameStyle(
+        raw.founderFrameStyle ?? loadCachedFounderFrameStyle(raw.id)
+      )
+    : 'founder_png';
   const vipExpiresAt = isFounder ? null : raw.vipExpiresAt ?? null;
   const activeVip = isVipActive(raw.isVip, vipExpiresAt, isFounder);
   const profileCompleted =
@@ -171,6 +212,7 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
     codUid: safeUid,
     gender: normalizedGender ?? (isFounder ? 'male' : null),
     isFounder,
+    founderFrameStyle: resolvedFounderFrame,
     isVip: activeVip,
     vipExpiresAt,
     linkCoins: isFounder
@@ -291,6 +333,7 @@ export function createOneTimeProfile(input: {
     isVip: isFounder,
     vipExpiresAt: null,
     isFounder,
+    founderFrameStyle: 'founder_png',
     linkCoins: isFounder ? 50000 : 120,
     receivedGifts: [],
     sentGifts: [],

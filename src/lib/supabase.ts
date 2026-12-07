@@ -43,6 +43,7 @@ export interface SupabaseProfileRow {
   is_vip?: boolean | null;
   vip_expires_at?: string | null;
   is_founder?: boolean | null;
+  founder_frame_style?: string | null;
   gender?: string | null;
   profile_completed?: boolean | null;
   link_coins?: number | null;

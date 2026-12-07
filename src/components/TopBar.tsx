@@ -209,6 +209,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               isVip={Boolean(profile.isVip)}
               vipExpiresAt={profile.vipExpiresAt}
               isFounder={isFounderAccount}
+              founderFrameStyle={profile.founderFrameStyle}
               gender={profile.gender}
               size="sm"
             />

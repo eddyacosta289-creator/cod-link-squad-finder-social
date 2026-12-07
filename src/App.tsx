@@ -110,6 +110,7 @@ import {
   isFounderEmail,
   isFounderGamerTag,
   isVipActive,
+  normalizeFounderFrameStyle,
   normalizePlayerGender,
   normalizeUserProfile,
   toggleReactionOnPost,
@@ -391,6 +392,7 @@ export default function App() {
               actorVipExpiresAt: sender.vipExpiresAt,
               actorGender: sender.gender,
               actorIsFounder: Boolean(sender.isFounder),
+              actorFounderFrameStyle: sender.founderFrameStyle,
               title: `${sender.gamerTag} te envió una solicitud de amistad`,
             };
           }
@@ -417,6 +419,7 @@ export default function App() {
         actorVipExpiresAt: sender?.vipExpiresAt,
         actorGender: sender?.gender,
         actorIsFounder: Boolean(sender?.isFounder),
+        actorFounderFrameStyle: sender?.founderFrameStyle ?? null,
         title: `${actorName} te envió una solicitud de amistad`,
         preview: 'Acepta para conectarte y aparecer en Amigos conectados.',
         createdAtLabel: 'Pendiente',
@@ -461,6 +464,7 @@ export default function App() {
       actorVipExpiresAt: actor?.vipExpiresAt,
       actorGender: actor?.gender,
       actorIsFounder: Boolean(actor?.isFounder),
+      actorFounderFrameStyle: actor?.founderFrameStyle ?? null,
       title,
       preview: tx.description,
       createdAtLabel: tx.createdAtLabel,
@@ -546,6 +550,8 @@ export default function App() {
           actorVipExpiresAt: sender?.vipExpiresAt,
           actorGender: sender?.gender,
           actorIsFounder: Boolean(sender?.isFounder ?? msg.senderIsFounder),
+          actorFounderFrameStyle:
+            sender?.founderFrameStyle ?? msg.senderFounderFrameStyle ?? null,
           title: `Nuevo mensaje de ${actorName}`,
           preview,
           createdAtLabel: msg.timestampLabel,
@@ -701,6 +707,7 @@ export default function App() {
       let senderVipExpiresAt: string | null | undefined;
       let senderGender: UserProfile['gender'] = null;
       let senderIsFounder = false;
+      let senderFounderFrameStyle: UserProfile['founderFrameStyle'] = null;
       if (row.sender_id) {
         const knownSender = playersByIdRef.current[row.sender_id];
         if (knownSender) {
@@ -714,6 +721,7 @@ export default function App() {
           senderVipExpiresAt = knownSender.vipExpiresAt;
           senderGender = knownSender.gender ?? null;
           senderIsFounder = Boolean(knownSender.isFounder);
+          senderFounderFrameStyle = knownSender.founderFrameStyle ?? null;
         } else {
           try {
             const { data: senderRow } = await supabase
@@ -741,6 +749,7 @@ export default function App() {
               senderIsFounder
             );
             senderGender = normalizePlayerGender(typedSender?.gender);
+            senderFounderFrameStyle = senderIsFounder ? 'founder_png' : null;
           } catch {
             // keep default sender name
           }
@@ -850,6 +859,7 @@ export default function App() {
             actorVipExpiresAt: senderVipExpiresAt,
             actorGender: senderGender,
             actorIsFounder: senderIsFounder,
+            actorFounderFrameStyle: senderFounderFrameStyle,
             title: `${senderName} te envió un regalo`,
             preview: msg,
             createdAtLabel: 'Ahora mismo',
@@ -1157,6 +1167,85 @@ export default function App() {
           },
           (ownRow) => {
             if (!active) return;
+            const prevProfile = profileRef.current;
+            if (
+              prevProfile &&
+              prevProfile.id === supabaseUserId &&
+              !prevProfile.isFounder
+            ) {
+              const wasVip = isVipActive(
+                prevProfile.isVip,
+                prevProfile.vipExpiresAt,
+                false
+              );
+              const candidateExpiry =
+                ownRow.vip_expires_at !== undefined
+                  ? ownRow.vip_expires_at
+                  : prevProfile.vipExpiresAt;
+              const nextVip = isVipActive(
+                typeof ownRow.is_vip === 'boolean'
+                  ? ownRow.is_vip
+                  : prevProfile.isVip,
+                candidateExpiry,
+                false
+              );
+              const prevExpiryMs = prevProfile.vipExpiresAt
+                ? Date.parse(prevProfile.vipExpiresAt)
+                : 0;
+              const nextExpiryMs = candidateExpiry
+                ? Date.parse(candidateExpiry)
+                : 0;
+              if (nextVip && (!wasVip || nextExpiryMs > prevExpiryMs + 60_000)) {
+                const expiryText = candidateExpiry
+                  ? new Date(candidateExpiry).toLocaleDateString('es-ES', {
+                      day: '2-digit',
+                      month: 'short',
+                      year: 'numeric',
+                    })
+                  : '30 días';
+                const founderPlayer = Object.values(
+                  playersByIdRef.current
+                ).find((p) => p.isFounder);
+                const giftNotifId = `notif-vip-gift-${
+                  candidateExpiry || Date.now()
+                }`;
+                showXpFeedback(
+                  `¡${FOUNDER_GAMER_TAG} te regaló 30 días VIP! (hasta ${expiryText})`,
+                  true
+                );
+                setNotifications((prev) => {
+                  if (prev.some((n) => n.id === giftNotifId)) return prev;
+                  return [
+                    {
+                      id: giftNotifId,
+                      category: 'actividad',
+                      subtype: 'gift',
+                      actorId: founderPlayer?.id || 'founder',
+                      actorName: FOUNDER_GAMER_TAG,
+                      actorAvatar:
+                        founderPlayer?.avatarUrl || MEDIA_ASSETS.avatarValkyrie,
+                      actorIsVip: true,
+                      actorVipExpiresAt: founderPlayer?.vipExpiresAt ?? null,
+                      actorGender: founderPlayer?.gender ?? null,
+                      actorIsFounder: true,
+                      actorFounderFrameStyle:
+                        founderPlayer?.founderFrameStyle ?? 'founder_png',
+                      title: `¡${FOUNDER_GAMER_TAG} te regaló 30 días VIP!`,
+                      preview: `Tu membresía VIP y marco exclusivo están activos hasta el ${expiryText}.`,
+                      createdAtLabel: 'Ahora mismo',
+                      read: false,
+                    },
+                    ...prev,
+                  ];
+                });
+                dispatchSystemNotification({
+                  title: `¡${FOUNDER_GAMER_TAG} te regaló 30 días VIP!`,
+                  body: `Membresía VIP activa hasta el ${expiryText}.`,
+                  tag: 'codlink-vip-gift',
+                }).catch(() => {});
+              }
+            }
+
             setProfile((current) => {
               if (!current || current.id !== supabaseUserId) return current;
               const nextCoins =
@@ -1180,6 +1269,10 @@ export default function App() {
                 typeof ownRow.profile_completed === 'boolean'
                   ? ownRow.profile_completed
                   : current.profileCompleted;
+              const nextFounderFrameStyle =
+                ownRow.founder_frame_style !== undefined
+                  ? normalizeFounderFrameStyle(ownRow.founder_frame_style)
+                  : current.founderFrameStyle;
               return normalizeUserProfile({
                 ...current,
                 linkCoins: current.isFounder
@@ -1195,6 +1288,7 @@ export default function App() {
                 vipExpiresAt: nextVipExpiresAt,
                 gender: nextGender,
                 profileCompleted: nextProfileCompleted,
+                founderFrameStyle: nextFounderFrameStyle,
                 xp: nextXp,
                 rankLevel:
                   typeof ownRow.rank_level === 'number'
@@ -1299,6 +1393,10 @@ export default function App() {
                   actorVipExpiresAt: sender?.vipExpiresAt,
                   actorGender: sender?.gender,
                   actorIsFounder: Boolean(sender?.isFounder),
+                  actorFounderFrameStyle:
+                    sender?.founderFrameStyle ??
+                    mapped.message.senderFounderFrameStyle ??
+                    null,
                   title: `Nuevo mensaje de ${actorName}`,
                   preview: previewText || 'Mensaje privado recibido.',
                   createdAtLabel: 'Ahora mismo',
@@ -1605,6 +1703,9 @@ export default function App() {
       authorRankId: profile.equippedRankId,
       authorIsVip: Boolean(profile.isVip || profile.isFounder),
       authorIsFounder: Boolean(profile.isFounder || isFounderAccount),
+      authorFounderFrameStyle: Boolean(profile.isFounder || isFounderAccount)
+        ? normalizeFounderFrameStyle(profile.founderFrameStyle)
+        : null,
       category: input.category,
       content: input.content,
       matchSummary: input.matchSummary,
@@ -1784,6 +1885,9 @@ export default function App() {
       authorRankId: profile.equippedRankId,
       authorIsVip: Boolean(profile.isVip || profile.isFounder),
       authorIsFounder: Boolean(profile.isFounder || isFounderAccount),
+      authorFounderFrameStyle: Boolean(profile.isFounder || isFounderAccount)
+        ? normalizeFounderFrameStyle(profile.founderFrameStyle)
+        : null,
       text: cleanText,
       createdAtLabel: 'Ahora mismo',
     };
@@ -1887,6 +1991,10 @@ export default function App() {
         vipExpiresAt: profile.vipExpiresAt,
         gender: profile.gender,
         isFounder: profile.isFounder,
+        founderFrameStyle:
+          isFounderAccount || profile.isFounder
+            ? normalizeFounderFrameStyle(profile.founderFrameStyle)
+            : null,
         isOnline: true,
         lastSeen: pres.online_at,
         friendsList: [],
@@ -2236,6 +2344,9 @@ export default function App() {
       senderRankId: profile.equippedRankId,
       senderIsVip: Boolean(profile.isVip || profile.isFounder),
       senderIsFounder: Boolean(profile.isFounder || isFounderAccount),
+      senderFounderFrameStyle: Boolean(profile.isFounder || isFounderAccount)
+        ? normalizeFounderFrameStyle(profile.founderFrameStyle)
+        : null,
       text,
       imageUrl,
       timestampLabel: nowTimeLabel(),
@@ -2302,6 +2413,9 @@ export default function App() {
       senderRankId: profile.equippedRankId,
       senderIsVip: Boolean(profile.isVip || profile.isFounder),
       senderIsFounder: Boolean(profile.isFounder || isFounderAccount),
+      senderFounderFrameStyle: Boolean(profile.isFounder || isFounderAccount)
+        ? normalizeFounderFrameStyle(profile.founderFrameStyle)
+        : null,
       text,
       imageUrl,
       timestampLabel: nowTimeLabel(),
@@ -2841,6 +2955,7 @@ export default function App() {
         authorRankId: post.authorRankId,
         authorIsVip: Boolean(post.authorIsVip),
         authorIsFounder: Boolean(post.authorIsFounder),
+        authorFounderFrameStyle: post.authorFounderFrameStyle ?? null,
         imageUrl: post.imageUrl || MEDIA_ASSETS.feedLoadoutSniper,
         attachments: post.armeriaMeta.attachments,
         tacticalNote: post.content,
@@ -2943,6 +3058,7 @@ export default function App() {
                   vipExpiresAt={profile.vipExpiresAt}
                   gender={profile.gender}
                   isFounder={isFounderAccount}
+                  founderFrameStyle={profile.founderFrameStyle}
                   size="lg"
                 />
                 <div className="min-w-0">
@@ -3150,6 +3266,9 @@ export default function App() {
                       isFounderAccount
                         ? () => setFounderTransferModal({ open: true })
                         : undefined
+                    }
+                    onGrantFounderVip={
+                      isFounderAccount ? handleGrantFounderVip : undefined
                     }
                     coinTransfersCount={coinTransfers.length}
                     onVisitPlayer={safeVisitPlayer}

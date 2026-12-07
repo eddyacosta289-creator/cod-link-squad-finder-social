@@ -10,6 +10,7 @@ import {
 import {
   FeedComment,
   FeedPost,
+  FounderFrameStyle,
   OtherPlayerProfile,
   PlayerGender,
   PostCategory,
@@ -23,6 +24,7 @@ import {
   isFounderEmail,
   isFounderGamerTag,
   isVipActive,
+  normalizeFounderFrameStyle,
   normalizePlayerGender,
 } from './sessionService';
 
@@ -92,6 +94,7 @@ function resolveAuthorInfo(
   authorVipExpiresAt: string | null;
   authorGender: PlayerGender | null;
   authorIsFounder: boolean;
+  authorFounderFrameStyle: FounderFrameStyle | null;
 } {
   const fallbackPlayer = profilesMap[authorId];
   const rawName = (
@@ -139,6 +142,12 @@ function resolveAuthorInfo(
     normalizePlayerGender(joinedProfile?.gender ?? fallbackPlayer?.gender) ??
     (isFounder ? 'male' : null);
 
+  const authorFounderFrameStyle = isFounder
+    ? normalizeFounderFrameStyle(
+        joinedProfile?.founder_frame_style ?? fallbackPlayer?.founderFrameStyle
+      )
+    : null;
+
   return {
     authorName,
     authorAvatar,
@@ -147,6 +156,7 @@ function resolveAuthorInfo(
     authorVipExpiresAt,
     authorGender,
     authorIsFounder: isFounder,
+    authorFounderFrameStyle,
   };
 }
 
@@ -210,6 +220,7 @@ function mapCommentRow(
     authorVipExpiresAt: author.authorVipExpiresAt,
     authorGender: author.authorGender,
     authorIsFounder: author.authorIsFounder,
+    authorFounderFrameStyle: author.authorFounderFrameStyle,
     text: String(row.content ?? row.text ?? '').trim(),
     createdAtLabel: formatRelativeTimeLabel(row.created_at),
   };
@@ -329,6 +340,7 @@ function mapPostRow(
     authorVipExpiresAt: author.authorVipExpiresAt,
     authorGender: author.authorGender,
     authorIsFounder: author.authorIsFounder,
+    authorFounderFrameStyle: author.authorFounderFrameStyle,
     isPinned: Boolean(row.is_pinned),
     category: sanitizeCategory(row.category),
     content: String(row.content ?? '').trim(),
@@ -440,6 +452,7 @@ export async function fetchFeedPostsFromSupabase(
             isVip: info.authorIsVip,
             vipExpiresAt: info.authorVipExpiresAt,
             isFounder: info.authorIsFounder,
+            founderFrameStyle: info.authorFounderFrameStyle,
             friendsList: [],
             receivedGifts: [],
             privacy: {
@@ -596,6 +609,9 @@ export async function createPostInSupabase(input: {
     authorVipExpiresAt: input.profile.vipExpiresAt ?? null,
     authorGender: input.profile.gender ?? null,
     authorIsFounder: Boolean(input.profile.isFounder),
+    authorFounderFrameStyle: input.profile.isFounder
+      ? normalizeFounderFrameStyle(input.profile.founderFrameStyle)
+      : null,
     isPinned: Boolean(insertedRow.is_pinned ?? input.isPinned),
     category: sanitizeCategory(insertedRow.category ?? input.category),
     content: String(insertedRow.content ?? input.content).trim(),
@@ -703,6 +719,9 @@ export async function createCommentInSupabase(input: {
     authorVipExpiresAt: input.profile.vipExpiresAt ?? null,
     authorGender: input.profile.gender ?? null,
     authorIsFounder: Boolean(input.profile.isFounder),
+    authorFounderFrameStyle: input.profile.isFounder
+      ? normalizeFounderFrameStyle(input.profile.founderFrameStyle)
+      : null,
     text: String(inserted.content ?? inserted.text ?? cleanText).trim(),
     createdAtLabel: 'Ahora mismo',
   };

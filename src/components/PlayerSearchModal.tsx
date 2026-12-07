@@ -235,6 +235,7 @@ export const PlayerSearchModal: React.FC<PlayerSearchModalProps> = ({
                           vipExpiresAt={player.vipExpiresAt}
                           gender={player.gender}
                           isFounder={Boolean(player.isFounder)}
+                          founderFrameStyle={player.founderFrameStyle}
                           size="md"
                         />
                         {isLiveOnline && (

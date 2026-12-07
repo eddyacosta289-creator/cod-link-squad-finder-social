@@ -847,7 +847,15 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                     </div>
                     {effectiveVip && (
                       <span className="text-xs font-semibold text-[#6EE7B7]">
-                        Activa
+                        {!isFounderAccount && profile.vipExpiresAt
+                          ? `Activa hasta ${new Date(
+                              profile.vipExpiresAt
+                            ).toLocaleDateString('es-ES', {
+                              day: '2-digit',
+                              month: 'short',
+                              year: 'numeric',
+                            })}`
+                          : 'Activa'}
                       </span>
                     )}
                   </div>
@@ -978,6 +986,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                             isVip={player.isVip}
                             vipExpiresAt={player.vipExpiresAt}
                             isFounder={Boolean(player.isFounder)}
+                            founderFrameStyle={player.founderFrameStyle}
                             gender={player.gender}
                             size="xs"
                           />

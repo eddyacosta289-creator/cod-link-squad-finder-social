@@ -13,10 +13,15 @@ import {
   Shield,
   SlidersHorizontal,
 } from 'lucide-react';
+import { CODLINK_ASSETS } from '../data/assetRegistry';
 import { changeAccountPassword } from '../services/authApi';
 import { sanitizePhoneDisplay } from '../services/sessionService';
 import { getPersistenceBackendStatus } from '../services/storageAdapter';
-import { ContactPrivacyMode, UserProfile } from '../types/codlink';
+import {
+  ContactPrivacyMode,
+  PlayerGender,
+  UserProfile,
+} from '../types/codlink';
 
 interface AccountSettingsPanelProps {
   profile: UserProfile;
@@ -97,6 +102,7 @@ export const AccountSettingsPanel: React.FC<AccountSettingsPanelProps> = ({
   const [pwLoading, setPwLoading] = useState(false);
   const [pwError, setPwError] = useState('');
   const [pwSaved, setPwSaved] = useState(false);
+  const [genderSaved, setGenderSaved] = useState(false);
 
   const contactMode: ContactPrivacyMode =
     profile.privacy.contactMode === 'privado' ? 'privado' : 'publico';
@@ -202,6 +208,13 @@ export const AccountSettingsPanel: React.FC<AccountSettingsPanelProps> = ({
     });
   };
 
+  const handleSelectGender = (gender: PlayerGender) => {
+    if (profile.gender === gender) return;
+    onUpdateProfile({ ...profile, gender });
+    setGenderSaved(true);
+    window.setTimeout(() => setGenderSaved(false), 3000);
+  };
+
   return (
     <section
       id="account-settings-section"
@@ -231,7 +244,79 @@ export const AccountSettingsPanel: React.FC<AccountSettingsPanelProps> = ({
         </button>
       </div>
 
-      {/* 1. Privacidad para contactar con otros jugadores (Público / Privado) */}
+      {/* 1. Género de operador (Hombre / Mujer) */}
+      <div className="p-4 rounded-xl bg-[#0F1216] border border-[#222731] space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-sm font-semibold text-[#F1F3F5]">
+              Género de operador
+            </p>
+            <p className="text-xs text-[#8B93A1]">
+              Define tu insignia de perfil y activa automáticamente el marco VIP correspondiente (azul neón o rosado/violeta).
+            </p>
+          </div>
+          {!profile.gender && (
+            <span className="text-[11px] font-semibold text-[#FCD34D]">
+              Sin definir
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={() => handleSelectGender('male')}
+            className={`p-3 rounded-xl border text-left transition-colors flex items-center gap-3 cursor-pointer ${
+              profile.gender === 'male'
+                ? 'bg-[#101C2E] border-[#3B82F6] text-[#F1F3F5]'
+                : 'bg-[#0B0D10] border-[#252B36] text-[#9CA3AF] hover:border-[#374151]'
+            }`}
+          >
+            <img
+              src={CODLINK_ASSETS.genHombre}
+              alt="Hombre"
+              className="w-8 h-8 object-contain shrink-0"
+            />
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-[#F1F3F5]">Hombre</p>
+              <p className="text-[11px] text-[#93C5FD]">
+                {profile.gender === 'male' ? 'Seleccionado' : 'Elegir'}
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleSelectGender('female')}
+            className={`p-3 rounded-xl border text-left transition-colors flex items-center gap-3 cursor-pointer ${
+              profile.gender === 'female'
+                ? 'bg-[#261224] border-[#EC4899] text-[#F1F3F5]'
+                : 'bg-[#0B0D10] border-[#252B36] text-[#9CA3AF] hover:border-[#374151]'
+            }`}
+          >
+            <img
+              src={CODLINK_ASSETS.genMujer}
+              alt="Mujer"
+              className="w-8 h-8 object-contain shrink-0"
+            />
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-[#F1F3F5]">Mujer</p>
+              <p className="text-[11px] text-[#F9A8D4]">
+                {profile.gender === 'female' ? 'Seleccionado' : 'Elegir'}
+              </p>
+            </div>
+          </button>
+        </div>
+
+        {genderSaved && (
+          <p className="text-xs text-[#6EE7B7] inline-flex items-center gap-1.5">
+            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+            Género actualizado y guardado en tu perfil de Supabase.
+          </p>
+        )}
+      </div>
+
+      {/* 2. Privacidad para contactar con otros jugadores (Público / Privado) */}
       <div className="p-4 rounded-xl bg-[#0F1216] border border-[#222731] space-y-3">
         <div>
           <p className="text-sm font-semibold text-[#F1F3F5]">

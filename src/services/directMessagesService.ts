@@ -12,7 +12,7 @@ import {
   uploadVoiceNoteMedia,
 } from './mediaStorageService';
 import { isSupabaseUuid } from './progressionService';
-import { isVipActive } from './sessionService';
+import { isVipActive, normalizeFounderFrameStyle } from './sessionService';
 
 const INLINE_IMG_MARKER_REGEX = /\n?\[img:(https?:\/\/[^\]]+)\]\s*$/i;
 
@@ -128,6 +128,13 @@ export function mapDirectMessageRow(
       senderVipExpiresAt,
       senderGender,
       senderIsFounder,
+      senderFounderFrameStyle: senderIsFounder
+        ? normalizeFounderFrameStyle(
+            isMine
+              ? currentUser.founderFrameStyle
+              : senderPlayer?.founderFrameStyle
+          )
+        : null,
       text,
       imageUrl,
       timestampLabel: formatMessageTimeLabel(row.created_at),

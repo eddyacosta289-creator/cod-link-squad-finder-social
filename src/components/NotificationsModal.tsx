@@ -268,6 +268,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                       vipExpiresAt={notif.actorVipExpiresAt}
                       gender={notif.actorGender}
                       isFounder={Boolean(notif.actorIsFounder)}
+                      founderFrameStyle={notif.actorFounderFrameStyle}
                       size="md"
                     />
                     <div className="flex-1 min-w-0">

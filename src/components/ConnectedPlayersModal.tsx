@@ -105,6 +105,7 @@ export const ConnectedPlayersModal: React.FC<ConnectedPlayersModalProps> = ({
                 isVip={player.isVip}
                 vipExpiresAt={player.vipExpiresAt}
                 isFounder={Boolean(player.isFounder)}
+                founderFrameStyle={player.founderFrameStyle}
                 gender={player.gender}
                 size="md"
               />

@@ -1,7 +1,7 @@
 import React from 'react';
 import { CODLINK_ASSETS } from '../data/assetRegistry';
 import { isVipActive } from '../services/sessionService';
-import { PlayerGender } from '../types/codlink';
+import { FounderFrameStyle, PlayerGender } from '../types/codlink';
 
 interface OperatorAvatarProps {
   src: string;
@@ -9,6 +9,7 @@ interface OperatorAvatarProps {
   isVip?: boolean;
   vipExpiresAt?: string | null;
   isFounder?: boolean;
+  founderFrameStyle?: FounderFrameStyle | null;
   gender?: PlayerGender | null;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'profile';
   className?: string;
@@ -25,7 +26,10 @@ const SIZE_MAP: Record<NonNullable<OperatorAvatarProps['size']>, string> = {
 
 /**
  * Avatar de operador:
- * - is_founder == true -> marco dorado resplandeciente (mar_fundador.png)
+ * - is_founder == true -> según founderFrameStyle:
+ *     * 'founder_png' (predeterminado): marco dorado mar_fundador.png
+ *     * 'original_glow': estilo resplandeciente dorado original en CSS
+ *     * 'none': sin marco
  * - is_vip activo y gender == 'male' -> marco azul neón intenso (mar_vip_hombre.png)
  * - is_vip activo y gender == 'female' -> marco rosado/violeta/fucsia (mar_vip_mujer.png)
  * - Usuarios estándar -> borde oscuro estándar sin marco VIP
@@ -36,6 +40,7 @@ export const OperatorAvatar: React.FC<OperatorAvatarProps> = ({
   isVip = false,
   vipExpiresAt = null,
   isFounder = false,
+  founderFrameStyle = 'founder_png',
   gender = null,
   size = 'md',
   className = '',
@@ -44,6 +49,42 @@ export const OperatorAvatar: React.FC<OperatorAvatarProps> = ({
   const activeVip = isVipActive(isVip, vipExpiresAt, isFounder);
 
   if (isFounder) {
+    const resolvedFrame: FounderFrameStyle = founderFrameStyle ?? 'founder_png';
+
+    if (resolvedFrame === 'none') {
+      return (
+        <div
+          className={`relative shrink-0 overflow-hidden border border-[#2D3440] bg-[#1C212A] ${sizeClass} ${className}`}
+        >
+          <img
+            src={src}
+            alt={alt}
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover"
+          />
+        </div>
+      );
+    }
+
+    if (resolvedFrame === 'original_glow') {
+      return (
+        <div
+          className={`relative shrink-0 p-[2.5px] founder-avatar-frame ${sizeClass} ${className}`}
+        >
+          <div className="w-full h-full rounded-[inherit] p-[1.5px] relative overflow-hidden founder-avatar-frame-ring founder-avatar-glint">
+            <div className="relative z-10 w-full h-full rounded-[inherit] overflow-hidden bg-[#14171C]">
+              <img
+                src={src}
+                alt={alt}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div
         className={`relative shrink-0 flex items-center justify-center ${sizeClass} ${className}`}

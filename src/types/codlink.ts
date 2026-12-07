@@ -1,5 +1,6 @@
 export type PlayerRole = 'Rusher' | 'Sniper' | 'IGL' | 'Soporte' | 'Flex';
 export type PlayerGender = 'male' | 'female';
+export type FounderFrameStyle = 'founder_png' | 'original_glow' | 'none';
 
 export type NavDestination =
   | 'feed'
@@ -110,6 +111,7 @@ export interface UserProfile {
   isVip: boolean;
   vipExpiresAt?: string | null;
   isFounder?: boolean;
+  founderFrameStyle?: FounderFrameStyle | null;
   linkCoins: number;
   receivedGifts: UserGiftRecord[];
   sentGifts: UserGiftRecord[];
@@ -137,6 +139,7 @@ export interface OtherPlayerProfile {
   isVip: boolean;
   vipExpiresAt?: string | null;
   isFounder?: boolean;
+  founderFrameStyle?: FounderFrameStyle | null;
   isOnline?: boolean;
   lastSeen?: string;
   friendsList: { id: string; gamerTag: string; role: PlayerRole }[];
@@ -162,6 +165,7 @@ export interface FeedComment {
   authorVipExpiresAt?: string | null;
   authorGender?: PlayerGender | null;
   authorIsFounder?: boolean;
+  authorFounderFrameStyle?: FounderFrameStyle | null;
   text: string;
   createdAtLabel: string;
 }
@@ -186,6 +190,7 @@ export interface FeedPost {
   authorVipExpiresAt?: string | null;
   authorGender?: PlayerGender | null;
   authorIsFounder?: boolean;
+  authorFounderFrameStyle?: FounderFrameStyle | null;
   isPinned?: boolean;
   category: PostCategory;
   content: string;
@@ -271,6 +276,7 @@ export interface ChatMessage {
   senderVipExpiresAt?: string | null;
   senderGender?: PlayerGender | null;
   senderIsFounder?: boolean;
+  senderFounderFrameStyle?: FounderFrameStyle | null;
   text: string;
   imageUrl?: string;
   timestampLabel: string;
@@ -301,6 +307,7 @@ export interface ArmeriaLoadout {
   authorVipExpiresAt?: string | null;
   authorGender?: PlayerGender | null;
   authorIsFounder?: boolean;
+  authorFounderFrameStyle?: FounderFrameStyle | null;
   imageUrl: string;
   attachments: string[];
   tacticalNote: string;
@@ -354,6 +361,7 @@ export interface NotificationItem {
   actorVipExpiresAt?: string | null;
   actorGender?: PlayerGender | null;
   actorIsFounder?: boolean;
+  actorFounderFrameStyle?: FounderFrameStyle | null;
   title: string;
   preview: string;
   createdAtLabel: string;

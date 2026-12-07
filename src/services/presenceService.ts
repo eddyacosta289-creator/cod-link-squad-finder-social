@@ -22,6 +22,7 @@ import {
   isFounderEmail,
   isFounderGamerTag,
   isVipActive,
+  normalizeFounderFrameStyle,
   normalizePlayerGender,
 } from './sessionService';
 import { fromSupabaseVisibility } from './storageAdapter';
@@ -129,6 +130,9 @@ export function mapSupabaseRowToOtherPlayer(
     isVip: activeVip,
     vipExpiresAt,
     isFounder,
+    founderFrameStyle: isFounder
+      ? normalizeFounderFrameStyle(row.founder_frame_style)
+      : null,
     isOnline: Boolean(row.is_online),
     lastSeen: row.last_seen ?? undefined,
     friendsList: [],
