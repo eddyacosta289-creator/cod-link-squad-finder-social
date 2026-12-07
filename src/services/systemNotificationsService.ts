@@ -63,3 +63,46 @@ export async function dispatchSystemNotification(input: {
     // Some Android WebViews require ServiceWorkerRegistration.showNotification only
   }
 }
+
+let sharedAudioCtx: AudioContext | null = null;
+
+export function playTacticalMessageChime(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+      sharedAudioCtx = new AudioCtx();
+    }
+    if (sharedAudioCtx.state === 'suspended') {
+      sharedAudioCtx.resume().catch(() => {});
+    }
+    const now = sharedAudioCtx.currentTime;
+    const tones = [
+      { freq: 880, start: 0, duration: 0.08 },
+      { freq: 1174.66, start: 0.09, duration: 0.12 },
+    ];
+    for (const tone of tones) {
+      const osc = sharedAudioCtx.createOscillator();
+      const gain = sharedAudioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(tone.freq, now + tone.start);
+      gain.gain.setValueAtTime(0.001, now + tone.start);
+      gain.gain.exponentialRampToValueAtTime(0.06, now + tone.start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(
+        0.001,
+        now + tone.start + tone.duration
+      );
+      osc.connect(gain);
+      gain.connect(sharedAudioCtx.destination);
+      osc.start(now + tone.start);
+      osc.stop(now + tone.start + tone.duration + 0.01);
+    }
+  } catch {
+    // Ignore autoplay restrictions cleanly
+  }
+}
+

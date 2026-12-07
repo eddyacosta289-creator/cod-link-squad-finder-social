@@ -293,6 +293,28 @@ export interface SquadChannel {
   description: string;
 }
 
+export type TacticalSquadMemberRole = 'leader' | 'member';
+
+export interface TacticalSquadMember {
+  id: string;
+  squadId: string;
+  userId: string;
+  role: TacticalSquadMemberRole;
+  joinedAt?: string | null;
+  profile?: OtherPlayerProfile;
+}
+
+export interface TacticalSquad {
+  id: string;
+  name: string;
+  specialty: string;
+  description?: string;
+  leaderId: string;
+  maxMembers: number;
+  createdAt?: string | null;
+  members: TacticalSquadMember[];
+}
+
 export interface ArmeriaLoadout {
   id: string;
   weaponName: string;
@@ -368,7 +390,9 @@ export interface NotificationItem {
   read: boolean;
   targetPostId?: string;
   targetChannelId?: string;
+  targetSquadId?: string;
   requestStatus?: 'pending' | 'accepted' | 'rejected';
 }
+
 
 

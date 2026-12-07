@@ -94,7 +94,8 @@ export function mapSquadMessageRow(
   currentUser: UserProfile,
   playersById: Record<string, OtherPlayerProfile>
 ): { channelId: string; message: ChatMessage } | null {
-  if (!row?.channel_id || !row?.sender_id) return null;
+  const resolvedChannelId = String(row?.squad_id || row?.channel_id || '').trim();
+  if (!resolvedChannelId || !row?.sender_id) return null;
   const isMine = row.sender_id === currentUser.id;
   const senderPlayer = isMine ? undefined : playersById[row.sender_id];
   const safeAudioUrl = sanitizeMediaUrl(row.audio_url);
@@ -126,7 +127,7 @@ export function mapSquadMessageRow(
     : senderPlayer?.gender ?? null;
 
   return {
-    channelId: row.channel_id,
+    channelId: resolvedChannelId,
     message: {
       id: String(row.id),
       senderId: row.sender_id,
@@ -178,7 +179,7 @@ export async function fetchSquadMessagesFromSupabase(
       .from('squad_messages')
       .select('*')
       .order('created_at', { ascending: true })
-      .limit(400);
+      .limit(500);
 
     if (error) {
       return { supported: false, chats: emptyChats };
@@ -226,56 +227,67 @@ export async function sendSquadMessageInSupabase(input: {
     uploadedImageUrl = await uploadChatImageMedia(input.imageFile);
   }
 
+  const isTacticalSquad = isSupabaseUuid(input.channelId);
+  const baseFields = {
+    sender_id: authUid,
+    content: input.content,
+    audio_url: uploadedVoiceUrl ?? null,
+    audio_duration_sec: input.voiceNote?.durationSec ?? null,
+    audio_transcript: input.voiceNote?.transcript ?? null,
+    audio_waveform: input.voiceNote?.waveform ?? null,
+    squad_invite: input.squadInvite ?? null,
+    image_url: uploadedImageUrl ?? null,
+  };
+
+  const fallbackContent = uploadedImageUrl
+    ? `${input.content ? `${input.content}\n` : ''}[img:${uploadedImageUrl}]`
+    : input.content;
+
+  const minimalFields = {
+    sender_id: authUid,
+    content: fallbackContent,
+    audio_url: uploadedVoiceUrl ?? null,
+    squad_invite: input.squadInvite ?? null,
+  };
+
+  const payloadCandidates: Record<string, unknown>[] = isTacticalSquad
+    ? [
+        { squad_id: input.channelId, channel_id: input.channelId, ...baseFields },
+        { squad_id: input.channelId, ...baseFields },
+        { channel_id: input.channelId, ...baseFields },
+        { squad_id: input.channelId, channel_id: input.channelId, ...minimalFields },
+        { squad_id: input.channelId, ...minimalFields },
+        { channel_id: input.channelId, ...minimalFields },
+        { squad_id: input.channelId, sender_id: authUid, content: fallbackContent },
+        { channel_id: input.channelId, sender_id: authUid, content: fallbackContent },
+      ]
+    : [
+        { channel_id: input.channelId, ...baseFields },
+        { channel_id: input.channelId, ...minimalFields },
+      ];
+
   try {
-    const { data, error } = await supabase
-      .from('squad_messages')
-      .insert({
-        channel_id: input.channelId,
-        sender_id: authUid,
-        content: input.content,
-        audio_url: uploadedVoiceUrl ?? null,
-        audio_duration_sec: input.voiceNote?.durationSec ?? null,
-        audio_transcript: input.voiceNote?.transcript ?? null,
-        audio_waveform: input.voiceNote?.waveform ?? null,
-        squad_invite: input.squadInvite ?? null,
-        image_url: uploadedImageUrl ?? null,
-      })
-      .select('*')
-      .single();
-
-    if (!error && data) {
-      const mapped = mapSquadMessageRow(
-        data as SupabaseSquadMessageRow,
-        input.currentUser,
-        input.playersById
-      );
-      return mapped?.message ?? null;
-    }
-
-    if (error && isMissingColumnError(error)) {
-      const fallbackContent = uploadedImageUrl
-        ? `${input.content ? `${input.content}\n` : ''}[img:${uploadedImageUrl}]`
-        : input.content;
-
-      const retry = await supabase
+    for (const payload of payloadCandidates) {
+      const { data, error } = await supabase
         .from('squad_messages')
-        .insert({
-          channel_id: input.channelId,
-          sender_id: authUid,
-          content: fallbackContent,
-          audio_url: uploadedVoiceUrl ?? null,
-          squad_invite: input.squadInvite ?? null,
-        })
+        .insert(payload)
         .select('*')
         .single();
 
-      if (!retry.error && retry.data) {
+      if (!error && data) {
         const mapped = mapSquadMessageRow(
-          retry.data as SupabaseSquadMessageRow,
+          data as SupabaseSquadMessageRow,
           input.currentUser,
           input.playersById
         );
         return mapped?.message ?? null;
+      }
+
+      if (error && !isMissingColumnError(error)) {
+        // Also retry if NOT NULL violation on channel_id / squad_id
+        if (!/null value in column/i.test(error.message ?? '')) {
+          break;
+        }
       }
     }
 
@@ -302,7 +314,7 @@ export async function updateSquadInviteInSupabase(
 
 export function subscribeToSquadMessages(
   currentUserId: string,
-  onRowEvent: () => void
+  onRowEvent: (insertedRow?: SupabaseSquadMessageRow) => void
 ): () => void {
   if (!isSupabaseUuid(currentUserId)) return () => {};
   const channel = supabase
@@ -310,8 +322,12 @@ export function subscribeToSquadMessages(
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'squad_messages' },
-      () => {
-        onRowEvent();
+      (payload) => {
+        const insertedRow =
+          payload.eventType === 'INSERT'
+            ? (payload.new as SupabaseSquadMessageRow | undefined)
+            : undefined;
+        onRowEvent(insertedRow);
       }
     )
     .subscribe();
@@ -320,3 +336,4 @@ export function subscribeToSquadMessages(
     supabase.removeChannel(channel);
   };
 }
+

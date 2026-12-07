@@ -326,14 +326,34 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                         {isRequest && (
                           <>
                             {notif.requestStatus === 'accepted' ? (
-                              <span className="min-h-[34px] px-3 py-1 rounded-xl bg-[#16271F] border border-emerald-500/40 text-xs font-semibold text-[#6EE7B7] inline-flex items-center gap-1.5">
-                                <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                                <span>
-                                  {notif.subtype === 'friend_request'
-                                    ? 'Amistad aceptada'
-                                    : 'Unido a la escuadra'}
+                              <>
+                                <span className="min-h-[34px] px-3 py-1 rounded-xl bg-[#16271F] border border-emerald-500/40 text-xs font-semibold text-[#6EE7B7] inline-flex items-center gap-1.5">
+                                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>
+                                    {notif.subtype === 'friend_request'
+                                      ? 'Amistad aceptada'
+                                      : 'Reclutado en escuadra'}
+                                  </span>
                                 </span>
-                              </span>
+                                {notif.subtype === 'squad_invite' &&
+                                  (notif.targetSquadId ||
+                                    notif.targetChannelId) && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        onOpenSquadFromNotif(notif);
+                                      }}
+                                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                                    >
+                                      <Users
+                                        className="w-3.5 h-3.5"
+                                        aria-hidden="true"
+                                      />
+                                      <span>Ir al chat de escuadra</span>
+                                    </button>
+                                  )}
+                              </>
                             ) : notif.requestStatus === 'rejected' ? (
                               <span className="min-h-[34px] px-3 py-1 rounded-xl bg-[#1D1F25] border border-[#2F3542] text-xs font-medium text-[#9CA3AF] inline-flex items-center gap-1.5">
                                 <X className="w-3.5 h-3.5" aria-hidden="true" />

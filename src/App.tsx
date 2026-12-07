@@ -17,6 +17,7 @@ import { ArmeriaView } from './components/ArmeriaView';
 import { BottomNav } from './components/BottomNav';
 import { CodLinkLogo } from './components/CodLinkLogo';
 import { ConnectedPlayersModal } from './components/ConnectedPlayersModal';
+import { CreateSquadModal } from './components/CreateSquadModal';
 import { EconomyModal, EconomyModalFocus } from './components/EconomyModal';
 import { EscuadraView } from './components/EscuadraView';
 import { FeedView } from './components/FeedView';
@@ -126,8 +127,22 @@ import {
   SystemNotificationPermission,
   dispatchSystemNotification,
   getNotificationPermissionState,
+  playTacticalMessageChime,
   requestSystemNotificationPermission,
 } from './services/systemNotificationsService';
+import {
+  createTacticalSquadInSupabase,
+  dissolveTacticalSquadInSupabase,
+  fetchMyTacticalSquads,
+  fetchNotificationsFromSupabase,
+  inviteFriendToSquadInSupabase,
+  mapSupabaseNotificationRow,
+  markNotificationReadInSupabase,
+  removeSquadMemberInSupabase,
+  sendNotificationToRecipientsInSupabase,
+  subscribeToNotificationsTable,
+  subscribeToTacticalSquads,
+} from './services/tacticalSquadService';
 import {
   fetchWalletTransactions,
   grantFounderVipViaRpc,
@@ -152,6 +167,7 @@ import {
   PrivacySettings,
   ReactionType,
   SquadInviteMeta,
+  TacticalSquad,
   UserGiftRecord,
   UserProfile,
   VictoryHighlight,
@@ -248,6 +264,13 @@ export default function App() {
   const [squadChats, setSquadChats] = useState<Record<string, ChatMessage[]>>(
     {}
   );
+  const [tacticalSquads, setTacticalSquads] = useState<TacticalSquad[]>([]);
+  const [selectedSquadChannelId, setSelectedSquadChannelId] = useState<
+    string | null
+  >(null);
+  const [createSquadOpen, setCreateSquadOpen] = useState(false);
+  const [creatingSquad, setCreatingSquad] = useState(false);
+  const [createSquadError, setCreateSquadError] = useState('');
   const [paymentRequests, setPaymentRequests] = useState<PaymentRequestRecord[]>(
     []
   );
@@ -340,6 +363,17 @@ export default function App() {
 
   const squadChatsRef = useRef<Record<string, ChatMessage[]>>(squadChats);
   squadChatsRef.current = squadChats;
+
+  const tacticalSquadsRef = useRef<TacticalSquad[]>(tacticalSquads);
+  tacticalSquadsRef.current = tacticalSquads;
+
+  const activeNavRef = useRef<NavDestination>(activeNav);
+  activeNavRef.current = activeNav;
+
+  const selectedSquadChannelIdRef = useRef<string | null>(
+    selectedSquadChannelId
+  );
+  selectedSquadChannelIdRef.current = selectedSquadChannelId;
 
   const seenGiftLogIdsRef = useRef<Set<string>>(new Set());
   const seenWalletTxIdsRef = useRef<Set<string>>(new Set());
@@ -660,6 +694,8 @@ export default function App() {
     let unsubscribeArmory = () => {};
     let unsubscribeDirectMessages = () => {};
     let unsubscribeSquadMessages = () => {};
+    let unsubscribeTacticalSquads = () => {};
+    let unsubscribeDbNotifications = () => {};
     let unsubscribePayments = () => {};
     let unsubscribeWallet = () => {};
     const pendingTimers: number[] = [];
@@ -912,6 +948,37 @@ export default function App() {
       }
     };
 
+    const refreshTacticalSquadsFromDb = async (
+      uid: string,
+      playersMap: Record<string, OtherPlayerProfile>
+    ) => {
+      const list = await fetchMyTacticalSquads(uid, playersMap);
+      if (active) {
+        setTacticalSquads(list);
+      }
+    };
+
+    const refreshDbNotifications = async (
+      uid: string,
+      playersMap: Record<string, OtherPlayerProfile>
+    ) => {
+      const dbNotifs = await fetchNotificationsFromSupabase(uid, playersMap);
+      if (!active || dbNotifs.length === 0) return;
+      setNotifications((prev) => {
+        const next = [...prev];
+        for (const item of dbNotifs) {
+          const isRead = item.read || readNotifIdsRef.current.has(item.id);
+          const idx = next.findIndex((n) => n.id === item.id);
+          if (idx >= 0) {
+            next[idx] = { ...next[idx], read: next[idx].read || isRead };
+          } else {
+            next.push({ ...item, read: isRead });
+          }
+        }
+        return next;
+      });
+    };
+
     const refreshPaymentsFromDb = async (uid: string) => {
       const list = await fetchUserPaymentRequests(uid);
       if (!active) return;
@@ -1025,6 +1092,10 @@ export default function App() {
         latestUser
           ? refreshSquadFromDb(latestUser, snap.playersById)
           : Promise.resolve(),
+        refreshTacticalSquadsFromDb(uid, snap.playersById),
+        initialSeed
+          ? refreshDbNotifications(uid, snap.playersById)
+          : Promise.resolve(),
         initialSeed
           ? fetchUserGiftLogsSummary(uid, nameById).then((summary) => {
               if (!active) return;
@@ -1105,13 +1176,152 @@ export default function App() {
 
         unsubscribeSquadMessages = subscribeToSquadMessages(
           supabaseUserId,
-          () => {
+          (insertedRow) => {
             const latestUser = profileRef.current;
             if (latestUser) {
               refreshSquadFromDb(latestUser, playersByIdRef.current).catch(
                 () => {}
               );
             }
+
+            // Notificación y sonido en tiempo real SOLO a los demás miembros de la escuadra (nunca al remitente)
+            if (
+              insertedRow &&
+              insertedRow.sender_id &&
+              insertedRow.sender_id !== supabaseUserId
+            ) {
+              const squadId = String(
+                insertedRow.squad_id || insertedRow.channel_id || ''
+              ).trim();
+              const squad = tacticalSquadsRef.current.find(
+                (s) => s.id === squadId
+              );
+              if (!squad) return;
+
+              const isMember =
+                squad.leaderId === supabaseUserId ||
+                squad.members.some((m) => m.userId === supabaseUserId);
+              if (!isMember) return;
+
+              const sender = playersByIdRef.current[insertedRow.sender_id];
+              const actorName = sender?.gamerTag || 'Operador';
+              const previewText = insertedRow.audio_url
+                ? 'Nota de voz en la escuadra'
+                : insertedRow.image_url
+                ? '📷 Imagen en el chat de escuadra'
+                : String(insertedRow.content ?? '').slice(0, 90) ||
+                  'Nuevo mensaje en el chat de escuadra';
+
+              const isViewingSquadChat =
+                activeNavRef.current === 'escuadra' &&
+                selectedSquadChannelIdRef.current === squadId &&
+                document.visibilityState === 'visible';
+
+              const notifId = `notif-sqmsg-${insertedRow.id}`;
+              if (isViewingSquadChat) {
+                persistNotifAsRead(supabaseUserId, [notifId]);
+              } else {
+                playTacticalMessageChime();
+                dispatchSystemNotification({
+                  title: `${squad.name} · ${actorName}`,
+                  body: previewText,
+                  tag: `codlink-sq-${squadId}`,
+                }).catch(() => {});
+              }
+
+              setNotifications((prev) => {
+                if (prev.some((n) => n.id === notifId)) return prev;
+                const item: NotificationItem = {
+                  id: notifId,
+                  category: 'mensajes',
+                  subtype: 'squad_message',
+                  actorId: insertedRow.sender_id,
+                  actorName,
+                  actorAvatar: sender?.avatarUrl || MEDIA_ASSETS.avatarGhost,
+                  actorIsVip: sender
+                    ? isVipActive(
+                        sender.isVip,
+                        sender.vipExpiresAt,
+                        sender.isFounder
+                      )
+                    : false,
+                  actorVipExpiresAt: sender?.vipExpiresAt ?? null,
+                  actorGender: sender?.gender ?? null,
+                  actorIsFounder: Boolean(sender?.isFounder),
+                  actorFounderFrameStyle: sender?.founderFrameStyle ?? null,
+                  title: `${actorName} escribió en ${squad.name}`,
+                  preview: previewText,
+                  createdAtLabel: 'Ahora mismo',
+                  read:
+                    isViewingSquadChat ||
+                    readNotifIdsRef.current.has(notifId),
+                  targetChannelId: squadId,
+                  targetSquadId: squadId,
+                };
+                return [item, ...prev];
+              });
+            }
+          }
+        );
+
+        unsubscribeTacticalSquads = subscribeToTacticalSquads(
+          supabaseUserId,
+          () => {
+            refreshTacticalSquadsFromDb(
+              supabaseUserId,
+              playersByIdRef.current
+            ).catch(() => {});
+          }
+        );
+
+        unsubscribeDbNotifications = subscribeToNotificationsTable(
+          supabaseUserId,
+          (notifRow) => {
+            const mapped = mapSupabaseNotificationRow(
+              notifRow,
+              supabaseUserId,
+              playersByIdRef.current
+            );
+            if (!mapped) return;
+            const targetSq = mapped.targetSquadId || mapped.targetChannelId;
+            const isViewingSquadChat =
+              mapped.subtype === 'squad_message' &&
+              Boolean(targetSq) &&
+              activeNavRef.current === 'escuadra' &&
+              selectedSquadChannelIdRef.current === targetSq &&
+              document.visibilityState === 'visible';
+
+            if (!isViewingSquadChat) {
+              playTacticalMessageChime();
+              dispatchSystemNotification({
+                title: mapped.title,
+                body: mapped.preview || 'Nueva alerta táctica en COD LINK.',
+                tag: `codlink-notif-${notifRow.id}`,
+              }).catch(() => {});
+            } else {
+              persistNotifAsRead(supabaseUserId, [mapped.id]);
+            }
+
+            if (mapped.subtype === 'squad_invite') {
+              refreshTacticalSquadsFromDb(
+                supabaseUserId,
+                playersByIdRef.current
+              ).catch(() => {});
+            }
+
+            setNotifications((prev) => {
+              if (prev.some((n) => n.id === mapped.id)) return prev;
+              return [
+                {
+                  ...mapped,
+                  read:
+                    mapped.read ||
+                    isViewingSquadChat ||
+                    readNotifIdsRef.current.has(mapped.id),
+                },
+                ...prev,
+              ];
+            });
           }
         );
 
@@ -1467,6 +1677,8 @@ export default function App() {
       unsubscribeArmory();
       unsubscribeDirectMessages();
       unsubscribeSquadMessages();
+      unsubscribeTacticalSquads();
+      unsubscribeDbNotifications();
       unsubscribePayments();
       unsubscribeWallet();
     };
@@ -2442,8 +2654,9 @@ export default function App() {
       if (savedMsg) {
         setSquadChats((prev) => {
           const existing = prev[channelId] ?? [];
-          if (optimisticMsg.voiceNote?.audioUrl?.startsWith('blob:')) {
-            URL.revokeObjectURL(optimisticMsg.voiceNote.audioUrl);
+          const optMsg = existing.find((m) => m.id === optimisticId);
+          if (optMsg?.voiceNote?.audioUrl?.startsWith('blob:')) {
+            URL.revokeObjectURL(optMsg.voiceNote.audioUrl);
           }
           const withoutOpt = existing.filter((m) => m.id !== optimisticId);
           if (withoutOpt.some((m) => m.id === savedMsg.id)) {
@@ -2451,6 +2664,31 @@ export default function App() {
           }
           return { ...prev, [channelId]: [...withoutOpt, savedMsg] };
         });
+
+        // Enviar notificación en public.notifications únicamente a los demás miembros de la escuadra (recipient_id != sender_id)
+        const targetSquad = tacticalSquadsRef.current.find(
+          (s) => s.id === channelId
+        );
+        if (targetSquad) {
+          const recipientIds = targetSquad.members
+            .map((m) => m.userId)
+            .filter((uid) => uid !== profile.id);
+          if (recipientIds.length > 0) {
+            const previewMsg = voiceNote
+              ? 'Nota de voz enviada'
+              : imageUrl
+              ? '📷 Captura compartida'
+              : text.trim().slice(0, 90);
+            sendNotificationToRecipientsInSupabase({
+              recipientIds,
+              senderId: profile.id,
+              type: 'squad_message',
+              title: `${profile.gamerTag} escribió en ${targetSquad.name}`,
+              message: previewMsg || 'Nuevo mensaje en el chat de escuadra.',
+              squadId: targetSquad.id,
+            }).catch(() => {});
+          }
+        }
       }
     } catch (err) {
       setSquadChats((prev) => ({
@@ -2764,6 +3002,113 @@ export default function App() {
     }
   };
 
+  const handleCreateTacticalSquad = async (input: {
+    name: string;
+    specialty: string;
+    description?: string;
+  }): Promise<boolean> => {
+    if (!profile) return false;
+    setCreatingSquad(true);
+    setCreateSquadError('');
+    const res = await createTacticalSquadInSupabase({
+      name: input.name,
+      specialty: input.specialty,
+      description: input.description,
+      currentUser: profile,
+    });
+    setCreatingSquad(false);
+
+    if (!res.ok || !res.squad) {
+      setCreateSquadError(
+        res.errorMessage || 'No se pudo crear la escuadra.'
+      );
+      return false;
+    }
+
+    const created = res.squad;
+    setTacticalSquads((prev) => [
+      created,
+      ...prev.filter((s) => s.id !== created.id),
+    ]);
+    setSelectedSquadChannelId(created.id);
+    setVisitedPlayer(null);
+    setActiveNav('escuadra');
+    showXpFeedback(`Escuadra "${created.name}" creada (1/5 · Líder).`, true);
+    return true;
+  };
+
+  const handleInviteFriendToSquad = async (
+    squad: TacticalSquad,
+    friend: OtherPlayerProfile
+  ): Promise<{ ok: boolean; message: string }> => {
+    if (!profile) {
+      return { ok: false, message: 'Sesión no disponible.' };
+    }
+    const res = await inviteFriendToSquadInSupabase({
+      squad,
+      friend,
+      currentUser: profile,
+    });
+    if (res.ok) {
+      const updated = await fetchMyTacticalSquads(
+        profile.id,
+        socialSnapshot.playersById
+      );
+      setTacticalSquads(updated);
+      showXpFeedback(res.message);
+    }
+    return res;
+  };
+
+  const handleRemoveSquadMember = async (
+    squad: TacticalSquad,
+    targetUserId: string
+  ): Promise<{ ok: boolean; message: string }> => {
+    if (!profile) {
+      return { ok: false, message: 'Sesión no disponible.' };
+    }
+    const res = await removeSquadMemberInSupabase({
+      squad,
+      targetUserId,
+      currentUserId: profile.id,
+    });
+    if (res.ok) {
+      const updated = await fetchMyTacticalSquads(
+        profile.id,
+        socialSnapshot.playersById
+      );
+      setTacticalSquads(updated);
+      showXpFeedback(res.message);
+    }
+    return res;
+  };
+
+  const handleDissolveSquad = async (
+    squad: TacticalSquad
+  ): Promise<{ ok: boolean; message: string }> => {
+    if (!profile) {
+      return { ok: false, message: 'Sesión no disponible.' };
+    }
+    const res = await dissolveTacticalSquadInSupabase({
+      squad,
+      currentUserId: profile.id,
+    });
+    if (res.ok) {
+      setTacticalSquads((prev) => prev.filter((s) => s.id !== squad.id));
+      if (selectedSquadChannelId === squad.id) {
+        setSelectedSquadChannelId(null);
+      }
+      showXpFeedback(res.message);
+    }
+    return res;
+  };
+
+  const handleOpenTacticalSquadFromRefugio = (squadId: string) => {
+    setSelectedSquadChannelId(squadId);
+    setVisitedPlayer(null);
+    setActiveNav('escuadra');
+  };
+
   const handleMarkNotificationRead = (notifId: string) => {
     setNotifications((prev) =>
       prev.map((n) => (n.id === notifId ? { ...n, read: true } : n))
@@ -2771,6 +3116,7 @@ export default function App() {
     if (profile) {
       persistNotifAsRead(profile.id, [notifId]);
     }
+    markNotificationReadInSupabase(notifId).catch(() => {});
   };
 
   const handleAcceptNotificationRequest = (notif: NotificationItem) => {
@@ -2822,6 +3168,10 @@ export default function App() {
   const handleOpenSquadFromNotif = (notif: NotificationItem) => {
     handleMarkNotificationRead(notif.id);
     setNotificationsOpen(false);
+    const targetSq = notif.targetSquadId || notif.targetChannelId;
+    if (targetSq) {
+      setSelectedSquadChannelId(targetSq);
+    }
     handleNavigate('escuadra');
   };
 
@@ -2846,6 +3196,8 @@ export default function App() {
     paymentStatusMapRef.current.clear();
     setSocialLoaded(false);
     setVisitedFriendsList([]);
+    setTacticalSquads([]);
+    setSelectedSquadChannelId(null);
     setProfile(null);
     setPosts([]);
     setLoadouts([]);
@@ -3226,6 +3578,16 @@ export default function App() {
                     }}
                     squadMessages={squadChats}
                     privateChats={privateChats}
+                    tacticalSquads={tacticalSquads}
+                    selectedChannelId={selectedSquadChannelId}
+                    onSelectChannelId={setSelectedSquadChannelId}
+                    onOpenCreateSquad={() => {
+                      setCreateSquadError('');
+                      setCreateSquadOpen(true);
+                    }}
+                    onInviteFriendToSquad={handleInviteFriendToSquad}
+                    onRemoveSquadMember={handleRemoveSquadMember}
+                    onDissolveSquad={handleDissolveSquad}
                     blockedIds={mutuallyBlockedIds}
                     extraPlayersById={socialSnapshot.playersById}
                     incomingPendingPlayers={incomingPendingPlayers}
@@ -3250,6 +3612,12 @@ export default function App() {
                     walletTransactions={walletTransactions}
                     incomingPendingPlayers={incomingPendingPlayers}
                     extraPlayersById={socialSnapshot.playersById}
+                    tacticalSquads={tacticalSquads}
+                    onOpenCreateSquad={() => {
+                      setCreateSquadError('');
+                      setCreateSquadOpen(true);
+                    }}
+                    onOpenTacticalSquad={handleOpenTacticalSquadFromRefugio}
                     onUpdateProfile={handleUpdateProfile}
                     onAcceptFriendRequest={handleAcceptFriendRequest}
                     onRejectFriendRequest={handleRemoveFriend}
@@ -3617,6 +3985,14 @@ export default function App() {
           onClose={() => setPasswordRecoveryModalOpen(false)}
         />
       )}
+
+      <CreateSquadModal
+        open={createSquadOpen}
+        creating={creatingSquad}
+        errorMessage={createSquadError}
+        onCreate={handleCreateTacticalSquad}
+        onClose={() => setCreateSquadOpen(false)}
+      />
 
       {xpToast && (
         <div

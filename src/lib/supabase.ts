@@ -181,7 +181,8 @@ export interface SupabasePaymentRequestRow {
 
 export interface SupabaseSquadMessageRow {
   id: string;
-  channel_id: string;
+  squad_id?: string | null;
+  channel_id?: string | null;
   sender_id: string;
   content?: string | null;
   image_url?: string | null;
@@ -193,6 +194,48 @@ export interface SupabaseSquadMessageRow {
   created_at?: string | null;
 }
 
+export interface SupabaseSquadRow {
+  id: string;
+  name: string;
+  specialty?: string | null;
+  tactical_role?: string | null;
+  role?: string | null;
+  description?: string | null;
+  leader_id?: string | null;
+  creator_id?: string | null;
+  created_by?: string | null;
+  max_members?: number | null;
+  created_at?: string | null;
+}
+
+export interface SupabaseSquadMemberRow {
+  id: string;
+  squad_id: string;
+  user_id?: string | null;
+  member_id?: string | null;
+  role?: string | null;
+  joined_at?: string | null;
+  created_at?: string | null;
+}
+
+export interface SupabaseNotificationRow {
+  id: string;
+  recipient_id?: string | null;
+  user_id?: string | null;
+  sender_id?: string | null;
+  actor_id?: string | null;
+  type?: string | null;
+  subtype?: string | null;
+  title?: string | null;
+  message?: string | null;
+  body?: string | null;
+  squad_id?: string | null;
+  channel_id?: string | null;
+  read?: boolean | null;
+  is_read?: boolean | null;
+  created_at?: string | null;
+}
+
 export interface SupabasePasswordResetCodeRow {
   id: string;
   email: string;
@@ -201,3 +244,4 @@ export interface SupabasePasswordResetCodeRow {
   expires_at: string;
   created_at?: string | null;
 }
+

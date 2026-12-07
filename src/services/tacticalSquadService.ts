@@ -1,0 +1,818 @@
+import { MEDIA_ASSETS } from '../data/assetRegistry';
+import {
+  SupabaseNotificationRow,
+  SupabaseProfileRow,
+  SupabaseSquadMemberRow,
+  SupabaseSquadRow,
+  supabase,
+} from '../lib/supabase';
+import {
+  NotificationItem,
+  OtherPlayerProfile,
+  TacticalSquad,
+  TacticalSquadMember,
+  UserProfile,
+} from '../types/codlink';
+import { formatRelativeTimeLabel } from './feedService';
+import { mapSupabaseRowToOtherPlayer } from './presenceService';
+import { isSupabaseUuid } from './progressionService';
+import { isVipActive } from './sessionService';
+
+export const TACTICAL_SQUAD_SPECIALTIES = [
+  'Escuadra Ranked',
+  'Escuadra Sniper',
+  'Escuadra Rush',
+  'Escuadra Escopetas',
+  'Escuadra Battle Royale',
+  'Escuadra Buscar y Destruir',
+  'Escuadra Torneo / Scrim',
+] as const;
+
+export const MAX_SQUAD_MEMBERS = 5;
+
+function isMissingColumnError(
+  err: { code?: string; message?: string } | null
+): boolean {
+  if (!err) return false;
+  return (
+    err.code === 'PGRST204' ||
+    err.code === '42703' ||
+    /column .* does not exist|schema cache/i.test(err.message ?? '')
+  );
+}
+
+function isMissingTableOrRlsError(
+  err: { code?: string; message?: string } | null
+): boolean {
+  if (!err) return false;
+  return (
+    err.code === 'PGRST205' ||
+    err.code === '42P01' ||
+    /relation .* does not exist/i.test(err.message ?? '')
+  );
+}
+
+function resolveMemberUserId(row: SupabaseSquadMemberRow): string {
+  return String(row.user_id || row.member_id || '').trim();
+}
+
+function resolveSquadLeaderId(row: SupabaseSquadRow): string {
+  return String(
+    row.leader_id || row.creator_id || row.created_by || ''
+  ).trim();
+}
+
+function resolveSquadSpecialty(row: SupabaseSquadRow): string {
+  return String(
+    row.specialty || row.tactical_role || row.role || 'Escuadra Táctica'
+  ).trim();
+}
+
+async function fetchMissingProfiles(
+  userIds: string[],
+  knownMap: Record<string, OtherPlayerProfile>
+): Promise<Record<string, OtherPlayerProfile>> {
+  const missing = userIds.filter((id) => isSupabaseUuid(id) && !knownMap[id]);
+  if (missing.length === 0) return knownMap;
+  const nextMap = { ...knownMap };
+  try {
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .in('id', missing);
+    if (!error && Array.isArray(data)) {
+      for (const row of data as SupabaseProfileRow[]) {
+        const mapped = mapSupabaseRowToOtherPlayer(row);
+        if (mapped) {
+          nextMap[mapped.id] = mapped;
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return nextMap;
+}
+
+export async function fetchMyTacticalSquads(
+  currentUserId: string,
+  playersById: Record<string, OtherPlayerProfile>
+): Promise<TacticalSquad[]> {
+  if (!isSupabaseUuid(currentUserId)) return [];
+
+  try {
+    const squadIds = new Set<string>();
+
+    // 1. Escuadras donde soy miembro (squad_members.user_id o member_id)
+    const memberQueries = await Promise.allSettled([
+      supabase
+        .from('squad_members')
+        .select('squad_id')
+        .eq('user_id', currentUserId),
+      supabase
+        .from('squads')
+        .select('*')
+        .eq('leader_id', currentUserId),
+    ]);
+
+    const directLeaderSquads: SupabaseSquadRow[] = [];
+
+    const memberRes = memberQueries[0];
+    if (
+      memberRes.status === 'fulfilled' &&
+      !memberRes.value.error &&
+      Array.isArray(memberRes.value.data)
+    ) {
+      for (const row of memberRes.value.data as { squad_id?: string | null }[]) {
+        if (row.squad_id) squadIds.add(String(row.squad_id));
+      }
+    } else if (
+      memberRes.status === 'fulfilled' &&
+      memberRes.value.error &&
+      isMissingColumnError(memberRes.value.error)
+    ) {
+      const alt = await supabase
+        .from('squad_members')
+        .select('squad_id')
+        .eq('member_id', currentUserId);
+      if (!alt.error && Array.isArray(alt.data)) {
+        for (const row of alt.data as { squad_id?: string | null }[]) {
+          if (row.squad_id) squadIds.add(String(row.squad_id));
+        }
+      }
+    }
+
+    const leaderRes = memberQueries[1];
+    if (
+      leaderRes.status === 'fulfilled' &&
+      !leaderRes.value.error &&
+      Array.isArray(leaderRes.value.data)
+    ) {
+      for (const row of leaderRes.value.data as SupabaseSquadRow[]) {
+        if (row.id) {
+          squadIds.add(String(row.id));
+          directLeaderSquads.push(row);
+        }
+      }
+    }
+
+    if (squadIds.size === 0) return [];
+
+    const allIds = Array.from(squadIds);
+
+    const [squadsRes, membersRes] = await Promise.all([
+      supabase
+        .from('squads')
+        .select('*')
+        .in('id', allIds)
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('squad_members')
+        .select('*')
+        .in('squad_id', allIds)
+        .order('created_at', { ascending: true }),
+    ]);
+
+    const squadRows: SupabaseSquadRow[] =
+      !squadsRes.error && Array.isArray(squadsRes.data)
+        ? (squadsRes.data as SupabaseSquadRow[])
+        : directLeaderSquads;
+
+    if (squadRows.length === 0) return [];
+
+    const rawMemberRows: SupabaseSquadMemberRow[] =
+      !membersRes.error && Array.isArray(membersRes.data)
+        ? (membersRes.data as SupabaseSquadMemberRow[])
+        : [];
+
+    const referencedIds = new Set<string>();
+    for (const s of squadRows) {
+      const lid = resolveSquadLeaderId(s);
+      if (lid) referencedIds.add(lid);
+    }
+    for (const m of rawMemberRows) {
+      const uid = resolveMemberUserId(m);
+      if (uid) referencedIds.add(uid);
+    }
+
+    const enrichedMap = await fetchMissingProfiles(
+      Array.from(referencedIds),
+      playersById
+    );
+
+    const membersBySquad = new Map<string, TacticalSquadMember[]>();
+    for (const m of rawMemberRows) {
+      const uid = resolveMemberUserId(m);
+      if (!m.squad_id || !uid) continue;
+      const list = membersBySquad.get(m.squad_id) ?? [];
+      if (list.some((item) => item.userId === uid)) continue;
+      list.push({
+        id: String(m.id),
+        squadId: String(m.squad_id),
+        userId: uid,
+        role: m.role === 'leader' ? 'leader' : 'member',
+        joinedAt: m.joined_at ?? m.created_at ?? null,
+        profile: enrichedMap[uid],
+      });
+      membersBySquad.set(m.squad_id, list);
+    }
+
+    return squadRows.map((row) => {
+      const leaderId = resolveSquadLeaderId(row);
+      const members = [...(membersBySquad.get(row.id) ?? [])];
+      if (leaderId && !members.some((m) => m.userId === leaderId)) {
+        members.unshift({
+          id: `leader-${row.id}`,
+          squadId: row.id,
+          userId: leaderId,
+          role: 'leader',
+          joinedAt: row.created_at ?? null,
+          profile: enrichedMap[leaderId],
+        });
+      }
+      members.sort((a, b) => {
+        if (a.role === 'leader' && b.role !== 'leader') return -1;
+        if (b.role === 'leader' && a.role !== 'leader') return 1;
+        return 0;
+      });
+      return {
+        id: String(row.id),
+        name: String(row.name || 'Escuadra Táctica').trim(),
+        specialty: resolveSquadSpecialty(row),
+        description: row.description ?? undefined,
+        leaderId: leaderId || members.find((m) => m.role === 'leader')?.userId || '',
+        maxMembers: Math.max(
+          2,
+          Math.min(5, Number(row.max_members ?? MAX_SQUAD_MEMBERS) || MAX_SQUAD_MEMBERS)
+        ),
+        createdAt: row.created_at ?? null,
+        members,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function createTacticalSquadInSupabase(input: {
+  name: string;
+  specialty: string;
+  description?: string;
+  currentUser: UserProfile;
+}): Promise<{ ok: boolean; squad?: TacticalSquad; errorMessage?: string }> {
+  const cleanName = input.name.trim();
+  const cleanSpecialty = input.specialty.trim() || 'Escuadra Ranked';
+  const cleanDescription = input.description?.trim() || undefined;
+
+  if (cleanName.length < 2) {
+    return {
+      ok: false,
+      errorMessage: 'Ingresa un nombre válido para la escuadra (mínimo 2 caracteres).',
+    };
+  }
+
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const authUid = session?.user?.id || input.currentUser.id;
+  if (!isSupabaseUuid(authUid)) {
+    return {
+      ok: false,
+      errorMessage: 'Inicia sesión con tu cuenta para crear escuadras.',
+    };
+  }
+
+  const payloadCandidates: Record<string, unknown>[] = [
+    {
+      name: cleanName,
+      specialty: cleanSpecialty,
+      description: cleanDescription ?? null,
+      leader_id: authUid,
+      max_members: MAX_SQUAD_MEMBERS,
+    },
+    {
+      name: cleanName,
+      specialty: cleanSpecialty,
+      leader_id: authUid,
+    },
+    {
+      name: cleanName,
+      tactical_role: cleanSpecialty,
+      leader_id: authUid,
+    },
+    {
+      name: cleanName,
+      role: cleanSpecialty,
+      leader_id: authUid,
+    },
+    {
+      name: cleanName,
+      specialty: cleanSpecialty,
+      created_by: authUid,
+    },
+  ];
+
+  let createdSquadRow: SupabaseSquadRow | null = null;
+  let lastError: { code?: string; message?: string } | null = null;
+
+  for (const payload of payloadCandidates) {
+    const res = await supabase
+      .from('squads')
+      .insert(payload)
+      .select('*')
+      .single();
+    if (!res.error && res.data) {
+      createdSquadRow = res.data as SupabaseSquadRow;
+      lastError = null;
+      break;
+    }
+    lastError = res.error;
+    if (!isMissingColumnError(res.error)) {
+      break;
+    }
+  }
+
+  if (!createdSquadRow) {
+    return {
+      ok: false,
+      errorMessage: isMissingTableOrRlsError(lastError)
+        ? 'La tabla squads no está disponible en Supabase todavía.'
+        : lastError?.message || 'No se pudo crear la escuadra en Supabase.',
+    };
+  }
+
+  // Registrar automáticamente al creador como leader en squad_members (cupo 1/5)
+  let memberRowId = `leader-${createdSquadRow.id}`;
+  const memberPayloads: Record<string, unknown>[] = [
+    { squad_id: createdSquadRow.id, user_id: authUid, role: 'leader' },
+    { squad_id: createdSquadRow.id, member_id: authUid, role: 'leader' },
+  ];
+
+  for (const memberPayload of memberPayloads) {
+    const mRes = await supabase
+      .from('squad_members')
+      .insert(memberPayload)
+      .select('*')
+      .maybeSingle();
+    if (!mRes.error) {
+      if (mRes.data && (mRes.data as SupabaseSquadMemberRow).id) {
+        memberRowId = String((mRes.data as SupabaseSquadMemberRow).id);
+      }
+      break;
+    }
+    if (!isMissingColumnError(mRes.error)) {
+      break;
+    }
+  }
+
+  const creatorAsOther: OtherPlayerProfile = {
+    id: authUid,
+    gamerTag: input.currentUser.gamerTag,
+    codUid: input.currentUser.codUid,
+    role: input.currentUser.role,
+    gender: input.currentUser.gender,
+    statusText: input.currentUser.statusText,
+    avatarUrl: input.currentUser.avatarUrl,
+    equippedRankId: input.currentUser.equippedRankId,
+    unlockedRankIds: input.currentUser.unlockedRankIds,
+    xp: input.currentUser.xp,
+    rankLevel: input.currentUser.rankLevel,
+    isVip: isVipActive(
+      input.currentUser.isVip,
+      input.currentUser.vipExpiresAt,
+      input.currentUser.isFounder
+    ),
+    vipExpiresAt: input.currentUser.vipExpiresAt,
+    isFounder: input.currentUser.isFounder,
+    founderFrameStyle: input.currentUser.founderFrameStyle,
+    isOnline: true,
+    friendsList: [],
+    receivedGifts: [],
+    privacy: input.currentUser.privacy,
+  };
+
+  return {
+    ok: true,
+    squad: {
+      id: String(createdSquadRow.id),
+      name: cleanName,
+      specialty: cleanSpecialty,
+      description: cleanDescription,
+      leaderId: authUid,
+      maxMembers: MAX_SQUAD_MEMBERS,
+      createdAt: createdSquadRow.created_at ?? new Date().toISOString(),
+      members: [
+        {
+          id: memberRowId,
+          squadId: String(createdSquadRow.id),
+          userId: authUid,
+          role: 'leader',
+          joinedAt: new Date().toISOString(),
+          profile: creatorAsOther,
+        },
+      ],
+    },
+  };
+}
+
+export async function sendNotificationToRecipientsInSupabase(input: {
+  recipientIds: string[];
+  senderId: string;
+  type: 'squad_invite' | 'squad_message';
+  title: string;
+  message: string;
+  squadId?: string;
+}): Promise<void> {
+  if (!isSupabaseUuid(input.senderId)) return;
+  const uniqueRecipients = Array.from(
+    new Set(
+      input.recipientIds.filter(
+        (id) => isSupabaseUuid(id) && id !== input.senderId
+      )
+    )
+  );
+  if (uniqueRecipients.length === 0) return;
+
+  for (const recipientId of uniqueRecipients) {
+    if (recipientId === input.senderId) continue;
+    const candidates: Record<string, unknown>[] = [
+      {
+        recipient_id: recipientId,
+        sender_id: input.senderId,
+        type: input.type,
+        title: input.title,
+        message: input.message,
+        squad_id: input.squadId ?? null,
+        read: false,
+      },
+      {
+        recipient_id: recipientId,
+        sender_id: input.senderId,
+        subtype: input.type,
+        title: input.title,
+        body: input.message,
+        channel_id: input.squadId ?? null,
+        is_read: false,
+      },
+      {
+        user_id: recipientId,
+        actor_id: input.senderId,
+        type: input.type,
+        title: input.title,
+        message: input.message,
+        squad_id: input.squadId ?? null,
+        read: false,
+      },
+      {
+        recipient_id: recipientId,
+        sender_id: input.senderId,
+        title: input.title,
+        message: input.message,
+      },
+    ];
+
+    for (const payload of candidates) {
+      const res = await supabase.from('notifications').insert(payload);
+      if (!res.error) break;
+      if (!isMissingColumnError(res.error)) break;
+    }
+  }
+}
+
+export async function inviteFriendToSquadInSupabase(input: {
+  squad: TacticalSquad;
+  friend: OtherPlayerProfile;
+  currentUser: UserProfile;
+}): Promise<{ ok: boolean; message: string }> {
+  const { squad, friend, currentUser } = input;
+
+  if (squad.leaderId !== currentUser.id) {
+    return {
+      ok: false,
+      message: 'Solo el líder de la escuadra puede invitar operadores.',
+    };
+  }
+  if (friend.id === currentUser.id) {
+    return {
+      ok: false,
+      message: 'Ya eres el líder de esta escuadra.',
+    };
+  }
+  if (squad.members.some((m) => m.userId === friend.id)) {
+    return {
+      ok: false,
+      message: `${friend.gamerTag} ya forma parte de esta escuadra.`,
+    };
+  }
+  const maxMembers = squad.maxMembers || MAX_SQUAD_MEMBERS;
+  if (squad.members.length >= maxMembers) {
+    return {
+      ok: false,
+      message: `Escuadra completa (${maxMembers}/${maxMembers}).`,
+    };
+  }
+
+  const memberPayloads: Record<string, unknown>[] = [
+    { squad_id: squad.id, user_id: friend.id, role: 'member' },
+    { squad_id: squad.id, member_id: friend.id, role: 'member' },
+  ];
+
+  let inserted = false;
+  let lastError: { code?: string; message?: string } | null = null;
+  for (const payload of memberPayloads) {
+    const res = await supabase.from('squad_members').insert(payload);
+    if (!res.error) {
+      inserted = true;
+      break;
+    }
+    lastError = res.error;
+    if (!isMissingColumnError(res.error)) {
+      break;
+    }
+  }
+
+  if (!inserted) {
+    return {
+      ok: false,
+      message:
+        lastError?.message || 'No se pudo agregar al operador a la escuadra.',
+    };
+  }
+
+  // Notificación únicamente al amigo reclutado (recipient_id != sender_id)
+  sendNotificationToRecipientsInSupabase({
+    recipientIds: [friend.id],
+    senderId: currentUser.id,
+    type: 'squad_invite',
+    title: `${currentUser.gamerTag} te reclutó a ${squad.name}`,
+    message: `Fuiste agregado a la escuadra "${squad.name}" (${squad.specialty}). Entra al Chat Táctico de Escuadra.`,
+    squadId: squad.id,
+  }).catch(() => {});
+
+  return {
+    ok: true,
+    message: `${friend.gamerTag} fue reclutado a ${squad.name}.`,
+  };
+}
+
+export async function removeSquadMemberInSupabase(input: {
+  squad: TacticalSquad;
+  targetUserId: string;
+  currentUserId: string;
+}): Promise<{ ok: boolean; message: string }> {
+  const { squad, targetUserId, currentUserId } = input;
+  const isLeader = squad.leaderId === currentUserId;
+  const isSelfLeave = targetUserId === currentUserId;
+
+  if (!isLeader && !isSelfLeave) {
+    return {
+      ok: false,
+      message: 'Solo el líder puede expulsar miembros de la escuadra.',
+    };
+  }
+  if (targetUserId === squad.leaderId) {
+    return {
+      ok: false,
+      message: 'El líder no puede salir sin disolver la escuadra.',
+    };
+  }
+
+  let res = await supabase
+    .from('squad_members')
+    .delete()
+    .eq('squad_id', squad.id)
+    .eq('user_id', targetUserId);
+
+  if (res.error && isMissingColumnError(res.error)) {
+    res = await supabase
+      .from('squad_members')
+      .delete()
+      .eq('squad_id', squad.id)
+      .eq('member_id', targetUserId);
+  }
+
+  if (res.error) {
+    return {
+      ok: false,
+      message: res.error.message || 'No se pudo actualizar la escuadra.',
+    };
+  }
+
+  return {
+    ok: true,
+    message: isSelfLeave
+      ? `Saliste de la escuadra ${squad.name}.`
+      : 'Operador expulsado de la escuadra.',
+  };
+}
+
+export async function dissolveTacticalSquadInSupabase(input: {
+  squad: TacticalSquad;
+  currentUserId: string;
+}): Promise<{ ok: boolean; message: string }> {
+  const { squad, currentUserId } = input;
+  if (squad.leaderId !== currentUserId) {
+    return {
+      ok: false,
+      message: 'Solo el líder puede disolver esta escuadra.',
+    };
+  }
+
+  await supabase.from('squad_messages').delete().eq('squad_id', squad.id).then(
+    () => {},
+    () => {}
+  );
+  await supabase.from('squad_messages').delete().eq('channel_id', squad.id).then(
+    () => {},
+    () => {}
+  );
+  await supabase.from('squad_members').delete().eq('squad_id', squad.id).then(
+    () => {},
+    () => {}
+  );
+
+  const res = await supabase
+    .from('squads')
+    .delete()
+    .eq('id', squad.id);
+
+  if (res.error) {
+    return {
+      ok: false,
+      message: res.error.message || 'No se pudo disolver la escuadra.',
+    };
+  }
+
+  return {
+    ok: true,
+    message: `Escuadra "${squad.name}" disuelta.`,
+  };
+}
+
+export function mapSupabaseNotificationRow(
+  row: SupabaseNotificationRow,
+  currentUserId: string,
+  playersById: Record<string, OtherPlayerProfile>
+): NotificationItem | null {
+  const recipientId = String(row.recipient_id || row.user_id || '').trim();
+  const senderId = String(row.sender_id || row.actor_id || '').trim();
+
+  if (recipientId && recipientId !== currentUserId) return null;
+  if (!senderId || senderId === currentUserId) return null;
+
+  const actor = playersById[senderId];
+  const rawType = String(row.type || row.subtype || '').toLowerCase();
+  const squadId = row.squad_id || row.channel_id || undefined;
+
+  let subtype: NotificationItem['subtype'] = 'squad_message';
+  let category: NotificationItem['category'] = 'mensajes';
+
+  if (rawType === 'squad_invite') {
+    subtype = 'squad_invite';
+    category = 'solicitudes';
+  } else if (rawType === 'squad_message') {
+    subtype = 'squad_message';
+    category = 'mensajes';
+  } else if (rawType === 'friend_request') {
+    subtype = 'friend_request';
+    category = 'solicitudes';
+  } else if (rawType === 'private_message') {
+    subtype = 'private_message';
+    category = 'mensajes';
+  } else if (rawType === 'gift' || rawType === 'coins') {
+    subtype = rawType;
+    category = 'actividad';
+  }
+
+  return {
+    id: `notif-db-${row.id}`,
+    category,
+    subtype,
+    actorId: senderId,
+    actorName: actor?.gamerTag || 'Operador',
+    actorAvatar: actor?.avatarUrl || MEDIA_ASSETS.avatarGhost,
+    actorIsVip: actor
+      ? isVipActive(actor.isVip, actor.vipExpiresAt, actor.isFounder)
+      : false,
+    actorVipExpiresAt: actor?.vipExpiresAt ?? null,
+    actorGender: actor?.gender ?? null,
+    actorIsFounder: Boolean(actor?.isFounder),
+    actorFounderFrameStyle: actor?.founderFrameStyle ?? null,
+    title: String(row.title || 'Notificación de escuadra'),
+    preview: String(row.message || row.body || ''),
+    createdAtLabel: formatRelativeTimeLabel(row.created_at),
+    read: Boolean(row.read ?? row.is_read ?? false),
+    targetChannelId: squadId ? String(squadId) : undefined,
+    targetSquadId: squadId ? String(squadId) : undefined,
+    requestStatus: subtype === 'squad_invite' ? 'accepted' : undefined,
+  };
+}
+
+export async function fetchNotificationsFromSupabase(
+  currentUserId: string,
+  playersById: Record<string, OtherPlayerProfile>
+): Promise<NotificationItem[]> {
+  if (!isSupabaseUuid(currentUserId)) return [];
+  try {
+    let res = await supabase
+      .from('notifications')
+      .select('*')
+      .eq('recipient_id', currentUserId)
+      .order('created_at', { ascending: false })
+      .limit(40);
+
+    if (res.error && isMissingColumnError(res.error)) {
+      res = await supabase
+        .from('notifications')
+        .select('*')
+        .eq('user_id', currentUserId)
+        .order('created_at', { ascending: false })
+        .limit(40);
+    }
+
+    if (res.error || !Array.isArray(res.data)) return [];
+
+    const items: NotificationItem[] = [];
+    for (const row of res.data as SupabaseNotificationRow[]) {
+      const mapped = mapSupabaseNotificationRow(row, currentUserId, playersById);
+      if (mapped) items.push(mapped);
+    }
+    return items;
+  } catch {
+    return [];
+  }
+}
+
+export async function markNotificationReadInSupabase(
+  notifId: string
+): Promise<void> {
+  const cleanId = notifId.startsWith('notif-db-')
+    ? notifId.slice('notif-db-'.length)
+    : notifId;
+  if (!isSupabaseUuid(cleanId)) return;
+  try {
+    const res = await supabase
+      .from('notifications')
+      .update({ read: true })
+      .eq('id', cleanId);
+    if (res.error && isMissingColumnError(res.error)) {
+      await supabase
+        .from('notifications')
+        .update({ is_read: true })
+        .eq('id', cleanId);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function subscribeToTacticalSquads(
+  currentUserId: string,
+  onChange: () => void
+): () => void {
+  if (!isSupabaseUuid(currentUserId)) return () => {};
+  const channel = supabase
+    .channel(`codlink-tactical-squads-${currentUserId}`)
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'squads' },
+      () => onChange()
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'squad_members' },
+      () => onChange()
+    )
+    .subscribe();
+
+  return () => {
+    supabase.removeChannel(channel);
+  };
+}
+
+export function subscribeToNotificationsTable(
+  currentUserId: string,
+  onInsert: (row: SupabaseNotificationRow) => void
+): () => void {
+  if (!isSupabaseUuid(currentUserId)) return () => {};
+  const channel = supabase
+    .channel(`codlink-notifications-${currentUserId}`)
+    .on(
+      'postgres_changes',
+      { event: 'INSERT', schema: 'public', table: 'notifications' },
+      (payload) => {
+        const row = payload.new as SupabaseNotificationRow | undefined;
+        if (!row) return;
+        const recipientId = String(row.recipient_id || row.user_id || '').trim();
+        const senderId = String(row.sender_id || row.actor_id || '').trim();
+        if (recipientId && recipientId !== currentUserId) return;
+        if (!senderId || senderId === currentUserId) return;
+        onInsert(row);
+      }
+    )
+    .subscribe();
+
+  return () => {
+    supabase.removeChannel(channel);
+  };
+}
