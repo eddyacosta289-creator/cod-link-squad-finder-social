@@ -231,7 +231,7 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
   const showFounderVipBtn = showFounderPaidVipBtn || showFounderGiftVipBtn;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 max-w-full overflow-x-hidden">
       {/* Barra de retorno */}
       <div className="flex items-center justify-between gap-3">
         <button

@@ -13,10 +13,13 @@
     background-color: #0B0D10;
     color: #F1F3F5;
     color-scheme: dark;
+    max-width: 100%;
+    overflow-x: hidden;
   }
 
   body {
     min-height: 100dvh;
+    max-width: 100%;
     overflow-x: hidden;
   }
 }

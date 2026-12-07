@@ -27,12 +27,19 @@ import {
 } from '../services/sessionService';
 import {
   ChatMessage,
+  ChatMessageReactionSummary,
+  ChatReactionType,
   OtherPlayerProfile,
   SquadInviteMeta,
   TacticalSquad,
   UserProfile,
   VoiceNoteMeta,
 } from '../types/codlink';
+import {
+  ChatReactionCounters,
+  ChatReactionPicker,
+  ChatReactionTriggerButton,
+} from './ChatMessageReactions';
 import { OperatorAvatar } from './OperatorAvatar';
 import { RankEmblem } from './RankEmblem';
 import {
@@ -75,6 +82,12 @@ interface EscuadraViewProps {
     imageUrl?: string
   ) => void;
   onToggleJoinSquadInvite: (channelId: string, messageId: string) => void;
+  messageReactions?: Record<string, ChatMessageReactionSummary>;
+  onToggleSquadMessageReaction?: (
+    channelId: string,
+    msg: ChatMessage,
+    reaction: ChatReactionType
+  ) => void;
   onOpenPrivateChat: (player: OtherPlayerProfile) => void;
   onVisitPlayer: (player: OtherPlayerProfile) => void;
 }
@@ -115,6 +128,8 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
   onRejectFriendRequest,
   onSendSquadMessage,
   onToggleJoinSquadInvite,
+  messageReactions = {},
+  onToggleSquadMessageReaction,
   onOpenPrivateChat,
   onVisitPlayer,
 }) => {
@@ -124,6 +139,9 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
   );
   const [draft, setDraft] = useState('');
   const [expandedImageUrl, setExpandedImageUrl] = useState<string | null>(null);
+  const [openReactionMsgId, setOpenReactionMsgId] = useState<string | null>(
+    null
+  );
 
   // Gestión de escuadra táctica (invitar amigos, expulsar, salir, disolver)
   const [inviteFriendOpen, setInviteFriendOpen] = useState(false);
@@ -309,7 +327,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
     : [];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 max-w-full overflow-x-hidden">
       {/* Encabezado de Comunicaciones y Botón Crear Escuadra */}
       <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-4 sm:p-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -527,8 +545,8 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
 
           <section className="bg-[#14171C] border border-[#232832] rounded-2xl overflow-hidden flex flex-col">
             {/* Barra de salas comunitarias globales */}
-            <div className="p-3 border-b border-[#222731] flex items-center gap-2 overflow-x-auto no-scrollbar bg-[#101318]">
-              <span className="text-[11px] font-semibold text-[#8B93A1] shrink-0 px-1">
+            <div className="p-3 border-b border-[#222731] flex flex-wrap items-center gap-1.5 bg-[#101318]">
+              <span className="text-[11px] font-semibold text-[#8B93A1] shrink-0 px-1 w-full sm:w-auto">
                 Salas globales:
               </span>
               {SQUAD_CHANNELS.map((ch) => {
@@ -538,7 +556,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                     key={ch.id}
                     type="button"
                     onClick={() => setActiveChannel(ch.id)}
-                    className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-left shrink-0 transition-colors cursor-pointer ${
+                    className={`min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl border text-left shrink-0 transition-colors cursor-pointer ${
                       active
                         ? 'bg-[#1F252F] border-[#E2A43B] text-[#F1F3F5]'
                         : 'bg-[#14171C] border-[#232832] text-[#9CA3AF] hover:text-[#F1F3F5]'
@@ -1010,7 +1028,10 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
             )}
 
             {/* Hilo de mensajes grupales */}
-            <div className="p-4 space-y-3.5 min-h-[320px] max-h-[440px] overflow-y-auto bg-[#0B0D10]">
+            <div
+              onClick={() => setOpenReactionMsgId(null)}
+              className="p-3 sm:p-4 space-y-3.5 min-h-[320px] max-h-[440px] overflow-y-auto overflow-x-hidden bg-[#0B0D10]"
+            >
               {currentMessages.length === 0 ? (
                 <div className="py-12 text-center">
                   <Shield className="w-8 h-8 text-[#4B5563] mx-auto mb-2" />
@@ -1080,9 +1101,11 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                   const hasJoined = invite?.joinedTags.includes(
                     profile.gamerTag
                   );
+                  const msgReactions = messageReactions[msg.id];
+                  const isPickerOpen = openReactionMsgId === msg.id;
 
                   return (
-                    <div key={msg.id} className="flex items-start gap-2.5">
+                    <div key={msg.id} className="flex items-start gap-2.5 min-w-0">
                       <button
                         type="button"
                         disabled={!targetPlayer}
@@ -1105,7 +1128,23 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                         />
                       </button>
                       <div
-                        className={`flex-1 min-w-0 rounded-xl px-3.5 py-2.5 border ${
+                        onClick={(e) => {
+                          if (!onToggleSquadMessageReaction) return;
+                          if (
+                            (e.target as HTMLElement).closest(
+                              'button, a, audio'
+                            )
+                          ) {
+                            return;
+                          }
+                          e.stopPropagation();
+                          setOpenReactionMsgId((prev) =>
+                            prev === msg.id ? null : msg.id
+                          );
+                        }}
+                        className={`flex-1 min-w-0 rounded-xl px-3 sm:px-3.5 py-2.5 border ${
+                          onToggleSquadMessageReaction ? 'cursor-pointer' : ''
+                        } ${
                           invite
                             ? 'bg-[#171510] border-[#E2A43B]/40'
                             : 'bg-[#14171C] border-[#222731]'
@@ -1247,6 +1286,44 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                                 {hasJoined ? 'Anotado' : 'Unirme a escuadra'}
                               </span>
                             </button>
+                          </div>
+                        )}
+
+                        {onToggleSquadMessageReaction && (
+                          <div className="mt-1.5 flex flex-col items-start">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <ChatReactionTriggerButton
+                                isOpen={isPickerOpen}
+                                onToggleOpen={() =>
+                                  setOpenReactionMsgId((prev) =>
+                                    prev === msg.id ? null : msg.id
+                                  )
+                                }
+                              />
+                              <ChatReactionCounters
+                                summary={msgReactions}
+                                onToggle={(reaction) =>
+                                  onToggleSquadMessageReaction(
+                                    resolvedChannelId,
+                                    msg,
+                                    reaction
+                                  )
+                                }
+                              />
+                            </div>
+                            {isPickerOpen && (
+                              <ChatReactionPicker
+                                summary={msgReactions}
+                                onSelect={(reaction) => {
+                                  onToggleSquadMessageReaction(
+                                    resolvedChannelId,
+                                    msg,
+                                    reaction
+                                  );
+                                  setOpenReactionMsgId(null);
+                                }}
+                              />
+                            )}
                           </div>
                         )}
                       </div>

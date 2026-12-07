@@ -286,30 +286,41 @@ export async function playTacticalMessageChime(
 
     lastChimeTimestamp = nowMs;
     const now = ctx.currentTime;
-    // Sonido táctico corto y limpio de dos pulsos suaves (E5 -> B5)
-    const tones = [
-      { freq: 880, start: 0, duration: 0.075, type: 'triangle' as OscillatorType, peak: 0.14 },
-      { freq: 1318.51, start: 0.085, duration: 0.13, type: 'sine' as OscillatorType, peak: 0.16 },
+    // Doble pulso táctico tipo comunicador / HUD militar: 880 Hz -> 1320 Hz (90 ms c/u) + toque grave sutil
+    const pulses = [
+      { freq: 880, bassFreq: 220, start: 0, duration: 0.09, peak: 0.145, bassPeak: 0.055 },
+      { freq: 1320, bassFreq: 220, start: 0.135, duration: 0.09, peak: 0.165, bassPeak: 0.045 },
     ];
 
-    for (const tone of tones) {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = tone.type;
-      osc.frequency.setValueAtTime(tone.freq, now + tone.start);
-      gain.gain.setValueAtTime(0.0008, now + tone.start);
-      gain.gain.exponentialRampToValueAtTime(
-        tone.peak,
-        now + tone.start + 0.012
-      );
-      gain.gain.exponentialRampToValueAtTime(
-        0.0008,
-        now + tone.start + tone.duration
-      );
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + tone.start);
-      osc.stop(now + tone.start + tone.duration + 0.015);
+    for (const pulse of pulses) {
+      const startAt = now + pulse.start;
+      const endAt = startAt + pulse.duration;
+
+      // Tono principal nítido
+      const mainOsc = ctx.createOscillator();
+      const mainGain = ctx.createGain();
+      mainOsc.type = 'sine';
+      mainOsc.frequency.setValueAtTime(pulse.freq, startAt);
+      mainGain.gain.setValueAtTime(0.0005, startAt);
+      mainGain.gain.exponentialRampToValueAtTime(pulse.peak, startAt + 0.011);
+      mainGain.gain.exponentialRampToValueAtTime(0.0005, endAt);
+      mainOsc.connect(mainGain);
+      mainGain.connect(ctx.destination);
+      mainOsc.start(startAt);
+      mainOsc.stop(endAt + 0.015);
+
+      // Toque grave sutil para cuerpo táctico de comunicador
+      const bassOsc = ctx.createOscillator();
+      const bassGain = ctx.createGain();
+      bassOsc.type = 'sine';
+      bassOsc.frequency.setValueAtTime(pulse.bassFreq, startAt);
+      bassGain.gain.setValueAtTime(0.0005, startAt);
+      bassGain.gain.exponentialRampToValueAtTime(pulse.bassPeak, startAt + 0.012);
+      bassGain.gain.exponentialRampToValueAtTime(0.0005, endAt);
+      bassOsc.connect(bassGain);
+      bassGain.connect(ctx.destination);
+      bassOsc.start(startAt);
+      bassOsc.stop(endAt + 0.015);
     }
     notifyAudioStateListeners();
     return true;

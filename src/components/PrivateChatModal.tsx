@@ -19,11 +19,18 @@ import {
 } from '../services/sessionService';
 import {
   ChatMessage,
+  ChatMessageReactionSummary,
+  ChatReactionType,
   FriendshipStatus,
   OtherPlayerProfile,
   UserProfile,
   VoiceNoteMeta,
 } from '../types/codlink';
+import {
+  ChatReactionCounters,
+  ChatReactionPicker,
+  ChatReactionTriggerButton,
+} from './ChatMessageReactions';
 import { OperatorAvatar } from './OperatorAvatar';
 import { RankEmblem } from './RankEmblem';
 import {
@@ -38,11 +45,16 @@ interface PrivateChatModalProps {
   currentUser: UserProfile;
   friendshipStatus: FriendshipStatus;
   messages: ChatMessage[];
+  messageReactions?: Record<string, ChatMessageReactionSummary>;
   initialDraft?: string;
   onSendMessage: (
     text: string,
     voiceNote?: VoiceNoteMeta,
     imageUrl?: string
+  ) => void;
+  onToggleMessageReaction?: (
+    msg: ChatMessage,
+    reaction: ChatReactionType
   ) => void;
   onVisitProfile: () => void;
   onOpenSendGift: () => void;
@@ -61,8 +73,10 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
   currentUser,
   friendshipStatus,
   messages,
+  messageReactions = {},
   initialDraft = '',
   onSendMessage,
+  onToggleMessageReaction,
   onVisitProfile,
   onOpenSendGift,
   onMarkMessagesAsRead,
@@ -70,6 +84,9 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
 }) => {
   const [draft, setDraft] = useState(initialDraft);
   const [expandedImageUrl, setExpandedImageUrl] = useState<string | null>(null);
+  const [openReactionMsgId, setOpenReactionMsgId] = useState<string | null>(
+    null
+  );
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const targetRank = getRankById(targetPlayer.equippedRankId);
   const currentIsFounder =
@@ -131,9 +148,9 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="private-chat-title"
-        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4"
+        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4 max-w-full overflow-x-hidden"
       >
-        <div className="w-full sm:max-w-lg bg-[#14171C] border-t sm:border border-[#282E3A] rounded-t-3xl sm:rounded-2xl h-[85dvh] sm:h-[560px] flex flex-col overflow-hidden">
+        <div className="w-full max-w-full sm:max-w-lg bg-[#14171C] border-t sm:border border-[#282E3A] rounded-t-3xl sm:rounded-2xl h-[85dvh] sm:h-[560px] flex flex-col overflow-hidden">
           {/* Cabecera del chat privado 1 a 1 */}
           <div className="px-4 sm:px-5 py-3.5 border-b border-[#222731] flex items-center justify-between gap-2 bg-[#101318]">
             <button
@@ -208,7 +225,10 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
           </div>
 
           {/* Lista de mensajes 1 a 1 */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#0B0D10]">
+          <div
+            onClick={() => setOpenReactionMsgId(null)}
+            className="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-4 space-y-3 bg-[#0B0D10]"
+          >
             {messages.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-center px-6">
                 <MessageCircle
@@ -225,10 +245,12 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
             ) : (
               messages.map((msg) => {
                 const isMine = msg.senderId === currentUser.id;
+                const msgReactions = messageReactions[msg.id];
+                const isPickerOpen = openReactionMsgId === msg.id;
                 return (
                   <div
                     key={msg.id}
-                    className={`flex items-end gap-2 ${
+                    className={`flex items-end gap-1.5 sm:gap-2 min-w-0 ${
                       isMine ? 'justify-end' : 'justify-start'
                     }`}
                   >
@@ -244,62 +266,134 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                         size="xs"
                       />
                     )}
+                    {isMine && onToggleMessageReaction && (
+                      <div className="self-center">
+                        <ChatReactionTriggerButton
+                          isOpen={isPickerOpen}
+                          onToggleOpen={() =>
+                            setOpenReactionMsgId((prev) =>
+                              prev === msg.id ? null : msg.id
+                            )
+                          }
+                        />
+                      </div>
+                    )}
                     <div
-                      className={`max-w-[78%] rounded-2xl px-3.5 py-2.5 text-sm ${
-                        isMine
-                          ? 'bg-[#E2A43B] text-[#0B0D10] rounded-br-sm'
-                          : 'bg-[#161A21] border border-[#242A35] text-[#F1F3F5] rounded-bl-sm'
+                      className={`flex flex-col min-w-0 max-w-[74%] sm:max-w-[78%] ${
+                        isMine ? 'items-end' : 'items-start'
                       }`}
                     >
-                      {msg.text && (
-                        <p className="leading-relaxed break-words">{msg.text}</p>
-                      )}
-                      {msg.imageUrl && (
-                        <ChatImageBubble
-                          imageUrl={msg.imageUrl}
-                          onExpand={setExpandedImageUrl}
-                          variant={isMine ? 'gold' : 'dark'}
-                        />
-                      )}
-                      {msg.voiceNote && (
-                        <div className={msg.text || msg.imageUrl ? 'mt-2' : ''}>
-                          <VoiceNotePlayer
-                            voiceNote={msg.voiceNote}
-                            variant={isMine ? 'gold' : 'dark'}
-                          />
-                        </div>
-                      )}
                       <div
-                        className={`mt-1 flex items-center justify-end gap-1 text-[10px] font-mono-tabular ${
-                          isMine ? 'text-[#0B0D10]/75' : 'text-[#6B7280]'
+                        onClick={(e) => {
+                          if (!onToggleMessageReaction) return;
+                          if (
+                            (e.target as HTMLElement).closest(
+                              'button, a, audio'
+                            )
+                          ) {
+                            return;
+                          }
+                          e.stopPropagation();
+                          setOpenReactionMsgId((prev) =>
+                            prev === msg.id ? null : msg.id
+                          );
+                        }}
+                        className={`max-w-full rounded-2xl px-3.5 py-2.5 text-sm ${
+                          onToggleMessageReaction ? 'cursor-pointer' : ''
+                        } ${
+                          isMine
+                            ? 'bg-[#E2A43B] text-[#0B0D10] rounded-br-sm'
+                            : 'bg-[#161A21] border border-[#242A35] text-[#F1F3F5] rounded-bl-sm'
                         }`}
                       >
-                        <span>{msg.timestampLabel}</span>
-                        {isMine &&
-                          (msg.isOptimistic || msg.id.startsWith('pm-opt-') ? (
-                            <Clock
-                              className="w-3 h-3 opacity-70"
-                              aria-label="Enviando mensaje"
+                        {msg.text && (
+                          <p className="leading-relaxed break-words">
+                            {msg.text}
+                          </p>
+                        )}
+                        {msg.imageUrl && (
+                          <ChatImageBubble
+                            imageUrl={msg.imageUrl}
+                            onExpand={setExpandedImageUrl}
+                            variant={isMine ? 'gold' : 'dark'}
+                          />
+                        )}
+                        {msg.voiceNote && (
+                          <div
+                            className={
+                              msg.text || msg.imageUrl ? 'mt-2' : ''
+                            }
+                          >
+                            <VoiceNotePlayer
+                              voiceNote={msg.voiceNote}
+                              variant={isMine ? 'gold' : 'dark'}
                             />
-                          ) : msg.readAt ? (
-                            <span
-                              className="inline-flex items-center text-[#0369A1]"
-                              title="Visto"
-                              aria-label="Visto"
-                            >
-                              <CheckCheck className="w-3.5 h-3.5 stroke-[2.5]" />
-                            </span>
-                          ) : (
-                            <span
-                              className="inline-flex items-center text-[#0B0D10]/75"
-                              title="Enviado"
-                              aria-label="Enviado"
-                            >
-                              <Check className="w-3 h-3 stroke-[2.25]" />
-                            </span>
-                          ))}
+                          </div>
+                        )}
+                        <div
+                          className={`mt-1 flex items-center justify-end gap-1 text-[10px] font-mono-tabular ${
+                            isMine ? 'text-[#0B0D10]/75' : 'text-[#6B7280]'
+                          }`}
+                        >
+                          <span>{msg.timestampLabel}</span>
+                          {isMine &&
+                            (msg.isOptimistic ||
+                            msg.id.startsWith('pm-opt-') ? (
+                              <Clock
+                                className="w-3 h-3 opacity-70"
+                                aria-label="Enviando mensaje"
+                              />
+                            ) : msg.readAt ? (
+                              <span
+                                className="inline-flex items-center text-[#0369A1]"
+                                title="Visto"
+                                aria-label="Visto"
+                              >
+                                <CheckCheck className="w-3.5 h-3.5 stroke-[2.5]" />
+                              </span>
+                            ) : (
+                              <span
+                                className="inline-flex items-center text-[#0B0D10]/75"
+                                title="Enviado"
+                                aria-label="Enviado"
+                              >
+                                <Check className="w-3 h-3 stroke-[2.25]" />
+                              </span>
+                            ))}
+                        </div>
                       </div>
+                      {isPickerOpen && onToggleMessageReaction && (
+                        <ChatReactionPicker
+                          summary={msgReactions}
+                          alignRight={isMine}
+                          onSelect={(reaction) => {
+                            onToggleMessageReaction(msg, reaction);
+                            setOpenReactionMsgId(null);
+                          }}
+                        />
+                      )}
+                      {onToggleMessageReaction && (
+                        <ChatReactionCounters
+                          summary={msgReactions}
+                          alignRight={isMine}
+                          onToggle={(reaction) =>
+                            onToggleMessageReaction(msg, reaction)
+                          }
+                        />
+                      )}
                     </div>
+                    {!isMine && onToggleMessageReaction && (
+                      <div className="self-center">
+                        <ChatReactionTriggerButton
+                          isOpen={isPickerOpen}
+                          onToggleOpen={() =>
+                            setOpenReactionMsgId((prev) =>
+                              prev === msg.id ? null : msg.id
+                            )
+                          }
+                        />
+                      </div>
+                    )}
                     {isMine && (
                       <OperatorAvatar
                         src={currentUser.avatarUrl}
@@ -320,7 +414,7 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
           </div>
 
           {/* Respuestas rápidas tácticas */}
-          <div className="px-3 sm:px-4 pt-2.5 pb-1 bg-[#14171C] border-t border-[#222731] flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <div className="px-3 sm:px-4 pt-2.5 pb-1 bg-[#14171C] border-t border-[#222731] flex flex-wrap items-center gap-1.5">
             {QUICK_REPLIES.map((reply) => (
               <button
                 key={reply}

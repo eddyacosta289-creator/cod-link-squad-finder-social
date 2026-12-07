@@ -47,16 +47,16 @@ export const TopBar: React.FC<TopBarProps> = ({
   ) && !isFounderAccount;
 
   return (
-    <header className="sticky top-0 z-30 h-[54px] bg-[#0E1116]/90 backdrop-blur-md border-b border-[#222730]">
-      <div className="max-w-7xl mx-auto h-full px-2.5 sm:px-6 flex items-center justify-between gap-2 sm:gap-5">
+    <header className="sticky top-0 z-30 h-[54px] max-w-full overflow-x-hidden bg-[#0E1116]/90 backdrop-blur-md border-b border-[#222730]">
+      <div className="max-w-7xl mx-auto h-full px-2.5 sm:px-6 flex items-center justify-between gap-1.5 sm:gap-5">
         {/* Zone 1: Logo Oficial COD LINK + Título */}
         <button
           type="button"
           onClick={() => onNavigate('feed')}
-          className="inline-flex items-center gap-2 sm:gap-2.5 font-display text-base sm:text-xl font-bold tracking-wider text-[#F1F3F5] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2A43B] rounded-xl pr-1"
+          className="inline-flex items-center gap-1.5 sm:gap-2.5 font-display text-base sm:text-xl font-bold tracking-wider text-[#F1F3F5] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2A43B] rounded-xl pr-0.5"
         >
           <CodLinkLogo size="sm" shape="rounded" />
-          <span className="hidden xs:inline sm:inline">COD LINK</span>
+          <span className="hidden min-[380px]:inline">COD LINK</span>
         </button>
 
         {/* Zone 2: Desktop Single-Line Navigation */}
@@ -115,7 +115,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={() => onOpenEconomy('wallet')}
-            className="min-h-[36px] px-2.5 sm:px-3.5 py-1 rounded-full bg-gradient-to-r from-[#2E220D] via-[#3D2D12] to-[#2E220D] hover:from-[#3D2D12] hover:to-[#4E3A17] border border-[#E2A43B]/75 shadow-[0_0_12px_rgba(226,164,59,0.22)] flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[34px] sm:min-h-[36px] px-2 sm:px-3.5 py-1 rounded-full bg-gradient-to-r from-[#2E220D] via-[#3D2D12] to-[#2E220D] hover:from-[#3D2D12] hover:to-[#4E3A17] border border-[#E2A43B]/75 shadow-[0_0_12px_rgba(226,164,59,0.22)] flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             title={
               isFounderAccount
                 ? 'Monedero Link Coins · Saldo Ilimitado (Fundador)'
@@ -125,14 +125,16 @@ export const TopBar: React.FC<TopBarProps> = ({
             <Coins className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FBBF24] shrink-0" aria-hidden="true" />
             {isFounderAccount ? (
               <span className="text-[11px] sm:text-xs font-bold font-mono-tabular text-[#FDE68A]">
-                ∞ Ilimitado
+                ∞ <span className="hidden sm:inline">Ilimitado</span>
               </span>
             ) : (
               <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold">
                 <span className="font-mono-tabular text-[#FBBF24]">
                   {profile.linkCoins.toLocaleString('es-ES')} LC
                 </span>
-                <span className="text-[#FDE68A] font-semibold">· Monedero</span>
+                <span className="hidden sm:inline text-[#FDE68A] font-semibold">
+                  · Monedero
+                </span>
               </span>
             )}
           </button>

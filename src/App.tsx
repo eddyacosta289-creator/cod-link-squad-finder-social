@@ -64,6 +64,12 @@ import {
   syncProfileToServer,
 } from './services/authApi';
 import {
+  createEmptyChatReactionSummary,
+  fetchChatMessageReactionsFromSupabase,
+  subscribeToChatMessageReactions,
+  toggleChatMessageReactionInSupabase,
+} from './services/chatReactionsService';
+import {
   fetchDirectMessagesForUser,
   mapDirectMessageRow,
   markDirectMessagesAsReadInSupabase,
@@ -165,6 +171,8 @@ import {
   AnnouncementItem,
   ArmeriaLoadout,
   ChatMessage,
+  ChatMessageReactionSummary,
+  ChatReactionType,
   CoinTransferRecord,
   FeedPost,
   FriendshipStatus,
@@ -280,6 +288,9 @@ export default function App() {
   const [squadChats, setSquadChats] = useState<Record<string, ChatMessage[]>>(
     {}
   );
+  const [chatMessageReactions, setChatMessageReactions] = useState<
+    Record<string, ChatMessageReactionSummary>
+  >({});
   const [tacticalSquads, setTacticalSquads] = useState<TacticalSquad[]>([]);
   const [selectedSquadChannelId, setSelectedSquadChannelId] = useState<
     string | null
@@ -729,6 +740,7 @@ export default function App() {
     let unsubscribeDbNotifications = () => {};
     let unsubscribePayments = () => {};
     let unsubscribeWallet = () => {};
+    let unsubscribeChatReactions = () => {};
     const pendingTimers: number[] = [];
 
     const buildNameById = (
@@ -1003,6 +1015,13 @@ export default function App() {
       }
     };
 
+    const refreshChatReactionsFromDb = async (uid: string) => {
+      const reactionsMap = await fetchChatMessageReactionsFromSupabase(uid);
+      if (active) {
+        setChatMessageReactions(reactionsMap);
+      }
+    };
+
     const refreshDbNotifications = async (
       uid: string,
       playersMap: Record<string, OtherPlayerProfile>
@@ -1143,6 +1162,7 @@ export default function App() {
           ? refreshSquadFromDb(latestUser, snap.playersById)
           : Promise.resolve(),
         refreshTacticalSquadsFromDb(uid, snap.playersById),
+        refreshChatReactionsFromDb(uid),
         initialSeed
           ? refreshDbNotifications(uid, snap.playersById)
           : Promise.resolve(),
@@ -1910,6 +1930,13 @@ export default function App() {
             pendingTimers.push(timerId);
           }
         );
+
+        unsubscribeChatReactions = subscribeToChatMessageReactions(
+          supabaseUserId,
+          () => {
+            refreshChatReactionsFromDb(supabaseUserId).catch(() => {});
+          }
+        );
       })
       .catch(() => {});
 
@@ -1932,6 +1959,7 @@ export default function App() {
         refreshDbNotifications(supabaseUserId, playersByIdRef.current).catch(
           () => {}
         );
+        refreshChatReactionsFromDb(supabaseUserId).catch(() => {});
       }
     };
 
@@ -1967,6 +1995,7 @@ export default function App() {
       unsubscribeDbNotifications();
       unsubscribePayments();
       unsubscribeWallet();
+      unsubscribeChatReactions();
     };
   }, [profile?.id]);
 
@@ -2688,6 +2717,89 @@ export default function App() {
             ? `${profile.gamerTag} compartió "${context.title.slice(0, 65)}" en el muro de COD LINK.`
             : `${profile.gamerTag} compartió "${context.title.slice(0, 65)}".`,
         postId: isSupabaseUuid(context.postId) ? context.postId : undefined,
+      }).catch(() => {});
+    }
+  };
+
+  const handleToggleChatMessageReaction = (
+    msg: ChatMessage,
+    reaction: ChatReactionType,
+    context?: { squadName?: string }
+  ) => {
+    if (!profile) return;
+    const currentSummary =
+      chatMessageReactions[msg.id] ?? createEmptyChatReactionSummary();
+    const wasReacted = currentSummary.userReactions.includes(reaction);
+    const opposite: ChatReactionType | null =
+      reaction === 'like' ? 'dislike' : reaction === 'dislike' ? 'like' : null;
+    const hadOpposite = Boolean(
+      opposite && currentSummary.userReactions.includes(opposite)
+    );
+
+    const nextCounts = { ...currentSummary.counts };
+    let nextUserReactions = [...currentSummary.userReactions];
+
+    if (wasReacted) {
+      nextUserReactions = nextUserReactions.filter((r) => r !== reaction);
+      nextCounts[reaction] = Math.max(0, nextCounts[reaction] - 1);
+    } else {
+      if (opposite && hadOpposite) {
+        nextUserReactions = nextUserReactions.filter((r) => r !== opposite);
+        nextCounts[opposite] = Math.max(0, nextCounts[opposite] - 1);
+      }
+      nextUserReactions.push(reaction);
+      nextCounts[reaction] = nextCounts[reaction] + 1;
+    }
+
+    setChatMessageReactions((prev) => ({
+      ...prev,
+      [msg.id]: {
+        counts: nextCounts,
+        userReactions: nextUserReactions,
+      },
+    }));
+
+    if (isSupabaseUuid(msg.id)) {
+      toggleChatMessageReactionInSupabase({
+        messageId: msg.id,
+        reaction,
+        isRemoving: wasReacted,
+      }).catch(() => {});
+    }
+
+    if (
+      !wasReacted &&
+      msg.senderId &&
+      msg.senderId !== profile.id &&
+      isSupabaseUuid(msg.senderId)
+    ) {
+      const reactionEmoji =
+        reaction === 'fire'
+          ? '🔥'
+          : reaction === 'gun'
+          ? '🔫'
+          : reaction === 'like'
+          ? '👍'
+          : reaction === 'dislike'
+          ? '👎'
+          : '❤️';
+      const snippet = msg.text.trim()
+        ? `"${msg.text.trim().slice(0, 60)}"`
+        : msg.imageUrl
+        ? 'tu imagen'
+        : msg.voiceNote
+        ? 'tu nota de voz'
+        : 'tu mensaje';
+      const whereLabel = context?.squadName
+        ? `en ${context.squadName}`
+        : 'en el chat privado';
+
+      sendNotificationToRecipientsInSupabase({
+        recipientIds: [msg.senderId],
+        senderId: profile.id,
+        type: 'reaction',
+        title: `${profile.gamerTag} reaccionó ${reactionEmoji} a tu mensaje`,
+        message: `${profile.gamerTag} reaccionó con ${reactionEmoji} a ${snippet} ${whereLabel}.`,
       }).catch(() => {});
     }
   };
@@ -3902,6 +4014,7 @@ export default function App() {
     setLoadouts([]);
     setPrivateChats({});
     setSquadChats({});
+    setChatMessageReactions({});
     setPaymentRequests([]);
     setWalletTransactions([]);
     setVisitedReceivedGifts([]);
@@ -4050,7 +4163,7 @@ export default function App() {
   ).length;
 
   return (
-    <div className="min-h-dvh bg-[#0B0D10] text-[#F1F3F5] flex flex-col">
+    <div className="min-h-dvh max-w-full overflow-x-hidden bg-[#0B0D10] text-[#F1F3F5] flex flex-col">
       <TopBar
         profile={profile}
         activeNav={activeNav}
@@ -4066,7 +4179,7 @@ export default function App() {
         onOpenPlayerSearch={() => setPlayerSearchOpen(true)}
       />
 
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-24 lg:pb-10">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 pt-5 pb-24 lg:pb-10 overflow-x-hidden">
         {notifPermission === 'default' && !notifBannerDismissed && (
           <div className="mb-4 px-3.5 py-2.5 rounded-2xl bg-[#15181F] border border-[#E2A43B]/45 flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -4199,7 +4312,7 @@ export default function App() {
           </aside>
 
           {/* Columna central */}
-          <div className="min-w-0">
+          <div className="min-w-0 max-w-full">
             {resolvedVisitedPlayer ? (
               <VisitedProfileView
                 currentUser={profile}
@@ -4315,6 +4428,15 @@ export default function App() {
                     onRejectFriendRequest={handleRemoveFriend}
                     onSendSquadMessage={handleSendSquadMessage}
                     onToggleJoinSquadInvite={handleToggleJoinSquadInvite}
+                    messageReactions={chatMessageReactions}
+                    onToggleSquadMessageReaction={(channelId, msg, reaction) => {
+                      const squadName = tacticalSquads.find(
+                        (s) => s.id === channelId
+                      )?.name;
+                      handleToggleChatMessageReaction(msg, reaction, {
+                        squadName: squadName || 'Escuadras',
+                      });
+                    }}
                     onOpenPrivateChat={safeOpenPrivateChat}
                     onVisitPlayer={safeVisitPlayer}
                   />
@@ -4611,6 +4733,7 @@ export default function App() {
           currentUser={profile}
           friendshipStatus={getFriendshipStatus(privateChatTarget.id)}
           messages={privateChats[privateChatTarget.id] ?? []}
+          messageReactions={chatMessageReactions}
           initialDraft={privateChatInitialDraft}
           onSendMessage={(text, voiceNote, imageUrl) =>
             handleSendPrivateMessage(
@@ -4619,6 +4742,9 @@ export default function App() {
               voiceNote,
               imageUrl
             )
+          }
+          onToggleMessageReaction={(msg, reaction) =>
+            handleToggleChatMessageReaction(msg, reaction)
           }
           onVisitProfile={() => {
             const target = privateChatTarget;

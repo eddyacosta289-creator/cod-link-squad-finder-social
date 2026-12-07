@@ -282,6 +282,7 @@ async function fetchPostReactionsAggregation(
     const seenPairs = new Set<string>();
 
     for (const row of combinedRows) {
+      if ('target_type' in row && row.target_type === 'chat_message') continue;
       if (!row?.post_id || !row?.user_id) continue;
       if (row.reaction_type) hasTypedReactions = true;
       const reaction = sanitizeReactionType(row.reaction_type);

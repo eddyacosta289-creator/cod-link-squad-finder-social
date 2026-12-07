@@ -172,6 +172,13 @@ export interface FeedComment {
 
 export type ReactionType = 'like' | 'dislike' | 'fire' | 'heart';
 
+export type ChatReactionType = 'fire' | 'gun' | 'like' | 'dislike' | 'heart';
+
+export interface ChatMessageReactionSummary {
+  counts: Record<ChatReactionType, number>;
+  userReactions: ChatReactionType[];
+}
+
 export type ShareChannel = 'internal_feed' | 'link_copy' | 'external_share';
 
 export interface VictoryHighlight {

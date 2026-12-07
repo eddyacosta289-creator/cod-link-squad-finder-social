@@ -299,7 +299,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
   const equippedRank = getRankById(profile.equippedRankId);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 max-w-full overflow-x-hidden">
       {/* Cabecera de Inicio con botón en vivo "Conectados" */}
       <section className="bg-[#14171C] border border-[#232832] rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -337,8 +337,8 @@ export const FeedView: React.FC<FeedViewProps> = ({
       </section>
 
       {/* Accesos rápidos a módulos */}
-      <section aria-label="Accesos rápidos">
-        <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-1">
+      <section aria-label="Accesos rápidos" className="max-w-full">
+        <div className="flex flex-wrap items-center gap-2 pb-1">
           <button
             type="button"
             onClick={() => onNavigate('refugio')}
@@ -715,7 +715,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
       <div
         role="tablist"
         aria-label="Filtrar publicaciones"
-        className="flex items-center gap-1 p-1 rounded-xl bg-[#12151A] border border-[#212630] overflow-x-auto no-scrollbar"
+        className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-xl bg-[#12151A] border border-[#212630] max-w-full"
       >
         {FILTER_TABS.map((tab) => {
           const active = activeFilter === tab;

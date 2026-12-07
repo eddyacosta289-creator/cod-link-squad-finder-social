@@ -407,9 +407,9 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     .filter((p): p is OtherPlayerProfile => Boolean(p));
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 max-w-full overflow-x-hidden">
       {/* Tarjeta principal del Refugio */}
-      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6">
+      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-4 sm:p-6">
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
           <div className="flex items-start gap-4 min-w-0">
             <div className="relative shrink-0">
@@ -2091,7 +2091,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-1 p-1 rounded-xl bg-[#0E1116] border border-[#20252E] w-full sm:w-fit mb-5 overflow-x-auto no-scrollbar">
+        <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-xl bg-[#0E1116] border border-[#20252E] w-full sm:w-fit mb-5 max-w-full">
           {(
             [
               { id: 'recibidos', label: `Recibidos (${totalReceivedCount})` },

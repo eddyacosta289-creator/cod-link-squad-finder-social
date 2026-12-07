@@ -110,7 +110,7 @@ export const VoiceNotePlayer: React.FC<VoiceNotePlayerProps> = ({
   const isGold = variant === 'gold';
 
   return (
-    <div className="mt-1 space-y-1.5 min-w-[220px] max-w-full">
+    <div className="mt-1 space-y-1.5 min-w-0 w-full max-w-[240px]">
       <div
         className={`p-2 rounded-xl border space-y-1.5 ${
           isGold
@@ -801,7 +801,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
           )}
         </div>
       ) : (
-        <form onSubmit={handleFormSubmit} className="flex items-center gap-2">
+        <form onSubmit={handleFormSubmit} className="flex items-center gap-1.5 sm:gap-2 max-w-full">
           {onSendImageMessage && (
             <>
               <input
@@ -818,7 +818,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
                 aria-label="Adjuntar foto o captura de pantalla"
                 title="Adjuntar foto o captura"
                 className={`${
-                  compact ? 'min-w-[42px] min-h-[42px]' : 'min-w-[44px] min-h-[44px]'
+                  compact ? 'min-w-[40px] min-h-[40px]' : 'min-w-[42px] min-h-[42px]'
                 } rounded-xl bg-[#1A2029] hover:bg-[#232B37] border ${
                   stagedImageFile ? 'border-[#E2A43B]' : 'border-[#2E3644]'
                 } hover:border-[#E2A43B]/60 text-[#D1D5DB] hover:text-[#E2A43B] flex items-center justify-center transition-colors cursor-pointer shrink-0`}
@@ -835,9 +835,9 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
             placeholder={
               stagedImageFile ? 'Agregar comentario a la foto (opcional)...' : placeholder
             }
-            className={`flex-1 ${
-              compact ? 'min-h-[42px]' : 'min-h-[44px]'
-            } px-3.5 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]`}
+            className={`flex-1 min-w-0 w-full ${
+              compact ? 'min-h-[40px]' : 'min-h-[42px]'
+            } px-3 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]`}
           />
           <button
             type="button"

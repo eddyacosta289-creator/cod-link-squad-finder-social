@@ -194,17 +194,17 @@ export const PostInteractionsBar: React.FC<PostInteractionsBarProps> = ({
   const isHeartActive = userReactions.includes('heart');
 
   const btnPadding = compact
-    ? 'min-h-[34px] px-2.5 py-1 text-[11px]'
-    : 'min-h-[38px] px-2.5 sm:px-3 py-1.5 text-xs';
+    ? 'min-h-[32px] px-2 py-1 text-[11px]'
+    : 'min-h-[34px] px-2 sm:px-3 py-1 text-[11px] sm:text-xs';
 
   return (
-    <div className="border-t border-[#1D222B] bg-[#11141A]/75">
+    <div className="border-t border-[#1D222B] bg-[#11141A]/75 max-w-full overflow-x-hidden">
       <div
         className={`${
-          compact ? 'px-3 py-2' : 'px-3.5 sm:px-5 py-2.5'
-        } flex flex-wrap items-center justify-between gap-2`}
+          compact ? 'px-2.5 py-2' : 'px-3 sm:px-5 py-2'
+        } flex flex-wrap items-center justify-between gap-1.5 max-w-full`}
       >
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 max-w-full">
           {/* Manito arriba (like) */}
           <button
             type="button"

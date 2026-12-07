@@ -200,9 +200,9 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 max-w-full overflow-x-hidden">
       {/* Cabecera Armería y Botón + Publicar Clase */}
-      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 space-y-4">
+      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2 text-xs font-semibold text-[#E2A43B]">
@@ -237,7 +237,7 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
         </div>
 
         {/* Filtros rápidos: Todas, MJ, BR, Mis Clases */}
-        <div className="flex items-center gap-1 p-1 rounded-xl bg-[#0D1014] border border-[#222731] overflow-x-auto no-scrollbar">
+        <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-xl bg-[#0D1014] border border-[#222731] max-w-full">
           {(
             [
               { id: 'Todas', label: 'Todas' },

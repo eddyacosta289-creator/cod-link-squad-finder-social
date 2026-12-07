@@ -129,7 +129,9 @@ export interface SupabasePostLikeRow {
 
 export interface SupabasePostReactionRow {
   id?: string;
-  post_id: string;
+  post_id?: string | null;
+  target_id?: string | null;
+  target_type?: string | null;
   user_id: string;
   reaction_type?: string | null;
   created_at?: string | null;
