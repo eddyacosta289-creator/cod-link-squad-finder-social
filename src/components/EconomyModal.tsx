@@ -26,9 +26,12 @@ import { CODLINK_ASSETS, MEDIA_ASSETS } from '../data/assetRegistry';
 import { ALL_GIFTS_CATALOG } from '../data/gifts';
 import {
   LINK_COIN_PACKAGES,
+  OFFICIAL_BINANCE_PAY_ID,
+  OFFICIAL_BINANCE_PAY_URL,
   OFFICIAL_PAYPAL_EMAIL,
   OFFICIAL_PAYPAL_URL,
   VIP_SUBSCRIPTION_PRICE_USD,
+  VIP_SUBSCRIPTION_PRICE_USDT,
 } from '../data/seedFeed';
 import { searchPlayersInSupabase } from '../services/presenceService';
 import {
@@ -78,6 +81,9 @@ interface EconomyModalProps {
     gift?: GiftItem;
     result: SendLcOrGiftResult;
   }) => void;
+  onReportVipPayment?: (
+    paymentMethod: 'paypal' | 'binance_qr'
+  ) => Promise<{ ok: boolean; message: string }>;
   onContactFounderReceipt?: (prefillText: string) => void;
 }
 
@@ -119,6 +125,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
   onClose,
   onSubmitPaymentRequest,
   onWalletTransferCompleted,
+  onReportVipPayment,
   onContactFounderReceipt,
 }) => {
   const [activeTab, setActiveTab] = useState<WalletTab>(() => {
@@ -129,8 +136,11 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
   const [checkout, setCheckout] = useState<PendingCheckout | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('paypal');
   const [copiedEmail, setCopiedEmail] = useState(false);
+  const [copiedBinanceId, setCopiedBinanceId] = useState(false);
   const [qrZoomOpen, setQrZoomOpen] = useState(false);
   const [feedback, setFeedback] = useState('');
+  const [vipReportFeedback, setVipReportFeedback] = useState('');
+  const [reportingVipPayment, setReportingVipPayment] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -267,6 +277,57 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
     setTimeout(() => setCopiedEmail(false), 2200);
   };
 
+  const handleCopyBinanceId = () => {
+    if (!OFFICIAL_BINANCE_PAY_ID) return;
+    navigator.clipboard?.writeText(OFFICIAL_BINANCE_PAY_ID).catch(() => {});
+    setCopiedBinanceId(true);
+    setTimeout(() => setCopiedBinanceId(false), 2200);
+  };
+
+  const handleReportVipPaymentDirect = async (
+    methodOverride?: PaymentMethod
+  ) => {
+    if (reportingVipPayment || submitting) return;
+    const chosen = methodOverride ?? paymentMethod;
+    const dbMethod: 'paypal' | 'binance_qr' =
+      chosen === 'paypal' ? 'paypal' : 'binance_qr';
+    const methodLabel =
+      chosen === 'paypal' ? 'PayPal ($5 USD)' : 'Binance Pay (5 USDT)';
+
+    setSubmitError('');
+    setVipReportFeedback('');
+    setReportingVipPayment(true);
+    try {
+      if (onReportVipPayment) {
+        const res = await onReportVipPayment(dbMethod);
+        setVipReportFeedback(res.message);
+        setFeedback(res.message);
+      } else {
+        await onSubmitPaymentRequest({
+          requestType: 'vip',
+          packageId: 'vip-monthly',
+          packageLabel: 'Suscripción VIP COD LINK (1 mes)',
+          amountUsd: VIP_SUBSCRIPTION_PRICE_USD,
+          paymentMethod: dbMethod,
+        });
+        const msg = `Comprobante VIP (${methodLabel}) reportado con Gamer Tag ${profile.gamerTag} e ID ${profile.codUid}.`;
+        setVipReportFeedback(msg);
+        setFeedback(msg);
+      }
+      if (checkout?.kind === 'vip') {
+        setCheckout(null);
+      }
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo reportar tu comprobante VIP.'
+      );
+    } finally {
+      setReportingVipPayment(false);
+    }
+  };
+
   const handleConfirmPaymentSubmitted = async () => {
     if (!checkout || submitting) return;
     setSubmitError('');
@@ -294,6 +355,10 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
             'es-ES'
           )} Link Coins. Estado: Pendiente de verificación.`
         );
+      } else if (onReportVipPayment) {
+        const res = await onReportVipPayment(dbMethod);
+        setVipReportFeedback(res.message);
+        setFeedback(res.message);
       } else {
         await onSubmitPaymentRequest({
           requestType: 'vip',
@@ -326,7 +391,9 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
       paymentMethod === 'paypal' ? 'PayPal' : 'Binance Pay (QR)';
     const text = `Hola Eddyboom28, envié mi pago de $${checkoutUsd.toFixed(
       2
-    )} USD por ${methodLabel} para "${checkoutTitle}". Aquí va mi comprobante para activación:`;
+    )} USD por ${methodLabel} para "${checkoutTitle}" (Gamer Tag: ${
+      profile.gamerTag
+    } · ID: ${profile.codUid}). Aquí va mi comprobante para activación:`;
     onClose();
     onContactFounderReceipt(text);
   };
@@ -665,9 +732,39 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                     Binance Pay · QR Oficial
                   </span>
                   <span className="text-xs font-mono-tabular font-semibold text-[#FCD34D]">
-                    ${checkoutUsd.toFixed(2)} USD / USDT
+                    {checkoutUsd.toFixed(2)} USDT
                   </span>
                 </div>
+
+                {OFFICIAL_BINANCE_PAY_ID && (
+                  <div>
+                    <p className="text-xs font-medium text-[#D1D5DB] mb-1.5">
+                      Binance Pay ID oficial
+                    </p>
+                    <div className="p-2.5 rounded-xl bg-[#0B0D10] border border-[#252B35] flex items-center justify-between gap-2">
+                      <span className="text-xs sm:text-sm font-mono-tabular text-[#F1F3F5] truncate select-all">
+                        {OFFICIAL_BINANCE_PAY_ID}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleCopyBinanceId}
+                        className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#1D2430] hover:bg-[#263040] border border-[#333D4E] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                      >
+                        {copiedBinanceId ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-[#34D399]" />
+                            <span className="text-[#6EE7B7]">¡Copiado!</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5 text-[#F0B90B]" />
+                            <span>Copiar ID</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 <div className="flex flex-col items-center gap-3">
                   <button
@@ -702,17 +799,28 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                       <span>Descargar QR</span>
                     </a>
                   </div>
+
+                  <a
+                    href={OFFICIAL_BINANCE_PAY_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full min-h-[40px] px-4 py-2 rounded-xl bg-[#F0B90B] hover:bg-[#E0AC08] text-[#0B0D10] text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <span>Abrir Binance Pay ({checkoutUsd.toFixed(2)} USDT)</span>
+                    <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                  </a>
                 </div>
 
                 <p className="text-[11px] text-[#D1D5DB] leading-relaxed">
                   1. Escanea este QR en tu app de Binance y envía{' '}
                   <strong className="text-[#FCD34D]">
-                    ${checkoutUsd.toFixed(2)} USD/USDT
+                    {checkoutUsd.toFixed(2)} USDT
                   </strong>
                   .<br />
-                  2. Envía la captura del comprobante al administrador (
-                  <strong className="text-[#FBBF24]">Eddyboom28</strong>) para
-                  activar tu VIP o acreditar tus Link Coins.
+                  2. Reporta tu comprobante con tu Gamer Tag (
+                  <strong className="text-[#FBBF24]">{profile.gamerTag}</strong>
+                  ) e ID (<strong className="text-[#FBBF24]">{profile.codUid}</strong>) al Director Fundador (
+                  <strong className="text-[#FBBF24]">Eddyboom28</strong>) para activar tu VIP o acreditar tus Link Coins.
                 </p>
               </div>
             )}
@@ -742,7 +850,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
               <div className="flex items-center gap-2.5">
                 <button
                   type="button"
-                  disabled={submitting}
+                  disabled={submitting || reportingVipPayment}
                   onClick={() => {
                     setSubmitError('');
                     setCheckout(null);
@@ -755,12 +863,14 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
 
                 <button
                   type="button"
-                  disabled={submitting}
+                  disabled={submitting || reportingVipPayment}
                   onClick={handleConfirmPaymentSubmitted}
                   className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-60 text-[#0B0D10] text-xs sm:text-sm font-semibold cursor-pointer transition-colors"
                 >
-                  {submitting
-                    ? 'Registrando solicitud...'
+                  {submitting || reportingVipPayment
+                    ? 'Enviando reporte...'
+                    : checkout.kind === 'vip'
+                    ? 'Ya realicé mi pago / Reportar comprobante'
                     : 'Ya envié el pago · Registrar solicitud'}
                 </button>
               </div>
@@ -882,29 +992,80 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                   </ul>
                 </div>
 
-                <div className="pt-2 border-t border-[#E2A43B]/20 flex items-center justify-between gap-3">
-                  <span className="text-xs text-[#9CA3AF] flex items-center gap-1.5">
-                    <ShieldCheck className="w-3.5 h-3.5 text-[#E2A43B]" />
-                    PayPal / Binance QR
-                  </span>
-                  {effectiveVip ? (
-                    <span className="min-h-[40px] px-4 py-2 rounded-xl bg-[#172C22] border border-[#2D6249] text-[#6EE7B7] text-xs font-semibold inline-flex items-center gap-1.5">
-                      <Check className="w-3.5 h-3.5" />
-                      {isFounderAccount
-                        ? 'Incluido con Fundador'
-                        : 'VIP Activo'}
+                <div className="pt-3 border-t border-[#E2A43B]/20 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-xs text-[#9CA3AF] flex items-center gap-1.5">
+                      <ShieldCheck className="w-3.5 h-3.5 text-[#E2A43B]" />
+                      <span>Elige método de pago (${VIP_SUBSCRIPTION_PRICE_USD} USD / {VIP_SUBSCRIPTION_PRICE_USDT} USDT)</span>
                     </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFeedback('');
-                        setCheckout({ kind: 'vip' });
-                      }}
-                      className="min-h-[42px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
-                    >
-                      Suscribirse VIP · ${VIP_SUBSCRIPTION_PRICE_USD}/mes
-                    </button>
+                    {effectiveVip && (
+                      <span className="min-h-[34px] px-3 py-1 rounded-xl bg-[#172C22] border border-[#2D6249] text-[#6EE7B7] text-xs font-semibold inline-flex items-center gap-1.5">
+                        <Check className="w-3.5 h-3.5" />
+                        {isFounderAccount
+                          ? 'Incluido con Fundador'
+                          : 'VIP Activo'}
+                      </span>
+                    )}
+                  </div>
+
+                  {!effectiveVip && (
+                    <>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFeedback('');
+                            setVipReportFeedback('');
+                            setSubmitError('');
+                            setPaymentMethod('paypal');
+                            setCheckout({ kind: 'vip' });
+                          }}
+                          className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#0070BA] hover:bg-[#005EA6] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Pagar con PayPal (${VIP_SUBSCRIPTION_PRICE_USD} USD)</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFeedback('');
+                            setVipReportFeedback('');
+                            setSubmitError('');
+                            setPaymentMethod('binance');
+                            setCheckout({ kind: 'vip' });
+                          }}
+                          className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F0B90B] hover:bg-[#E0AC08] text-[#0B0D10] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Pagar con Binance Pay ({VIP_SUBSCRIPTION_PRICE_USDT} USDT)</span>
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={reportingVipPayment}
+                        onClick={() => handleReportVipPaymentDirect()}
+                        className="w-full min-h-[40px] px-3.5 py-2 rounded-xl bg-[#1E1A11] hover:bg-[#2A2315] border border-[#E2A43B]/50 text-[#FDE68A] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-55"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+                        <span>
+                          {reportingVipPayment
+                            ? 'Enviando notificación al Director Fundador...'
+                            : 'Ya realicé mi pago / Reportar comprobante'}
+                        </span>
+                      </button>
+
+                      {vipReportFeedback && (
+                        <div
+                          role="status"
+                          className="p-2.5 rounded-xl bg-[#1A241E] border border-[#2B4736] text-[11px] text-[#A7F3D0] flex items-start gap-2"
+                        >
+                          <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#34D399]" />
+                          <span>{vipReportFeedback}</span>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               </div>

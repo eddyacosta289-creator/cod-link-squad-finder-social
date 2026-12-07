@@ -181,8 +181,10 @@ export async function sendLcOrGiftViaRpc(input: {
   }
 }
 
-export async function grantFounderVipViaRpc(
-  targetUserId: string
+async function invokeFounderVipRpc(
+  rpcName: 'grant_founder_vip' | 'activate_paid_vip',
+  targetUserId: string,
+  defaultSuccessMessage: string
 ): Promise<GrantFounderVipResult> {
   if (!isSupabaseUuid(targetUserId)) {
     return {
@@ -210,7 +212,7 @@ export async function grantFounderVipViaRpc(
       };
     }
 
-    const { data, error } = await supabase.rpc('grant_founder_vip', {
+    const { data, error } = await supabase.rpc(rpcName, {
       target_user_id: targetUserId,
     });
 
@@ -218,8 +220,7 @@ export async function grantFounderVipViaRpc(
       if (isRpcMissingError(error)) {
         return {
           ok: false,
-          message:
-            'La función grant_founder_vip no está disponible aún en Supabase.',
+          message: `La función ${rpcName} no está disponible aún en Supabase.`,
         };
       }
       return {
@@ -252,7 +253,7 @@ export async function grantFounderVipViaRpc(
         message:
           typeof payload.message === 'string' && payload.message.trim()
             ? payload.message
-            : 'Membresía VIP de 30 días activada para este jugador.',
+            : defaultSuccessMessage,
       };
     }
 
@@ -261,7 +262,7 @@ export async function grantFounderVipViaRpc(
       vipExpiresAt: new Date(
         Date.now() + 30 * 24 * 60 * 60 * 1000
       ).toISOString(),
-      message: 'Membresía VIP de 30 días activada para este jugador.',
+      message: defaultSuccessMessage,
     };
   } catch (err) {
     return {
@@ -272,6 +273,26 @@ export async function grantFounderVipViaRpc(
           : 'No se pudo completar la activación VIP.',
     };
   }
+}
+
+export async function grantFounderVipViaRpc(
+  targetUserId: string
+): Promise<GrantFounderVipResult> {
+  return invokeFounderVipRpc(
+    'grant_founder_vip',
+    targetUserId,
+    'Regalo de 30 días VIP activado para este jugador.'
+  );
+}
+
+export async function activatePaidVipViaRpc(
+  targetUserId: string
+): Promise<GrantFounderVipResult> {
+  return invokeFounderVipRpc(
+    'activate_paid_vip',
+    targetUserId,
+    'Suscripción VIP pagada (30 días) activada para este jugador.'
+  );
 }
 
 async function ensureGiftShowcaseRow(params: {

@@ -45,6 +45,9 @@ interface VisitedProfileViewProps {
   onOpenPrivateChat: (player: OtherPlayerProfile) => void;
   onOpenSendGift: (player: OtherPlayerProfile) => void;
   onOpenFounderCoinTransfer?: (player: OtherPlayerProfile) => void;
+  onActivatePaidVip?: (
+    player: OtherPlayerProfile
+  ) => Promise<{ ok: boolean; message: string; vipExpiresAt?: string }>;
   onGrantFounderVip?: (
     player: OtherPlayerProfile
   ) => Promise<{ ok: boolean; message: string; vipExpiresAt?: string }>;
@@ -92,9 +95,11 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
   onOpenPrivateChat,
   onOpenSendGift,
   onOpenFounderCoinTransfer,
+  onActivatePaidVip,
   onGrantFounderVip,
 }) => {
   const [grantingVip, setGrantingVip] = useState(false);
+  const [activatingPaidVip, setActivatingPaidVip] = useState(false);
   const [founderVipFeedback, setFounderVipFeedback] = useState<{
     ok: boolean;
     message: string;
@@ -133,8 +138,34 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
     }
   }
 
+  const handleActivatePaidVipClick = async () => {
+    if (
+      !canGrantVip ||
+      player.isFounder ||
+      !onActivatePaidVip ||
+      activatingPaidVip ||
+      grantingVip
+    ) {
+      return;
+    }
+    setFounderVipFeedback(null);
+    setActivatingPaidVip(true);
+    try {
+      const res = await onActivatePaidVip(player);
+      setFounderVipFeedback({ ok: res.ok, message: res.message });
+    } finally {
+      setActivatingPaidVip(false);
+    }
+  };
+
   const handleGrantVipClick = async () => {
-    if (!canGrantVip || player.isFounder || !onGrantFounderVip || grantingVip) {
+    if (
+      !canGrantVip ||
+      player.isFounder ||
+      !onGrantFounderVip ||
+      grantingVip ||
+      activatingPaidVip
+    ) {
       return;
     }
     setFounderVipFeedback(null);
@@ -149,8 +180,11 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
 
   const showFounderCoinBtn =
     canGrantCoins && !player.isFounder && Boolean(onOpenFounderCoinTransfer);
-  const showFounderVipBtn =
+  const showFounderPaidVipBtn =
+    canGrantVip && !player.isFounder && Boolean(onActivatePaidVip);
+  const showFounderGiftVipBtn =
     canGrantVip && !player.isFounder && Boolean(onGrantFounderVip);
+  const showFounderVipBtn = showFounderPaidVipBtn || showFounderGiftVipBtn;
 
   return (
     <div className="space-y-5">
@@ -411,15 +445,33 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
             </button>
           )}
 
-          {showFounderVipBtn && (
+          {showFounderPaidVipBtn && (
             <button
               type="button"
-              disabled={grantingVip}
+              disabled={activatingPaidVip || grantingVip}
+              onClick={handleActivatePaidVipClick}
+              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#13251D] hover:bg-[#193327] border border-emerald-500/45 text-emerald-200 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <Crown className="w-4 h-4 text-emerald-400" aria-hidden="true" />
+              <span>
+                {activatingPaidVip
+                  ? 'Activando VIP...'
+                  : 'Activar VIP Pagado (30 días)'}
+              </span>
+            </button>
+          )}
+
+          {showFounderGiftVipBtn && (
+            <button
+              type="button"
+              disabled={grantingVip || activatingPaidVip}
               onClick={handleGrantVipClick}
               className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#18150E] hover:bg-[#241E13] border border-[#E2A43B]/45 text-[#FDE68A] text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
             >
               <Sparkles className="w-4 h-4 text-[#FBBF24]" aria-hidden="true" />
-              <span>{grantingVip ? 'Activando...' : 'Regalar 30 días VIP'}</span>
+              <span>
+                {grantingVip ? 'Enviando regalo...' : 'Regalar 30 días VIP'}
+              </span>
             </button>
           )}
         </div>

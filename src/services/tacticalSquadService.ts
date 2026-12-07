@@ -16,7 +16,11 @@ import {
 import { formatRelativeTimeLabel } from './feedService';
 import { mapSupabaseRowToOtherPlayer } from './presenceService';
 import { isSupabaseUuid } from './progressionService';
-import { isVipActive } from './sessionService';
+import {
+  FOUNDER_EMAIL,
+  FOUNDER_GAMER_TAG,
+  isVipActive,
+} from './sessionService';
 
 export const TACTICAL_SQUAD_SPECIALTIES = [
   'Escuadra Ranked',
@@ -418,12 +422,17 @@ export async function createTacticalSquadInSupabase(input: {
 export async function sendNotificationToRecipientsInSupabase(input: {
   recipientIds: string[];
   senderId: string;
-  type: 'squad_invite' | 'squad_message';
+  type:
+    | 'squad_invite'
+    | 'squad_message'
+    | 'vip_paid'
+    | 'vip_gift'
+    | 'vip_payment_report';
   title: string;
   message: string;
   squadId?: string;
-}): Promise<void> {
-  if (!isSupabaseUuid(input.senderId)) return;
+}): Promise<boolean> {
+  if (!isSupabaseUuid(input.senderId)) return false;
   const uniqueRecipients = Array.from(
     new Set(
       input.recipientIds.filter(
@@ -431,8 +440,16 @@ export async function sendNotificationToRecipientsInSupabase(input: {
       )
     )
   );
-  if (uniqueRecipients.length === 0) return;
+  if (uniqueRecipients.length === 0) return false;
 
+  const fallbackType =
+    input.type === 'vip_payment_report'
+      ? 'coins'
+      : input.type === 'vip_paid' || input.type === 'vip_gift'
+      ? 'gift'
+      : input.type;
+
+  let anyInserted = false;
   for (const recipientId of uniqueRecipients) {
     if (recipientId === input.senderId) continue;
     const candidates: Record<string, unknown>[] = [
@@ -466,6 +483,14 @@ export async function sendNotificationToRecipientsInSupabase(input: {
       {
         recipient_id: recipientId,
         sender_id: input.senderId,
+        type: fallbackType,
+        title: input.title,
+        message: input.message,
+        read: false,
+      },
+      {
+        recipient_id: recipientId,
+        sender_id: input.senderId,
         title: input.title,
         message: input.message,
       },
@@ -473,10 +498,66 @@ export async function sendNotificationToRecipientsInSupabase(input: {
 
     for (const payload of candidates) {
       const res = await supabase.from('notifications').insert(payload);
-      if (!res.error) break;
-      if (!isMissingColumnError(res.error)) break;
+      if (!res.error) {
+        anyInserted = true;
+        break;
+      }
+      const isConstraintOrColError =
+        isMissingColumnError(res.error) || res.error.code === '23514';
+      if (!isConstraintOrColError) break;
     }
   }
+  return anyInserted;
+}
+
+export async function reportVipPaymentToFounderInSupabase(input: {
+  currentUser: UserProfile;
+  paymentMethod: 'paypal' | 'binance_qr';
+  founderIdHint?: string;
+}): Promise<{ ok: boolean; founderId?: string; message: string }> {
+  let founderId =
+    input.founderIdHint && isSupabaseUuid(input.founderIdHint)
+      ? input.founderIdHint
+      : '';
+
+  if (!founderId) {
+    try {
+      const { data } = await supabase
+        .from('profiles')
+        .select('id')
+        .or(
+          `is_founder.eq.true,email.ilike.${FOUNDER_EMAIL},username.ilike.${FOUNDER_GAMER_TAG}`
+        )
+        .limit(1);
+      if (Array.isArray(data) && data[0]?.id && isSupabaseUuid(data[0].id)) {
+        founderId = String(data[0].id);
+      }
+    } catch {
+      // ignore lookup fallback error
+    }
+  }
+
+  const methodLabel =
+    input.paymentMethod === 'paypal'
+      ? 'PayPal ($5 USD)'
+      : 'Binance Pay (5 USDT)';
+  const playerIdLabel = input.currentUser.codUid || 'Sin UID';
+
+  if (founderId && founderId !== input.currentUser.id) {
+    await sendNotificationToRecipientsInSupabase({
+      recipientIds: [founderId],
+      senderId: input.currentUser.id,
+      type: 'vip_payment_report',
+      title: `Comprobante VIP · ${input.currentUser.gamerTag}`,
+      message: `${input.currentUser.gamerTag} (COD ID: ${playerIdLabel} · ID Cuenta: ${input.currentUser.id}) reportó pago VIP por ${methodLabel}.`,
+    }).catch(() => false);
+  }
+
+  return {
+    ok: true,
+    founderId: founderId || undefined,
+    message: `Comprobante VIP reportado al Director Fundador (${FOUNDER_GAMER_TAG}) con tu Gamer Tag ${input.currentUser.gamerTag} e ID ${playerIdLabel}.`,
+  };
 }
 
 export async function inviteFriendToSquadInSupabase(input: {
@@ -679,6 +760,15 @@ export function mapSupabaseNotificationRow(
   } else if (rawType === 'private_message') {
     subtype = 'private_message';
     category = 'mensajes';
+  } else if (rawType === 'vip_paid') {
+    subtype = 'vip_paid';
+    category = 'actividad';
+  } else if (rawType === 'vip_gift') {
+    subtype = 'vip_gift';
+    category = 'actividad';
+  } else if (rawType === 'vip_payment_report') {
+    subtype = 'vip_payment_report';
+    category = 'actividad';
   } else if (rawType === 'gift' || rawType === 'coins') {
     subtype = rawType;
     category = 'actividad';

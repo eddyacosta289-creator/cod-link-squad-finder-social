@@ -77,6 +77,9 @@ interface RefugioProfileProps {
   onOpenOnlineFriends: () => void;
   onOpenSendGiftFromShowcase: (giftId?: string) => void;
   onOpenFounderTransfer?: () => void;
+  onActivatePaidVip?: (
+    player: OtherPlayerProfile
+  ) => Promise<{ ok: boolean; message: string; vipExpiresAt?: string }>;
   onGrantFounderVip?: (
     player: OtherPlayerProfile
   ) => Promise<{ ok: boolean; message: string; vipExpiresAt?: string }>;
@@ -113,6 +116,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   onOpenOnlineFriends,
   onOpenSendGiftFromShowcase,
   onOpenFounderTransfer,
+  onActivatePaidVip,
   onGrantFounderVip,
   coinTransfersCount = 0,
   onVisitPlayer,
@@ -141,6 +145,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   const [selectedVipTarget, setSelectedVipTarget] =
     useState<OtherPlayerProfile | null>(null);
   const [grantingVip, setGrantingVip] = useState(false);
+  const [activatingPaidVip, setActivatingPaidVip] = useState(false);
   const [founderVipFeedback, setFounderVipFeedback] = useState<{
     ok: boolean;
     message: string;
@@ -278,13 +283,35 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     window.setTimeout(() => setFrameSavedHint(false), 2500);
   };
 
+  const handleActivatePaidVipFromRefugio = async () => {
+    if (
+      !isFounder ||
+      !onActivatePaidVip ||
+      !selectedVipTarget ||
+      selectedVipTarget.isFounder ||
+      activatingPaidVip ||
+      grantingVip
+    ) {
+      return;
+    }
+    setFounderVipFeedback(null);
+    setActivatingPaidVip(true);
+    try {
+      const res = await onActivatePaidVip(selectedVipTarget);
+      setFounderVipFeedback({ ok: res.ok, message: res.message });
+    } finally {
+      setActivatingPaidVip(false);
+    }
+  };
+
   const handleGrantVipFromRefugio = async () => {
     if (
       !isFounder ||
       !onGrantFounderVip ||
       !selectedVipTarget ||
       selectedVipTarget.isFounder ||
-      grantingVip
+      grantingVip ||
+      activatingPaidVip
     ) {
       return;
     }
@@ -1032,12 +1059,12 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                 )}
               </div>
 
-              {onGrantFounderVip && (
+              {isFounder && (onActivatePaidVip || onGrantFounderVip) && (
                 <div className="pt-3 border-t border-[#E2A43B]/25 space-y-2.5">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <p className="text-xs font-semibold text-[#FDE68A] flex items-center gap-1.5">
                       <Crown className="w-3.5 h-3.5 text-[#FBBF24]" aria-hidden="true" />
-                      <span>Regalar 30 días VIP a un jugador</span>
+                      <span>Gestión VIP del Director Fundador (30 días)</span>
                     </p>
                     {selectedVipTarget && (
                       <span className="text-[11px] font-semibold text-[#FBBF24]">
@@ -1137,23 +1164,57 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                           </div>
                         )}
 
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-[11px] text-[#9CA3AF]">
-                            El destinatario recibirá notificación y su marco VIP por 30 días.
+                        <div className="space-y-2">
+                          <span className="block text-[11px] text-[#9CA3AF]">
+                            El destinatario recibirá su marco VIP por 30 días y la notificación correspondiente.
                           </span>
-                          <button
-                            type="button"
-                            disabled={!selectedVipTarget || grantingVip}
-                            onClick={handleGrantVipFromRefugio}
-                            className="min-h-[40px] px-4 py-2 rounded-xl bg-[#241E13] hover:bg-[#312818] disabled:opacity-45 disabled:pointer-events-none border border-[#E2A43B]/60 text-[#FDE68A] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
-                          >
-                            <Sparkles className="w-3.5 h-3.5 text-[#FBBF24]" aria-hidden="true" />
-                            <span>
-                              {grantingVip
-                                ? 'Activando VIP...'
-                                : 'Regalar 30 días VIP'}
-                            </span>
-                          </button>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {onActivatePaidVip && (
+                              <button
+                                type="button"
+                                disabled={
+                                  !selectedVipTarget ||
+                                  activatingPaidVip ||
+                                  grantingVip
+                                }
+                                onClick={handleActivatePaidVipFromRefugio}
+                                className="min-h-[40px] px-4 py-2 rounded-xl bg-[#13251D] hover:bg-[#193327] disabled:opacity-45 disabled:pointer-events-none border border-emerald-500/45 text-emerald-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+                              >
+                                <Crown
+                                  className="w-3.5 h-3.5 text-emerald-400"
+                                  aria-hidden="true"
+                                />
+                                <span>
+                                  {activatingPaidVip
+                                    ? 'Activando VIP Pagado...'
+                                    : 'Activar VIP Pagado (30 días)'}
+                                </span>
+                              </button>
+                            )}
+
+                            {onGrantFounderVip && (
+                              <button
+                                type="button"
+                                disabled={
+                                  !selectedVipTarget ||
+                                  grantingVip ||
+                                  activatingPaidVip
+                                }
+                                onClick={handleGrantVipFromRefugio}
+                                className="min-h-[40px] px-4 py-2 rounded-xl bg-[#241E13] hover:bg-[#312818] disabled:opacity-45 disabled:pointer-events-none border border-[#E2A43B]/60 text-[#FDE68A] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+                              >
+                                <Sparkles
+                                  className="w-3.5 h-3.5 text-[#FBBF24]"
+                                  aria-hidden="true"
+                                />
+                                <span>
+                                  {grantingVip
+                                    ? 'Enviando regalo...'
+                                    : 'Regalar 30 días VIP'}
+                                </span>
+                              </button>
+                            )}
+                          </div>
                         </div>
 
                         {founderVipFeedback && (

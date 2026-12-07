@@ -139,11 +139,13 @@ import {
   mapSupabaseNotificationRow,
   markNotificationReadInSupabase,
   removeSquadMemberInSupabase,
+  reportVipPaymentToFounderInSupabase,
   sendNotificationToRecipientsInSupabase,
   subscribeToNotificationsTable,
   subscribeToTacticalSquads,
 } from './services/tacticalSquadService';
 import {
+  activatePaidVipViaRpc,
   fetchWalletTransactions,
   grantFounderVipViaRpc,
   mapWalletTransactionRow,
@@ -1311,6 +1313,10 @@ export default function App() {
 
             setNotifications((prev) => {
               if (prev.some((n) => n.id === mapped.id)) return prev;
+              const filteredPrev =
+                mapped.subtype === 'vip_paid' || mapped.subtype === 'vip_gift'
+                  ? prev.filter((n) => !n.id.startsWith('notif-vip-active-'))
+                  : prev;
               return [
                 {
                   ...mapped,
@@ -1319,7 +1325,7 @@ export default function App() {
                     isViewingSquadChat ||
                     readNotifIdsRef.current.has(mapped.id),
                 },
-                ...prev,
+                ...filteredPrev,
               ];
             });
           }
@@ -1416,18 +1422,28 @@ export default function App() {
                 const founderPlayer = Object.values(
                   playersByIdRef.current
                 ).find((p) => p.isFounder);
-                const giftNotifId = `notif-vip-gift-${
+                const vipNotifId = `notif-vip-active-${
                   candidateExpiry || Date.now()
                 }`;
                 showXpFeedback(
-                  `¡${FOUNDER_GAMER_TAG} te regaló 30 días VIP! (hasta ${expiryText})`,
+                  `¡Tu membresía VIP está activa! (hasta ${expiryText})`,
                   true
                 );
                 setNotifications((prev) => {
-                  if (prev.some((n) => n.id === giftNotifId)) return prev;
+                  const hasSpecificVipDbNotif = prev.some(
+                    (n) =>
+                      !n.read &&
+                      (n.subtype === 'vip_paid' || n.subtype === 'vip_gift')
+                  );
+                  if (
+                    hasSpecificVipDbNotif ||
+                    prev.some((n) => n.id === vipNotifId)
+                  ) {
+                    return prev;
+                  }
                   return [
                     {
-                      id: giftNotifId,
+                      id: vipNotifId,
                       category: 'actividad',
                       subtype: 'gift',
                       actorId: founderPlayer?.id || 'founder',
@@ -1440,7 +1456,7 @@ export default function App() {
                       actorIsFounder: true,
                       actorFounderFrameStyle:
                         founderPlayer?.founderFrameStyle ?? 'founder_png',
-                      title: `¡${FOUNDER_GAMER_TAG} te regaló 30 días VIP!`,
+                      title: 'Membresía VIP activa por 30 días',
                       preview: `Tu membresía VIP y marco exclusivo están activos hasta el ${expiryText}.`,
                       createdAtLabel: 'Ahora mismo',
                       read: false,
@@ -1449,9 +1465,9 @@ export default function App() {
                   ];
                 });
                 dispatchSystemNotification({
-                  title: `¡${FOUNDER_GAMER_TAG} te regaló 30 días VIP!`,
-                  body: `Membresía VIP activa hasta el ${expiryText}.`,
-                  tag: 'codlink-vip-gift',
+                  title: 'Membresía VIP activa (30 días)',
+                  body: `Tu acceso VIP está activo hasta el ${expiryText}.`,
+                  tag: 'codlink-vip-active',
                 }).catch(() => {});
               }
             }
@@ -2912,6 +2928,70 @@ export default function App() {
     }
   };
 
+  const applyFounderVipTargetState = (
+    targetId: string,
+    nextExpiry: string
+  ) => {
+    setSocialSnapshot((prev) => {
+      const existing = prev.playersById[targetId];
+      if (!existing) return prev;
+      return {
+        ...prev,
+        playersById: {
+          ...prev.playersById,
+          [targetId]: {
+            ...existing,
+            isVip: true,
+            vipExpiresAt: nextExpiry,
+          },
+        },
+      };
+    });
+    setVisitedPlayer((prev) =>
+      prev && prev.id === targetId
+        ? { ...prev, isVip: true, vipExpiresAt: nextExpiry }
+        : prev
+    );
+  };
+
+  const handleActivatePaidVip = async (
+    target: OtherPlayerProfile
+  ): Promise<{ ok: boolean; message: string; vipExpiresAt?: string }> => {
+    if (
+      !profile ||
+      !isFounderAccount ||
+      target.isFounder ||
+      target.id === profile.id
+    ) {
+      return {
+        ok: false,
+        message: 'Acción disponible exclusivamente para el Director Fundador.',
+      };
+    }
+
+    const res = await activatePaidVipViaRpc(target.id);
+    if (res.ok) {
+      const nextExpiry =
+        res.vipExpiresAt ??
+        new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+      applyFounderVipTargetState(target.id, nextExpiry);
+      const expiryLabel = new Date(nextExpiry).toLocaleDateString('es-ES', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
+      sendNotificationToRecipientsInSupabase({
+        recipientIds: [target.id],
+        senderId: profile.id,
+        type: 'vip_paid',
+        title: 'Suscripción VIP activada por 1 mes',
+        message: `Tu Suscripción VIP pagada ($5/mes) fue activada hasta el ${expiryLabel}. Ya tienes activo tu marco VIP y regalos exclusivos.`,
+      }).catch(() => {});
+      showXpFeedback(res.message);
+    }
+    return res;
+  };
+
   const handleGrantFounderVip = async (
     target: OtherPlayerProfile
   ): Promise<{ ok: boolean; message: string; vipExpiresAt?: string }> => {
@@ -2932,26 +3012,19 @@ export default function App() {
       const nextExpiry =
         res.vipExpiresAt ??
         new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
-      setSocialSnapshot((prev) => {
-        const existing = prev.playersById[target.id];
-        if (!existing) return prev;
-        return {
-          ...prev,
-          playersById: {
-            ...prev.playersById,
-            [target.id]: {
-              ...existing,
-              isVip: true,
-              vipExpiresAt: nextExpiry,
-            },
-          },
-        };
+      applyFounderVipTargetState(target.id, nextExpiry);
+      const expiryLabel = new Date(nextExpiry).toLocaleDateString('es-ES', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
       });
-      setVisitedPlayer((prev) =>
-        prev && prev.id === target.id
-          ? { ...prev, isVip: true, vipExpiresAt: nextExpiry }
-          : prev
-      );
+      sendNotificationToRecipientsInSupabase({
+        recipientIds: [target.id],
+        senderId: profile.id,
+        type: 'vip_gift',
+        title: `¡${FOUNDER_GAMER_TAG} te regaló 30 días VIP!`,
+        message: `El Director Fundador te obsequió 30 días de membresía VIP (activo hasta el ${expiryLabel}).`,
+      }).catch(() => {});
       showXpFeedback(res.message);
     }
     return res;
@@ -2969,6 +3042,35 @@ export default function App() {
     paymentStatusMapRef.current.set(created.id, created.status);
     setPaymentRequests((prev) => [created, ...prev]);
     showXpFeedback('Solicitud de pago enviada para verificación.');
+  };
+
+  const handleReportVipPayment = async (
+    paymentMethod: 'paypal' | 'binance_qr'
+  ): Promise<{ ok: boolean; message: string }> => {
+    if (!profile) {
+      return { ok: false, message: 'Sesión no disponible.' };
+    }
+    try {
+      await handleSubmitPaymentRequest({
+        requestType: 'vip',
+        packageId: 'vip-monthly',
+        packageLabel: 'Suscripción VIP COD LINK (1 mes)',
+        amountUsd: 5,
+        paymentMethod,
+      });
+    } catch {
+      // Continuar para asegurar el envío de notificación al Director Fundador
+    }
+    const founderPlayer = Object.values(socialSnapshot.playersById).find(
+      (p) => Boolean(p.isFounder) || isFounderGamerTag(p.gamerTag)
+    );
+    const reportRes = await reportVipPaymentToFounderInSupabase({
+      currentUser: profile,
+      paymentMethod,
+      founderIdHint: founderPlayer?.id,
+    });
+    showXpFeedback(reportRes.message, true);
+    return { ok: true, message: reportRes.message };
   };
 
   const handleOpenNotifications = () => {
@@ -3184,6 +3286,17 @@ export default function App() {
   const handleOpenRefugioFromNotif = (notif: NotificationItem) => {
     handleMarkNotificationRead(notif.id);
     setNotificationsOpen(false);
+    if (
+      notif.subtype === 'vip_payment_report' &&
+      isFounderAccount &&
+      notif.actorId
+    ) {
+      const senderProfile = socialSnapshot.playersById[notif.actorId];
+      if (senderProfile) {
+        safeVisitPlayer(senderProfile);
+        return;
+      }
+    }
     handleNavigate('refugio');
   };
 
@@ -3517,7 +3630,12 @@ export default function App() {
                     recipientId: player.id,
                   })
                 }
-                onGrantFounderVip={handleGrantFounderVip}
+                onActivatePaidVip={
+                  isFounderAccount ? handleActivatePaidVip : undefined
+                }
+                onGrantFounderVip={
+                  isFounderAccount ? handleGrantFounderVip : undefined
+                }
               />
             ) : (
               <>
@@ -3634,6 +3752,9 @@ export default function App() {
                       isFounderAccount
                         ? () => setFounderTransferModal({ open: true })
                         : undefined
+                    }
+                    onActivatePaidVip={
+                      isFounderAccount ? handleActivatePaidVip : undefined
                     }
                     onGrantFounderVip={
                       isFounderAccount ? handleGrantFounderVip : undefined
@@ -3774,6 +3895,7 @@ export default function App() {
           blockedIds={mutuallyBlockedIds}
           onClose={() => setEconomyModalState({ open: false })}
           onSubmitPaymentRequest={handleSubmitPaymentRequest}
+          onReportVipPayment={handleReportVipPayment}
           onWalletTransferCompleted={({ recipient, amount, gift, result }) => {
             if (
               !isFounderAccount &&

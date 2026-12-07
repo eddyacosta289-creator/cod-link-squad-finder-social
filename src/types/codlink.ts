@@ -375,7 +375,10 @@ export interface NotificationItem {
     | 'reaction'
     | 'comment'
     | 'gift'
-    | 'coins';
+    | 'coins'
+    | 'vip_paid'
+    | 'vip_gift'
+    | 'vip_payment_report';
   actorId: string;
   actorName: string;
   actorAvatar: string;

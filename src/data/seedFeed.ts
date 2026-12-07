@@ -22,9 +22,18 @@ export const OPERATOR_AVATAR_PRESETS = [
 // El feed se carga directamente desde public.posts en Supabase (sin publicaciones simuladas).
 export const SEED_POSTS: FeedPost[] = [];
 
-export const OFFICIAL_PAYPAL_EMAIL = 'contacto.codlink.83@gmail.com';
-export const OFFICIAL_PAYPAL_URL = 'https://www.paypal.com/myaccount/transfer/homepage';
+// Enlaces e IDs configurables de pago oficial (PayPal y Binance Pay)
+export const OFFICIAL_PAYPAL_EMAIL =
+  import.meta.env.VITE_PAYPAL_EMAIL?.trim() || 'contacto.codlink.83@gmail.com';
+export const OFFICIAL_PAYPAL_URL =
+  import.meta.env.VITE_PAYPAL_VIP_URL?.trim() ||
+  'https://www.paypal.com/myaccount/transfer/homepage';
+export const OFFICIAL_BINANCE_PAY_ID =
+  import.meta.env.VITE_BINANCE_PAY_ID?.trim() || '';
+export const OFFICIAL_BINANCE_PAY_URL =
+  import.meta.env.VITE_BINANCE_PAY_URL?.trim() || 'https://pay.binance.com';
 export const VIP_SUBSCRIPTION_PRICE_USD = 5;
+export const VIP_SUBSCRIPTION_PRICE_USDT = 5;
 
 export const LINK_COIN_PACKAGES: LinkCoinPackage[] = [
   {

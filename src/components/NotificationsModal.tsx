@@ -4,6 +4,7 @@ import {
   Check,
   CheckCheck,
   Coins,
+  Crown,
   Flame,
   Gift,
   MessageCircle,
@@ -95,6 +96,27 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/35 text-[10px] font-semibold text-emerald-300">
             <Shield className="w-3 h-3" aria-hidden="true" />
             Invitación a escuadra
+          </span>
+        );
+      case 'vip_paid':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/35 text-[10px] font-semibold text-emerald-300">
+            <Crown className="w-3 h-3" aria-hidden="true" />
+            VIP Pagado (1 mes)
+          </span>
+        );
+      case 'vip_gift':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-semibold text-[#FBBF24]">
+            <Crown className="w-3 h-3" aria-hidden="true" />
+            Regalo VIP Fundador
+          </span>
+        );
+      case 'vip_payment_report':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/50 text-[10px] font-semibold text-[#FDE68A]">
+            <Crown className="w-3 h-3" aria-hidden="true" />
+            Comprobante VIP
           </span>
         );
       case 'gift':
@@ -404,7 +426,10 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                         )}
 
                         {(notif.subtype === 'gift' ||
-                          notif.subtype === 'coins') && (
+                          notif.subtype === 'coins' ||
+                          notif.subtype === 'vip_paid' ||
+                          notif.subtype === 'vip_gift' ||
+                          notif.subtype === 'vip_payment_report') && (
                           <button
                             type="button"
                             onClick={(e) => {
@@ -413,8 +438,18 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                             }}
                             className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#1A2029] hover:bg-[#232B37] border border-[#2C3442] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                           >
-                            <Gift className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
-                            <span>Ver en mi Refugio</span>
+                            {notif.subtype === 'vip_paid' ||
+                            notif.subtype === 'vip_gift' ||
+                            notif.subtype === 'vip_payment_report' ? (
+                              <Crown className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+                            ) : (
+                              <Gift className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+                            )}
+                            <span>
+                              {notif.subtype === 'vip_payment_report'
+                                ? 'Ir a Administración VIP'
+                                : 'Ver en mi Refugio'}
+                            </span>
                           </button>
                         )}
 
