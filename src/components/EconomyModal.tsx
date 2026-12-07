@@ -22,7 +22,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { MEDIA_ASSETS } from '../data/assetRegistry';
+import { CODLINK_ASSETS, MEDIA_ASSETS } from '../data/assetRegistry';
 import { ALL_GIFTS_CATALOG } from '../data/gifts';
 import {
   LINK_COIN_PACKAGES,
@@ -35,6 +35,7 @@ import {
   FOUNDER_BADGE_LABEL,
   isFounderEmail,
   isFounderGamerTag,
+  isVipActive,
 } from '../services/sessionService';
 import {
   SendLcOrGiftResult,
@@ -160,7 +161,11 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
     Boolean(
       profile.isFounder && isFounderGamerTag(profile.gamerTag, profile.email)
     );
-  const effectiveVip = Boolean(profile.isVip || isFounderAccount);
+  const effectiveVip = isVipActive(
+    profile.isVip,
+    profile.vipExpiresAt,
+    isFounderAccount
+  );
 
   const eligibleRecipients = useMemo(() => {
     const blockedSet = new Set(blockedIds);
@@ -339,10 +344,15 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
 
     const amountToSend =
       sendMode === 'gift'
-        ? selectedGift.coinCost
+        ? isFounderAccount
+          ? 0
+          : selectedGift.coinCost
         : Math.floor(Number(amountInput));
 
-    if (!Number.isFinite(amountToSend) || amountToSend <= 0) {
+    if (
+      (!isFounderAccount || sendMode === 'coins') &&
+      (!Number.isFinite(amountToSend) || amountToSend <= 0)
+    ) {
       setTransferError('Ingresa una cantidad válida mayor a 0 Link Coins.');
       return;
     }
@@ -460,7 +470,16 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
         {/* Balance actual */}
         <div className="mt-4 p-3.5 rounded-xl bg-[#0D1014] border border-[#222731] flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2.5">
-            <Coins className="w-5 h-5 text-[#E2A43B]" aria-hidden="true" />
+            <img
+              src={
+                isFounderAccount
+                  ? CODLINK_ASSETS.lcTorvellino
+                  : CODLINK_ASSETS.monedaLc
+              }
+              alt="Link Coins"
+              referrerPolicy="no-referrer"
+              className="w-9 h-9 rounded-xl object-contain shrink-0 bg-[#14171C] p-0.5 border border-[#E2A43B]/30"
+            />
             <div>
               <p className="text-xs text-[#8B93A1]">Tu saldo actual</p>
               <p className="text-lg font-bold font-mono-tabular text-[#F1F3F5]">
@@ -766,16 +785,26 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                     key={pkg.id}
                     className="p-3.5 rounded-xl bg-[#0F1216] border border-[#242A34] flex items-center justify-between gap-3"
                   >
-                    <div>
-                      <p className="text-sm font-semibold text-[#F1F3F5] font-mono-tabular">
-                        {pkg.coins.toLocaleString('es-ES')} LC
-                        {pkg.bonusCoins > 0 && (
-                          <span className="ml-1.5 text-xs text-[#E2A43B]">
-                            +{pkg.bonusCoins} bonus
-                          </span>
-                        )}
-                      </p>
-                      <p className="text-xs text-[#8B93A1]">{pkg.label}</p>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <img
+                        src={pkg.imageUrl || CODLINK_ASSETS.monedaLc}
+                        alt={pkg.label}
+                        referrerPolicy="no-referrer"
+                        className="w-11 h-11 rounded-xl object-contain shrink-0 bg-[#151922] border border-[#E2A43B]/25 p-1"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[#F1F3F5] font-mono-tabular">
+                          {pkg.coins.toLocaleString('es-ES')} LC
+                          {pkg.bonusCoins > 0 && (
+                            <span className="ml-1.5 text-xs text-[#E2A43B]">
+                              +{pkg.bonusCoins} bonus
+                            </span>
+                          )}
+                        </p>
+                        <p className="text-xs text-[#8B93A1] truncate">
+                          {pkg.label}
+                        </p>
+                      </div>
                     </div>
 
                     <button
@@ -784,7 +813,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                         setFeedback('');
                         setCheckout({ kind: 'coins', pkg });
                       }}
-                      className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1D2430] hover:bg-[#252E3D] border border-[#333D4E] text-xs font-semibold text-[#F1F3F5] whitespace-nowrap cursor-pointer transition-colors"
+                      className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1D2430] hover:bg-[#252E3D] border border-[#333D4E] text-xs font-semibold text-[#F1F3F5] whitespace-nowrap cursor-pointer transition-colors shrink-0"
                     >
                       Pagar · ${pkg.usdPrice.toFixed(2)}
                     </button>
@@ -827,7 +856,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                     <li className="flex items-center gap-2">
                       <Check className="w-3.5 h-3.5 text-[#E2A43B] shrink-0" />
                       <span>
-                        Marco dorado resplandeciente animado en avatar, feed, Refugio y chats
+                        Marco VIP resplandeciente animado según tu género (Azul Neón o Rosado/Fucsia con destellos) en avatar, feed, Refugio y chats
                       </span>
                     </li>
                     <li className="flex items-center gap-2">
@@ -947,7 +976,9 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                             src={player.avatarUrl}
                             alt={player.gamerTag}
                             isVip={player.isVip}
+                            vipExpiresAt={player.vipExpiresAt}
                             isFounder={Boolean(player.isFounder)}
+                            gender={player.gender}
                             size="xs"
                           />
                           <div className="min-w-0">

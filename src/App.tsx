@@ -109,6 +109,8 @@ import {
   FOUNDER_GAMER_TAG,
   isFounderEmail,
   isFounderGamerTag,
+  isVipActive,
+  normalizePlayerGender,
   normalizeUserProfile,
   toggleReactionOnPost,
   validateFounderReservation,
@@ -127,6 +129,7 @@ import {
 } from './services/systemNotificationsService';
 import {
   fetchWalletTransactions,
+  grantFounderVipViaRpc,
   mapWalletTransactionRow,
   subscribeToWalletChanges,
 } from './services/walletService';
@@ -380,7 +383,13 @@ export default function App() {
               ...n,
               actorName: sender.gamerTag,
               actorAvatar: sender.avatarUrl,
-              actorIsVip: Boolean(sender.isVip),
+              actorIsVip: isVipActive(
+                sender.isVip,
+                sender.vipExpiresAt,
+                sender.isFounder
+              ),
+              actorVipExpiresAt: sender.vipExpiresAt,
+              actorGender: sender.gender,
               actorIsFounder: Boolean(sender.isFounder),
               title: `${sender.gamerTag} te envió una solicitud de amistad`,
             };
@@ -402,7 +411,11 @@ export default function App() {
         actorId: requesterId,
         actorName,
         actorAvatar: sender?.avatarUrl || MEDIA_ASSETS.avatarGhost,
-        actorIsVip: Boolean(sender?.isVip),
+        actorIsVip: sender
+          ? isVipActive(sender.isVip, sender.vipExpiresAt, sender.isFounder)
+          : false,
+        actorVipExpiresAt: sender?.vipExpiresAt,
+        actorGender: sender?.gender,
         actorIsFounder: Boolean(sender?.isFounder),
         title: `${actorName} te envió una solicitud de amistad`,
         preview: 'Acepta para conectarte y aparecer en Amigos conectados.',
@@ -417,11 +430,13 @@ export default function App() {
 
   const buildWalletNotificationItem = (
     tx: WalletTransactionRecord,
-    playersMap: Record<string, OtherPlayerProfile>
+    playersMap: Record<string, OtherPlayerProfile>,
+    currentUserId?: string
   ): NotificationItem | null => {
     if (
       !tx.isIncoming ||
-      (tx.txType !== 'received' && tx.txType !== 'gift_received')
+      (tx.txType !== 'received' && tx.txType !== 'gift_received') ||
+      (currentUserId && tx.counterpartyId === currentUserId)
     ) {
       return null;
     }
@@ -440,7 +455,11 @@ export default function App() {
       actorId: tx.counterpartyId || 'system',
       actorName,
       actorAvatar: actor?.avatarUrl || MEDIA_ASSETS.avatarGhost,
-      actorIsVip: Boolean(actor?.isVip),
+      actorIsVip: actor
+        ? isVipActive(actor.isVip, actor.vipExpiresAt, actor.isFounder)
+        : false,
+      actorVipExpiresAt: actor?.vipExpiresAt,
+      actorGender: actor?.gender,
       actorIsFounder: Boolean(actor?.isFounder),
       title,
       preview: tx.description,
@@ -452,11 +471,12 @@ export default function App() {
   const mergeWalletNotifications = (
     txs: WalletTransactionRecord[],
     playersMap: Record<string, OtherPlayerProfile>,
-    prev: NotificationItem[]
+    prev: NotificationItem[],
+    currentUserId?: string
   ): NotificationItem[] => {
     const next = [...prev];
     for (const tx of txs) {
-      const item = buildWalletNotificationItem(tx, playersMap);
+      const item = buildWalletNotificationItem(tx, playersMap, currentUserId);
       if (!item) continue;
       const idx = next.findIndex((n) => n.id === item.id);
       if (idx >= 0) {
@@ -520,7 +540,11 @@ export default function App() {
           actorId: peerId,
           actorName,
           actorAvatar: sender?.avatarUrl || msg.senderAvatar || MEDIA_ASSETS.avatarGhost,
-          actorIsVip: Boolean(sender?.isVip ?? msg.senderIsVip),
+          actorIsVip: sender
+            ? isVipActive(sender.isVip, sender.vipExpiresAt, sender.isFounder)
+            : Boolean(msg.senderIsVip),
+          actorVipExpiresAt: sender?.vipExpiresAt,
+          actorGender: sender?.gender,
           actorIsFounder: Boolean(sender?.isFounder ?? msg.senderIsFounder),
           title: `Nuevo mensaje de ${actorName}`,
           preview,
@@ -653,6 +677,8 @@ export default function App() {
       fromRealtime: boolean
     ) => {
       if (!active || !supabaseUserId) return;
+      if (!row.sender_id || row.sender_id === supabaseUserId) return;
+      if (row.receiver_id && row.receiver_id !== supabaseUserId) return;
       const logId = row.id?.trim();
       if (!logId) return;
 
@@ -671,16 +697,30 @@ export default function App() {
 
       let senderName = 'Un jugador';
       let senderAvatar = latest.avatarUrl;
+      let senderIsVip = false;
+      let senderVipExpiresAt: string | null | undefined;
+      let senderGender: UserProfile['gender'] = null;
+      let senderIsFounder = false;
       if (row.sender_id) {
         const knownSender = playersByIdRef.current[row.sender_id];
         if (knownSender) {
           senderName = knownSender.gamerTag;
           senderAvatar = knownSender.avatarUrl;
+          senderIsVip = isVipActive(
+            knownSender.isVip,
+            knownSender.vipExpiresAt,
+            knownSender.isFounder
+          );
+          senderVipExpiresAt = knownSender.vipExpiresAt;
+          senderGender = knownSender.gender ?? null;
+          senderIsFounder = Boolean(knownSender.isFounder);
         } else {
           try {
             const { data: senderRow } = await supabase
               .from('profiles')
-              .select('username, gamer_tag, avatar_url')
+              .select(
+                'username, gamer_tag, avatar_url, gender, is_vip, vip_expires_at, is_founder'
+              )
               .eq('id', row.sender_id)
               .maybeSingle();
             const typedSender = senderRow as SupabaseProfileRow | null;
@@ -691,6 +731,16 @@ export default function App() {
             if (typedSender?.avatar_url) {
               senderAvatar = typedSender.avatar_url;
             }
+            senderIsFounder = Boolean(
+              typedSender?.is_founder || isFounderGamerTag(senderName)
+            );
+            senderVipExpiresAt = typedSender?.vip_expires_at ?? null;
+            senderIsVip = isVipActive(
+              typedSender?.is_vip,
+              senderVipExpiresAt,
+              senderIsFounder
+            );
+            senderGender = normalizePlayerGender(typedSender?.gender);
           } catch {
             // keep default sender name
           }
@@ -784,7 +834,7 @@ export default function App() {
         });
       }
 
-      if (fromRealtime) {
+      if (fromRealtime && row.sender_id !== supabaseUserId) {
         const msg = describeIncomingGiftLog(row, senderName);
         showXpFeedback(msg, rankedUp);
         const notifId = `notif-gift-${logId}`;
@@ -796,6 +846,10 @@ export default function App() {
             actorId: row.sender_id || 'system',
             actorName: senderName,
             actorAvatar: senderAvatar,
+            actorIsVip: senderIsVip,
+            actorVipExpiresAt: senderVipExpiresAt,
+            actorGender: senderGender,
+            actorIsFounder: senderIsFounder,
             title: `${senderName} te envió un regalo`,
             preview: msg,
             createdAtLabel: 'Ahora mismo',
@@ -885,12 +939,13 @@ export default function App() {
           !initialSeed &&
           !seenWalletTxIdsRef.current.has(tx.id) &&
           tx.isIncoming &&
+          tx.counterpartyId !== uid &&
           (tx.txType === 'received' || tx.txType === 'gift_received');
 
         seenWalletTxIdsRef.current.add(tx.id);
 
         if (isNewIncoming) {
-          const item = buildWalletNotificationItem(tx, playersMap);
+          const item = buildWalletNotificationItem(tx, playersMap, uid);
           if (item) {
             dispatchSystemNotification({
               title: item.title,
@@ -902,7 +957,9 @@ export default function App() {
       }
 
       setWalletTransactions(txs);
-      setNotifications((prev) => mergeWalletNotifications(txs, playersMap, prev));
+      setNotifications((prev) =>
+        mergeWalletNotifications(txs, playersMap, prev, uid)
+      );
     };
 
     const refreshSocial = async (uid: string, initialSeed = false) => {
@@ -1055,7 +1112,11 @@ export default function App() {
         unsubscribeWallet = subscribeToWalletChanges(
           supabaseUserId,
           (insertedRow?: SupabaseWalletTransactionRow) => {
-            if (insertedRow && insertedRow.id) {
+            if (
+              insertedRow &&
+              insertedRow.id &&
+              insertedRow.sender_id !== supabaseUserId
+            ) {
               const mapped = mapWalletTransactionRow(
                 insertedRow,
                 supabaseUserId,
@@ -1064,6 +1125,7 @@ export default function App() {
               if (
                 mapped &&
                 mapped.isIncoming &&
+                mapped.counterpartyId !== supabaseUserId &&
                 (mapped.txType === 'received' ||
                   mapped.txType === 'gift_received') &&
                 !seenWalletTxIdsRef.current.has(mapped.id)
@@ -1071,7 +1133,8 @@ export default function App() {
                 seenWalletTxIdsRef.current.add(mapped.id);
                 const notifItem = buildWalletNotificationItem(
                   mapped,
-                  playersByIdRef.current
+                  playersByIdRef.current,
+                  supabaseUserId
                 );
                 if (notifItem) {
                   setNotifications((prev) => {
@@ -1105,15 +1168,33 @@ export default function App() {
                 typeof ownRow.xp === 'number' && Number.isFinite(ownRow.xp)
                   ? Math.max(current.xp ?? 0, Math.floor(ownRow.xp))
                   : current.xp;
+              const nextVipExpiresAt =
+                ownRow.vip_expires_at !== undefined
+                  ? ownRow.vip_expires_at
+                  : current.vipExpiresAt;
+              const nextGender =
+                ownRow.gender !== undefined
+                  ? normalizePlayerGender(ownRow.gender)
+                  : current.gender;
+              const nextProfileCompleted =
+                typeof ownRow.profile_completed === 'boolean'
+                  ? ownRow.profile_completed
+                  : current.profileCompleted;
               return normalizeUserProfile({
                 ...current,
                 linkCoins: current.isFounder
                   ? Math.max(nextCoins, 50000)
                   : nextCoins,
-                isVip:
+                isVip: isVipActive(
                   typeof ownRow.is_vip === 'boolean'
                     ? ownRow.is_vip
                     : current.isVip,
+                  nextVipExpiresAt,
+                  current.isFounder
+                ),
+                vipExpiresAt: nextVipExpiresAt,
+                gender: nextGender,
+                profileCompleted: nextProfileCompleted,
                 xp: nextXp,
                 rankLevel:
                   typeof ownRow.rank_level === 'number'
@@ -1171,7 +1252,12 @@ export default function App() {
               };
             });
 
-            if (incomingRow.sender_id !== supabaseUserId) {
+            if (
+              incomingRow.sender_id &&
+              incomingRow.sender_id !== supabaseUserId &&
+              (!incomingRow.receiver_id ||
+                incomingRow.receiver_id === supabaseUserId)
+            ) {
               const sender = playersByIdRef.current[incomingRow.sender_id];
               const actorName = sender?.gamerTag || mapped.message.senderName;
               const previewText = mapped.message.voiceNote
@@ -1203,7 +1289,15 @@ export default function App() {
                   actorId: incomingRow.sender_id,
                   actorName,
                   actorAvatar: sender?.avatarUrl || MEDIA_ASSETS.avatarGhost,
-                  actorIsVip: Boolean(sender?.isVip),
+                  actorIsVip: sender
+                    ? isVipActive(
+                        sender.isVip,
+                        sender.vipExpiresAt,
+                        sender.isFounder
+                      )
+                    : false,
+                  actorVipExpiresAt: sender?.vipExpiresAt,
+                  actorGender: sender?.gender,
                   actorIsFounder: Boolean(sender?.isFounder),
                   title: `Nuevo mensaje de ${actorName}`,
                   preview: previewText || 'Mensaje privado recibido.',
@@ -1785,7 +1879,13 @@ export default function App() {
         rankLevel: profile.rankLevel,
         equippedRankId: profile.equippedRankId,
         unlockedRankIds: profile.unlockedRankIds,
-        isVip: profile.isVip,
+        isVip: isVipActive(
+          profile.isVip,
+          profile.vipExpiresAt,
+          profile.isFounder
+        ),
+        vipExpiresAt: profile.vipExpiresAt,
+        gender: profile.gender,
         isFounder: profile.isFounder,
         isOnline: true,
         lastSeen: pres.online_at,
@@ -2298,7 +2398,10 @@ export default function App() {
     }
 
     // Los 10 Regalos VIP exigen Suscripción VIP ($5/mes) activa (o cuenta Fundador Eddyboom28)
-    if (gift.isVipExclusive && !isFounderAccount && !profile.isVip) {
+    if (
+      gift.isVipExclusive &&
+      !isVipActive(profile.isVip, profile.vipExpiresAt, isFounderAccount)
+    ) {
       return {
         ok: false,
         message: `Para enviar ${gift.name} necesitas Suscripción VIP mensual ($5 USD/mes) activa.`,
@@ -2455,6 +2558,51 @@ export default function App() {
         // ignore if RLS blocks updating another user's coins directly
       }
     }
+  };
+
+  const handleGrantFounderVip = async (
+    target: OtherPlayerProfile
+  ): Promise<{ ok: boolean; message: string; vipExpiresAt?: string }> => {
+    if (
+      !profile ||
+      !isFounderAccount ||
+      target.isFounder ||
+      target.id === profile.id
+    ) {
+      return {
+        ok: false,
+        message: 'Acción disponible exclusivamente para el Director Fundador.',
+      };
+    }
+
+    const res = await grantFounderVipViaRpc(target.id);
+    if (res.ok) {
+      const nextExpiry =
+        res.vipExpiresAt ??
+        new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+      setSocialSnapshot((prev) => {
+        const existing = prev.playersById[target.id];
+        if (!existing) return prev;
+        return {
+          ...prev,
+          playersById: {
+            ...prev.playersById,
+            [target.id]: {
+              ...existing,
+              isVip: true,
+              vipExpiresAt: nextExpiry,
+            },
+          },
+        };
+      });
+      setVisitedPlayer((prev) =>
+        prev && prev.id === target.id
+          ? { ...prev, isVip: true, vipExpiresAt: nextExpiry }
+          : prev
+      );
+      showXpFeedback(res.message);
+    }
+    return res;
   };
 
   const handleSubmitPaymentRequest = async (input: {
@@ -2654,6 +2802,16 @@ export default function App() {
     );
   }
 
+  if (profile.profileCompleted === false && !isFounderAccount) {
+    return (
+      <OnboardingScreen
+        completionProfile={profile}
+        onAuthenticated={handleAuthenticated}
+        onSignOut={handleResetSession}
+      />
+    );
+  }
+
   const derivedAnnouncements: AnnouncementItem[] = posts
     .filter((p) => p.category === 'Anuncio')
     .map(mapAnnouncementFromPost);
@@ -2777,7 +2935,13 @@ export default function App() {
                 <OperatorAvatar
                   src={profile.avatarUrl}
                   alt={profile.gamerTag}
-                  isVip={Boolean(profile.isVip)}
+                  isVip={isVipActive(
+                    profile.isVip,
+                    profile.vipExpiresAt,
+                    isFounderAccount
+                  )}
+                  vipExpiresAt={profile.vipExpiresAt}
+                  gender={profile.gender}
                   isFounder={isFounderAccount}
                   size="lg"
                 />
@@ -2868,8 +3032,8 @@ export default function App() {
                 player={resolvedVisitedPlayer}
                 posts={posts}
                 extraReceivedGifts={visitedReceivedGifts}
-                giftedLinkCoins={playerCoinExtras[resolvedVisitedPlayer.id] ?? 0}
                 canGrantCoins={isFounderAccount}
+                canGrantVip={isFounderAccount}
                 friendshipStatus={getFriendshipStatus(resolvedVisitedPlayer.id)}
                 onBack={() => setVisitedPlayer(null)}
                 onSendFriendRequest={handleSendFriendRequest}
@@ -2885,6 +3049,7 @@ export default function App() {
                     recipientId: player.id,
                   })
                 }
+                onGrantFounderVip={handleGrantFounderVip}
               />
             ) : (
               <>
@@ -3036,14 +3201,18 @@ export default function App() {
                   <p className="text-xs font-semibold text-[#F1F3F5] flex items-center gap-1.5">
                     <Crown
                       className={`w-3.5 h-3.5 ${
-                        profile.isVip || profile.isFounder
+                        isVipActive(
+                          profile.isVip,
+                          profile.vipExpiresAt,
+                          isFounderAccount
+                        )
                           ? 'text-[#FBBF24]'
                           : 'text-[#8B93A1]'
                       }`}
                     />
                     {profile.isFounder
                       ? 'Fundador · VIP incluido'
-                      : profile.isVip
+                      : isVipActive(profile.isVip, profile.vipExpiresAt)
                       ? 'Suscripción VIP activa'
                       : 'VIP Comunitario'}
                   </p>

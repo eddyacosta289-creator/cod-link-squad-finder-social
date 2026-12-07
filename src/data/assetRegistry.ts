@@ -1,3 +1,5 @@
+import { SUPABASE_URL } from '../lib/supabase';
+
 const assetModules = import.meta.glob<string>(
   '../assets/**/*.{png,jpg,jpeg,webp}',
   {
@@ -23,6 +25,23 @@ export function resolveAssetByName(
   const key = fileName.normalize('NFC').toLowerCase();
   return ASSETS_BY_FILENAME.get(key) ?? fallbackUrl;
 }
+
+const CODLINK_ASSETS_BASE_URL = `${SUPABASE_URL.replace(
+  /\/+$/,
+  ''
+)}/storage/v1/object/public/codlink-assets`;
+
+export const CODLINK_ASSETS = {
+  marFundador: `${CODLINK_ASSETS_BASE_URL}/mar_fundador.png`,
+  marVipHombre: `${CODLINK_ASSETS_BASE_URL}/mar_vip_hombre.png`,
+  marVipMujer: `${CODLINK_ASSETS_BASE_URL}/mar_vip_mujer.png`,
+  genHombre: `${CODLINK_ASSETS_BASE_URL}/gen_hombre.png`,
+  genMujer: `${CODLINK_ASSETS_BASE_URL}/gen_mujer.png`,
+  lcTorvellino: `${CODLINK_ASSETS_BASE_URL}/lc_torvellino.png`,
+  linkCoin6: `${CODLINK_ASSETS_BASE_URL}/link_coin6.png`,
+  monedaCalavera: `${CODLINK_ASSETS_BASE_URL}/moneda_calavera.png`,
+  monedaLc: `${CODLINK_ASSETS_BASE_URL}/moneda_lc.png`,
+} as const;
 
 export const MEDIA_ASSETS = {
   logoCodLink: resolveAssetByName('logo.cod.link.jpg'),

@@ -14,6 +14,7 @@ import {
   uploadVoiceNoteMedia,
 } from './mediaStorageService';
 import { isSupabaseUuid } from './progressionService';
+import { isVipActive } from './sessionService';
 
 const INLINE_IMG_MARKER_REGEX = /\n?\[img:(https?:\/\/[^\]]+)\]\s*$/i;
 
@@ -111,6 +112,19 @@ export function mapSquadMessageRow(
 
   const { text, imageUrl } = extractImageFromRow(row);
 
+  const senderVipExpiresAt = isMine
+    ? currentUser.vipExpiresAt ?? null
+    : senderPlayer?.vipExpiresAt ?? null;
+  const senderIsFounder = isMine
+    ? Boolean(currentUser.isFounder)
+    : Boolean(senderPlayer?.isFounder);
+  const senderIsVip = isMine
+    ? isVipActive(currentUser.isVip, currentUser.vipExpiresAt, currentUser.isFounder)
+    : isVipActive(senderPlayer?.isVip, senderPlayer?.vipExpiresAt, senderPlayer?.isFounder);
+  const senderGender = isMine
+    ? currentUser.gender ?? null
+    : senderPlayer?.gender ?? null;
+
   return {
     channelId: row.channel_id,
     message: {
@@ -125,12 +139,10 @@ export function mapSquadMessageRow(
       senderRankId: isMine
         ? currentUser.equippedRankId
         : senderPlayer?.equippedRankId || 'rank-01',
-      senderIsVip: isMine
-        ? Boolean(currentUser.isVip || currentUser.isFounder)
-        : Boolean(senderPlayer?.isVip || senderPlayer?.isFounder),
-      senderIsFounder: isMine
-        ? Boolean(currentUser.isFounder)
-        : Boolean(senderPlayer?.isFounder),
+      senderIsVip,
+      senderVipExpiresAt,
+      senderGender,
+      senderIsFounder,
       text,
       imageUrl,
       timestampLabel: formatTimeLabel(row.created_at),

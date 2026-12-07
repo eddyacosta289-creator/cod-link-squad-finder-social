@@ -265,6 +265,8 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                       src={notif.actorAvatar}
                       alt={notif.actorName}
                       isVip={Boolean(notif.actorIsVip)}
+                      vipExpiresAt={notif.actorVipExpiresAt}
+                      gender={notif.actorGender}
                       isFounder={Boolean(notif.actorIsFounder)}
                       size="md"
                     />

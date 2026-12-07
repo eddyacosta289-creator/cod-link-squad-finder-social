@@ -1,4 +1,4 @@
-import { MEDIA_ASSETS } from './assetRegistry';
+import { CODLINK_ASSETS, MEDIA_ASSETS } from './assetRegistry';
 import {
   AnnouncementItem,
   FeedPost,
@@ -33,6 +33,7 @@ export const LINK_COIN_PACKAGES: LinkCoinPackage[] = [
     bonusCoins: 0,
     usdPrice: 1.0,
     label: 'Paquete Recon',
+    imageUrl: CODLINK_ASSETS.monedaLc,
   },
   {
     id: 'lc-pack-2',
@@ -40,6 +41,7 @@ export const LINK_COIN_PACKAGES: LinkCoinPackage[] = [
     bonusCoins: 0,
     usdPrice: 4.5,
     label: 'Paquete Táctico',
+    imageUrl: CODLINK_ASSETS.monedaCalavera,
   },
   {
     id: 'lc-pack-3',
@@ -47,6 +49,7 @@ export const LINK_COIN_PACKAGES: LinkCoinPackage[] = [
     bonusCoins: 0,
     usdPrice: 9.99,
     label: 'Paquete Élite',
+    imageUrl: CODLINK_ASSETS.linkCoin6,
   },
   {
     id: 'lc-pack-4',
@@ -54,6 +57,7 @@ export const LINK_COIN_PACKAGES: LinkCoinPackage[] = [
     bonusCoins: 0,
     usdPrice: 22.99,
     label: 'Paquete Soberano',
+    imageUrl: CODLINK_ASSETS.lcTorvellino,
   },
 ];
 
@@ -62,7 +66,7 @@ export const SEED_ANNOUNCEMENTS: AnnouncementItem[] = [
     id: 'ann-1',
     title: 'Economía Link Coins y Membresía VIP ($5/mes) Activa',
     category: 'Novedad',
-    body: 'Cualquier operador (VIP o estándar) puede adquirir Link Coins mediante PayPal o Binance Pay QR y enviar regalos virtuales en tiempo real. Los miembros VIP ($5) obtienen marco dorado animado y 10 regalos exclusivos VIP.',
+    body: 'Cualquier operador (VIP o estándar) puede adquirir Link Coins mediante PayPal o Binance Pay QR y enviar regalos virtuales en tiempo real. Los miembros VIP ($5) obtienen marco VIP resplandeciente animado según su género y 10 regalos exclusivos VIP.',
     authorName: 'Eddyboom28',
     authorIsFounder: true,
     pinnedToFeed: false,

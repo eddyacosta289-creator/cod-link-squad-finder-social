@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { getRankById } from '../data/ranks';
-import { FOUNDER_BADGE_LABEL } from '../services/sessionService';
+import { FOUNDER_BADGE_LABEL, isVipActive } from '../services/sessionService';
 import { OtherPlayerProfile } from '../types/codlink';
 import { OperatorAvatar } from './OperatorAvatar';
 import { RankEmblem } from './RankEmblem';
@@ -123,7 +123,13 @@ export const OnlineFriendsModal: React.FC<OnlineFriendsModalProps> = ({
                         <OperatorAvatar
                           src={reqPlayer.avatarUrl}
                           alt={reqPlayer.gamerTag}
-                          isVip={reqPlayer.isVip}
+                          isVip={isVipActive(
+                            reqPlayer.isVip,
+                            reqPlayer.vipExpiresAt,
+                            reqPlayer.isFounder
+                          )}
+                          vipExpiresAt={reqPlayer.vipExpiresAt}
+                          gender={reqPlayer.gender}
                           isFounder={Boolean(reqPlayer.isFounder)}
                           size="sm"
                         />
@@ -201,7 +207,13 @@ export const OnlineFriendsModal: React.FC<OnlineFriendsModalProps> = ({
                         <OperatorAvatar
                           src={friend.avatarUrl}
                           alt={friend.gamerTag}
-                          isVip={friend.isVip}
+                          isVip={isVipActive(
+                            friend.isVip,
+                            friend.vipExpiresAt,
+                            friend.isFounder
+                          )}
+                          vipExpiresAt={friend.vipExpiresAt}
+                          gender={friend.gender}
                           isFounder={Boolean(friend.isFounder)}
                           size="md"
                         />

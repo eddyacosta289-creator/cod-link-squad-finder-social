@@ -11,6 +11,7 @@ import {
   FeedComment,
   FeedPost,
   OtherPlayerProfile,
+  PlayerGender,
   PostCategory,
   ReactionType,
   UserProfile,
@@ -21,6 +22,8 @@ import {
   FOUNDER_GAMER_TAG,
   isFounderEmail,
   isFounderGamerTag,
+  isVipActive,
+  normalizePlayerGender,
 } from './sessionService';
 
 const VALID_POST_CATEGORIES: PostCategory[] = [
@@ -86,6 +89,8 @@ function resolveAuthorInfo(
   authorAvatar: string;
   authorRankId: string;
   authorIsVip: boolean;
+  authorVipExpiresAt: string | null;
+  authorGender: PlayerGender | null;
   authorIsFounder: boolean;
 } {
   const fallbackPlayer = profilesMap[authorId];
@@ -122,15 +127,25 @@ function resolveAuthorInfo(
     fallbackPlayer?.avatarUrl ||
     MEDIA_ASSETS.avatarGhost;
 
-  const authorIsVip = Boolean(
-    isFounder || joinedProfile?.is_vip || fallbackPlayer?.isVip
+  const authorVipExpiresAt = isFounder
+    ? null
+    : joinedProfile?.vip_expires_at ?? fallbackPlayer?.vipExpiresAt ?? null;
+  const authorIsVip = isVipActive(
+    joinedProfile?.is_vip ?? fallbackPlayer?.isVip,
+    authorVipExpiresAt,
+    isFounder
   );
+  const authorGender =
+    normalizePlayerGender(joinedProfile?.gender ?? fallbackPlayer?.gender) ??
+    (isFounder ? 'male' : null);
 
   return {
     authorName,
     authorAvatar,
     authorRankId,
     authorIsVip,
+    authorVipExpiresAt,
+    authorGender,
     authorIsFounder: isFounder,
   };
 }
@@ -192,6 +207,8 @@ function mapCommentRow(
     authorAvatar: author.authorAvatar,
     authorRankId: author.authorRankId,
     authorIsVip: author.authorIsVip,
+    authorVipExpiresAt: author.authorVipExpiresAt,
+    authorGender: author.authorGender,
     authorIsFounder: author.authorIsFounder,
     text: String(row.content ?? row.text ?? '').trim(),
     createdAtLabel: formatRelativeTimeLabel(row.created_at),
@@ -309,6 +326,8 @@ function mapPostRow(
     authorAvatar: author.authorAvatar,
     authorRankId: author.authorRankId,
     authorIsVip: author.authorIsVip,
+    authorVipExpiresAt: author.authorVipExpiresAt,
+    authorGender: author.authorGender,
     authorIsFounder: author.authorIsFounder,
     isPinned: Boolean(row.is_pinned),
     category: sanitizeCategory(row.category),
@@ -353,7 +372,7 @@ export async function fetchFeedPostsFromSupabase(
       supabase
         .from('posts')
         .select(
-          '*, profiles:author_id(id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, is_founder), post_comments(*, profiles:author_id(id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, is_founder))'
+          '*, profiles:author_id(id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, vip_expires_at, gender, is_founder), post_comments(*, profiles:author_id(id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, vip_expires_at, gender, is_founder))'
         )
         .order('created_at', { ascending: false })
         .limit(100),
@@ -402,7 +421,7 @@ export async function fetchFeedPostsFromSupabase(
     if (Object.keys(mergedProfilesMap).length === 0) {
       const profRes = await supabase
         .from('profiles')
-        .select('id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, is_founder')
+        .select('id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, vip_expires_at, gender, is_founder')
         .limit(200);
       if (!profRes.error && Array.isArray(profRes.data)) {
         for (const pr of profRes.data as SupabaseProfileRow[]) {
@@ -412,12 +431,14 @@ export async function fetchFeedPostsFromSupabase(
             gamerTag: info.authorName,
             codUid: '',
             role: 'Rusher',
+            gender: info.authorGender,
             statusText: '',
             avatarUrl: info.authorAvatar,
             equippedRankId: info.authorRankId,
             unlockedRankIds: [],
             rankLevel: pr.rank_level ?? 1,
             isVip: info.authorIsVip,
+            vipExpiresAt: info.authorVipExpiresAt,
             isFounder: info.authorIsFounder,
             friendsList: [],
             receivedGifts: [],
@@ -511,7 +532,7 @@ export async function createPostInSupabase(input: {
     .from('posts')
     .insert(fullPayload)
     .select(
-      '*, profiles:author_id(id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, is_founder)'
+      '*, profiles:author_id(id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, vip_expires_at, gender, is_founder)'
     )
     .single();
 
@@ -567,7 +588,13 @@ export async function createPostInSupabase(input: {
     authorRankId:
       joined?.equipped_rank_id ||
       (joined?.rank_level ? getRankByOrder(joined.rank_level).id : input.profile.equippedRankId),
-    authorIsVip: Boolean(input.profile.isVip || input.profile.isFounder),
+    authorIsVip: isVipActive(
+      input.profile.isVip,
+      input.profile.vipExpiresAt,
+      input.profile.isFounder
+    ),
+    authorVipExpiresAt: input.profile.vipExpiresAt ?? null,
+    authorGender: input.profile.gender ?? null,
     authorIsFounder: Boolean(input.profile.isFounder),
     isPinned: Boolean(insertedRow.is_pinned ?? input.isPinned),
     category: sanitizeCategory(insertedRow.category ?? input.category),
@@ -615,7 +642,7 @@ export async function createCommentInSupabase(input: {
       content: cleanText,
     })
     .select(
-      '*, profiles:author_id(id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, is_founder)'
+      '*, profiles:author_id(id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, vip_expires_at, gender, is_founder)'
     )
     .single();
 
@@ -668,7 +695,13 @@ export async function createCommentInSupabase(input: {
     authorRankId:
       joined?.equipped_rank_id ||
       (joined?.rank_level ? getRankByOrder(joined.rank_level).id : input.profile.equippedRankId),
-    authorIsVip: Boolean(input.profile.isVip || input.profile.isFounder),
+    authorIsVip: isVipActive(
+      input.profile.isVip,
+      input.profile.vipExpiresAt,
+      input.profile.isFounder
+    ),
+    authorVipExpiresAt: input.profile.vipExpiresAt ?? null,
+    authorGender: input.profile.gender ?? null,
     authorIsFounder: Boolean(input.profile.isFounder),
     text: String(inserted.content ?? inserted.text ?? cleanText).trim(),
     createdAtLabel: 'Ahora mismo',

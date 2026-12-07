@@ -149,7 +149,10 @@ export const AccountSettingsPanel: React.FC<AccountSettingsPanelProps> = ({
     setPwError('');
     setPwSaved(false);
 
-    if (profile.authProvider !== 'google' && !currentPassword) {
+    const isOAuthAccount =
+      profile.authProvider === 'google' || profile.authProvider === 'facebook';
+
+    if (!isOAuthAccount && !currentPassword) {
       setPwError('Ingresa tu contraseña actual.');
       return;
     }
@@ -169,7 +172,7 @@ export const AccountSettingsPanel: React.FC<AccountSettingsPanelProps> = ({
         currentPassword,
         newPassword,
       });
-      if (profile.authProvider === 'google') {
+      if (isOAuthAccount) {
         onUpdateProfile({ ...profile, authProvider: 'password' });
       }
       setCurrentPassword('');
@@ -402,7 +405,8 @@ export const AccountSettingsPanel: React.FC<AccountSettingsPanelProps> = ({
             <p className="text-sm font-semibold text-[#F1F3F5] flex items-center gap-1.5">
               <KeyRound className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
               <span>
-                {profile.authProvider === 'google'
+                {profile.authProvider === 'google' ||
+                profile.authProvider === 'facebook'
                   ? 'Establecer contraseña de respaldo'
                   : 'Cambiar contraseña'}
               </span>
@@ -431,7 +435,8 @@ export const AccountSettingsPanel: React.FC<AccountSettingsPanelProps> = ({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {profile.authProvider !== 'google' && (
+          {profile.authProvider !== 'google' &&
+            profile.authProvider !== 'facebook' && (
             <div>
               <label
                 htmlFor="acc-current-pw"

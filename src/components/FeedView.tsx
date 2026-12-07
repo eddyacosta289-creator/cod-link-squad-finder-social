@@ -33,6 +33,7 @@ import {
   FOUNDER_BADGE_LABEL,
   isFounderEmail,
   isFounderGamerTag,
+  isVipActive,
 } from '../services/sessionService';
 import {
   FeedCategory,
@@ -389,6 +390,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                 src={profile.avatarUrl}
                 alt={profile.gamerTag}
                 isVip={Boolean(profile.isVip)}
+                vipExpiresAt={profile.vipExpiresAt}
                 isFounder={
                   isFounderEmail(profile.email) ||
                   Boolean(
@@ -396,6 +398,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                       isFounderGamerTag(profile.gamerTag, profile.email)
                   )
                 }
+                gender={profile.gender}
                 size="md"
               />
               <button
@@ -438,6 +441,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                   src={profile.avatarUrl}
                   alt={profile.gamerTag}
                   isVip={Boolean(profile.isVip)}
+                  vipExpiresAt={profile.vipExpiresAt}
                   isFounder={
                     isFounderEmail(profile.email) ||
                     Boolean(
@@ -445,6 +449,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                         isFounderGamerTag(profile.gamerTag, profile.email)
                     )
                   }
+                  gender={profile.gender}
                   size="sm"
                 />
                 <div className="min-w-0">
@@ -749,9 +754,19 @@ export const FeedView: React.FC<FeedViewProps> = ({
                   isFounderGamerTag(profile.gamerTag, profile.email)
               )
             : Boolean(post.authorIsFounder || otherPlayer?.isFounder);
+          const displayGender = isOwnPost
+            ? profile.gender ?? null
+            : otherPlayer?.gender ?? post.authorGender ?? null;
+          const displayVipExpiresAt = isOwnPost
+            ? profile.vipExpiresAt ?? null
+            : otherPlayer?.vipExpiresAt ?? post.authorVipExpiresAt ?? null;
           const displayVip = isOwnPost
-            ? Boolean(profile.isVip || profile.isFounder)
-            : Boolean(post.authorIsVip || otherPlayer?.isVip || displayFounder);
+            ? isVipActive(profile.isVip, profile.vipExpiresAt, displayFounder)
+            : isVipActive(
+                post.authorIsVip || otherPlayer?.isVip,
+                displayVipExpiresAt,
+                displayFounder
+              );
           const friendshipStatus: FriendshipStatus = otherPlayer
             ? getFriendshipStatus(otherPlayer.id)
             : 'none';
@@ -842,7 +857,9 @@ export const FeedView: React.FC<FeedViewProps> = ({
                       src={displayAvatar}
                       alt={displayName}
                       isVip={displayVip}
+                      vipExpiresAt={displayVipExpiresAt}
                       isFounder={displayFounder}
+                      gender={displayGender}
                       size="md"
                     />
                     <div className="min-w-0">
@@ -1194,12 +1211,26 @@ export const FeedView: React.FC<FeedViewProps> = ({
                                     commentPlayer?.isFounder ||
                                     isFounderGamerTag(comment.authorName)
                                 );
+                            const cGender = isOwnComment
+                              ? profile.gender ?? null
+                              : commentPlayer?.gender ??
+                                comment.authorGender ??
+                                null;
+                            const cVipExpiresAt = isOwnComment
+                              ? profile.vipExpiresAt ?? null
+                              : commentPlayer?.vipExpiresAt ??
+                                comment.authorVipExpiresAt ??
+                                null;
                             const cIsVip = isOwnComment
-                              ? Boolean(profile.isVip || cIsFounder)
-                              : Boolean(
-                                  comment.authorIsVip ||
-                                    commentPlayer?.isVip ||
-                                    cIsFounder
+                              ? isVipActive(
+                                  profile.isVip,
+                                  profile.vipExpiresAt,
+                                  cIsFounder
+                                )
+                              : isVipActive(
+                                  comment.authorIsVip || commentPlayer?.isVip,
+                                  cVipExpiresAt,
+                                  cIsFounder
                                 );
                             return (
                               <div
@@ -1210,7 +1241,9 @@ export const FeedView: React.FC<FeedViewProps> = ({
                                   src={cAvatar}
                                   alt={comment.authorName}
                                   isVip={cIsVip}
+                                  vipExpiresAt={cVipExpiresAt}
                                   isFounder={cIsFounder}
+                                  gender={cGender}
                                   size="xs"
                                   className="mt-0.5"
                                 />

@@ -5,6 +5,7 @@ import {
 } from '../data/ranks';
 import {
   FeedPost,
+  PlayerGender,
   PlayerRole,
   PrivacySettings,
   ReactionType,
@@ -76,6 +77,30 @@ export const DEFAULT_PRIVACY: PrivacySettings = {
   contactMode: 'publico',
 };
 
+export function normalizePlayerGender(
+  raw: string | null | undefined
+): PlayerGender | null {
+  if (typeof raw !== 'string') return null;
+  const clean = raw.trim().toLowerCase();
+  if (clean === 'male' || clean === 'hombre' || clean === 'm') return 'male';
+  if (clean === 'female' || clean === 'mujer' || clean === 'f') return 'female';
+  return null;
+}
+
+export function isVipActive(
+  isVip?: boolean | null,
+  vipExpiresAt?: string | null,
+  isFounder?: boolean | null
+): boolean {
+  if (isFounder) return true;
+  if (!isVip) return false;
+  if (vipExpiresAt && vipExpiresAt.trim()) {
+    const ts = Date.parse(vipExpiresAt);
+    return Number.isFinite(ts) && ts > Date.now();
+  }
+  return true;
+}
+
 export function normalizeUserProfile(raw: UserProfile): UserProfile {
   const cleanEmail = raw.email?.trim().toLowerCase();
   const isFounder = Boolean(
@@ -130,14 +155,24 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
     ? raw.equippedRankId
     : progress.currentRank.id;
 
+  const normalizedGender = normalizePlayerGender(raw.gender);
+  const vipExpiresAt = isFounder ? null : raw.vipExpiresAt ?? null;
+  const activeVip = isVipActive(raw.isVip, vipExpiresAt, isFounder);
+  const profileCompleted =
+    typeof raw.profileCompleted === 'boolean'
+      ? raw.profileCompleted
+      : isFounder || (Boolean(safeTag) && safeUid.length >= 4);
+
   return {
     ...raw,
     id: raw.id?.trim() || '',
     email: cleanEmail,
     gamerTag: safeTag,
     codUid: safeUid,
+    gender: normalizedGender ?? (isFounder ? 'male' : null),
     isFounder,
-    isVip: isFounder ? true : Boolean(raw.isVip),
+    isVip: activeVip,
+    vipExpiresAt,
     linkCoins: isFounder
       ? Math.max(Number(raw.linkCoins ?? 0), 50000)
       : Math.max(0, Number(raw.linkCoins ?? 120)),
@@ -166,7 +201,8 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
     blockedIds: Array.isArray(raw.blockedIds) ? raw.blockedIds : [],
     receivedGifts: Array.isArray(raw.receivedGifts) ? raw.receivedGifts : [],
     sentGifts: Array.isArray(raw.sentGifts) ? raw.sentGifts : [],
-    onboardingCompleted: true,
+    onboardingCompleted: profileCompleted,
+    profileCompleted,
   };
 }
 
@@ -194,10 +230,12 @@ export function createOneTimeProfile(input: {
   id: string;
   gamerTag: string;
   email?: string;
-  authProvider?: 'password' | 'google';
+  authProvider?: 'password' | 'google' | 'facebook';
   codUid: string;
   role: PlayerRole;
+  gender?: PlayerGender | null;
   avatarUrl: string;
+  profileCompleted?: boolean;
 }): UserProfile {
   const cleanEmail = input.email?.trim().toLowerCase();
   const isFounder = isFounderEmail(cleanEmail);
@@ -220,6 +258,12 @@ export function createOneTimeProfile(input: {
     ? XP_REWARDS.PROFILE_COMPLETE
     : 0;
   const initialProgress = calculateRankProgress(initialXp);
+  const normalizedGender =
+    normalizePlayerGender(input.gender) ?? (isFounder ? 'male' : null);
+  const profileCompleted =
+    typeof input.profileCompleted === 'boolean'
+      ? input.profileCompleted
+      : isFounder || (cleanUid.length >= 4 && normalizedGender !== null);
 
   return {
     id: input.id.trim(),
@@ -228,6 +272,7 @@ export function createOneTimeProfile(input: {
     gamerTag: cleanTag || (isFounder ? FOUNDER_GAMER_TAG : 'Operador'),
     codUid: cleanUid,
     role: input.role,
+    gender: normalizedGender,
     statusText: isFounder
       ? 'Director Fundador · Creador Oficial de COD LINK'
       : 'En línea · Disponible para Ranked',
@@ -244,6 +289,7 @@ export function createOneTimeProfile(input: {
       ? [...ALL_RANK_IDS]
       : initialProgress.unlockedRankIds,
     isVip: isFounder,
+    vipExpiresAt: null,
     isFounder,
     linkCoins: isFounder ? 50000 : 120,
     receivedGifts: [],
@@ -252,7 +298,8 @@ export function createOneTimeProfile(input: {
     friendIds: [],
     pendingFriendIds: [],
     blockedIds: [],
-    onboardingCompleted: true,
+    onboardingCompleted: profileCompleted,
+    profileCompleted,
     createdAt: new Date().toISOString(),
   };
 }

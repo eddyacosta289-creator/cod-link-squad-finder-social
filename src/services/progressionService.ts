@@ -592,7 +592,12 @@ export function subscribeToIncomingGiftLogs(
         const row = payload.new as SupabaseGiftLogRow | undefined;
         if (!row) return;
         const targetId = (row.receiver_id || row.recipient_id || '').trim();
-        if (targetId === currentUserId) {
+        const senderId = (row.sender_id || '').trim();
+        if (
+          targetId === currentUserId &&
+          senderId &&
+          senderId !== currentUserId
+        ) {
           onIncomingLog(row);
         }
       }

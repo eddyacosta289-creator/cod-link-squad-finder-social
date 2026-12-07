@@ -5,6 +5,7 @@ import {
   FOUNDER_BADGE_LABEL,
   isFounderEmail,
   isFounderGamerTag,
+  isVipActive,
 } from '../services/sessionService';
 import {
   ChatMessage,
@@ -65,7 +66,16 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
       currentUser.isFounder &&
         isFounderGamerTag(currentUser.gamerTag, currentUser.email)
     );
-  const currentIsVip = Boolean(currentUser.isVip || currentIsFounder);
+  const currentIsVip = isVipActive(
+    currentUser.isVip,
+    currentUser.vipExpiresAt,
+    currentIsFounder
+  );
+  const targetIsVip = isVipActive(
+    targetPlayer.isVip,
+    targetPlayer.vipExpiresAt,
+    targetPlayer.isFounder
+  );
 
   useEffect(() => {
     setDraft(initialDraft);
@@ -102,7 +112,9 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
               <OperatorAvatar
                 src={targetPlayer.avatarUrl}
                 alt={targetPlayer.gamerTag}
-                isVip={targetPlayer.isVip}
+                isVip={targetIsVip}
+                vipExpiresAt={targetPlayer.vipExpiresAt}
+                gender={targetPlayer.gender}
                 isFounder={Boolean(targetPlayer.isFounder)}
                 size="md"
               />
@@ -191,7 +203,9 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                       <OperatorAvatar
                         src={targetPlayer.avatarUrl}
                         alt={targetPlayer.gamerTag}
-                        isVip={targetPlayer.isVip}
+                        isVip={targetIsVip}
+                        vipExpiresAt={targetPlayer.vipExpiresAt}
+                        gender={targetPlayer.gender}
                         isFounder={Boolean(targetPlayer.isFounder)}
                         size="xs"
                       />
@@ -234,6 +248,8 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                         src={currentUser.avatarUrl}
                         alt={currentUser.gamerTag}
                         isVip={currentIsVip}
+                        vipExpiresAt={currentUser.vipExpiresAt}
+                        gender={currentUser.gender}
                         isFounder={currentIsFounder}
                         size="xs"
                       />

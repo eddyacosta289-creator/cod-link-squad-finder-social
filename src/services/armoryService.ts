@@ -16,6 +16,8 @@ import {
   FOUNDER_GAMER_TAG,
   isFounderEmail,
   isFounderGamerTag,
+  isVipActive,
+  normalizePlayerGender,
 } from './sessionService';
 
 function unwrapJoinedProfile(
@@ -75,6 +77,18 @@ function mapArmoryRow(
     ? Math.max(1, Math.min(12, Math.floor(joined.rank_level)))
     : fallback?.rankLevel ?? 1;
 
+  const authorVipExpiresAt = isFounder
+    ? null
+    : joined?.vip_expires_at ?? fallback?.vipExpiresAt ?? null;
+  const authorIsVip = isVipActive(
+    joined?.is_vip ?? fallback?.isVip,
+    authorVipExpiresAt,
+    isFounder
+  );
+  const authorGender =
+    normalizePlayerGender(joined?.gender ?? fallback?.gender) ??
+    (isFounder ? 'male' : null);
+
   return {
     id: String(row.id),
     weaponName,
@@ -91,9 +105,9 @@ function mapArmoryRow(
       joined?.equipped_rank_id ||
       fallback?.equippedRankId ||
       getRankByOrder(rankLevel).id,
-    authorIsVip: Boolean(
-      isFounder || joined?.is_vip || fallback?.isVip
-    ),
+    authorIsVip,
+    authorVipExpiresAt,
+    authorGender,
     authorIsFounder: isFounder,
     imageUrl:
       sanitizeMediaUrl(row.image_url) || MEDIA_ASSETS.feedLoadoutSniper,
@@ -111,7 +125,7 @@ export async function fetchArmoryLoadoutsFromSupabase(
     const joinedRes = await supabase
       .from('armory_items')
       .select(
-        '*, profiles:author_id(id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, is_founder)'
+        '*, profiles:author_id(id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, vip_expires_at, gender, is_founder)'
       )
       .order('created_at', { ascending: false })
       .limit(100);
@@ -178,7 +192,7 @@ export async function createArmoryLoadoutInSupabase(input: {
     .from('armory_items')
     .insert(fullPayload)
     .select(
-      '*, profiles:author_id(id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, is_founder)'
+      '*, profiles:author_id(id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, vip_expires_at, gender, is_founder)'
     )
     .single();
 
@@ -221,7 +235,13 @@ export async function createArmoryLoadoutInSupabase(input: {
       authorName: input.profile.gamerTag,
       authorAvatar: input.profile.avatarUrl,
       authorRankId: input.profile.equippedRankId,
-      authorIsVip: Boolean(input.profile.isVip || input.profile.isFounder),
+      authorIsVip: isVipActive(
+        input.profile.isVip,
+        input.profile.vipExpiresAt,
+        input.profile.isFounder
+      ),
+      authorVipExpiresAt: input.profile.vipExpiresAt ?? null,
+      authorGender: input.profile.gender ?? null,
       authorIsFounder: Boolean(input.profile.isFounder),
       imageUrl: safeImageUrl || MEDIA_ASSETS.feedLoadoutSniper,
       attachments: input.attachments,

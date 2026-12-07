@@ -17,7 +17,7 @@ import {
   isRecentlyActiveLastSeen,
   searchPlayersInSupabase,
 } from '../services/presenceService';
-import { FOUNDER_BADGE_LABEL } from '../services/sessionService';
+import { FOUNDER_BADGE_LABEL, isVipActive } from '../services/sessionService';
 import { OtherPlayerProfile } from '../types/codlink';
 import { OperatorAvatar } from './OperatorAvatar';
 import { RankEmblem } from './RankEmblem';
@@ -227,7 +227,13 @@ export const PlayerSearchModal: React.FC<PlayerSearchModalProps> = ({
                         <OperatorAvatar
                           src={player.avatarUrl}
                           alt={player.gamerTag}
-                          isVip={player.isVip}
+                          isVip={isVipActive(
+                            player.isVip,
+                            player.vipExpiresAt,
+                            player.isFounder
+                          )}
+                          vipExpiresAt={player.vipExpiresAt}
+                          gender={player.gender}
                           isFounder={Boolean(player.isFounder)}
                           size="md"
                         />
@@ -250,7 +256,11 @@ export const PlayerSearchModal: React.FC<PlayerSearchModalProps> = ({
                               <Award className="w-2.5 h-2.5" aria-hidden="true" />
                               {FOUNDER_BADGE_LABEL}
                             </span>
-                          ) : player.isVip ? (
+                          ) : isVipActive(
+                              player.isVip,
+                              player.vipExpiresAt,
+                              player.isFounder
+                            ) ? (
                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-[10px] font-bold text-[#FBBF24]">
                               <Crown className="w-2.5 h-2.5" aria-hidden="true" />
                               VIP

@@ -11,7 +11,12 @@ import {
   SupabaseProfileRow,
   supabase,
 } from '../lib/supabase';
-import { PlayerRole, RecoveryChannel, UserProfile } from '../types/codlink';
+import {
+  PlayerGender,
+  PlayerRole,
+  RecoveryChannel,
+  UserProfile,
+} from '../types/codlink';
 import {
   setCurrentSessionOffline,
   updateOnlinePresence,
@@ -22,9 +27,11 @@ import {
   FOUNDER_GAMER_TAG,
   createOneTimeProfile,
   isFounderEmail,
+  isVipActive,
   maskEmail,
   normalizeCodUidDigits,
   normalizePhoneDigits,
+  normalizePlayerGender,
   normalizeUserProfile,
   sanitizePhoneDisplay,
   validateFounderReservation,
@@ -67,7 +74,7 @@ function mapSupabaseAuthError(err: { message?: string; status?: number }): strin
     return 'El código de 6 dígitos es incorrecto o ha expirado. Revisa tu correo o solicita uno nuevo.';
   }
   if (msg.includes('provider is not enabled')) {
-    return 'El acceso con Google no está habilitado en Authentication > Providers de Supabase.';
+    return 'Este proveedor de inicio de sesión no está habilitado en Authentication > Providers de Supabase.';
   }
   return err.message || 'No se pudo completar la autenticación.';
 }
@@ -190,20 +197,59 @@ function buildUserProfileFromSupabase(
     ? (rawRole as PlayerRole)
     : 'Rusher';
 
+  const rawProvider = String(supaUser.app_metadata?.provider || '').toLowerCase();
+  const authProvider: UserProfile['authProvider'] =
+    rawProvider === 'google'
+      ? 'google'
+      : rawProvider === 'facebook'
+      ? 'facebook'
+      : 'password';
+
+  const resolvedGender =
+    normalizePlayerGender(
+      row?.gender ??
+        (typeof meta.gender === 'string' ? meta.gender : undefined) ??
+        fallbackProfile?.gender
+    ) ?? (isFounder ? 'male' : null);
+
+  const vipExpiresAt = isFounder
+    ? null
+    : row?.vip_expires_at ?? fallbackProfile?.vipExpiresAt ?? null;
+  const activeVip = isVipActive(
+    row?.is_vip ?? fallbackProfile?.isVip,
+    vipExpiresAt,
+    isFounder
+  );
+
+  let profileCompleted: boolean;
+  if (isFounder) {
+    profileCompleted = true;
+  } else if (typeof fallbackProfile?.profileCompleted === 'boolean') {
+    profileCompleted = fallbackProfile.profileCompleted;
+  } else if (typeof row?.profile_completed === 'boolean') {
+    profileCompleted = row.profile_completed;
+  } else if (typeof meta.profile_completed === 'boolean') {
+    profileCompleted = meta.profile_completed;
+  } else {
+    profileCompleted =
+      resolvedUid.trim().length >= 4 && resolvedGender !== null;
+  }
+
   const base = createOneTimeProfile({
     id: supaUser.id,
     gamerTag: rawTag,
     email: cleanEmail,
-    authProvider:
-      supaUser.app_metadata?.provider === 'google' ? 'google' : 'password',
+    authProvider,
     codUid: resolvedUid,
     role,
+    gender: resolvedGender,
     avatarUrl: String(
       row?.avatar_url ||
         meta.avatar_url ||
         fallbackProfile?.avatarUrl ||
         MEDIA_ASSETS.avatarGhost
     ),
+    profileCompleted,
   });
 
   const contactMode = row?.contact_visibility
@@ -238,9 +284,11 @@ function buildUserProfileFromSupabase(
     ...fallbackProfile,
     id: supaUser.id,
     email: cleanEmail || base.email,
+    authProvider,
     gamerTag: rawTag,
     codUid: resolvedUid,
     role,
+    gender: resolvedGender,
     avatarUrl: String(
       row?.avatar_url ||
         meta.avatar_url ||
@@ -262,7 +310,8 @@ function buildUserProfileFromSupabase(
         rankProgress.currentRank.id
     ),
     isFounder,
-    isVip: isFounder ? true : Boolean(row?.is_vip ?? fallbackProfile?.isVip),
+    isVip: activeVip,
+    vipExpiresAt,
     linkCoins: isFounder
       ? Math.max(Number(row?.link_coins ?? 0), 50000)
       : Math.max(Number(row?.link_coins ?? base.linkCoins), 0),
@@ -274,25 +323,32 @@ function buildUserProfileFromSupabase(
       ...fallbackProfile?.privacy,
       contactMode,
     },
-    onboardingCompleted: true,
+    onboardingCompleted: profileCompleted,
+    profileCompleted,
   });
 }
 
 export async function fetchAuthProviders(): Promise<{
   googleConfigured: boolean;
+  facebookConfigured: boolean;
 }> {
   try {
     const cleanBase = SUPABASE_URL.replace(/\/+$/, '');
     const res = await fetch(`${cleanBase}/auth/v1/settings`, {
       headers: { apikey: SUPABASE_ANON_KEY },
     });
-    if (!res.ok) return { googleConfigured: false };
+    if (!res.ok) {
+      return { googleConfigured: false, facebookConfigured: false };
+    }
     const settings = (await res.json()) as {
-      external?: { google?: boolean };
+      external?: { google?: boolean; facebook?: boolean };
     };
-    return { googleConfigured: Boolean(settings?.external?.google) };
+    return {
+      googleConfigured: Boolean(settings?.external?.google),
+      facebookConfigured: Boolean(settings?.external?.facebook),
+    };
   } catch {
-    return { googleConfigured: false };
+    return { googleConfigured: false, facebookConfigured: false };
   }
 }
 
@@ -302,6 +358,22 @@ export async function signInWithGoogleOAuth(): Promise<void> {
 
   const { error } = await supabase.auth.signInWithOAuth({
     provider: 'google',
+    options: {
+      redirectTo,
+    },
+  });
+
+  if (error) {
+    throw new Error(mapSupabaseAuthError(error));
+  }
+}
+
+export async function signInWithFacebookOAuth(): Promise<void> {
+  const redirectTo =
+    typeof window !== 'undefined' ? window.location.origin : undefined;
+
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: 'facebook',
     options: {
       redirectTo,
     },
@@ -344,12 +416,14 @@ export async function registerWithEmailPassword(input: {
   password: string;
   codUid: string;
   role: PlayerRole;
+  gender: PlayerGender;
   avatarUrl: string;
 }): Promise<RegisterAccountResult> {
   const cleanEmail = input.email.trim().toLowerCase();
   const isFounder = isFounderEmail(cleanEmail);
   const cleanTag = isFounder ? FOUNDER_GAMER_TAG : input.gamerTag.trim();
   const cleanUid = isFounder ? FOUNDER_COD_UID : input.codUid.trim();
+  const normalizedGender = normalizePlayerGender(input.gender);
 
   if (cleanTag.length < 3) {
     throw new Error('Ingresa tu usuario / Gamer Tag (mínimo 3 caracteres).');
@@ -361,6 +435,9 @@ export async function registerWithEmailPassword(input: {
     throw new Error(
       'Ingresa tu ID de jugador de Call of Duty: Mobile (obligatorio).'
     );
+  }
+  if (!normalizedGender) {
+    throw new Error('Selecciona tu género (Hombre o Mujer) para tu perfil.');
   }
   if (input.password.length < 6 || !input.password.trim()) {
     throw new Error('Crea una contraseña segura de al menos 6 caracteres.');
@@ -397,9 +474,11 @@ export async function registerWithEmailPassword(input: {
         gamer_tag: cleanTag,
         cod_uid: cleanUid,
         role: input.role,
+        gender: normalizedGender,
         avatar_url: input.avatarUrl,
         contact_visibility: 'public',
         is_founder: isFounder,
+        profile_completed: true,
       },
     },
   });
@@ -417,8 +496,11 @@ export async function registerWithEmailPassword(input: {
     email: cleanEmail,
     codUid: cleanUid,
     role: input.role,
+    gender: normalizedGender,
     avatarUrl: input.avatarUrl,
     isFounder,
+    profileCompleted: true,
+    onboardingCompleted: true,
     privacy: {
       badges: 'todos',
       rank: 'todos',
@@ -759,6 +841,78 @@ export async function completeSupabasePasswordRecovery(
   return buildUserProfileFromSupabase(supaUser, row);
 }
 
+export async function completeOneTimeProfileSetup(input: {
+  profile: UserProfile;
+  gamerTag: string;
+  codUid: string;
+  role: PlayerRole;
+  gender: PlayerGender;
+  avatarUrl: string;
+}): Promise<UserProfile> {
+  const isFounder = isFounderEmail(input.profile.email);
+  const cleanTag = isFounder ? FOUNDER_GAMER_TAG : input.gamerTag.trim();
+  const cleanUid = isFounder ? FOUNDER_COD_UID : input.codUid.trim();
+  const normalizedGender = normalizePlayerGender(input.gender);
+
+  if (cleanTag.length < 3) {
+    throw new Error('Ingresa tu usuario / Gamer Tag (mínimo 3 caracteres).');
+  }
+  if (cleanUid.length < 4) {
+    throw new Error(
+      'Ingresa tu ID de jugador de Call of Duty: Mobile (obligatorio).'
+    );
+  }
+  if (!normalizedGender) {
+    throw new Error('Selecciona tu género (Hombre o Mujer) para continuar.');
+  }
+
+  const reservationError = validateFounderReservation({
+    email: input.profile.email,
+    gamerTag: input.gamerTag.trim(),
+    codUid: input.codUid.trim(),
+  });
+  if (reservationError) {
+    throw new Error(reservationError);
+  }
+
+  const { row: existingUsername } = await lookupSupabaseProfileByUsername(
+    cleanTag
+  );
+  if (existingUsername && existingUsername.id !== input.profile.id) {
+    throw new Error(
+      'Ese nombre de jugador ya está en uso. Elige otro Gamer Tag.'
+    );
+  }
+
+  const updated = normalizeUserProfile({
+    ...input.profile,
+    gamerTag: cleanTag,
+    codUid: cleanUid,
+    role: input.role,
+    gender: normalizedGender,
+    avatarUrl: input.avatarUrl,
+    onboardingCompleted: true,
+    profileCompleted: true,
+  });
+
+  await supabase.auth
+    .updateUser({
+      data: {
+        username: updated.gamerTag,
+        gamer_tag: updated.gamerTag,
+        cod_uid: updated.codUid,
+        role: updated.role,
+        gender: updated.gender,
+        avatar_url: updated.avatarUrl,
+        profile_completed: true,
+      },
+    })
+    .catch(() => {});
+
+  await upsertProfileRowInSupabase(updated.id, updated).catch(() => false);
+  return updated;
+}
+
 export async function syncProfileToServer(
   profile: UserProfile
 ): Promise<UserProfile> {
@@ -790,6 +944,7 @@ export async function changeAccountPassword(input: {
 
   if (
     input.profile.authProvider !== 'google' &&
+    input.profile.authProvider !== 'facebook' &&
     input.profile.email &&
     input.currentPassword
   ) {

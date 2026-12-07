@@ -16,6 +16,7 @@ import {
   FOUNDER_BADGE_LABEL,
   isFounderEmail,
   isFounderGamerTag,
+  isVipActive,
 } from '../services/sessionService';
 import {
   ChatMessage,
@@ -247,7 +248,13 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                   <OperatorAvatar
                     src={sender.avatarUrl}
                     alt={sender.gamerTag}
-                    isVip={sender.isVip}
+                    isVip={isVipActive(
+                      sender.isVip,
+                      sender.vipExpiresAt,
+                      sender.isFounder
+                    )}
+                    vipExpiresAt={sender.vipExpiresAt}
+                    gender={sender.gender}
                     isFounder={Boolean(sender.isFounder)}
                     size="sm"
                   />
@@ -458,8 +465,22 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                       isFounderGamerTag(msg.senderName)
                   );
               const senderIsVip = isMine
-                ? Boolean(profile.isVip || senderIsFounder)
-                : Boolean(msg.senderIsVip || senderIsFounder);
+                ? isVipActive(
+                    profile.isVip,
+                    profile.vipExpiresAt,
+                    senderIsFounder
+                  )
+                : isVipActive(
+                    targetPlayer ? targetPlayer.isVip : msg.senderIsVip,
+                    targetPlayer?.vipExpiresAt,
+                    senderIsFounder
+                  );
+              const senderGender = isMine
+                ? profile.gender
+                : targetPlayer?.gender;
+              const senderVipExpiresAt = isMine
+                ? profile.vipExpiresAt
+                : targetPlayer?.vipExpiresAt;
 
               const invite = msg.squadInvite;
               const hasJoined = invite?.joinedTags.includes(profile.gamerTag);
@@ -478,6 +499,8 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                       src={avatar}
                       alt={msg.senderName}
                       isVip={senderIsVip}
+                      vipExpiresAt={senderVipExpiresAt}
+                      gender={senderGender}
                       isFounder={senderIsFounder}
                       size="sm"
                     />
@@ -512,9 +535,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                             {FOUNDER_BADGE_LABEL}
                           </span>
                         )}
-                        {(isMine
-                          ? Boolean(profile.isVip || profile.isFounder)
-                          : Boolean(msg.senderIsVip || msg.senderIsFounder)) && (
+                        {senderIsVip && (
                           <span className="text-[11px] font-semibold text-[#E2A43B]">
                             · VIP
                           </span>
@@ -687,7 +708,13 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                       <OperatorAvatar
                         src={player.avatarUrl}
                         alt={player.gamerTag}
-                        isVip={player.isVip}
+                        isVip={isVipActive(
+                          player.isVip,
+                          player.vipExpiresAt,
+                          player.isFounder
+                        )}
+                        vipExpiresAt={player.vipExpiresAt}
+                        gender={player.gender}
                         isFounder={Boolean(player.isFounder)}
                         size="md"
                       />

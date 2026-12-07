@@ -21,6 +21,8 @@ import {
   FOUNDER_GAMER_TAG,
   isFounderEmail,
   isFounderGamerTag,
+  isVipActive,
+  normalizePlayerGender,
 } from './sessionService';
 import { fromSupabaseVisibility } from './storageAdapter';
 
@@ -97,11 +99,17 @@ export function mapSupabaseRowToOtherPlayer(
     (r) => r.id
   );
 
+  const vipExpiresAt = isFounder ? null : row.vip_expires_at ?? null;
+  const activeVip = isVipActive(row.is_vip, vipExpiresAt, isFounder);
+  const gender =
+    normalizePlayerGender(row.gender) ?? (isFounder ? 'male' : null);
+
   return {
     id,
     gamerTag: tag,
     codUid: isFounder ? FOUNDER_COD_UID : String(row.cod_uid ?? ''),
     role: sanitizeRole(row.role),
+    gender,
     statusText: String(
       row.status_text ||
         (row.is_online
@@ -118,7 +126,8 @@ export function mapSupabaseRowToOtherPlayer(
       row.equipped_rank_id || (isFounder ? 'rank-12' : resolvedRank.id)
     ),
     unlockedRankIds,
-    isVip: isFounder ? true : Boolean(row.is_vip),
+    isVip: activeVip,
+    vipExpiresAt,
     isFounder,
     isOnline: Boolean(row.is_online),
     lastSeen: row.last_seen ?? undefined,

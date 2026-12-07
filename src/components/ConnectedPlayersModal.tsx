@@ -103,7 +103,9 @@ export const ConnectedPlayersModal: React.FC<ConnectedPlayersModalProps> = ({
                 src={player.avatarUrl}
                 alt={player.gamerTag}
                 isVip={player.isVip}
+                vipExpiresAt={player.vipExpiresAt}
                 isFounder={Boolean(player.isFounder)}
+                gender={player.gender}
                 size="md"
               />
               {isLiveOnline && (

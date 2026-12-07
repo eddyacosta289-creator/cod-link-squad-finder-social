@@ -18,6 +18,12 @@ export interface SendLcOrGiftResult {
   message?: string;
 }
 
+export interface GrantFounderVipResult {
+  ok: boolean;
+  message: string;
+  vipExpiresAt?: string;
+}
+
 function isRpcMissingError(err: { code?: string; message?: string } | null): boolean {
   if (!err) return false;
   return (
@@ -175,6 +181,99 @@ export async function sendLcOrGiftViaRpc(input: {
   }
 }
 
+export async function grantFounderVipViaRpc(
+  targetUserId: string
+): Promise<GrantFounderVipResult> {
+  if (!isSupabaseUuid(targetUserId)) {
+    return {
+      ok: false,
+      message: 'El jugador seleccionado no es válido en Supabase.',
+    };
+  }
+
+  try {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    const senderId = session?.user?.id;
+    if (!senderId || !isSupabaseUuid(senderId)) {
+      return {
+        ok: false,
+        message: 'Debes iniciar sesión con tu cuenta de Fundador.',
+      };
+    }
+
+    if (senderId === targetUserId) {
+      return {
+        ok: false,
+        message: 'La cuenta de Fundador ya cuenta con privilegios completos.',
+      };
+    }
+
+    const { data, error } = await supabase.rpc('grant_founder_vip', {
+      target_user_id: targetUserId,
+    });
+
+    if (error) {
+      if (isRpcMissingError(error)) {
+        return {
+          ok: false,
+          message:
+            'La función grant_founder_vip no está disponible aún en Supabase.',
+        };
+      }
+      return {
+        ok: false,
+        message:
+          error.message || 'No se pudo activar la membresía VIP de 30 días.',
+      };
+    }
+
+    if (data && typeof data === 'object') {
+      const payload = data as Record<string, unknown>;
+      if (payload.ok === false || payload.success === false) {
+        return {
+          ok: false,
+          message: String(
+            payload.error ||
+              payload.message ||
+              'No autorizado para ejecutar esta acción.'
+          ),
+        };
+      }
+      const rawExpiry = payload.vip_expires_at;
+      const vipExpiresAt =
+        typeof rawExpiry === 'string' && rawExpiry.trim()
+          ? rawExpiry
+          : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+      return {
+        ok: true,
+        vipExpiresAt,
+        message:
+          typeof payload.message === 'string' && payload.message.trim()
+            ? payload.message
+            : 'Membresía VIP de 30 días activada para este jugador.',
+      };
+    }
+
+    return {
+      ok: true,
+      vipExpiresAt: new Date(
+        Date.now() + 30 * 24 * 60 * 60 * 1000
+      ).toISOString(),
+      message: 'Membresía VIP de 30 días activada para este jugador.',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message:
+        err instanceof Error
+          ? err.message
+          : 'No se pudo completar la activación VIP.',
+    };
+  }
+}
+
 async function ensureGiftShowcaseRow(params: {
   senderId: string;
   receiverId: string;
@@ -235,11 +334,18 @@ export function mapWalletTransactionRow(
     senderId !== currentUserId
   ) {
     direction = 'in';
+  } else if (
+    senderId &&
+    senderId === currentUserId &&
+    receiverId === currentUserId
+  ) {
+    direction = 'neutral';
   } else if (rawAmount < 0 || /send|sent|debit|gift_sent|transfer_out/.test(rawType)) {
     direction = 'out';
   } else if (
-    rawAmount > 0 ||
-    /recharge|topup|deposit|credit|received|gift_received|transfer_in/.test(rawType)
+    (rawAmount > 0 ||
+      /recharge|topup|deposit|credit|received|gift_received|transfer_in/.test(rawType)) &&
+    senderId !== currentUserId
   ) {
     direction =
       rawType.includes('recharge') ||

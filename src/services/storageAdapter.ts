@@ -76,13 +76,19 @@ export async function upsertProfileRowInSupabase(
     username: safeUsername,
     cod_uid: safeCodUid,
     role: profile.role,
+    gender: profile.gender ?? null,
     avatar_url: profile.avatarUrl,
     status_text: profile.statusText,
     equipped_rank_id: profile.equippedRankId,
     xp: Math.max(0, Math.floor(profile.xp ?? 0)),
     rank_level: Math.max(1, Math.min(12, Math.floor(profile.rankLevel ?? 1))),
     is_vip: isOfficialFounder ? true : Boolean(profile.isVip),
+    vip_expires_at: isOfficialFounder ? null : profile.vipExpiresAt ?? null,
     is_founder: isOfficialFounder,
+    profile_completed:
+      typeof profile.profileCompleted === 'boolean'
+        ? profile.profileCompleted
+        : true,
     link_coins: profile.linkCoins,
     contact_visibility: toSupabaseVisibility(profile.privacy.contactMode),
     recovery_phone: profile.phone ?? null,
@@ -100,6 +106,32 @@ export async function upsertProfileRowInSupabase(
 
   // Respaldo compatible si la tabla `profiles` usa esquema mínimo o `gamer_tag`
   if (isMissingColumnOrSchemaError(error)) {
+    const legacyFullPayload: SupabaseProfileRow = {
+      id: userId,
+      email: profile.email ?? null,
+      username: safeUsername,
+      cod_uid: safeCodUid,
+      role: profile.role,
+      avatar_url: profile.avatarUrl,
+      status_text: profile.statusText,
+      equipped_rank_id: profile.equippedRankId,
+      xp: Math.max(0, Math.floor(profile.xp ?? 0)),
+      rank_level: Math.max(1, Math.min(12, Math.floor(profile.rankLevel ?? 1))),
+      is_vip: isOfficialFounder ? true : Boolean(profile.isVip),
+      is_founder: isOfficialFounder,
+      link_coins: profile.linkCoins,
+      contact_visibility: toSupabaseVisibility(profile.privacy.contactMode),
+      recovery_phone: profile.phone ?? null,
+      recovery_email: profile.recoveryEmail ?? null,
+      is_online: true,
+      last_seen: nowIso,
+      updated_at: nowIso,
+    };
+    const retryLegacyFull = await supabase
+      .from('profiles')
+      .upsert(legacyFullPayload, { onConflict: 'id' });
+    if (!retryLegacyFull.error) return true;
+
     const coreWithProgress = {
       id: userId,
       email: profile.email ?? null,

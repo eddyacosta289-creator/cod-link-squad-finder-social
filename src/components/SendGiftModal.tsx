@@ -15,7 +15,11 @@ import {
   VIP_GIFTS_CATALOG,
 } from '../data/gifts';
 import { resolveGiftXpSummary } from '../services/progressionService';
-import { isFounderEmail, isFounderGamerTag } from '../services/sessionService';
+import {
+  isFounderEmail,
+  isFounderGamerTag,
+  isVipActive,
+} from '../services/sessionService';
 import {
   GiftItem,
   OtherPlayerProfile,
@@ -84,7 +88,11 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
   const isFounderAccount =
     isFounderEmail(profile.email) ||
     Boolean(profile.isFounder && isFounderGamerTag(profile.gamerTag, profile.email));
-  const hasVipAccess = Boolean(profile.isVip || isFounderAccount);
+  const hasVipAccess = isVipActive(
+    profile.isVip,
+    profile.vipExpiresAt,
+    isFounderAccount
+  );
 
   const standardFiltered =
     filter === 'Todos'
@@ -230,11 +238,12 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                       : `${profile.linkCoins.toLocaleString('es-ES')} LC`}
                   </span>
                 </span>
-                {profile.isVip && !isFounderAccount && (
-                  <span className="inline-flex items-center gap-1 text-[#FBBF24] font-semibold">
-                    · <Crown className="w-3 h-3" /> VIP activo ($5/mes)
-                  </span>
-                )}
+                {isVipActive(profile.isVip, profile.vipExpiresAt) &&
+                  !isFounderAccount && (
+                    <span className="inline-flex items-center gap-1 text-[#FBBF24] font-semibold">
+                      · <Crown className="w-3 h-3" /> VIP activo ($5/mes)
+                    </span>
+                  )}
                 {!hasVipAccess && !isFounderAccount && (
                   <button
                     type="button"

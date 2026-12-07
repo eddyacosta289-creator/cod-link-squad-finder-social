@@ -22,6 +22,7 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
+import { CODLINK_ASSETS } from '../data/assetRegistry';
 import { GIFTS_CATALOG, VIP_GIFTS_CATALOG, getGiftById } from '../data/gifts';
 import {
   RANKS_CATALOG,
@@ -37,12 +38,14 @@ import {
   FOUNDER_GAMER_TAG,
   isFounderEmail,
   isFounderGamerTag,
+  isVipActive,
   normalizeCodUidDigits,
   sanitizePhoneDisplay,
   validateFounderReservation,
 } from '../services/sessionService';
 import {
   OtherPlayerProfile,
+  PlayerGender,
   PlayerRole,
   UserProfile,
   WalletTransactionRecord,
@@ -124,7 +127,11 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   const isFounder =
     isFounderEmail(profile.email) ||
     Boolean(profile.isFounder && isFounderGamerTag(profile.gamerTag, profile.email));
-  const effectiveVip = Boolean(profile.isVip || isFounder);
+  const effectiveVip = isVipActive(
+    profile.isVip,
+    profile.vipExpiresAt,
+    isFounder
+  );
   const effectiveUnlockedRankIds = isFounder
     ? RANKS_CATALOG.map((r) => r.id)
     : rankProgress.unlockedRankIds;
@@ -236,6 +243,10 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     onUpdateProfile({ ...profile, role });
   };
 
+  const handleGenderChange = (gender: PlayerGender) => {
+    onUpdateProfile({ ...profile, gender });
+  };
+
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -295,7 +306,9 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                 src={profile.avatarUrl}
                 alt={profile.gamerTag}
                 isVip={effectiveVip}
+                vipExpiresAt={profile.vipExpiresAt}
                 isFounder={isFounder}
+                gender={profile.gender}
                 size="profile"
               />
               {/* Rango equipado sin fondo */}
@@ -370,6 +383,23 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                       <span className="text-[11px] text-[#FCA5A5]">{tagError}</span>
                     )}
                   </form>
+                )}
+                {profile.gender && (
+                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-[#0F1216] border border-[#252B36] text-[11px] font-semibold text-[#E5E7EB]">
+                    <img
+                      src={
+                        profile.gender === 'female'
+                          ? CODLINK_ASSETS.genMujer
+                          : CODLINK_ASSETS.genHombre
+                      }
+                      alt={profile.gender === 'female' ? 'Mujer' : 'Hombre'}
+                      referrerPolicy="no-referrer"
+                      className="w-5 h-3.5 rounded object-cover"
+                    />
+                    <span>
+                      {profile.gender === 'female' ? 'Mujer' : 'Hombre'}
+                    </span>
+                  </span>
                 )}
                 {isFounder && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/50 text-xs font-semibold text-[#FBBF24]">
@@ -696,7 +726,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           </div>
         )}
 
-        {/* Selector rápido de Rol */}
+        {/* Selector rápido de Rol y Género */}
         <div className="mt-5 pt-4 border-t border-[#20252E] flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-xs text-[#8B93A1] mr-1">Rol activo:</span>
@@ -715,6 +745,43 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
               </button>
             ))}
           </div>
+
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-xs text-[#8B93A1] mr-1">Género:</span>
+            {(
+              [
+                {
+                  id: 'male',
+                  label: 'Hombre',
+                  img: CODLINK_ASSETS.genHombre,
+                },
+                {
+                  id: 'female',
+                  label: 'Mujer',
+                  img: CODLINK_ASSETS.genMujer,
+                },
+              ] as { id: PlayerGender; label: string; img: string }[]
+            ).map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => handleGenderChange(g.id)}
+                className={`min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  profile.gender === g.id
+                    ? 'bg-[#252B36] text-[#E2A43B] border border-[#E2A43B]/40'
+                    : 'bg-[#0F1216] text-[#9CA3AF] border border-[#222731] hover:text-[#F1F3F5]'
+                }`}
+              >
+                <img
+                  src={g.img}
+                  alt={g.label}
+                  referrerPolicy="no-referrer"
+                  className="w-5 h-3.5 rounded object-cover"
+                />
+                <span>{g.label}</span>
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Resumen de Economía Virtual: Monedero Link Coins + VIP $5 */}
@@ -722,8 +789,17 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           <div className="p-3.5 rounded-xl bg-[#0F1216] border border-[#222731] flex items-center justify-between gap-3">
             <div>
               <p className="text-xs text-[#8B93A1]">Monedero Link Coins</p>
-              <p className="mt-0.5 text-lg sm:text-xl font-bold font-mono-tabular text-[#F1F3F5] flex items-center gap-1.5">
-                <Coins className="w-4 h-4 text-[#E2A43B] shrink-0" aria-hidden="true" />
+              <p className="mt-0.5 text-lg sm:text-xl font-bold font-mono-tabular text-[#F1F3F5] flex items-center gap-2">
+                <img
+                  src={
+                    isFounder
+                      ? CODLINK_ASSETS.lcTorvellino
+                      : CODLINK_ASSETS.monedaLc
+                  }
+                  alt="Link Coins"
+                  referrerPolicy="no-referrer"
+                  className="w-6 h-6 rounded-md object-contain shrink-0"
+                />
                 {isFounder ? (
                   <span className="text-[#FBBF24]">∞ Ilimitado (Fundador)</span>
                 ) : (
@@ -839,7 +915,9 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                       src={reqPlayer.avatarUrl}
                       alt={reqPlayer.gamerTag}
                       isVip={reqPlayer.isVip}
+                      vipExpiresAt={reqPlayer.vipExpiresAt}
                       isFounder={Boolean(reqPlayer.isFounder)}
+                      gender={reqPlayer.gender}
                       size="sm"
                     />
                     <div className="min-w-0">
@@ -895,7 +973,9 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                     src={friend.avatarUrl}
                     alt={friend.gamerTag}
                     isVip={friend.isVip}
+                    vipExpiresAt={friend.vipExpiresAt}
                     isFounder={Boolean(friend.isFounder)}
+                    gender={friend.gender}
                     size="md"
                   />
                   <div className="min-w-0">
@@ -956,7 +1036,16 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
               Saldo disponible
             </p>
             <div className="mt-1 flex items-center gap-2.5">
-              <Coins className="w-7 h-7 text-[#FBBF24] shrink-0" aria-hidden="true" />
+              <img
+                src={
+                  isFounder
+                    ? CODLINK_ASSETS.lcTorvellino
+                    : CODLINK_ASSETS.monedaLc
+                }
+                alt="Link Coins"
+                referrerPolicy="no-referrer"
+                className="w-9 h-9 rounded-xl object-contain shrink-0"
+              />
               {isFounder ? (
                 <span className="text-2xl sm:text-4xl font-bold font-mono-tabular text-[#FBBF24]">
                   ∞ Ilimitado

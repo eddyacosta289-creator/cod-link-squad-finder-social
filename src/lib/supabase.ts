@@ -41,7 +41,10 @@ export interface SupabaseProfileRow {
   xp?: number | null;
   rank_level?: number | null;
   is_vip?: boolean | null;
+  vip_expires_at?: string | null;
   is_founder?: boolean | null;
+  gender?: string | null;
+  profile_completed?: boolean | null;
   link_coins?: number | null;
   contact_visibility?: SupabaseContactVisibility | null;
   recovery_phone?: string | null;

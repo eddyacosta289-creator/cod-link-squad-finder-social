@@ -1,10 +1,15 @@
 import React from 'react';
+import { CODLINK_ASSETS } from '../data/assetRegistry';
+import { isVipActive } from '../services/sessionService';
+import { PlayerGender } from '../types/codlink';
 
 interface OperatorAvatarProps {
   src: string;
   alt: string;
   isVip?: boolean;
+  vipExpiresAt?: string | null;
   isFounder?: boolean;
+  gender?: PlayerGender | null;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'profile';
   className?: string;
 }
@@ -18,85 +23,118 @@ const SIZE_MAP: Record<NonNullable<OperatorAvatarProps['size']>, string> = {
   profile: 'w-20 h-20 sm:w-24 sm:h-24 rounded-2xl',
 };
 
-const PAD_MAP: Record<NonNullable<OperatorAvatarProps['size']>, string> = {
-  xs: 'p-[2px]',
-  sm: 'p-[2px]',
-  md: 'p-[2px]',
-  lg: 'p-[2.5px]',
-  xl: 'p-[3px]',
-  profile: 'p-[3px]',
-};
-
-const INNER_RADIUS_MAP: Record<
-  NonNullable<OperatorAvatarProps['size']>,
-  string
-> = {
-  xs: 'rounded-[6px]',
-  sm: 'rounded-[10px]',
-  md: 'rounded-[10px]',
-  lg: 'rounded-[10px]',
-  xl: 'rounded-[13px]',
-  profile: 'rounded-[13px]',
-};
-
 /**
- * Avatar de operador con marco dorado resplandeciente animado para
- * miembros VIP ($5/mes) y Fundador (Eddyboom28), y borde oscuro estándar
- * para usuarios gratuitos.
+ * Avatar de operador:
+ * - is_founder == true -> marco dorado resplandeciente (mar_fundador.png)
+ * - is_vip activo y gender == 'male' -> marco azul neón intenso (mar_vip_hombre.png)
+ * - is_vip activo y gender == 'female' -> marco rosado/violeta/fucsia (mar_vip_mujer.png)
+ * - Usuarios estándar -> borde oscuro estándar sin marco VIP
  */
 export const OperatorAvatar: React.FC<OperatorAvatarProps> = ({
   src,
   alt,
   isVip = false,
+  vipExpiresAt = null,
   isFounder = false,
+  gender = null,
   size = 'md',
   className = '',
 }) => {
   const sizeClass = SIZE_MAP[size];
-  const innerRadius = INNER_RADIUS_MAP[size];
+  const activeVip = isVipActive(isVip, vipExpiresAt, isFounder);
 
   if (isFounder) {
     return (
       <div
-        className={`relative shrink-0 founder-avatar-frame ${sizeClass} ${className}`}
+        className={`relative shrink-0 flex items-center justify-center ${sizeClass} ${className}`}
       >
-        <div
-          className={`relative w-full h-full overflow-hidden rounded-[inherit] founder-avatar-frame-ring ${PAD_MAP[size]}`}
-        >
-          <div
-            className={`relative w-full h-full overflow-hidden bg-[#14171C] founder-avatar-glint ${innerRadius}`}
-          >
-            <img
-              src={src}
-              alt={alt}
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
-            />
-          </div>
+        <div className="w-[78%] h-[78%] rounded-full overflow-hidden bg-[#14171C]">
+          <img
+            src={src}
+            alt={alt}
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover"
+          />
         </div>
+        <img
+          src={CODLINK_ASSETS.marFundador}
+          alt=""
+          aria-hidden="true"
+          referrerPolicy="no-referrer"
+          className="pointer-events-none select-none absolute -inset-[13%] w-[126%] h-[126%] max-w-none object-contain z-10 founder-frame-png"
+        />
       </div>
     );
   }
 
-  if (isVip) {
+  if (activeVip && gender === 'male') {
     return (
       <div
-        className={`relative shrink-0 vip-avatar-frame ${sizeClass} ${className}`}
+        className={`relative shrink-0 flex items-center justify-center ${sizeClass} ${className}`}
       >
-        <div
-          className={`relative w-full h-full overflow-hidden rounded-[inherit] vip-avatar-frame-ring ${PAD_MAP[size]}`}
-        >
-          <div
-            className={`relative w-full h-full overflow-hidden bg-[#14171C] ${innerRadius}`}
-          >
-            <img
-              src={src}
-              alt={alt}
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
-            />
-          </div>
+        <div className="w-[78%] h-[78%] rounded-full overflow-hidden bg-[#101622]">
+          <img
+            src={src}
+            alt={alt}
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover"
+          />
         </div>
+        <img
+          src={CODLINK_ASSETS.marVipHombre}
+          alt=""
+          aria-hidden="true"
+          referrerPolicy="no-referrer"
+          className="pointer-events-none select-none absolute -inset-[13%] w-[126%] h-[126%] max-w-none object-contain z-10 vip-male-frame-png"
+        />
+      </div>
+    );
+  }
+
+  if (activeVip && gender === 'female') {
+    return (
+      <div
+        className={`relative shrink-0 flex items-center justify-center ${sizeClass} ${className}`}
+      >
+        <div className="w-[78%] h-[78%] rounded-full overflow-hidden bg-[#171022]">
+          <img
+            src={src}
+            alt={alt}
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover"
+          />
+        </div>
+        <img
+          src={CODLINK_ASSETS.marVipMujer}
+          alt=""
+          aria-hidden="true"
+          referrerPolicy="no-referrer"
+          className="pointer-events-none select-none absolute -inset-[12%] w-[124%] h-[124%] max-w-none object-contain z-10 mix-blend-screen vip-female-frame-png"
+        />
+      </div>
+    );
+  }
+
+  if (activeVip) {
+    return (
+      <div
+        className={`relative shrink-0 flex items-center justify-center ${sizeClass} ${className}`}
+      >
+        <div className="w-[78%] h-[78%] rounded-full overflow-hidden bg-[#101622]">
+          <img
+            src={src}
+            alt={alt}
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover"
+          />
+        </div>
+        <img
+          src={CODLINK_ASSETS.marVipHombre}
+          alt=""
+          aria-hidden="true"
+          referrerPolicy="no-referrer"
+          className="pointer-events-none select-none absolute -inset-[13%] w-[126%] h-[126%] max-w-none object-contain z-10 vip-male-frame-png"
+        />
       </div>
     );
   }

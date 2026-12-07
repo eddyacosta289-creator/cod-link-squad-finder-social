@@ -1,4 +1,5 @@
 export type PlayerRole = 'Rusher' | 'Sniper' | 'IGL' | 'Soporte' | 'Flex';
+export type PlayerGender = 'male' | 'female';
 
 export type NavDestination =
   | 'feed'
@@ -91,10 +92,11 @@ export interface UserProfile {
   email?: string;
   recoveryEmail?: string;
   phone?: string;
-  authProvider?: 'password' | 'google';
+  authProvider?: 'password' | 'google' | 'facebook';
   gamerTag: string;
   codUid: string;
   role: PlayerRole;
+  gender?: PlayerGender | null;
   statusText: string;
   avatarUrl: string;
   equippedRankId: string;
@@ -106,6 +108,7 @@ export interface UserProfile {
   awardedFriendXpIds?: string[];
   syncedGiftLogIds?: string[];
   isVip: boolean;
+  vipExpiresAt?: string | null;
   isFounder?: boolean;
   linkCoins: number;
   receivedGifts: UserGiftRecord[];
@@ -115,6 +118,7 @@ export interface UserProfile {
   pendingFriendIds: string[];
   blockedIds?: string[];
   onboardingCompleted: boolean;
+  profileCompleted?: boolean;
   createdAt: string;
 }
 
@@ -123,6 +127,7 @@ export interface OtherPlayerProfile {
   gamerTag: string;
   codUid: string;
   role: PlayerRole;
+  gender?: PlayerGender | null;
   statusText: string;
   avatarUrl: string;
   equippedRankId: string;
@@ -130,6 +135,7 @@ export interface OtherPlayerProfile {
   xp?: number;
   rankLevel?: number;
   isVip: boolean;
+  vipExpiresAt?: string | null;
   isFounder?: boolean;
   isOnline?: boolean;
   lastSeen?: string;
@@ -153,6 +159,8 @@ export interface FeedComment {
   authorAvatar: string;
   authorRankId: string;
   authorIsVip: boolean;
+  authorVipExpiresAt?: string | null;
+  authorGender?: PlayerGender | null;
   authorIsFounder?: boolean;
   text: string;
   createdAtLabel: string;
@@ -175,6 +183,8 @@ export interface FeedPost {
   authorAvatar: string;
   authorRankId: string;
   authorIsVip: boolean;
+  authorVipExpiresAt?: string | null;
+  authorGender?: PlayerGender | null;
   authorIsFounder?: boolean;
   isPinned?: boolean;
   category: PostCategory;
@@ -218,6 +228,7 @@ export interface LinkCoinPackage {
   bonusCoins: number;
   usdPrice: number;
   label: string;
+  imageUrl?: string;
 }
 
 export interface SquadInviteMeta {
@@ -257,6 +268,8 @@ export interface ChatMessage {
   senderAvatar: string;
   senderRankId: string;
   senderIsVip: boolean;
+  senderVipExpiresAt?: string | null;
+  senderGender?: PlayerGender | null;
   senderIsFounder?: boolean;
   text: string;
   imageUrl?: string;
@@ -285,6 +298,8 @@ export interface ArmeriaLoadout {
   authorAvatar?: string;
   authorRankId: string;
   authorIsVip: boolean;
+  authorVipExpiresAt?: string | null;
+  authorGender?: PlayerGender | null;
   authorIsFounder?: boolean;
   imageUrl: string;
   attachments: string[];
@@ -336,6 +351,8 @@ export interface NotificationItem {
   actorName: string;
   actorAvatar: string;
   actorIsVip?: boolean;
+  actorVipExpiresAt?: string | null;
+  actorGender?: PlayerGender | null;
   actorIsFounder?: boolean;
   title: string;
   preview: string;

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Award, Bell, Coins, Crown, Search } from 'lucide-react';
-import { isFounderGamerTag } from '../services/sessionService';
+import { isFounderGamerTag, isVipActive as checkVipActive } from '../services/sessionService';
 import { NavDestination, UserProfile } from '../types/codlink';
 import { CodLinkLogo } from './CodLinkLogo';
 import { OperatorAvatar } from './OperatorAvatar';
@@ -40,7 +40,11 @@ export const TopBar: React.FC<TopBarProps> = ({
   const isFounderAccount = Boolean(
     profile.isFounder && isFounderGamerTag(profile.gamerTag, profile.email)
   );
-  const isVipActive = Boolean(profile.isVip && !isFounderAccount);
+  const isVipActive = checkVipActive(
+    profile.isVip,
+    profile.vipExpiresAt,
+    isFounderAccount
+  ) && !isFounderAccount;
 
   return (
     <header className="sticky top-0 z-30 h-[54px] bg-[#0E1116]/90 backdrop-blur-md border-b border-[#222730]">
@@ -203,7 +207,9 @@ export const TopBar: React.FC<TopBarProps> = ({
               src={profile.avatarUrl}
               alt={profile.gamerTag}
               isVip={Boolean(profile.isVip)}
+              vipExpiresAt={profile.vipExpiresAt}
               isFounder={isFounderAccount}
+              gender={profile.gender}
               size="sm"
             />
           </button>

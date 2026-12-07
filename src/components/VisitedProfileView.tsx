@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ArrowLeft,
   Award,
   Check,
+  CheckCircle2,
   Clock,
   Coins,
   Crown,
@@ -10,13 +11,15 @@ import {
   Lock,
   MessageCircle,
   Shield,
+  Sparkles,
   UserCheck,
   UserPlus,
   Users,
 } from 'lucide-react';
+import { CODLINK_ASSETS } from '../data/assetRegistry';
 import { getGiftById } from '../data/gifts';
 import { RANKS_CATALOG, getRankById } from '../data/ranks';
-import { FOUNDER_BADGE_LABEL } from '../services/sessionService';
+import { FOUNDER_BADGE_LABEL, isVipActive } from '../services/sessionService';
 import {
   FeedPost,
   FriendshipStatus,
@@ -32,8 +35,8 @@ interface VisitedProfileViewProps {
   player: OtherPlayerProfile;
   posts: FeedPost[];
   extraReceivedGifts?: UserGiftRecord[];
-  giftedLinkCoins?: number;
   canGrantCoins?: boolean;
+  canGrantVip?: boolean;
   friendshipStatus: FriendshipStatus;
   onBack: () => void;
   onSendFriendRequest: (playerId: string) => void;
@@ -42,6 +45,9 @@ interface VisitedProfileViewProps {
   onOpenPrivateChat: (player: OtherPlayerProfile) => void;
   onOpenSendGift: (player: OtherPlayerProfile) => void;
   onOpenFounderCoinTransfer?: (player: OtherPlayerProfile) => void;
+  onGrantFounderVip?: (
+    player: OtherPlayerProfile
+  ) => Promise<{ ok: boolean; message: string; vipExpiresAt?: string }>;
 }
 
 function canViewSection(
@@ -76,8 +82,8 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
   player,
   posts,
   extraReceivedGifts = [],
-  giftedLinkCoins = 0,
   canGrantCoins = false,
+  canGrantVip = false,
   friendshipStatus,
   onBack,
   onSendFriendRequest,
@@ -86,8 +92,20 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
   onOpenPrivateChat,
   onOpenSendGift,
   onOpenFounderCoinTransfer,
+  onGrantFounderVip,
 }) => {
+  const [grantingVip, setGrantingVip] = useState(false);
+  const [founderVipFeedback, setFounderVipFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+
   const rank = getRankById(player.equippedRankId);
+  const effectiveVip = isVipActive(
+    player.isVip,
+    player.vipExpiresAt,
+    player.isFounder
+  );
   const canSeeRank = canViewSection(player.privacy.rank, friendshipStatus);
   const canSeeBadges = canViewSection(player.privacy.badges, friendshipStatus);
   const canSeeFriends = canViewSection(player.privacy.friends, friendshipStatus);
@@ -115,6 +133,25 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
     }
   }
 
+  const handleGrantVipClick = async () => {
+    if (!canGrantVip || player.isFounder || !onGrantFounderVip || grantingVip) {
+      return;
+    }
+    setFounderVipFeedback(null);
+    setGrantingVip(true);
+    try {
+      const res = await onGrantFounderVip(player);
+      setFounderVipFeedback({ ok: res.ok, message: res.message });
+    } finally {
+      setGrantingVip(false);
+    }
+  };
+
+  const showFounderCoinBtn =
+    canGrantCoins && !player.isFounder && Boolean(onOpenFounderCoinTransfer);
+  const showFounderVipBtn =
+    canGrantVip && !player.isFounder && Boolean(onGrantFounderVip);
+
   return (
     <div className="space-y-5">
       {/* Barra de retorno */}
@@ -140,12 +177,14 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
             <OperatorAvatar
               src={player.avatarUrl}
               alt={player.gamerTag}
-              isVip={player.isVip}
+              isVip={effectiveVip}
+              vipExpiresAt={player.vipExpiresAt}
               isFounder={Boolean(player.isFounder)}
+              gender={player.gender}
               size="xl"
             />
             {canSeeRank && (
-              <div className="absolute -bottom-2 -right-2">
+              <div className="absolute -bottom-2 -right-2 z-20">
                 <RankEmblem rank={rank} size="md" />
               </div>
             )}
@@ -156,16 +195,31 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
               <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#F1F3F5] truncate">
                 {player.gamerTag}
               </h1>
+              {player.gender && (
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-[#0F1216] border border-[#252B36] text-[11px] font-semibold text-[#E5E7EB]">
+                  <img
+                    src={
+                      player.gender === 'female'
+                        ? CODLINK_ASSETS.genMujer
+                        : CODLINK_ASSETS.genHombre
+                    }
+                    alt={player.gender === 'female' ? 'Mujer' : 'Hombre'}
+                    referrerPolicy="no-referrer"
+                    className="w-5 h-3.5 rounded object-cover"
+                  />
+                  <span>{player.gender === 'female' ? 'Mujer' : 'Hombre'}</span>
+                </span>
+              )}
               {player.isFounder && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#E2A43B]/20 border border-[#E2A43B]/50 text-[11px] font-bold text-[#FBBF24]">
                   <Award className="w-3 h-3" aria-hidden="true" />
                   {FOUNDER_BADGE_LABEL}
                 </span>
               )}
-              {(player.isVip || player.isFounder) && (
-                <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#FBBF24]">
+              {effectiveVip && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#E2A43B]/15 border border-[#E2A43B]/40 text-xs font-semibold text-[#FBBF24]">
                   <Crown className="w-3.5 h-3.5" aria-hidden="true" />
-                  VIP
+                  <span>VIP Activo</span>
                 </span>
               )}
             </div>
@@ -181,21 +235,86 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
             </div>
 
             <p className="mt-2.5 text-sm text-[#D1D5DB]">{player.statusText}</p>
-            {giftedLinkCoins > 0 && (
-              <p className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#18261E] border border-[#2C4D3B] text-xs font-mono-tabular font-semibold text-[#6EE7B7]">
-                <Coins className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>
-                  +{giftedLinkCoins.toLocaleString('es-ES')} LC otorgados por Fundador
-                </span>
-              </p>
-            )}
           </div>
         </div>
 
-        {/* Acciones sociales SIEMPRE visibles y funcionales (aunque haya apartados ocultos) */}
+        {/* Vitrina pública resumida: género, VIP activo, rango e insignias, regalos recibidos */}
+        <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div className="p-2.5 rounded-xl bg-[#0F1216] border border-[#222731] flex items-center gap-2">
+            {player.gender ? (
+              <img
+                src={
+                  player.gender === 'female'
+                    ? CODLINK_ASSETS.genMujer
+                    : CODLINK_ASSETS.genHombre
+                }
+                alt={player.gender === 'female' ? 'Mujer' : 'Hombre'}
+                referrerPolicy="no-referrer"
+                className="w-7 h-5 rounded object-cover shrink-0"
+              />
+            ) : (
+              <Shield className="w-4 h-4 text-[#6B7280] shrink-0" aria-hidden="true" />
+            )}
+            <div className="min-w-0">
+              <p className="text-[10px] text-[#8B93A1]">Género</p>
+              <p className="text-xs font-semibold text-[#F1F3F5] truncate">
+                {player.gender === 'female'
+                  ? 'Mujer'
+                  : player.gender === 'male'
+                  ? 'Hombre'
+                  : 'Operador'}
+              </p>
+            </div>
+          </div>
+
+          <div className="p-2.5 rounded-xl bg-[#0F1216] border border-[#222731] flex items-center gap-2">
+            <Crown
+              className={`w-4 h-4 shrink-0 ${
+                effectiveVip ? 'text-[#FBBF24]' : 'text-[#6B7280]'
+              }`}
+              aria-hidden="true"
+            />
+            <div className="min-w-0">
+              <p className="text-[10px] text-[#8B93A1]">Membresía</p>
+              <p className="text-xs font-semibold text-[#F1F3F5] truncate">
+                {player.isFounder
+                  ? 'Fundador'
+                  : effectiveVip
+                  ? 'VIP Activo'
+                  : 'Estándar'}
+              </p>
+            </div>
+          </div>
+
+          <div className="p-2.5 rounded-xl bg-[#0F1216] border border-[#222731] flex items-center gap-2">
+            <Shield className="w-4 h-4 text-[#E2A43B] shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="text-[10px] text-[#8B93A1]">Insignias</p>
+              <p className="text-xs font-semibold text-[#F1F3F5] truncate">
+                {canSeeBadges
+                  ? `${player.unlockedRankIds.length} / ${RANKS_CATALOG.length}`
+                  : 'Privado'}
+              </p>
+            </div>
+          </div>
+
+          <div className="p-2.5 rounded-xl bg-[#0F1216] border border-[#222731] flex items-center gap-2">
+            <Gift className="w-4 h-4 text-[#E2A43B] shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="text-[10px] text-[#8B93A1]">Regalos</p>
+              <p className="text-xs font-semibold text-[#F1F3F5] truncate">
+                {canSeeGifts
+                  ? `${mergedReceivedGifts.reduce((s, g) => s + g.count, 0)} recibidos`
+                  : 'Privado'}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Acciones sociales SIEMPRE visibles y funcionales */}
         <div
           className={`mt-5 pt-4 border-t border-[#20252E] grid grid-cols-1 ${
-            canGrantCoins && !player.isFounder
+            showFounderCoinBtn || showFounderVipBtn
               ? 'sm:grid-cols-2 lg:grid-cols-4'
               : 'sm:grid-cols-3'
           } gap-2.5`}
@@ -280,19 +399,43 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
             <span>Enviar regalo</span>
           </button>
 
-          {canGrantCoins &&
-            !player.isFounder &&
-            onOpenFounderCoinTransfer && (
-              <button
-                type="button"
-                onClick={() => onOpenFounderCoinTransfer(player)}
-                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#1E1A11] hover:bg-[#2A2315] border border-[#E2A43B]/50 text-[#FBBF24] text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-              >
-                <Coins className="w-4 h-4" aria-hidden="true" />
-                <span>Regalar Link Coins</span>
-              </button>
-            )}
+          {showFounderCoinBtn && (
+            <button
+              type="button"
+              onClick={() => onOpenFounderCoinTransfer?.(player)}
+              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#1E1A11] hover:bg-[#2A2315] border border-[#E2A43B]/50 text-[#FBBF24] text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              <Coins className="w-4 h-4" aria-hidden="true" />
+              <span>Enviar Link Coins</span>
+            </button>
+          )}
+
+          {showFounderVipBtn && (
+            <button
+              type="button"
+              disabled={grantingVip}
+              onClick={handleGrantVipClick}
+              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#18150E] hover:bg-[#241E13] border border-[#E2A43B]/45 text-[#FDE68A] text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <Sparkles className="w-4 h-4 text-[#FBBF24]" aria-hidden="true" />
+              <span>{grantingVip ? 'Activando...' : 'Regalar 30 días VIP'}</span>
+            </button>
+          )}
         </div>
+
+        {canGrantVip && founderVipFeedback && (
+          <div
+            role="status"
+            className={`mt-3 p-3 rounded-xl border text-xs flex items-center gap-2 ${
+              founderVipFeedback.ok
+                ? 'bg-[#1A241E] border-[#2B4736] text-[#A7F3D0]'
+                : 'bg-[#2C1618] border-[#5B2228] text-[#FCA5A5]'
+            }`}
+          >
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{founderVipFeedback.message}</span>
+          </div>
+        )}
       </section>
 
       {/* Apartado Rango e Insignias */}
