@@ -128,8 +128,10 @@ import {
   SystemNotificationPermission,
   dispatchSystemNotification,
   getNotificationPermissionState,
+  initAudioUnlockOnFirstInteraction,
   playTacticalMessageChime,
   requestSystemNotificationPermission,
+  unlockTacticalAudio,
 } from './services/systemNotificationsService';
 import {
   createTacticalSquadInSupabase,
@@ -612,6 +614,11 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [xpToast?.id]);
 
+  // Desbloquea Web Audio API en el primer toque/clic del usuario en móvil o escritorio
+  useEffect(() => {
+    return initAudioUnlockOnFirstInteraction();
+  }, []);
+
   useEffect(() => {
     let active = true;
 
@@ -908,6 +915,7 @@ export default function App() {
           return [notif, ...prev];
         });
         if (row.is_free) {
+          playTacticalMessageChime().catch(() => {});
           dispatchSystemNotification({
             title: `${senderName} te envió un regalo`,
             body: msg,
@@ -1051,8 +1059,10 @@ export default function App() {
       if (initialSeed || prevIncomingPendingIdsRef.current === null) {
         prevIncomingPendingIdsRef.current = new Set(snap.incomingPendingIds);
       } else {
+        let hasNewIncomingRequest = false;
         for (const requesterId of snap.incomingPendingIds) {
           if (!prevIncomingPendingIdsRef.current.has(requesterId)) {
+            hasNewIncomingRequest = true;
             const sender = snap.playersById[requesterId];
             const actorName = sender?.gamerTag || 'Un operador';
             dispatchSystemNotification({
@@ -1061,6 +1071,9 @@ export default function App() {
               tag: `codlink-fr-${requesterId}`,
             }).catch(() => {});
           }
+        }
+        if (hasNewIncomingRequest) {
+          playTacticalMessageChime().catch(() => {});
         }
         prevIncomingPendingIdsRef.current = new Set(snap.incomingPendingIds);
       }
@@ -1286,6 +1299,8 @@ export default function App() {
               playersByIdRef.current
             );
             if (!mapped) return;
+            if (mapped.actorId === supabaseUserId) return;
+
             const targetSq = mapped.targetSquadId || mapped.targetChannelId;
             const isViewingSquadChat =
               mapped.subtype === 'squad_message' &&
@@ -1293,9 +1308,13 @@ export default function App() {
               activeNavRef.current === 'escuadra' &&
               selectedSquadChannelIdRef.current === targetSq &&
               document.visibilityState === 'visible';
+            const isViewingPrivateChat =
+              mapped.subtype === 'private_message' &&
+              privateChatTargetRef.current?.id === mapped.actorId &&
+              document.visibilityState === 'visible';
 
-            if (!isViewingSquadChat) {
-              playTacticalMessageChime();
+            if (!isViewingSquadChat && !isViewingPrivateChat) {
+              playTacticalMessageChime().catch(() => {});
               dispatchSystemNotification({
                 title: mapped.title,
                 body: mapped.preview || 'Nueva alerta táctica en COD LINK.',
@@ -1314,6 +1333,36 @@ export default function App() {
 
             setNotifications((prev) => {
               if (prev.some((n) => n.id === mapped.id)) return prev;
+              const isDuplicateLiveAlert = prev.some((n) => {
+                if (
+                  mapped.subtype === 'friend_request' &&
+                  n.subtype === 'friend_request' &&
+                  n.actorId === mapped.actorId &&
+                  n.requestStatus === 'pending'
+                ) {
+                  return true;
+                }
+                if (
+                  mapped.subtype === 'private_message' &&
+                  n.subtype === 'private_message' &&
+                  n.actorId === mapped.actorId &&
+                  n.preview === mapped.preview &&
+                  !n.read
+                ) {
+                  return true;
+                }
+                if (
+                  mapped.subtype === 'gift' &&
+                  n.subtype === 'gift' &&
+                  n.actorId === mapped.actorId &&
+                  !n.read
+                ) {
+                  return true;
+                }
+                return false;
+              });
+              if (isDuplicateLiveAlert) return prev;
+
               const filteredPrev =
                 mapped.subtype === 'vip_paid' || mapped.subtype === 'vip_gift'
                   ? prev.filter((n) => !n.id.startsWith('notif-vip-active-'))
@@ -1324,6 +1373,7 @@ export default function App() {
                   read:
                     mapped.read ||
                     isViewingSquadChat ||
+                    isViewingPrivateChat ||
                     readNotifIdsRef.current.has(mapped.id),
                 },
                 ...filteredPrev,
@@ -1364,6 +1414,7 @@ export default function App() {
                   supabaseUserId
                 );
                 if (notifItem) {
+                  playTacticalMessageChime().catch(() => {});
                   setNotifications((prev) => {
                     if (prev.some((n) => n.id === notifItem.id)) return prev;
                     return [notifItem, ...prev];
@@ -1594,6 +1645,7 @@ export default function App() {
               if (isChatCurrentlyOpen) {
                 persistNotifAsRead(supabaseUserId, [notifId]);
               } else {
+                playTacticalMessageChime().catch(() => {});
                 dispatchSystemNotification({
                   title: `Nuevo mensaje de ${actorName}`,
                   body: previewText || 'Mensaje privado recibido.',
@@ -1602,7 +1654,19 @@ export default function App() {
               }
 
               setNotifications((prev) => {
-                if (prev.some((n) => n.id === notifId)) return prev;
+                const resolvedPreview = previewText || 'Mensaje privado recibido.';
+                if (
+                  prev.some(
+                    (n) =>
+                      n.id === notifId ||
+                      (n.subtype === 'private_message' &&
+                        n.actorId === incomingRow.sender_id &&
+                        n.preview === resolvedPreview &&
+                        !n.read)
+                  )
+                ) {
+                  return prev;
+                }
                 const notif: NotificationItem = {
                   id: notifId,
                   category: 'mensajes',
@@ -1625,7 +1689,7 @@ export default function App() {
                     mapped.message.senderFounderFrameStyle ??
                     null,
                   title: `Nuevo mensaje de ${actorName}`,
-                  preview: previewText || 'Mensaje privado recibido.',
+                  preview: resolvedPreview,
                   createdAtLabel: 'Ahora mismo',
                   read: isChatCurrentlyOpen || readNotifIdsRef.current.has(notifId),
                 };
@@ -1661,6 +1725,9 @@ export default function App() {
         refreshSocial(supabaseUserId, false).catch(() => {});
         refreshPaymentsFromDb(supabaseUserId).catch(() => {});
         refreshWalletFromDb(supabaseUserId, playersByIdRef.current, false).catch(
+          () => {}
+        );
+        refreshDbNotifications(supabaseUserId, playersByIdRef.current).catch(
           () => {}
         );
       }
@@ -2394,7 +2461,15 @@ export default function App() {
           session.user.id,
           playerId
         );
-        if (res.status === 'accepted') {
+        if (res.status === 'pending' && playerId !== session.user.id) {
+          sendNotificationToRecipientsInSupabase({
+            recipientIds: [playerId],
+            senderId: session.user.id,
+            type: 'friend_request',
+            title: 'Nueva solicitud de amistad',
+            message: `${profile.gamerTag} quiere agregarte en COD LINK.`,
+          }).catch(() => {});
+        } else if (res.status === 'accepted') {
           awardFriendXpOnce(
             {
               ...profile,
@@ -2609,6 +2684,21 @@ export default function App() {
           }
           return { ...prev, [targetPlayerId]: [...withoutOpt, savedMsg] };
         });
+
+        if (targetPlayerId !== profile.id) {
+          const previewMsg = voiceNote
+            ? 'Nota de voz recibida'
+            : imageUrl
+            ? '📷 Foto o captura recibida'
+            : text.trim().slice(0, 90);
+          sendNotificationToRecipientsInSupabase({
+            recipientIds: [targetPlayerId],
+            senderId: profile.id,
+            type: 'private_message',
+            title: `Nuevo mensaje de ${profile.gamerTag}`,
+            message: previewMsg || 'Mensaje privado recibido.',
+          }).catch(() => {});
+        }
       }
     } catch (err) {
       setPrivateChats((prev) => ({
@@ -2848,6 +2938,16 @@ export default function App() {
       .then(setWalletTransactions)
       .catch(() => {});
 
+    if (target.id !== profile.id) {
+      sendNotificationToRecipientsInSupabase({
+        recipientIds: [target.id],
+        senderId: profile.id,
+        type: 'gift',
+        title: `${profile.gamerTag} te envió un regalo`,
+        message: `Recibiste "${gift.name}" de ${profile.gamerTag}.`,
+      }).catch(() => {});
+    }
+
     if (xpApplied.rankedUp) {
       showXpFeedback(
         `¡Subiste a Rango ${xpApplied.newRank.order}: ${xpApplied.newRank.name}! (+${senderXp} XP por regalo)`,
@@ -3075,6 +3175,7 @@ export default function App() {
   };
 
   const handleOpenNotifications = () => {
+    unlockTacticalAudio().catch(() => {});
     setNotificationsOpen(true);
     if (!profile) return;
     const newlyReadIds: string[] = [];
@@ -3931,6 +4032,20 @@ export default function App() {
             fetchWalletTransactions(profile.id, socialSnapshot.playersById)
               .then(setWalletTransactions)
               .catch(() => {});
+
+            if (recipient.id !== profile.id) {
+              sendNotificationToRecipientsInSupabase({
+                recipientIds: [recipient.id],
+                senderId: profile.id,
+                type: gift ? 'gift' : 'coins',
+                title: gift
+                  ? `${profile.gamerTag} te envió un regalo`
+                  : `${profile.gamerTag} te envió Link Coins`,
+                message: gift
+                  ? `Recibiste "${gift.name}" de ${profile.gamerTag}.`
+                  : `Recibiste +${amount.toLocaleString('es-ES')} Link Coins de ${profile.gamerTag}.`,
+              }).catch(() => {});
+            }
 
             if (visitedPlayer && visitedPlayer.id === recipient.id) {
               const names: Record<string, string> = {};

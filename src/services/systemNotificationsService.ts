@@ -2,6 +2,14 @@ export type SystemNotificationPermission =
   | NotificationPermission
   | 'unsupported';
 
+export type TacticalAudioState =
+  | 'running'
+  | 'suspended'
+  | 'uninitialized'
+  | 'unsupported';
+
+const SOUND_ENABLED_STORAGE_KEY = 'codlink-sound-alerts-enabled';
+
 export function isNotificationApiSupported(): boolean {
   return typeof window !== 'undefined' && 'Notification' in window;
 }
@@ -65,44 +73,212 @@ export async function dispatchSystemNotification(input: {
 }
 
 let sharedAudioCtx: AudioContext | null = null;
+let lastChimeTimestamp = 0;
+const audioStateListeners = new Set<() => void>();
 
-export function playTacticalMessageChime(): void {
-  if (typeof window === 'undefined') return;
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext })
-        .webkitAudioContext;
-    if (!AudioCtx) return;
-    if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
-      sharedAudioCtx = new AudioCtx();
+function notifyAudioStateListeners(): void {
+  for (const listener of audioStateListeners) {
+    try {
+      listener();
+    } catch {
+      // ignore listener errors
     }
-    if (sharedAudioCtx.state === 'suspended') {
-      sharedAudioCtx.resume().catch(() => {});
-    }
-    const now = sharedAudioCtx.currentTime;
-    const tones = [
-      { freq: 880, start: 0, duration: 0.08 },
-      { freq: 1174.66, start: 0.09, duration: 0.12 },
-    ];
-    for (const tone of tones) {
-      const osc = sharedAudioCtx.createOscillator();
-      const gain = sharedAudioCtx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(tone.freq, now + tone.start);
-      gain.gain.setValueAtTime(0.001, now + tone.start);
-      gain.gain.exponentialRampToValueAtTime(0.06, now + tone.start + 0.015);
-      gain.gain.exponentialRampToValueAtTime(
-        0.001,
-        now + tone.start + tone.duration
-      );
-      osc.connect(gain);
-      gain.connect(sharedAudioCtx.destination);
-      osc.start(now + tone.start);
-      osc.stop(now + tone.start + tone.duration + 0.01);
-    }
-  } catch {
-    // Ignore autoplay restrictions cleanly
   }
 }
 
+export function subscribeToAudioState(listener: () => void): () => void {
+  audioStateListeners.add(listener);
+  return () => {
+    audioStateListeners.delete(listener);
+  };
+}
+
+function getAudioContextConstructor(): typeof AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  return (
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext })
+      .webkitAudioContext ||
+    null
+  );
+}
+
+export function isSoundAlertsEnabled(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const raw = window.localStorage.getItem(SOUND_ENABLED_STORAGE_KEY);
+    if (raw === 'false') return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+export function setSoundAlertsEnabled(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      SOUND_ENABLED_STORAGE_KEY,
+      enabled ? 'true' : 'false'
+    );
+  } catch {
+    // ignore storage errors
+  }
+  notifyAudioStateListeners();
+}
+
+export function getTacticalAudioState(): TacticalAudioState {
+  const Ctor = getAudioContextConstructor();
+  if (!Ctor) return 'unsupported';
+  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+    return 'uninitialized';
+  }
+  return sharedAudioCtx.state === 'running' ? 'running' : 'suspended';
+}
+
+function ensureAudioContext(): AudioContext | null {
+  const Ctor = getAudioContextConstructor();
+  if (!Ctor) return null;
+  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+    sharedAudioCtx = new Ctor();
+    sharedAudioCtx.addEventListener?.('statechange', () => {
+      notifyAudioStateListeners();
+    });
+  }
+  return sharedAudioCtx;
+}
+
+export async function unlockTacticalAudio(): Promise<boolean> {
+  try {
+    const ctx = ensureAudioContext();
+    if (!ctx) return false;
+
+    if (ctx.state === 'suspended') {
+      await ctx.resume();
+    }
+
+    // Reproducir buffer silencioso de 1 muestra para desbloquear audio en iOS/Android
+    const buffer = ctx.createBuffer(1, 1, 22050);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    source.start(0);
+
+    notifyAudioStateListeners();
+    return ctx.state === 'running';
+  } catch {
+    return false;
+  }
+}
+
+export function initAudioUnlockOnFirstInteraction(): () => void {
+  if (typeof window === 'undefined') return () => {};
+
+  let unlockedOnce = false;
+  const handleUserGesture = () => {
+    unlockTacticalAudio()
+      .then((ready) => {
+        if (ready && !unlockedOnce) {
+          unlockedOnce = true;
+        }
+      })
+      .catch(() => {});
+  };
+
+  const events: Array<keyof WindowEventMap> = [
+    'pointerdown',
+    'touchstart',
+    'click',
+    'keydown',
+  ];
+
+  for (const eventName of events) {
+    window.addEventListener(eventName, handleUserGesture, {
+      passive: true,
+      capture: true,
+    });
+  }
+
+  return () => {
+    for (const eventName of events) {
+      window.removeEventListener(eventName, handleUserGesture, {
+        capture: true,
+      });
+    }
+  };
+}
+
+export async function playTacticalMessageChime(
+  forcePlay = false
+): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  if (!forcePlay && !isSoundAlertsEnabled()) return false;
+
+  const nowMs = Date.now();
+  if (!forcePlay && nowMs - lastChimeTimestamp < 600) {
+    return false;
+  }
+
+  try {
+    const ctx = ensureAudioContext();
+    if (!ctx) return false;
+
+    if (ctx.state === 'suspended') {
+      await ctx.resume().catch(() => {});
+    }
+    if (ctx.state !== 'running') {
+      notifyAudioStateListeners();
+      return false;
+    }
+
+    lastChimeTimestamp = nowMs;
+    const now = ctx.currentTime;
+    // Sonido táctico corto y limpio de dos pulsos suaves (E5 -> B5)
+    const tones = [
+      { freq: 880, start: 0, duration: 0.075, type: 'triangle' as OscillatorType, peak: 0.14 },
+      { freq: 1318.51, start: 0.085, duration: 0.13, type: 'sine' as OscillatorType, peak: 0.16 },
+    ];
+
+    for (const tone of tones) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = tone.type;
+      osc.frequency.setValueAtTime(tone.freq, now + tone.start);
+      gain.gain.setValueAtTime(0.0008, now + tone.start);
+      gain.gain.exponentialRampToValueAtTime(
+        tone.peak,
+        now + tone.start + 0.012
+      );
+      gain.gain.exponentialRampToValueAtTime(
+        0.0008,
+        now + tone.start + tone.duration
+      );
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + tone.start);
+      osc.stop(now + tone.start + tone.duration + 0.015);
+    }
+    notifyAudioStateListeners();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function activateSoundAndAlerts(): Promise<{
+  soundReady: boolean;
+  notifPermission: SystemNotificationPermission;
+}> {
+  setSoundAlertsEnabled(true);
+  const unlocked = await unlockTacticalAudio();
+  const played = await playTacticalMessageChime(true);
+  let notifPermission = getNotificationPermissionState();
+  if (notifPermission === 'default') {
+    notifPermission = await requestSystemNotificationPermission();
+  }
+  notifyAudioStateListeners();
+  return {
+    soundReady: unlocked || played,
+    notifPermission,
+  };
+}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bell,
   Check,
@@ -12,9 +12,19 @@ import {
   Shield,
   UserPlus,
   Users,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
-import { SystemNotificationPermission } from '../services/systemNotificationsService';
+import {
+  SystemNotificationPermission,
+  TacticalAudioState,
+  activateSoundAndAlerts,
+  getTacticalAudioState,
+  isSoundAlertsEnabled,
+  setSoundAlertsEnabled,
+  subscribeToAudioState,
+} from '../services/systemNotificationsService';
 import { NotificationCategory, NotificationItem } from '../types/codlink';
 import { OperatorAvatar } from './OperatorAvatar';
 
@@ -55,6 +65,46 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   onClose,
 }) => {
   const [activeTab, setActiveTab] = useState<NotificationCategory>('todas');
+  const [audioState, setAudioState] = useState<TacticalAudioState>(() =>
+    getTacticalAudioState()
+  );
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() =>
+    isSoundAlertsEnabled()
+  );
+  const [audioHint, setAudioHint] = useState('');
+
+  useEffect(() => {
+    const syncAudio = () => {
+      setAudioState(getTacticalAudioState());
+      setSoundEnabled(isSoundAlertsEnabled());
+    };
+    syncAudio();
+    return subscribeToAudioState(syncAudio);
+  }, []);
+
+  const handleActivateSoundAndAlerts = async () => {
+    const res = await activateSoundAndAlerts();
+    setAudioState(getTacticalAudioState());
+    setSoundEnabled(isSoundAlertsEnabled());
+    if (res.notifPermission === 'granted' && onRequestSystemNotifications) {
+      onRequestSystemNotifications();
+    }
+    setAudioHint(
+      res.soundReady
+        ? 'Sonido táctico activado en este dispositivo.'
+        : 'Toca de nuevo si tu navegador bloqueó el audio.'
+    );
+    window.setTimeout(() => setAudioHint(''), 3000);
+  };
+
+  const handleToggleMuteSound = () => {
+    const next = !soundEnabled;
+    setSoundAlertsEnabled(next);
+    setSoundEnabled(next);
+    if (next) {
+      handleActivateSoundAndAlerts().catch(() => {});
+    }
+  };
 
   const unreadTotal = notifications.filter((n) => !n.read).length;
 
@@ -203,9 +253,52 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
             </div>
           </div>
 
+          {/* Control discreto de sonido táctico y alertas en móvil */}
+          <div className="mt-3 px-3 py-2 rounded-xl bg-[#0F1216] border border-[#222731] flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs text-[#9CA3AF] min-w-0">
+              {soundEnabled && audioState === 'running' ? (
+                <Volume2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+              ) : (
+                <VolumeX className="w-3.5 h-3.5 text-[#E2A43B] shrink-0" aria-hidden="true" />
+              )}
+              <span className="truncate">
+                {audioHint
+                  ? audioHint
+                  : !soundEnabled
+                  ? 'Sonido de alertas silenciado.'
+                  : audioState === 'running'
+                  ? 'Sonido táctico y alertas activos.'
+                  : 'Activa el sonido por si tu navegador móvil pausó el audio.'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  handleActivateSoundAndAlerts().catch(() => {});
+                }}
+                className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#1A2029] hover:bg-[#232B37] border border-[#E2A43B]/45 text-[11px] font-semibold text-[#FDE68A] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Volume2 className="w-3 h-3 text-[#E2A43B]" aria-hidden="true" />
+                <span>Activar sonido / alertas</span>
+              </button>
+
+              {soundEnabled && audioState === 'running' && (
+                <button
+                  type="button"
+                  onClick={handleToggleMuteSound}
+                  className="min-h-[30px] px-2 py-1 rounded-lg bg-[#14171C] hover:bg-[#1C212A] border border-[#2B313C] text-[11px] font-medium text-[#9CA3AF] hover:text-[#F1F3F5] cursor-pointer transition-colors"
+                >
+                  Silenciar
+                </button>
+              )}
+            </div>
+          </div>
+
           {systemNotificationPermission === 'default' &&
             onRequestSystemNotifications && (
-              <div className="mt-3 p-2.5 rounded-xl bg-[#1A160E] border border-[#E2A43B]/45 flex flex-wrap items-center justify-between gap-2">
+              <div className="mt-2.5 p-2.5 rounded-xl bg-[#1A160E] border border-[#E2A43B]/45 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs text-[#FDE68A]">
                   Recibe alertas en la barra superior de tu teléfono aunque no estés mirando el chat.
                 </span>

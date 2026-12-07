@@ -425,6 +425,10 @@ export async function sendNotificationToRecipientsInSupabase(input: {
   type:
     | 'squad_invite'
     | 'squad_message'
+    | 'private_message'
+    | 'friend_request'
+    | 'gift'
+    | 'coins'
     | 'vip_paid'
     | 'vip_gift'
     | 'vip_payment_report';
@@ -454,6 +458,16 @@ export async function sendNotificationToRecipientsInSupabase(input: {
     if (recipientId === input.senderId) continue;
     const candidates: Record<string, unknown>[] = [
       {
+        user_id: recipientId,
+        recipient_id: recipientId,
+        sender_id: input.senderId,
+        type: input.type,
+        title: input.title,
+        message: input.message,
+        squad_id: input.squadId ?? null,
+        read: false,
+      },
+      {
         recipient_id: recipientId,
         sender_id: input.senderId,
         type: input.type,
@@ -478,6 +492,15 @@ export async function sendNotificationToRecipientsInSupabase(input: {
         title: input.title,
         message: input.message,
         squad_id: input.squadId ?? null,
+        read: false,
+      },
+      {
+        user_id: recipientId,
+        recipient_id: recipientId,
+        sender_id: input.senderId,
+        type: fallbackType,
+        title: input.title,
+        message: input.message,
         read: false,
       },
       {
@@ -735,11 +758,15 @@ export function mapSupabaseNotificationRow(
   currentUserId: string,
   playersById: Record<string, OtherPlayerProfile>
 ): NotificationItem | null {
-  const recipientId = String(row.recipient_id || row.user_id || '').trim();
+  const recipientId = String(row.recipient_id || '').trim();
+  const userId = String(row.user_id || '').trim();
+  const targetId = userId || recipientId;
   const senderId = String(row.sender_id || row.actor_id || '').trim();
 
+  if (!targetId || targetId !== currentUserId) return null;
   if (recipientId && recipientId !== currentUserId) return null;
   if (!senderId || senderId === currentUserId) return null;
+  if (recipientId && recipientId === senderId) return null;
 
   const actor = playersById[senderId];
   const rawType = String(row.type || row.subtype || '').toLowerCase();
@@ -807,9 +834,18 @@ export async function fetchNotificationsFromSupabase(
     let res = await supabase
       .from('notifications')
       .select('*')
-      .eq('recipient_id', currentUserId)
+      .or(`user_id.eq.${currentUserId},recipient_id.eq.${currentUserId}`)
       .order('created_at', { ascending: false })
       .limit(40);
+
+    if (res.error && isMissingColumnError(res.error)) {
+      res = await supabase
+        .from('notifications')
+        .select('*')
+        .eq('recipient_id', currentUserId)
+        .order('created_at', { ascending: false })
+        .limit(40);
+    }
 
     if (res.error && isMissingColumnError(res.error)) {
       res = await supabase
@@ -885,20 +921,57 @@ export function subscribeToNotificationsTable(
   onInsert: (row: SupabaseNotificationRow) => void
 ): () => void {
   if (!isSupabaseUuid(currentUserId)) return () => {};
+  const seenRowIds = new Set<string>();
+
+  const handleInsertPayload = (payload: { new?: unknown }) => {
+    const row = payload.new as SupabaseNotificationRow | undefined;
+    if (!row) return;
+
+    const rawId = row.id ? String(row.id) : '';
+    if (rawId && seenRowIds.has(rawId)) return;
+
+    const userId = String(row.user_id || '').trim();
+    const recipientId = String(row.recipient_id || '').trim();
+    const targetId = userId || recipientId;
+    const senderId = String(row.sender_id || row.actor_id || '').trim();
+
+    if (!targetId || targetId !== currentUserId) return;
+    if (recipientId && recipientId !== currentUserId) return;
+    if (!senderId || senderId === currentUserId) return;
+    if (recipientId && recipientId === senderId) return;
+
+    if (rawId) {
+      seenRowIds.add(rawId);
+      if (seenRowIds.size > 300) {
+        const first = seenRowIds.values().next().value;
+        if (first) seenRowIds.delete(first);
+      }
+    }
+
+    onInsert(row);
+  };
+
   const channel = supabase
     .channel(`codlink-notifications-${currentUserId}`)
     .on(
       'postgres_changes',
-      { event: 'INSERT', schema: 'public', table: 'notifications' },
-      (payload) => {
-        const row = payload.new as SupabaseNotificationRow | undefined;
-        if (!row) return;
-        const recipientId = String(row.recipient_id || row.user_id || '').trim();
-        const senderId = String(row.sender_id || row.actor_id || '').trim();
-        if (recipientId && recipientId !== currentUserId) return;
-        if (!senderId || senderId === currentUserId) return;
-        onInsert(row);
-      }
+      {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'notifications',
+        filter: `user_id=eq.${currentUserId}`,
+      },
+      handleInsertPayload
+    )
+    .on(
+      'postgres_changes',
+      {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'notifications',
+        filter: `recipient_id=eq.${currentUserId}`,
+      },
+      handleInsertPayload
     )
     .subscribe();
 
