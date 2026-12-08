@@ -70,6 +70,7 @@ import {
   toggleChatMessageReactionInSupabase,
 } from './services/chatReactionsService';
 import {
+  deleteDirectMessageInSupabase,
   fetchDirectMessagesForUser,
   mapDirectMessageRow,
   markDirectMessagesAsReadInSupabase,
@@ -353,6 +354,7 @@ export default function App() {
     incomingPendingIds: [],
     blockedByMeIds: [],
     mutuallyBlockedIds: [],
+    blockedReasonsById: {},
     playersById: {},
     friendships: [],
   });
@@ -3165,11 +3167,25 @@ export default function App() {
     }
   };
 
-  const handleBlockPlayer = async (playerId: string) => {
+  const handleBlockPlayer = async (playerId: string, reason?: string) => {
     if (!profile || playerId === profile.id) return;
+    const targetObj =
+      socialSnapshot.playersById[playerId] ??
+      (visitedPlayer?.id === playerId ? visitedPlayer : undefined) ??
+      (privateChatTarget?.id === playerId ? privateChatTarget : undefined);
+    if (
+      targetObj?.isFounder ||
+      (targetObj && isFounderGamerTag(targetObj.gamerTag))
+    ) {
+      showXpFeedback('No se puede bloquear ni reportar al Director Fundador.');
+      return;
+    }
+
     setSocialBusyPlayerId(playerId);
 
     const prevBlocked = profile.blockedIds ?? [];
+    const cleanReason =
+      (reason ?? '').trim() || 'Comportamiento tóxico o reporte';
     handleUpdateProfile({
       ...profile,
       friendIds: profile.friendIds.filter((id) => id !== playerId),
@@ -3179,6 +3195,25 @@ export default function App() {
         : [...prevBlocked, playerId],
     });
 
+    setSocialSnapshot((prev) => ({
+      ...prev,
+      blockedByMeIds: prev.blockedByMeIds.includes(playerId)
+        ? prev.blockedByMeIds
+        : [...prev.blockedByMeIds, playerId],
+      mutuallyBlockedIds: prev.mutuallyBlockedIds.includes(playerId)
+        ? prev.mutuallyBlockedIds
+        : [...prev.mutuallyBlockedIds, playerId],
+      blockedReasonsById: {
+        ...prev.blockedReasonsById,
+        [playerId]: cleanReason,
+      },
+      acceptedFriendIds: prev.acceptedFriendIds.filter((id) => id !== playerId),
+      incomingPendingIds: prev.incomingPendingIds.filter((id) => id !== playerId),
+      outgoingPendingIds: prev.outgoingPendingIds.filter((id) => id !== playerId),
+    }));
+
+    setNotifications((prev) => prev.filter((n) => n.actorId !== playerId));
+
     if (visitedPlayer?.id === playerId) {
       setVisitedPlayer(null);
     }
@@ -3186,12 +3221,16 @@ export default function App() {
       setPrivateChatTarget(null);
     }
 
+    showXpFeedback(
+      `${targetObj?.gamerTag || 'Operador'} bloqueado y reportado. Sus mensajes y publicaciones se ocultaron.`
+    );
+
     try {
       const {
         data: { session },
       } = await supabase.auth.getSession();
       if (session?.user?.id) {
-        await blockUserInSupabase(session.user.id, playerId);
+        await blockUserInSupabase(session.user.id, playerId, cleanReason);
         await refreshSupabaseSocialNow();
       }
     } catch {
@@ -3204,10 +3243,27 @@ export default function App() {
   const handleUnblockPlayer = async (playerId: string) => {
     if (!profile) return;
     setSocialBusyPlayerId(playerId);
+    const targetName =
+      socialSnapshot.playersById[playerId]?.gamerTag || 'Operador';
     handleUpdateProfile({
       ...profile,
       blockedIds: (profile.blockedIds ?? []).filter((id) => id !== playerId),
     });
+
+    setSocialSnapshot((prev) => {
+      const nextReasons = { ...prev.blockedReasonsById };
+      delete nextReasons[playerId];
+      return {
+        ...prev,
+        blockedByMeIds: prev.blockedByMeIds.filter((id) => id !== playerId),
+        mutuallyBlockedIds: prev.mutuallyBlockedIds.filter(
+          (id) => id !== playerId
+        ),
+        blockedReasonsById: nextReasons,
+      };
+    });
+
+    showXpFeedback(`${targetName} ha sido desbloqueado.`);
 
     try {
       const {
@@ -3307,6 +3363,41 @@ export default function App() {
           : 'No se pudo enviar el mensaje privado.'
       );
     }
+  };
+
+  const handleDeleteDirectMessage = async (
+    peerId: string,
+    msg: ChatMessage
+  ): Promise<boolean> => {
+    if (!profile) return false;
+    const canDelete = msg.senderId === profile.id || isFounderAccount;
+    if (!canDelete) return false;
+
+    const previousList = privateChats[peerId] ?? [];
+    setPrivateChats((prev) => ({
+      ...prev,
+      [peerId]: (prev[peerId] ?? []).filter((m) => m.id !== msg.id),
+    }));
+
+    const deleted = await deleteDirectMessageInSupabase({
+      messageId: msg.id,
+      senderId: msg.senderId,
+      isFounder: isFounderAccount,
+      imageUrl: msg.imageUrl,
+      audioUrl: msg.voiceNote?.audioUrl,
+    });
+
+    if (!deleted && isSupabaseUuid(msg.id)) {
+      setPrivateChats((prev) => ({
+        ...prev,
+        [peerId]: previousList,
+      }));
+      showXpFeedback('No se pudo eliminar el mensaje en Supabase.');
+      return false;
+    }
+
+    showXpFeedback('Mensaje eliminado.');
+    return true;
   };
 
   const handleSendSquadMessage = async (
@@ -4030,6 +4121,7 @@ export default function App() {
       incomingPendingIds: [],
       blockedByMeIds: [],
       mutuallyBlockedIds: [],
+      blockedReasonsById: {},
       playersById: {},
       friendships: [],
     });
@@ -4345,6 +4437,9 @@ export default function App() {
                 onGrantFounderVip={
                   isFounderAccount ? handleGrantFounderVip : undefined
                 }
+                onBlockAndReport={(player, reason) =>
+                  handleBlockPlayer(player.id, reason)
+                }
                 onToggleReaction={handleToggleReaction}
                 onAddComment={handleAddComment}
                 onSharePost={handleSharePost}
@@ -4495,6 +4590,14 @@ export default function App() {
                     onAddComment={handleAddComment}
                     onSharePost={handleSharePost}
                     onOpenArmeria={() => handleNavigate('armeria')}
+                    blockedByMeIds={Array.from(
+                      new Set([
+                        ...(profile.blockedIds ?? []),
+                        ...socialSnapshot.blockedByMeIds,
+                      ])
+                    )}
+                    blockedReasonsById={socialSnapshot.blockedReasonsById}
+                    onUnblockPlayer={handleUnblockPlayer}
                     onResetSession={handleResetSession}
                   />
                 )}
@@ -4745,6 +4848,12 @@ export default function App() {
           }
           onToggleMessageReaction={(msg, reaction) =>
             handleToggleChatMessageReaction(msg, reaction)
+          }
+          onDeleteMessage={(msg) =>
+            handleDeleteDirectMessage(privateChatTarget.id, msg)
+          }
+          onBlockAndReport={(player, reason) =>
+            handleBlockPlayer(player.id, reason)
           }
           onVisitProfile={() => {
             const target = privateChatTarget;

@@ -69,6 +69,14 @@ export interface SupabaseFriendshipRow {
   updated_at?: string | null;
 }
 
+export interface SupabaseBlockedUserRow {
+  id?: string;
+  blocker_id: string;
+  blocked_id: string;
+  reason?: string | null;
+  created_at?: string | null;
+}
+
 export interface SupabaseGiftLogRow {
   id: string;
   sender_id: string;

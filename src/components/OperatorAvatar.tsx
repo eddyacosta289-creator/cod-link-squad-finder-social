@@ -113,7 +113,7 @@ export const OperatorAvatar: React.FC<OperatorAvatarProps> = ({
       <div
         className={`relative shrink-0 flex items-center justify-center ${sizeClass} ${className}`}
       >
-        <div className="w-[78%] h-[78%] rounded-full overflow-hidden bg-[#101622]">
+        <div className="w-[78%] h-[78%] rounded-full overflow-hidden bg-[#0E1726] vip-male-neon-ring">
           <img
             src={src}
             alt={alt}
@@ -137,7 +137,7 @@ export const OperatorAvatar: React.FC<OperatorAvatarProps> = ({
       <div
         className={`relative shrink-0 flex items-center justify-center ${sizeClass} ${className}`}
       >
-        <div className="w-[78%] h-[78%] rounded-full overflow-hidden bg-[#171022]">
+        <div className="w-[78%] h-[78%] rounded-full overflow-hidden bg-[#1D0F24] vip-female-neon-ring">
           <img
             src={src}
             alt={alt}
@@ -145,6 +145,15 @@ export const OperatorAvatar: React.FC<OperatorAvatarProps> = ({
             className="w-full h-full object-cover"
           />
         </div>
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-[#F9A8D4] shadow-[0_0_8px_#F472B6] z-20 vip-female-sparkle-dot"
+        />
+        <span
+          aria-hidden="true"
+          style={{ animationDelay: '0.9s' }}
+          className="pointer-events-none absolute bottom-0 left-0.5 w-1.5 h-1.5 rounded-full bg-[#FDE68A] shadow-[0_0_8px_#EC4899] z-20 vip-female-sparkle-dot"
+        />
         <img
           src={CODLINK_ASSETS.marVipMujer}
           alt=""
@@ -161,7 +170,7 @@ export const OperatorAvatar: React.FC<OperatorAvatarProps> = ({
       <div
         className={`relative shrink-0 flex items-center justify-center ${sizeClass} ${className}`}
       >
-        <div className="w-[78%] h-[78%] rounded-full overflow-hidden bg-[#101622]">
+        <div className="w-[78%] h-[78%] rounded-full overflow-hidden bg-[#0E1726] vip-male-neon-ring">
           <img
             src={src}
             alt={alt}

@@ -13,6 +13,7 @@ import {
   Lock,
   MessageCircle,
   Shield,
+  ShieldAlert,
   Sparkles,
   Trophy,
   UserCheck,
@@ -22,7 +23,11 @@ import {
 import { CODLINK_ASSETS } from '../data/assetRegistry';
 import { getGiftById } from '../data/gifts';
 import { RANKS_CATALOG, getRankById } from '../data/ranks';
-import { FOUNDER_BADGE_LABEL, isVipActive } from '../services/sessionService';
+import {
+  FOUNDER_BADGE_LABEL,
+  isFounderGamerTag,
+  isVipActive,
+} from '../services/sessionService';
 import {
   ArmeriaLoadout,
   FeedPost,
@@ -67,6 +72,10 @@ interface VisitedProfileViewProps {
   onGrantFounderVip?: (
     player: OtherPlayerProfile
   ) => Promise<{ ok: boolean; message: string; vipExpiresAt?: string }>;
+  onBlockAndReport?: (
+    player: OtherPlayerProfile,
+    reason: string
+  ) => Promise<void> | void;
   onToggleReaction?: (
     postId: string,
     reaction: ReactionType,
@@ -128,6 +137,7 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
   onOpenFounderCoinTransfer,
   onActivatePaidVip,
   onGrantFounderVip,
+  onBlockAndReport,
   onToggleReaction,
   onAddComment,
   onSharePost,
@@ -135,16 +145,22 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
   const [grantingVip, setGrantingVip] = useState(false);
   const [activatingPaidVip, setActivatingPaidVip] = useState(false);
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
+  const [blockPanelOpen, setBlockPanelOpen] = useState(false);
+  const [blockReason, setBlockReason] = useState('Acoso o lenguaje tóxico');
+  const [blockingPlayer, setBlockingPlayer] = useState(false);
   const [founderVipFeedback, setFounderVipFeedback] = useState<{
     ok: boolean;
     message: string;
   } | null>(null);
 
+  const playerIsFounder = Boolean(
+    player.isFounder || isFounderGamerTag(player.gamerTag)
+  );
   const rank = getRankById(player.equippedRankId);
   const effectiveVip = isVipActive(
     player.isVip,
     player.vipExpiresAt,
-    player.isFounder
+    playerIsFounder
   );
   const canSeeRank = canViewSection(player.privacy.rank, friendshipStatus);
   const canSeeBadges = canViewSection(player.privacy.badges, friendshipStatus);
@@ -223,12 +239,27 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
   };
 
   const showFounderCoinBtn =
-    canGrantCoins && !player.isFounder && Boolean(onOpenFounderCoinTransfer);
+    canGrantCoins && !playerIsFounder && Boolean(onOpenFounderCoinTransfer);
   const showFounderPaidVipBtn =
-    canGrantVip && !player.isFounder && Boolean(onActivatePaidVip);
+    canGrantVip && !playerIsFounder && Boolean(onActivatePaidVip);
   const showFounderGiftVipBtn =
-    canGrantVip && !player.isFounder && Boolean(onGrantFounderVip);
+    canGrantVip && !playerIsFounder && Boolean(onGrantFounderVip);
   const showFounderVipBtn = showFounderPaidVipBtn || showFounderGiftVipBtn;
+  const showBlockShieldBtn = !playerIsFounder && Boolean(onBlockAndReport);
+
+  const handleConfirmBlockPlayer = async () => {
+    if (!onBlockAndReport || playerIsFounder || blockingPlayer) return;
+    setBlockingPlayer(true);
+    try {
+      await onBlockAndReport(
+        player,
+        blockReason.trim() || 'Acoso o lenguaje tóxico'
+      );
+      setBlockPanelOpen(false);
+    } finally {
+      setBlockingPlayer(false);
+    }
+  };
 
   return (
     <div className="space-y-5 max-w-full overflow-x-hidden">
@@ -518,7 +549,93 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
               </span>
             </button>
           )}
+
+          {showBlockShieldBtn && (
+            <button
+              type="button"
+              onClick={() => setBlockPanelOpen((v) => !v)}
+              className={`min-h-[44px] px-4 py-2.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                blockPanelOpen
+                  ? 'bg-[#3A161B] border-[#991B1B] text-[#FECACA]'
+                  : 'bg-[#1A1316] hover:bg-[#28181C] border-[#4A2227] text-[#FCA5A5]'
+              }`}
+            >
+              <ShieldAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Bloquear / Reportar</span>
+            </button>
+          )}
         </div>
+
+        {showBlockShieldBtn && blockPanelOpen && (
+          <div className="mt-3 p-4 rounded-xl bg-[#191113] border border-[#5B2228] space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-xs font-bold text-[#FCA5A5] flex items-center gap-1.5">
+                  <ShieldAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>Escudo Anti-Tóxicos · Bloquear y reportar a {player.gamerTag}</span>
+                </p>
+                <p className="mt-0.5 text-[11px] text-[#9CA3AF]">
+                  Se ocultarán de inmediato sus mensajes, publicaciones y solicitudes en tu cuenta. Podrás desbloquearlo en Mi Refugio.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBlockPanelOpen(false)}
+                className="text-xs text-[#9CA3AF] hover:text-[#F1F3F5] cursor-pointer"
+              >
+                Cerrar
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                'Acoso o lenguaje tóxico',
+                'Spam o enlaces sospechosos',
+                'Comportamiento antideportivo',
+              ].map((reasonOpt) => (
+                <button
+                  key={reasonOpt}
+                  type="button"
+                  onClick={() => setBlockReason(reasonOpt)}
+                  className={`min-h-[30px] px-2.5 py-1 rounded-lg text-[11px] font-medium border cursor-pointer transition-colors ${
+                    blockReason === reasonOpt
+                      ? 'bg-[#3D191E] border-[#B91C1C] text-[#FECACA]'
+                      : 'bg-[#110C0D] border-[#2E1E21] text-[#D1D5DB] hover:border-[#5B2A30]'
+                  }`}
+                >
+                  {reasonOpt}
+                </button>
+              ))}
+            </div>
+
+            <input
+              type="text"
+              value={blockReason}
+              onChange={(e) => setBlockReason(e.target.value)}
+              maxLength={140}
+              placeholder="Motivo del bloqueo o reporte..."
+              className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#3B2024] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#EF4444]"
+            />
+
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setBlockPanelOpen(false)}
+                className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#1A1F28] border border-[#2C3442] text-xs text-[#D1D5DB] cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={blockingPlayer}
+                onClick={handleConfirmBlockPlayer}
+                className="min-h-[36px] px-4 py-1.5 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 text-xs font-semibold text-white cursor-pointer"
+              >
+                {blockingPlayer ? 'Bloqueando...' : 'Confirmar bloqueo y reporte'}
+              </button>
+            </div>
+          </div>
+        )}
 
         {canGrantVip && founderVipFeedback && (
           <div

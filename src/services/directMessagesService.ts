@@ -8,11 +8,16 @@ import {
 } from '../types/codlink';
 import { formatRelativeTimeLabel } from './feedService';
 import {
+  deleteMediaFromCodlinkBucket,
   uploadChatImageMedia,
   uploadVoiceNoteMedia,
 } from './mediaStorageService';
 import { isSupabaseUuid } from './progressionService';
-import { isVipActive, normalizeFounderFrameStyle } from './sessionService';
+import {
+  isFounderEmail,
+  isVipActive,
+  normalizeFounderFrameStyle,
+} from './sessionService';
 
 const INLINE_IMG_MARKER_REGEX = /\n?\[img:(https?:\/\/[^\]]+)\]\s*$/i;
 
@@ -305,6 +310,60 @@ export async function markDirectMessagesAsReadInSupabase(
     return nowIso;
   } catch {
     return null;
+  }
+}
+
+export async function deleteDirectMessageInSupabase(input: {
+  messageId: string;
+  senderId?: string;
+  isFounder?: boolean;
+  imageUrl?: string;
+  audioUrl?: string;
+}): Promise<boolean> {
+  if (!isSupabaseUuid(input.messageId)) {
+    return false;
+  }
+
+  try {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    const authUid = session?.user?.id;
+    if (!authUid) return false;
+
+    const founderPrivilege =
+      Boolean(input.isFounder) || isFounderEmail(session?.user?.email);
+
+    if (!founderPrivilege && input.senderId && input.senderId !== authUid) {
+      return false;
+    }
+
+    let query = supabase
+      .from('direct_messages')
+      .delete()
+      .eq('id', input.messageId);
+
+    if (!founderPrivilege) {
+      query = query.eq('sender_id', authUid);
+    }
+
+    const { error } = await query;
+    if (error) {
+      return false;
+    }
+
+    await Promise.all([
+      input.imageUrl
+        ? deleteMediaFromCodlinkBucket(input.imageUrl)
+        : Promise.resolve(),
+      input.audioUrl
+        ? deleteMediaFromCodlinkBucket(input.audioUrl)
+        : Promise.resolve(),
+    ]);
+
+    return true;
+  } catch {
+    return false;
   }
 }
 

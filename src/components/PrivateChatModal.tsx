@@ -7,6 +7,9 @@ import {
   Gift,
   Lock,
   MessageCircle,
+  Share2,
+  ShieldAlert,
+  Trash2,
   User,
   X,
 } from 'lucide-react';
@@ -56,6 +59,11 @@ interface PrivateChatModalProps {
     msg: ChatMessage,
     reaction: ChatReactionType
   ) => void;
+  onDeleteMessage?: (msg: ChatMessage) => Promise<boolean> | void;
+  onBlockAndReport?: (
+    player: OtherPlayerProfile,
+    reason: string
+  ) => Promise<void> | void;
   onVisitProfile: () => void;
   onOpenSendGift: () => void;
   onMarkMessagesAsRead?: (peerId: string) => void;
@@ -68,6 +76,12 @@ const QUICK_REPLIES = [
   '¡Buena partida!',
 ];
 
+const BLOCK_REASONS = [
+  'Acoso o lenguaje tóxico',
+  'Spam o enlaces sospechosos',
+  'Comportamiento antideportivo',
+];
+
 export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
   targetPlayer,
   currentUser,
@@ -77,6 +91,8 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
   initialDraft = '',
   onSendMessage,
   onToggleMessageReaction,
+  onDeleteMessage,
+  onBlockAndReport,
   onVisitProfile,
   onOpenSendGift,
   onMarkMessagesAsRead,
@@ -87,6 +103,15 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
   const [openReactionMsgId, setOpenReactionMsgId] = useState<string | null>(
     null
   );
+  const [confirmDeleteMsgId, setConfirmDeleteMsgId] = useState<string | null>(
+    null
+  );
+  const [deletingMsgId, setDeletingMsgId] = useState<string | null>(null);
+  const [copiedShareMsgId, setCopiedShareMsgId] = useState<string | null>(null);
+  const [blockPanelOpen, setBlockPanelOpen] = useState(false);
+  const [blockReason, setBlockReason] = useState(BLOCK_REASONS[0]);
+  const [blockingUser, setBlockingUser] = useState(false);
+
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const targetRank = getRankById(targetPlayer.equippedRankId);
   const currentIsFounder =
@@ -95,6 +120,9 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
       currentUser.isFounder &&
         isFounderGamerTag(currentUser.gamerTag, currentUser.email)
     );
+  const targetIsFounder = Boolean(
+    targetPlayer.isFounder || isFounderGamerTag(targetPlayer.gamerTag)
+  );
   const currentIsVip = isVipActive(
     currentUser.isVip,
     currentUser.vipExpiresAt,
@@ -103,7 +131,7 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
   const targetIsVip = isVipActive(
     targetPlayer.isVip,
     targetPlayer.vipExpiresAt,
-    targetPlayer.isFounder
+    targetIsFounder
   );
 
   useEffect(() => {
@@ -140,6 +168,68 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
     if (!clean) return;
     onSendMessage(clean);
     setDraft('');
+  };
+
+  const handleShareMessage = async (msg: ChatMessage) => {
+    const mediaUrl = msg.imageUrl || msg.voiceNote?.audioUrl;
+    const shareText = msg.text.trim()
+      ? msg.text.trim()
+      : msg.voiceNote
+      ? `Nota de voz de ${msg.senderName} en COD LINK (${msg.voiceNote.durationSec}s)`
+      : msg.imageUrl
+      ? `Imagen compartida por ${msg.senderName} en COD LINK`
+      : 'Mensaje de COD LINK';
+
+    const copyFallback = [msg.text.trim(), mediaUrl].filter(Boolean).join('\n') || shareText;
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: `COD LINK · Mensaje de ${msg.senderName}`,
+          text: shareText,
+          ...(mediaUrl ? { url: mediaUrl } : {}),
+        });
+        setCopiedShareMsgId(msg.id);
+        window.setTimeout(() => {
+          setCopiedShareMsgId((prev) => (prev === msg.id ? null : prev));
+        }, 1800);
+        return;
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return;
+      }
+    }
+
+    try {
+      await navigator.clipboard?.writeText(copyFallback);
+      setCopiedShareMsgId(msg.id);
+      window.setTimeout(() => {
+        setCopiedShareMsgId((prev) => (prev === msg.id ? null : prev));
+      }, 1800);
+    } catch {
+      // ignore clipboard errors in restricted environments
+    }
+  };
+
+  const handleConfirmDelete = async (msg: ChatMessage) => {
+    if (!onDeleteMessage || deletingMsgId) return;
+    setDeletingMsgId(msg.id);
+    try {
+      await onDeleteMessage(msg);
+      setConfirmDeleteMsgId(null);
+    } finally {
+      setDeletingMsgId(null);
+    }
+  };
+
+  const handleConfirmBlock = async () => {
+    if (!onBlockAndReport || targetIsFounder || blockingUser) return;
+    setBlockingUser(true);
+    try {
+      await onBlockAndReport(targetPlayer, blockReason.trim() || BLOCK_REASONS[0]);
+      setBlockPanelOpen(false);
+    } finally {
+      setBlockingUser(false);
+    }
   };
 
   return (
@@ -195,12 +285,28 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
             </button>
 
             <div className="flex items-center gap-1 shrink-0">
+              {!targetIsFounder && onBlockAndReport && (
+                <button
+                  type="button"
+                  onClick={() => setBlockPanelOpen((v) => !v)}
+                  aria-label={`Bloquear y reportar a ${targetPlayer.gamerTag}`}
+                  title="Bloquear / Reportar"
+                  className={`min-h-[36px] px-2 py-1.5 flex items-center justify-center gap-1 rounded-xl border text-[11px] font-semibold cursor-pointer transition-colors ${
+                    blockPanelOpen
+                      ? 'bg-[#3A161B] border-[#7F2932] text-[#FCA5A5]'
+                      : 'bg-[#1A1316] border-[#3B2024] text-[#FCA5A5] hover:bg-[#2A181C]'
+                  }`}
+                >
+                  <ShieldAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span className="hidden sm:inline">Bloquear / Reportar</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onVisitProfile}
                 aria-label={`Visitar perfil de ${targetPlayer.gamerTag}`}
                 title="Visitar perfil"
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#1E232C] cursor-pointer"
+                className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#1E232C] cursor-pointer"
               >
                 <User className="w-4 h-4" />
               </button>
@@ -209,7 +315,7 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                 onClick={onOpenSendGift}
                 aria-label={`Enviar regalo a ${targetPlayer.gamerTag}`}
                 title="Enviar regalo"
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[#E2A43B] hover:bg-[#1E232C] cursor-pointer"
+                className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl text-[#E2A43B] hover:bg-[#1E232C] cursor-pointer"
               >
                 <Gift className="w-4 h-4" />
               </button>
@@ -217,12 +323,71 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Cerrar chat privado"
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#1E232C] cursor-pointer"
+                className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#1E232C] cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
           </div>
+
+          {blockPanelOpen && !targetIsFounder && onBlockAndReport && (
+            <div className="px-4 py-3 border-b border-[#4A2227] bg-[#1A1113] space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-xs font-semibold text-[#FCA5A5] flex items-center gap-1.5">
+                  <ShieldAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>Escudo Anti-Tóxicos · Bloquear y reportar a {targetPlayer.gamerTag}</span>
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setBlockPanelOpen(false)}
+                  className="text-[11px] text-[#9CA3AF] hover:text-[#F1F3F5] cursor-pointer"
+                >
+                  Cerrar
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {BLOCK_REASONS.map((reasonOpt) => (
+                  <button
+                    key={reasonOpt}
+                    type="button"
+                    onClick={() => setBlockReason(reasonOpt)}
+                    className={`min-h-[28px] px-2.5 py-1 rounded-lg text-[11px] font-medium border cursor-pointer transition-colors ${
+                      blockReason === reasonOpt
+                        ? 'bg-[#3D191E] border-[#B91C1C] text-[#FECACA]'
+                        : 'bg-[#120D0E] border-[#2E1E21] text-[#D1D5DB] hover:border-[#5B2A30]'
+                    }`}
+                  >
+                    {reasonOpt}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                value={blockReason}
+                onChange={(e) => setBlockReason(e.target.value)}
+                maxLength={140}
+                placeholder="Motivo del bloqueo o reporte..."
+                className="w-full min-h-[36px] px-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#3B2024] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#EF4444]"
+              />
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBlockPanelOpen(false)}
+                  className="min-h-[34px] px-3 py-1 rounded-lg bg-[#1A1F28] border border-[#2C3442] text-xs text-[#D1D5DB] cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={blockingUser}
+                  onClick={handleConfirmBlock}
+                  className="min-h-[34px] px-3.5 py-1 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 text-xs font-semibold text-white cursor-pointer"
+                >
+                  {blockingUser ? 'Bloqueando...' : 'Confirmar bloqueo y reporte'}
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Lista de mensajes 1 a 1 */}
           <div
@@ -331,37 +496,116 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                           </div>
                         )}
                         <div
-                          className={`mt-1 flex items-center justify-end gap-1 text-[10px] font-mono-tabular ${
+                          className={`mt-1.5 flex items-center justify-between gap-2 text-[10px] font-mono-tabular ${
                             isMine ? 'text-[#0B0D10]/75' : 'text-[#6B7280]'
                           }`}
                         >
-                          <span>{msg.timestampLabel}</span>
-                          {isMine &&
-                            (msg.isOptimistic ||
-                            msg.id.startsWith('pm-opt-') ? (
-                              <Clock
-                                className="w-3 h-3 opacity-70"
-                                aria-label="Enviando mensaje"
-                              />
-                            ) : msg.readAt ? (
-                              <span
-                                className="inline-flex items-center text-[#0369A1]"
-                                title="Visto"
-                                aria-label="Visto"
-                              >
-                                <CheckCheck className="w-3.5 h-3.5 stroke-[2.5]" />
-                              </span>
-                            ) : (
-                              <span
-                                className="inline-flex items-center text-[#0B0D10]/75"
-                                title="Enviado"
-                                aria-label="Enviado"
-                              >
-                                <Check className="w-3 h-3 stroke-[2.25]" />
-                              </span>
-                            ))}
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleShareMessage(msg);
+                              }}
+                              aria-label="Compartir mensaje"
+                              title="Compartir mensaje"
+                              className={`min-h-[24px] px-1.5 rounded-md inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                                isMine
+                                  ? 'hover:bg-[#0B0D10]/15 text-[#0B0D10]/85'
+                                  : 'hover:bg-[#232A36] text-[#9CA3AF] hover:text-[#F1F3F5]'
+                              }`}
+                            >
+                              {copiedShareMsgId === msg.id ? (
+                                <>
+                                  <Check className="w-3 h-3" aria-hidden="true" />
+                                  <span className="font-sans text-[10px] font-semibold">
+                                    Copiado
+                                  </span>
+                                </>
+                              ) : (
+                                <Share2 className="w-3 h-3" aria-hidden="true" />
+                              )}
+                            </button>
+
+                            {(isMine || currentIsFounder) &&
+                              onDeleteMessage &&
+                              !msg.isOptimistic &&
+                              !msg.id.startsWith('pm-opt-') && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setConfirmDeleteMsgId((prev) =>
+                                      prev === msg.id ? null : msg.id
+                                    );
+                                  }}
+                                  aria-label="Eliminar mensaje"
+                                  title="Eliminar mensaje"
+                                  className={`min-h-[24px] px-1.5 rounded-md inline-flex items-center transition-colors cursor-pointer ${
+                                    isMine
+                                      ? 'hover:bg-[#0B0D10]/15 text-[#0B0D10]/85 hover:text-[#7F1D1D]'
+                                      : 'hover:bg-[#2A181C] text-[#9CA3AF] hover:text-[#FCA5A5]'
+                                  }`}
+                                >
+                                  <Trash2 className="w-3 h-3" aria-hidden="true" />
+                                </button>
+                              )}
+                          </div>
+
+                          <div className="flex items-center gap-1">
+                            <span>{msg.timestampLabel}</span>
+                            {isMine &&
+                              (msg.isOptimistic ||
+                              msg.id.startsWith('pm-opt-') ? (
+                                <Clock
+                                  className="w-3 h-3 opacity-70"
+                                  aria-label="Enviando mensaje"
+                                />
+                              ) : msg.readAt ? (
+                                <span
+                                  className="inline-flex items-center text-[#0369A1]"
+                                  title="Visto"
+                                  aria-label="Visto"
+                                >
+                                  <CheckCheck className="w-3.5 h-3.5 stroke-[2.5]" />
+                                </span>
+                              ) : (
+                                <span
+                                  className="inline-flex items-center text-[#0B0D10]/75"
+                                  title="Enviado"
+                                  aria-label="Enviado"
+                                >
+                                  <Check className="w-3 h-3 stroke-[2.25]" />
+                                </span>
+                              ))}
+                          </div>
                         </div>
                       </div>
+                      {confirmDeleteMsgId === msg.id && (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className={`mt-1 flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#1E1316] border border-[#5B2228] text-[11px] text-[#FECACA] ${
+                            isMine ? 'self-end' : 'self-start'
+                          }`}
+                        >
+                          <span>¿Eliminar este mensaje?</span>
+                          <button
+                            type="button"
+                            disabled={deletingMsgId === msg.id}
+                            onClick={() => handleConfirmDelete(msg)}
+                            className="px-2 py-0.5 rounded bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 text-white font-semibold cursor-pointer"
+                          >
+                            {deletingMsgId === msg.id ? 'Eliminando...' : 'Eliminar'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteMsgId(null)}
+                            className="px-2 py-0.5 rounded bg-[#232934] text-[#D1D5DB] cursor-pointer"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      )}
                       {isPickerOpen && onToggleMessageReaction && (
                         <ChatReactionPicker
                           summary={msgReactions}

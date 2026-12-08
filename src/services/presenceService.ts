@@ -7,6 +7,7 @@ import {
 import {
   SUPABASE_ANON_KEY,
   SUPABASE_URL,
+  SupabaseBlockedUserRow,
   SupabaseFriendshipRow,
   SupabaseProfileRow,
   supabase,
@@ -36,6 +37,7 @@ export interface SocialRealtimeSnapshot {
   incomingPendingIds: string[];
   blockedByMeIds: string[];
   mutuallyBlockedIds: string[];
+  blockedReasonsById: Record<string, string>;
   playersById: Record<string, OtherPlayerProfile>;
   friendships: NormalizedFriendship[];
 }
@@ -371,6 +373,7 @@ export async function fetchSocialRealtimeSnapshot(
     incomingPendingIds: [],
     blockedByMeIds: [],
     mutuallyBlockedIds: [],
+    blockedReasonsById: {},
     playersById: {},
     friendships: [],
   };
@@ -378,13 +381,18 @@ export async function fetchSocialRealtimeSnapshot(
   if (!currentUserId) return empty;
 
   try {
-    const [profilesRes, friendships] = await Promise.all([
+    const [profilesRes, friendships, blockedUsersRes] = await Promise.all([
       supabase
         .from('profiles')
         .select('*')
         .order('last_seen', { ascending: false, nullsFirst: false })
         .limit(300),
       fetchFriendshipsForUser(currentUserId),
+      supabase
+        .from('blocked_users')
+        .select('*')
+        .or(`blocker_id.eq.${currentUserId},blocked_id.eq.${currentUserId}`)
+        .limit(300),
     ]);
 
     const playersById: Record<string, OtherPlayerProfile> = {};
@@ -402,9 +410,30 @@ export async function fetchSocialRealtimeSnapshot(
 
     const mutuallyBlockedSet = new Set<string>();
     const blockedByMeSet = new Set<string>();
+    const blockedReasonsById: Record<string, string> = {};
     const acceptedSet = new Set<string>();
     const outgoingPendingSet = new Set<string>();
     const incomingPendingSet = new Set<string>();
+
+    if (!blockedUsersRes.error && Array.isArray(blockedUsersRes.data)) {
+      for (const row of blockedUsersRes.data as SupabaseBlockedUserRow[]) {
+        const blockerId = String(row.blocker_id ?? '').trim();
+        const blockedId = String(row.blocked_id ?? '').trim();
+        if (!blockerId || !blockedId || blockerId === blockedId) continue;
+
+        if (blockerId === currentUserId) {
+          if (playersById[blockedId]?.isFounder) continue;
+          blockedByMeSet.add(blockedId);
+          mutuallyBlockedSet.add(blockedId);
+          const cleanReason = String(row.reason ?? '').trim();
+          if (cleanReason) {
+            blockedReasonsById[blockedId] = cleanReason;
+          }
+        } else if (blockedId === currentUserId) {
+          mutuallyBlockedSet.add(blockerId);
+        }
+      }
+    }
 
     for (const rel of friendships) {
       const otherId =
@@ -412,6 +441,9 @@ export async function fetchSocialRealtimeSnapshot(
       if (!otherId || otherId === currentUserId) continue;
 
       if (rel.status === 'blocked') {
+        if (rel.requesterId === currentUserId && playersById[otherId]?.isFounder) {
+          continue;
+        }
         mutuallyBlockedSet.add(otherId);
         if (rel.requesterId === currentUserId) {
           blockedByMeSet.add(otherId);
@@ -489,6 +521,7 @@ export async function fetchSocialRealtimeSnapshot(
       incomingPendingIds: Array.from(incomingPendingSet),
       blockedByMeIds: Array.from(blockedByMeSet),
       mutuallyBlockedIds: Array.from(mutuallyBlockedSet),
+      blockedReasonsById,
       playersById,
       friendships,
     };
@@ -605,9 +638,62 @@ export async function removeFriendshipInSupabase(
 
 export async function blockUserInSupabase(
   currentUserId: string,
-  targetUserId: string
+  targetUserId: string,
+  reason?: string
 ): Promise<void> {
   if (!currentUserId || !targetUserId || currentUserId === targetUserId) return;
+
+  try {
+    const { data: targetRow } = await supabase
+      .from('profiles')
+      .select('is_founder, username, gamer_tag, email')
+      .eq('id', targetUserId)
+      .maybeSingle();
+    const typedTarget = targetRow as SupabaseProfileRow | null;
+    if (
+      typedTarget &&
+      (typedTarget.is_founder ||
+        isFounderEmail(typedTarget.email ?? undefined) ||
+        isFounderGamerTag(
+          (typedTarget.username || typedTarget.gamer_tag) ?? undefined,
+          typedTarget.email ?? undefined
+        ))
+    ) {
+      return;
+    }
+  } catch {
+    // proceed with caller-level protection
+  }
+
+  const cleanReason =
+    (reason ?? '').trim().slice(0, 200) || 'Comportamiento tóxico o reporte';
+
+  try {
+    const upsertRes = await supabase.from('blocked_users').upsert(
+      {
+        blocker_id: currentUserId,
+        blocked_id: targetUserId,
+        reason: cleanReason,
+      },
+      { onConflict: 'blocker_id,blocked_id' }
+    );
+    if (upsertRes.error) {
+      const insRes = await supabase.from('blocked_users').insert({
+        blocker_id: currentUserId,
+        blocked_id: targetUserId,
+        reason: cleanReason,
+      });
+      if (insRes.error && isMissingColumnErr(insRes.error)) {
+        await supabase.from('blocked_users').insert({
+          blocker_id: currentUserId,
+          blocked_id: targetUserId,
+        });
+      }
+    }
+  } catch {
+    // ignore if blocked_users table is unavailable in legacy schema
+  }
+
   const existing = await findPairFriendshipRows(currentUserId, targetUserId);
   const nowIso = new Date().toISOString();
 
@@ -647,6 +733,17 @@ export async function unblockUserInSupabase(
   targetUserId: string
 ): Promise<void> {
   if (!currentUserId || !targetUserId) return;
+
+  try {
+    await supabase
+      .from('blocked_users')
+      .delete()
+      .eq('blocker_id', currentUserId)
+      .eq('blocked_id', targetUserId);
+  } catch {
+    // ignore if blocked_users table is unavailable
+  }
+
   const existing = await findPairFriendshipRows(currentUserId, targetUserId);
   for (const rel of existing) {
     if (rel.status === 'blocked' && rel.requesterId === currentUserId) {
@@ -765,6 +862,13 @@ export function subscribeToSocialPresence(
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'friendships' },
+      () => {
+        onChange();
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'blocked_users' },
       () => {
         onChange();
       }

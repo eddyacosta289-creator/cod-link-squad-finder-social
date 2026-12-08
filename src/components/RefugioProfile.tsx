@@ -22,8 +22,10 @@ import {
   Send,
   Settings,
   Shield,
+  ShieldAlert,
   Sparkles,
   Trophy,
+  Unlock,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -112,6 +114,9 @@ interface RefugioProfileProps {
   ) => void;
   onSharePost?: (channel: ShareChannel, context: PostShareContext) => void;
   onOpenArmeria?: () => void;
+  blockedByMeIds?: string[];
+  blockedReasonsById?: Record<string, string>;
+  onUnblockPlayer?: (playerId: string) => void;
   onResetSession: () => void;
 }
 
@@ -154,6 +159,9 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   onAddComment,
   onSharePost,
   onOpenArmeria,
+  blockedByMeIds,
+  blockedReasonsById = {},
+  onUnblockPlayer,
   onResetSession,
 }) => {
   const [editingStatus, setEditingStatus] = useState(false);
@@ -405,6 +413,10 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   const friendsProfiles = acceptedFriendIds
     .map((id) => extraPlayersById[id])
     .filter((p): p is OtherPlayerProfile => Boolean(p));
+
+  const myBlockedIds = Array.from(
+    new Set(blockedByMeIds ?? profile.blockedIds ?? [])
+  );
 
   return (
     <div className="space-y-6 max-w-full overflow-x-hidden">
@@ -2281,6 +2293,71 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
         onUpdateProfile={onUpdateProfile}
         onOpenPrivacy={onOpenPrivacy}
       />
+
+      {/* Escudo Anti-Tóxicos: Lista de operadores bloqueados */}
+      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ShieldAlert className="w-4 h-4 text-[#FCA5A5]" aria-hidden="true" />
+            <h2 className="font-display text-xl font-bold tracking-wide text-[#F1F3F5]">
+              Operadores Bloqueados
+            </h2>
+            <span className="px-2 py-0.5 rounded-lg bg-[#1E1316] border border-[#4A2227] text-xs font-mono-tabular font-semibold text-[#FCA5A5]">
+              {myBlockedIds.length}
+            </span>
+          </div>
+          <span className="text-xs text-[#8B93A1]">
+            Escudo Anti-Tóxicos
+          </span>
+        </div>
+
+        {myBlockedIds.length === 0 ? (
+          <p className="text-xs text-[#8B93A1]">
+            No tienes operadores bloqueados. Si bloqueas o reportas a un usuario desde el chat o su perfil, sus mensajes y publicaciones quedarán ocultos aquí.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {myBlockedIds.map((blockedId) => {
+              const blockedPlayer = extraPlayersById[blockedId];
+              const reasonText = blockedReasonsById[blockedId];
+              return (
+                <div
+                  key={blockedId}
+                  className="p-3 rounded-xl bg-[#0F1216] border border-[#3B2024] flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <OperatorAvatar
+                      src={blockedPlayer?.avatarUrl || ''}
+                      alt={blockedPlayer?.gamerTag || 'Operador bloqueado'}
+                      isVip={false}
+                      size="sm"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-[#F1F3F5] truncate">
+                        {blockedPlayer?.gamerTag || 'Operador bloqueado'}
+                      </p>
+                      <p className="text-[11px] text-[#9CA3AF] truncate">
+                        {reasonText || 'Bloqueado por comportamiento tóxico'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {onUnblockPlayer && (
+                    <button
+                      type="button"
+                      onClick={() => onUnblockPlayer(blockedId)}
+                      className="min-h-[34px] px-3 py-1 rounded-lg bg-[#1A2420] hover:bg-[#23352D] border border-emerald-500/40 text-xs font-semibold text-[#6EE7B7] inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                    >
+                      <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Desbloquear</span>
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#20252E]">
         <p className="text-xs text-[#8B93A1]">

@@ -165,3 +165,31 @@ export async function uploadVoiceNoteMedia(blob: Blob): Promise<string> {
     upsert: false,
   });
 }
+
+export function extractCodlinkMediaPath(publicUrl?: string | null): string | null {
+  const raw = (publicUrl ?? '').trim();
+  if (!raw) return null;
+  const marker = `/storage/v1/object/public/${CODLINK_MEDIA_BUCKET}/`;
+  const idx = raw.indexOf(marker);
+  if (idx === -1) return null;
+  const afterMarker = raw.slice(idx + marker.length).split('?')[0].split('#')[0];
+  if (!afterMarker) return null;
+  try {
+    return decodeURIComponent(afterMarker);
+  } catch {
+    return afterMarker;
+  }
+}
+
+export async function deleteMediaFromCodlinkBucket(
+  publicUrl?: string | null
+): Promise<void> {
+  const path = extractCodlinkMediaPath(publicUrl);
+  if (!path) return;
+  try {
+    await supabase.storage.from(CODLINK_MEDIA_BUCKET).remove([path]);
+  } catch {
+    // ignore optional storage cleanup errors
+  }
+}
+
