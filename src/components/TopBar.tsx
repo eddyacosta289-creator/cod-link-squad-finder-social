@@ -1,6 +1,9 @@
 import React from 'react';
 import { Award, Bell, Coins, Crown, Search } from 'lucide-react';
-import { isFounderGamerTag, isVipActive as checkVipActive } from '../services/sessionService';
+import {
+  isStrictFounderAccount,
+  isVipActive as checkVipActive,
+} from '../services/sessionService';
 import { NavDestination, UserProfile } from '../types/codlink';
 import { CodLinkLogo } from './CodLinkLogo';
 import { OperatorAvatar } from './OperatorAvatar';
@@ -18,7 +21,7 @@ interface TopBarProps {
   onOpenPlayerSearch: () => void;
 }
 
-const NAV_ITEMS: { id: NavDestination; label: string }[] = [
+const BASE_NAV_ITEMS: { id: NavDestination; label: string }[] = [
   { id: 'feed', label: 'Inicio' },
   { id: 'armeria', label: 'Armería' },
   { id: 'escuadra', label: 'Escuadra' },
@@ -37,9 +40,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenConnectedPlayers,
   onOpenPlayerSearch,
 }) => {
-  const isFounderAccount = Boolean(
-    profile.isFounder && isFounderGamerTag(profile.gamerTag, profile.email)
-  );
+  const isFounderAccount = isStrictFounderAccount(profile);
+  const navItems: { id: NavDestination; label: string }[] = isFounderAccount
+    ? [...BASE_NAV_ITEMS, { id: 'founder', label: 'Panel Fundador' }]
+    : BASE_NAV_ITEMS;
   const isVipActive = checkVipActive(
     profile.isVip,
     profile.vipExpiresAt,
@@ -64,7 +68,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           aria-label="Navegación principal"
           className="hidden lg:flex items-center gap-6 text-sm font-medium"
         >
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const isActive = activeNav === item.id;
             return (
               <button

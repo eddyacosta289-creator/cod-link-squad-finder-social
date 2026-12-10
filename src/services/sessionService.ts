@@ -43,6 +43,26 @@ export function isFounderGamerTag(
   return cleanTag === FOUNDER_GAMER_TAG.toLowerCase();
 }
 
+export function isStrictFounderAccount(
+  identity?: {
+    email?: string | null;
+    gamerTag?: string | null;
+    username?: string | null;
+    isFounder?: boolean | null;
+  } | null
+): boolean {
+  if (!identity) return false;
+  const cleanEmail = (identity.email ?? '').trim().toLowerCase();
+  const cleanUsername = (
+    identity.username ??
+    identity.gamerTag ??
+    ''
+  ).trim();
+  return (
+    cleanEmail === FOUNDER_EMAIL && cleanUsername === FOUNDER_GAMER_TAG
+  );
+}
+
 export function isReservedFounderIdentity(
   gamerTag?: string,
   codUid?: string
@@ -139,12 +159,10 @@ export function isVipActive(
 
 export function normalizeUserProfile(raw: UserProfile): UserProfile {
   const cleanEmail = raw.email?.trim().toLowerCase();
+  const cleanTagInput = (raw.gamerTag ?? '').trim();
   const isFounder = Boolean(
-    isFounderEmail(cleanEmail) ||
-      (!cleanEmail &&
-        raw.isFounder &&
-        (raw.gamerTag ?? '').trim().toLowerCase() ===
-          FOUNDER_GAMER_TAG.toLowerCase())
+    cleanEmail === FOUNDER_EMAIL &&
+      (cleanTagInput === '' || cleanTagInput === FOUNDER_GAMER_TAG)
   );
   const rawPrivacy = raw.privacy ?? DEFAULT_PRIVACY;
   const completedTaskIds = Array.isArray(raw.completedTaskIds)
@@ -280,9 +298,12 @@ export function createOneTimeProfile(input: {
   profileCompleted?: boolean;
 }): UserProfile {
   const cleanEmail = input.email?.trim().toLowerCase();
-  const isFounder = isFounderEmail(cleanEmail);
+  const rawInputTag = input.gamerTag.trim();
+  const isFounder =
+    cleanEmail === FOUNDER_EMAIL &&
+    (rawInputTag === '' || rawInputTag === FOUNDER_GAMER_TAG);
 
-  let cleanTag = isFounder ? FOUNDER_GAMER_TAG : input.gamerTag.trim();
+  let cleanTag = isFounder ? FOUNDER_GAMER_TAG : rawInputTag;
   let cleanUid = isFounder ? FOUNDER_COD_UID : input.codUid.trim();
 
   if (!isFounder) {

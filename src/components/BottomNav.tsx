@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  BarChart3,
   Crosshair,
   Megaphone,
   Shield,
@@ -10,12 +11,14 @@ import { CodLinkLogo } from './CodLinkLogo';
 
 interface BottomNavProps {
   activeNav: NavDestination;
+  isFounder?: boolean;
   onNavigate: (dest: NavDestination) => void;
 }
 
 const MOBILE_TABS: {
   id: NavDestination;
   label: string;
+  ariaLabel?: string;
   icon?: React.ComponentType<{ className?: string }>;
 }[] = [
   { id: 'feed', label: 'Inicio' },
@@ -27,21 +30,40 @@ const MOBILE_TABS: {
 
 export const BottomNav: React.FC<BottomNavProps> = ({
   activeNav,
+  isFounder = false,
   onNavigate,
 }) => {
+  const tabs = isFounder
+    ? [
+        ...MOBILE_TABS,
+        {
+          id: 'founder' as NavDestination,
+          label: 'Panel',
+          ariaLabel: 'Panel Fundador',
+          icon: BarChart3,
+        },
+      ]
+    : MOBILE_TABS;
+
   return (
     <nav
       aria-label="Navegación inferior móvil"
       className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#0E1116]/95 backdrop-blur-md border-t border-[#222730] pb-safe"
     >
-      <div className="grid grid-cols-5 h-[58px] items-center max-w-lg mx-auto px-1">
-        {MOBILE_TABS.map((tab) => {
+      <div
+        className={`grid ${
+          isFounder ? 'grid-cols-6' : 'grid-cols-5'
+        } h-[58px] items-center max-w-lg mx-auto px-1`}
+      >
+        {tabs.map((tab) => {
           const Icon = tab.icon;
           const active = activeNav === tab.id;
           return (
             <button
               key={tab.id}
               type="button"
+              aria-label={tab.ariaLabel || tab.label}
+              title={tab.ariaLabel || tab.label}
               onClick={() => onNavigate(tab.id)}
               className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
                 active ? 'text-[#E2A43B]' : 'text-[#8B93A1] hover:text-[#E5E7EB]'
@@ -70,3 +92,4 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     </nav>
   );
 };
+

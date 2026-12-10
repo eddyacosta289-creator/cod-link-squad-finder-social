@@ -3,6 +3,7 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Award,
+  BarChart3,
   Camera,
   Check,
   CheckCircle2,
@@ -45,6 +46,7 @@ import {
   FOUNDER_GAMER_TAG,
   isFounderEmail,
   isFounderGamerTag,
+  isStrictFounderAccount,
   isVipActive,
   normalizeCodUidDigits,
   sanitizePhoneDisplay,
@@ -65,6 +67,7 @@ import {
 } from '../types/codlink';
 import { AccountSettingsPanel } from './AccountSettingsPanel';
 import { PostInteractionSnapshot } from './ArmeriaView';
+import { FounderVipConfirmModal } from './FounderVipConfirmModal';
 import { GiftArtwork } from './GiftArtwork';
 import { OperatorAvatar } from './OperatorAvatar';
 import {
@@ -93,6 +96,7 @@ interface RefugioProfileProps {
   onOpenOnlineFriends: () => void;
   onOpenSendGiftFromShowcase: (giftId?: string) => void;
   onOpenFounderTransfer?: () => void;
+  onOpenFounderPanel?: () => void;
   onActivatePaidVip?: (
     player: OtherPlayerProfile
   ) => Promise<{ ok: boolean; message: string; vipExpiresAt?: string }>;
@@ -150,6 +154,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   onOpenOnlineFriends,
   onOpenSendGiftFromShowcase,
   onOpenFounderTransfer,
+  onOpenFounderPanel,
   onActivatePaidVip,
   onGrantFounderVip,
   coinTransfersCount = 0,
@@ -186,6 +191,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   const [selectedVipTarget, setSelectedVipTarget] =
     useState<OtherPlayerProfile | null>(null);
   const [grantingVip, setGrantingVip] = useState(false);
+  const [confirmVipModalOpen, setConfirmVipModalOpen] = useState(false);
   const [activatingPaidVip, setActivatingPaidVip] = useState(false);
   const [founderVipFeedback, setFounderVipFeedback] = useState<{
     ok: boolean;
@@ -194,9 +200,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
 
   const equippedRank = getRankById(profile.equippedRankId);
   const rankProgress = calculateRankProgress(profile.xp ?? 0);
-  const isFounder =
-    isFounderEmail(profile.email) ||
-    Boolean(profile.isFounder && isFounderGamerTag(profile.gamerTag, profile.email));
+  const isFounder = isStrictFounderAccount(profile);
   const effectiveVip = isVipActive(
     profile.isVip,
     profile.vipExpiresAt,
@@ -361,6 +365,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     try {
       const res = await onGrantFounderVip(selectedVipTarget);
       setFounderVipFeedback({ ok: res.ok, message: res.message });
+      setConfirmVipModalOpen(false);
     } finally {
       setGrantingVip(false);
     }
@@ -1092,16 +1097,28 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                     Envía regalos ilimitados sin costo, transfiere Link Coins gratis ({coinTransfersCount} envíos) o regala 30 días VIP directamente.
                   </p>
                 </div>
-                {onOpenFounderTransfer && (
-                  <button
-                    type="button"
-                    onClick={onOpenFounderTransfer}
-                    className="min-h-[40px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
-                  >
-                    <Coins className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Regalar Link Coins</span>
-                  </button>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {onOpenFounderPanel && (
+                    <button
+                      type="button"
+                      onClick={onOpenFounderPanel}
+                      className="min-h-[40px] px-4 py-2 rounded-xl bg-[#1E242E] hover:bg-[#28303D] border border-[#E2A43B]/50 text-[#FDE68A] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+                    >
+                      <BarChart3 className="w-3.5 h-3.5 text-[#FBBF24]" aria-hidden="true" />
+                      <span>Panel Fundador</span>
+                    </button>
+                  )}
+                  {onOpenFounderTransfer && (
+                    <button
+                      type="button"
+                      onClick={onOpenFounderTransfer}
+                      className="min-h-[40px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+                    >
+                      <Coins className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Regalar Link Coins</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               {isFounder && (onActivatePaidVip || onGrantFounderVip) && (
@@ -1245,7 +1262,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                                   grantingVip ||
                                   activatingPaidVip
                                 }
-                                onClick={handleGrantVipFromRefugio}
+                                onClick={() => setConfirmVipModalOpen(true)}
                                 className="min-h-[40px] px-4 py-2 rounded-xl bg-[#241E13] hover:bg-[#312818] disabled:opacity-45 disabled:pointer-events-none border border-[#E2A43B]/60 text-[#FDE68A] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
                               >
                                 <Sparkles
@@ -1254,8 +1271,8 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                                 />
                                 <span>
                                   {grantingVip
-                                    ? 'Enviando regalo...'
-                                    : 'Regalar 30 días VIP'}
+                                    ? 'Activando VIP...'
+                                    : 'Regalar Suscripción VIP'}
                                 </span>
                               </button>
                             )}
@@ -2372,6 +2389,17 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           <span>Cerrar sesión y cambiar de cuenta</span>
         </button>
       </div>
+
+      {confirmVipModalOpen && isFounder && selectedVipTarget && (
+        <FounderVipConfirmModal
+          player={selectedVipTarget}
+          submitting={grantingVip}
+          onConfirm={handleGrantVipFromRefugio}
+          onCancel={() => {
+            if (!grantingVip) setConfirmVipModalOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 };

@@ -1,0 +1,409 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Award,
+  BarChart3,
+  Coins,
+  Crown,
+  Gift,
+  Lock,
+  RefreshCw,
+  Sparkles,
+  Trophy,
+  Users,
+} from 'lucide-react';
+import { ALL_GIFTS_CATALOG } from '../data/gifts';
+import { fetchFounderPanelMetrics } from '../services/founderPanelService';
+import {
+  FOUNDER_EMAIL,
+  FOUNDER_GAMER_TAG,
+  isStrictFounderAccount,
+} from '../services/sessionService';
+import {
+  FounderPanelMetrics,
+  OtherPlayerProfile,
+  UserProfile,
+} from '../types/codlink';
+import { GiftArtwork } from './GiftArtwork';
+import { OperatorAvatar } from './OperatorAvatar';
+
+interface FounderPanelViewProps {
+  profile: UserProfile;
+  extraPlayersById?: Record<string, OtherPlayerProfile>;
+  onVisitPlayer?: (player: OtherPlayerProfile) => void;
+  onBackToFeed?: () => void;
+}
+
+export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
+  profile,
+  extraPlayersById = {},
+  onVisitPlayer,
+  onBackToFeed,
+}) => {
+  const isStrictFounder = isStrictFounderAccount(profile);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [metrics, setMetrics] = useState<FounderPanelMetrics | null>(null);
+
+  const loadMetrics = useCallback(async () => {
+    if (!isStrictFounder) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const res = await fetchFounderPanelMetrics(profile);
+      if (!res.ok || !res.metrics) {
+        setErrorMsg(
+          res.errorMessage || 'No pudimos cargar las estadísticas del panel.'
+        );
+      } else {
+        setMetrics(res.metrics);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [isStrictFounder, profile]);
+
+  useEffect(() => {
+    loadMetrics();
+  }, [loadMetrics]);
+
+  if (!isStrictFounder) {
+    return (
+      <div className="bg-[#14171C] border border-[#2B2225] rounded-2xl p-6 text-center space-y-3 max-w-full overflow-x-hidden">
+        <Lock className="w-8 h-8 text-[#FCA5A5] mx-auto" aria-hidden="true" />
+        <h1 className="font-display text-xl font-bold text-[#F1F3F5]">
+          Acceso exclusivo del Director Fundador
+        </h1>
+        <p className="text-xs text-[#9CA3AF]">
+          Este panel está restringido únicamente a {FOUNDER_GAMER_TAG} (
+          {FOUNDER_EMAIL}).
+        </p>
+        {onBackToFeed && (
+          <button
+            type="button"
+            onClick={onBackToFeed}
+            className="min-h-[40px] px-4 py-2 rounded-xl bg-[#E2A43B] text-[#0B0D10] text-xs font-bold cursor-pointer"
+          >
+            Volver al inicio
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  const totalGiftsInRanking = (metrics?.topGifts ?? []).reduce(
+    (sum, item) => sum + item.totalSent,
+    0
+  );
+  const totalCoinsInRanking = (metrics?.topGifts ?? []).reduce(
+    (sum, item) => sum + item.totalCoinsMoved,
+    0
+  );
+
+  return (
+    <div className="space-y-5 max-w-full overflow-x-hidden">
+      {/* Encabezado táctico del Panel Fundador */}
+      <section className="bg-gradient-to-br from-[#19150D] via-[#14171C] to-[#11151B] border border-[#E2A43B]/45 rounded-2xl p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-1.5 min-w-0">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#E2A43B]/15 border border-[#E2A43B]/40 text-[11px] font-bold text-[#FBBF24]">
+              <Award className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Director Fundador · {FOUNDER_GAMER_TAG}</span>
+            </div>
+            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-wide text-[#F1F3F5] flex items-center gap-2">
+              <BarChart3 className="w-6 h-6 text-[#E2A43B] shrink-0" aria-hidden="true" />
+              <span>Panel Fundador</span>
+            </h1>
+            <p className="text-xs sm:text-sm text-[#9CA3AF]">
+              Métricas en vivo de regalos, suscripciones VIP y operadores registrados ({FOUNDER_EMAIL}).
+            </p>
+          </div>
+
+          <button
+            type="button"
+            disabled={loading}
+            onClick={loadMetrics}
+            className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1D232D] hover:bg-[#262E3B] border border-[#323B4A] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-2 cursor-pointer disabled:opacity-55 transition-colors shrink-0"
+          >
+            <RefreshCw
+              className={`w-4 h-4 text-[#E2A43B] ${loading ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
+            <span>{loading ? 'Actualizando...' : 'Actualizar métricas'}</span>
+          </button>
+        </div>
+
+        {errorMsg && (
+          <div
+            role="alert"
+            className="mt-4 p-3 rounded-xl bg-[#2C1618] border border-[#5B2228] text-xs text-[#FCA5A5]"
+          >
+            {errorMsg}
+          </div>
+        )}
+
+        {/* KPI Cards */}
+        <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="p-4 rounded-xl bg-[#0E1116]/90 border border-[#232832] space-y-1">
+            <div className="flex items-center justify-between text-xs text-[#9CA3AF]">
+              <span>Usuarios registrados</span>
+              <Users className="w-4 h-4 text-[#60A5FA]" aria-hidden="true" />
+            </div>
+            <p className="font-display text-2xl font-bold font-mono-tabular text-[#F1F3F5]">
+              {loading && !metrics
+                ? '—'
+                : (metrics?.totalRegisteredUsers ?? 0).toLocaleString('es-ES')}
+            </p>
+            <p className="text-[11px] text-[#8B93A1]">
+              Cuentas activas en la plataforma
+            </p>
+          </div>
+
+          <div className="p-4 rounded-xl bg-[#0E1116]/90 border border-[#2B372E] space-y-1">
+            <div className="flex items-center justify-between text-xs text-[#9CA3AF]">
+              <span>VIP activos</span>
+              <Crown className="w-4 h-4 text-[#FBBF24]" aria-hidden="true" />
+            </div>
+            <p className="font-display text-2xl font-bold font-mono-tabular text-[#6EE7B7]">
+              {loading && !metrics
+                ? '—'
+                : (metrics?.activeVipCount ?? 0).toLocaleString('es-ES')}
+            </p>
+            <p className="text-[11px] text-[#8B93A1]">
+              En vip_subscriptions vigentes
+            </p>
+          </div>
+
+          <div className="p-4 rounded-xl bg-[#0E1116]/90 border border-[#3B2E17] space-y-1">
+            <div className="flex items-center justify-between text-xs text-[#9CA3AF]">
+              <span>VIP regalados</span>
+              <Sparkles className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+            </div>
+            <p className="font-display text-2xl font-bold font-mono-tabular text-[#FBBF24]">
+              {loading && !metrics
+                ? '—'
+                : (metrics?.giftedByFounderCount ?? 0).toLocaleString('es-ES')}
+            </p>
+            <p className="text-[11px] text-[#8B93A1]">
+              Con gifted_by_founder = true
+            </p>
+          </div>
+
+          <div className="p-4 rounded-xl bg-[#0E1116]/90 border border-[#232832] space-y-1">
+            <div className="flex items-center justify-between text-xs text-[#9CA3AF]">
+              <span>Regalos enviados</span>
+              <Gift className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+            </div>
+            <p className="font-display text-2xl font-bold font-mono-tabular text-[#F1F3F5]">
+              {loading && !metrics
+                ? '—'
+                : totalGiftsInRanking.toLocaleString('es-ES')}
+            </p>
+            <p className="text-[11px] text-[#8B93A1] font-mono-tabular">
+              {totalCoinsInRanking.toLocaleString('es-ES')} LC movidos
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Ranking de regalos más enviados (vista founder_top_gifts) */}
+      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-xl font-bold text-[#F1F3F5] flex items-center gap-2">
+              <Trophy className="w-5 h-5 text-[#E2A43B]" aria-hidden="true" />
+              <span>Ranking de Regalos Más Enviados</span>
+            </h2>
+            <p className="mt-0.5 text-xs text-[#9CA3AF]">
+              Consulta directa a la vista <span className="text-[#E5E7EB]">founder_top_gifts</span> ordenada por envíos totales.
+            </p>
+          </div>
+          <span className="px-2.5 py-1 rounded-lg bg-[#0E1116] border border-[#232832] text-[11px] font-mono-tabular text-[#D1D5DB]">
+            {metrics?.topGifts.length ?? 0} regalos
+          </span>
+        </div>
+
+        {loading && !metrics ? (
+          <div className="py-8 text-center text-xs text-[#9CA3AF]">
+            Cargando ranking de regalos...
+          </div>
+        ) : !metrics || metrics.topGifts.length === 0 ? (
+          <div className="p-4 rounded-xl bg-[#0E1116] border border-[#222731] text-xs text-[#9CA3AF]">
+            Todavía no hay registros en <span className="text-[#E5E7EB]">gift_transactions</span> para mostrar en el ranking.
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {metrics.topGifts.map((item, idx) => {
+              const matchedGift = ALL_GIFTS_CATALOG.find(
+                (g) => g.name.toLowerCase() === item.giftName.toLowerCase()
+              );
+              return (
+                <div
+                  key={`${item.giftName}-${idx}`}
+                  className="p-3 sm:p-3.5 rounded-xl bg-[#0E1116] border border-[#222731] flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className={`w-7 h-7 rounded-lg font-mono-tabular text-xs font-bold flex items-center justify-center shrink-0 ${
+                        idx === 0
+                          ? 'bg-[#E2A43B] text-[#0B0D10]'
+                          : idx === 1
+                          ? 'bg-[#D1D5DB] text-[#0B0D10]'
+                          : idx === 2
+                          ? 'bg-[#B45309] text-[#FEF3C7]'
+                          : 'bg-[#1B2029] text-[#9CA3AF]'
+                      }`}
+                    >
+                      #{idx + 1}
+                    </span>
+
+                    {matchedGift ? (
+                      <GiftArtwork gift={matchedGift} size="sm" hideVipBadge />
+                    ) : (
+                      <div className="w-9 h-9 rounded-lg bg-[#1A1F27] border border-[#2A313E] flex items-center justify-center shrink-0">
+                        <Gift className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+                      </div>
+                    )}
+
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-[#F1F3F5] truncate">
+                        {item.giftName}
+                      </p>
+                      <p className="text-[11px] text-[#9CA3AF] flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span className="text-[#6EE7B7]">
+                          {item.founderFreeCount.toLocaleString('es-ES')} gratis Fundador
+                        </span>
+                        <span>·</span>
+                        <span className="inline-flex items-center gap-1 text-[#FBBF24] font-mono-tabular">
+                          <Coins className="w-3 h-3" aria-hidden="true" />
+                          {item.totalCoinsMoved.toLocaleString('es-ES')} LC movidos
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="text-right ml-auto">
+                    <p className="font-mono-tabular text-base font-bold text-[#F1F3F5]">
+                      {item.totalSent.toLocaleString('es-ES')}
+                    </p>
+                    <p className="text-[10px] uppercase tracking-wider text-[#8B93A1]">
+                      envíos
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Detalle de Suscripciones VIP (vip_subscriptions) */}
+      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-xl font-bold text-[#F1F3F5] flex items-center gap-2">
+              <Crown className="w-5 h-5 text-[#FBBF24]" aria-hidden="true" />
+              <span>Suscripciones VIP Registradas</span>
+            </h2>
+            <p className="mt-0.5 text-xs text-[#9CA3AF]">
+              Resumen de <span className="text-[#E5E7EB]">vip_subscriptions</span> · Activos:{' '}
+              <strong className="text-[#6EE7B7]">
+                {metrics?.activeVipCount ?? 0}
+              </strong>{' '}
+              · Regalados por Fundador:{' '}
+              <strong className="text-[#FBBF24]">
+                {metrics?.giftedByFounderCount ?? 0}
+              </strong>
+            </p>
+          </div>
+          <span className="px-2.5 py-1 rounded-lg bg-[#0E1116] border border-[#232832] text-[11px] font-mono-tabular text-[#D1D5DB]">
+            {metrics?.totalVipRecordsCount ?? 0} registros
+          </span>
+        </div>
+
+        {!metrics || metrics.vipSubscriptions.length === 0 ? (
+          <div className="p-4 rounded-xl bg-[#0E1116] border border-[#222731] text-xs text-[#9CA3AF]">
+            No hay suscripciones registradas aún en <span className="text-[#E5E7EB]">vip_subscriptions</span>.
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {metrics.vipSubscriptions.slice(0, 30).map((sub) => {
+              const cachedPlayer = extraPlayersById[sub.userId];
+              const displayName =
+                sub.gamerTag || cachedPlayer?.gamerTag || sub.userId.slice(0, 8);
+              const displayAvatar =
+                sub.avatarUrl || cachedPlayer?.avatarUrl || '';
+              const expiryLabel = sub.expiresAt
+                ? new Date(sub.expiresAt).toLocaleDateString('es-ES', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                  })
+                : 'Sin vencimiento';
+
+              return (
+                <div
+                  key={sub.id}
+                  className="p-3 rounded-xl bg-[#0E1116] border border-[#222731] flex flex-wrap items-center justify-between gap-2.5"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <OperatorAvatar
+                      src={displayAvatar}
+                      alt={displayName}
+                      isVip={sub.isVip}
+                      vipExpiresAt={sub.expiresAt}
+                      gender={cachedPlayer?.gender}
+                      size="xs"
+                    />
+                    <div className="min-w-0">
+                      {cachedPlayer && onVisitPlayer ? (
+                        <button
+                          type="button"
+                          onClick={() => onVisitPlayer(cachedPlayer)}
+                          className="text-xs font-semibold text-[#F1F3F5] hover:text-[#E2A43B] truncate cursor-pointer text-left"
+                        >
+                          {displayName}
+                        </button>
+                      ) : (
+                        <p className="text-xs font-semibold text-[#F1F3F5] truncate">
+                          {displayName}
+                        </p>
+                      )}
+                      <p className="text-[11px] text-[#8B93A1] truncate">
+                        Expira: {expiryLabel}
+                        {sub.grantedByEmail ? ` · Por ${sub.grantedByEmail}` : ''}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 ml-auto">
+                    {sub.giftedByFounder ? (
+                      <span className="px-2 py-0.5 rounded-md bg-[#E2A43B]/15 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
+                        Regalado por Fundador
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-md bg-[#1B222D] border border-[#2E3848] text-[10px] font-semibold text-[#CBD5E1]">
+                        VIP Suscripción
+                      </span>
+                    )}
+                    <span
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                        sub.isVip
+                          ? 'bg-[#172820] border border-emerald-500/40 text-[#6EE7B7]'
+                          : 'bg-[#251A1C] border border-[#4B272B] text-[#FCA5A5]'
+                      }`}
+                    >
+                      {sub.isVip ? 'Activo' : 'Expirado'}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+};

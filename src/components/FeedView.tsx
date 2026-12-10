@@ -35,8 +35,8 @@ import { uploadPostImageMedia } from '../services/mediaStorageService';
 import {
   FOUNDER_BADGE_LABEL,
   FOUNDER_GAMER_TAG,
-  isFounderEmail,
   isFounderGamerTag,
+  isStrictFounderAccount,
   isVipActive,
 } from '../services/sessionService';
 import {
@@ -188,11 +188,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
   const [officialGuideCollapsed, setOfficialGuideCollapsed] = useState(false);
 
-  const isCurrentUserFounder =
-    isFounderEmail(profile.email) ||
-    Boolean(
-      profile.isFounder && isFounderGamerTag(profile.gamerTag, profile.email)
-    );
+  const isCurrentUserFounder = isStrictFounderAccount(profile);
   const founderPlayerProfile = Object.values(extraPlayersById).find(
     (p) => Boolean(p.isFounder) || isFounderGamerTag(p.gamerTag)
   );
@@ -408,13 +404,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                 alt={profile.gamerTag}
                 isVip={Boolean(profile.isVip)}
                 vipExpiresAt={profile.vipExpiresAt}
-                isFounder={
-                  isFounderEmail(profile.email) ||
-                  Boolean(
-                    profile.isFounder &&
-                      isFounderGamerTag(profile.gamerTag, profile.email)
-                  )
-                }
+                isFounder={isCurrentUserFounder}
                 founderFrameStyle={profile.founderFrameStyle}
                 gender={profile.gender}
                 size="md"
@@ -460,13 +450,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                   alt={profile.gamerTag}
                   isVip={Boolean(profile.isVip)}
                   vipExpiresAt={profile.vipExpiresAt}
-                  isFounder={
-                    isFounderEmail(profile.email) ||
-                    Boolean(
-                      profile.isFounder &&
-                        isFounderGamerTag(profile.gamerTag, profile.email)
-                    )
-                  }
+                  isFounder={isCurrentUserFounder}
                   founderFrameStyle={profile.founderFrameStyle}
                   gender={profile.gender}
                   size="sm"
@@ -477,11 +461,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                       {profile.gamerTag}
                     </span>
                     <RankEmblem rank={equippedRank} size="xs" />
-                    {(isFounderEmail(profile.email) ||
-                      Boolean(
-                        profile.isFounder &&
-                          isFounderGamerTag(profile.gamerTag, profile.email)
-                      )) && (
+                    {isCurrentUserFounder && (
                       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
                         <Award className="w-3 h-3" aria-hidden="true" />
                         {FOUNDER_BADGE_LABEL}
@@ -506,13 +486,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
 
             <div className="flex items-center gap-1.5 flex-wrap">
               {POST_CATEGORIES.filter(
-                (cat) =>
-                  cat !== 'Anuncio' ||
-                  isFounderEmail(profile.email) ||
-                  Boolean(
-                    profile.isFounder &&
-                      isFounderGamerTag(profile.gamerTag, profile.email)
-                  )
+                (cat) => cat !== 'Anuncio' || isCurrentUserFounder
               ).map((cat) => (
                 <button
                   key={cat}
@@ -965,11 +939,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
             ? profile.gamerTag
             : otherPlayer?.gamerTag || post.authorName;
           const displayFounder = isOwnPost
-            ? isFounderEmail(profile.email) ||
-              Boolean(
-                profile.isFounder &&
-                  isFounderGamerTag(profile.gamerTag, profile.email)
-              )
+            ? isCurrentUserFounder
             : Boolean(post.authorIsFounder || otherPlayer?.isFounder);
           const displayGender = isOwnPost
             ? profile.gender ?? null

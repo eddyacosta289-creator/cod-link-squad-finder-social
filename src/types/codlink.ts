@@ -7,7 +7,8 @@ export type NavDestination =
   | 'armeria'
   | 'escuadra'
   | 'anuncios'
-  | 'refugio';
+  | 'refugio'
+  | 'founder';
 
 export type FeedCategory =
   | 'Todo'
@@ -412,5 +413,31 @@ export interface NotificationItem {
   requestStatus?: 'pending' | 'accepted' | 'rejected';
 }
 
+export interface FounderTopGiftStat {
+  giftName: string;
+  totalSent: number;
+  founderFreeCount: number;
+  totalCoinsMoved: number;
+}
 
+export interface FounderVipSubscriptionRecord {
+  id: string;
+  userId: string;
+  gamerTag?: string;
+  avatarUrl?: string;
+  isVip: boolean;
+  giftedByFounder: boolean;
+  grantedByEmail?: string | null;
+  expiresAt?: string | null;
+  createdAt?: string | null;
+}
 
+export interface FounderPanelMetrics {
+  topGifts: FounderTopGiftStat[];
+  activeVipCount: number;
+  giftedByFounderCount: number;
+  totalVipRecordsCount: number;
+  totalRegisteredUsers: number;
+  vipSubscriptions: FounderVipSubscriptionRecord[];
+  loadedAt: string;
+}

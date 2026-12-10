@@ -1,6 +1,7 @@
 import { type ComponentType, useEffect, useRef, useState } from 'react';
 import {
   Award,
+  BarChart3,
   BellRing,
   Coins,
   Crosshair,
@@ -22,6 +23,7 @@ import { EconomyModal, EconomyModalFocus } from './components/EconomyModal';
 import { EscuadraView } from './components/EscuadraView';
 import { FeedView } from './components/FeedView';
 import { FounderCoinTransferModal } from './components/FounderCoinTransferModal';
+import { FounderPanelView } from './components/FounderPanelView';
 import { NotificationsModal } from './components/NotificationsModal';
 import { OnboardingScreen } from './components/OnboardingScreen';
 import { OnlineFriendsModal } from './components/OnlineFriendsModal';
@@ -122,6 +124,7 @@ import {
   FOUNDER_GAMER_TAG,
   isFounderEmail,
   isFounderGamerTag,
+  isStrictFounderAccount,
   isVipActive,
   normalizeFounderFrameStyle,
   normalizePlayerGender,
@@ -2069,20 +2072,18 @@ export default function App() {
     }
   }, [socialSnapshot.acceptedFriendIds, profile?.id]);
 
-  const isFounderAccount = Boolean(
-    profile &&
-      (isFounderEmail(profile.email) ||
-        Boolean(
-          profile.isFounder &&
-            isFounderGamerTag(profile.gamerTag, profile.email)
-        ))
-  );
+  const isFounderAccount = isStrictFounderAccount(profile);
 
   const openEconomy = (focus?: EconomyModalFocus) => {
     setEconomyModalState({ open: true, focus });
   };
 
   const handleNavigate = (dest: NavDestination) => {
+    if (dest === 'founder' && !isFounderAccount) {
+      setVisitedPlayer(null);
+      setActiveNav('feed');
+      return;
+    }
     setVisitedPlayer(null);
     setActiveNav(dest);
   };
@@ -2119,10 +2120,10 @@ export default function App() {
       showXpFeedback(reservationErr);
       return;
     }
-    const isFounder = Boolean(
-      isFounderEmail(targetEmail) ||
-        (profile?.isFounder && isFounderGamerTag(next.gamerTag, targetEmail))
-    );
+    const isFounder = isStrictFounderAccount({
+      email: targetEmail,
+      gamerTag: next.gamerTag,
+    });
     const completionCheck = grantProfileCompletionTaskIfEligible({
       ...next,
       isFounder,
@@ -4379,7 +4380,17 @@ export default function App() {
                   </p>
                 </div>
               </div>
-              {DESKTOP_NAV.map((item) => {
+              {(isFounderAccount
+                ? [
+                    ...DESKTOP_NAV,
+                    {
+                      id: 'founder' as NavDestination,
+                      label: 'Panel Fundador',
+                      icon: BarChart3,
+                    },
+                  ]
+                : DESKTOP_NAV
+              ).map((item) => {
                 const Icon = item.icon;
                 const active = !visitedPlayer && activeNav === item.id;
                 return (
@@ -4577,6 +4588,11 @@ export default function App() {
                         ? () => setFounderTransferModal({ open: true })
                         : undefined
                     }
+                    onOpenFounderPanel={
+                      isFounderAccount
+                        ? () => handleNavigate('founder')
+                        : undefined
+                    }
                     onActivatePaidVip={
                       isFounderAccount ? handleActivatePaidVip : undefined
                     }
@@ -4613,6 +4629,15 @@ export default function App() {
                     onToggleReaction={handleToggleReaction}
                     onAddComment={handleAddComment}
                     onSharePost={handleSharePost}
+                    onBackToFeed={() => handleNavigate('feed')}
+                  />
+                )}
+
+                {activeNav === 'founder' && isFounderAccount && (
+                  <FounderPanelView
+                    profile={profile}
+                    extraPlayersById={socialSnapshot.playersById}
+                    onVisitPlayer={safeVisitPlayer}
                     onBackToFeed={() => handleNavigate('feed')}
                   />
                 )}
@@ -4725,7 +4750,11 @@ export default function App() {
         </div>
       </main>
 
-      <BottomNav activeNav={activeNav} onNavigate={handleNavigate} />
+      <BottomNav
+        activeNav={activeNav}
+        isFounder={isFounderAccount}
+        onNavigate={handleNavigate}
+      />
 
       {economyModalState.open && (
         <EconomyModal

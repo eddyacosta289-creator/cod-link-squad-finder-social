@@ -275,3 +275,34 @@ export interface SupabasePasswordResetCodeRow {
   created_at?: string | null;
 }
 
+export interface SupabaseGiftTransactionRow {
+  id: string;
+  sender_id: string;
+  receiver_id?: string | null;
+  recipient_id?: string | null;
+  gift_id?: string | null;
+  gift_name?: string | null;
+  coins_cost?: number | null;
+  is_founder_free?: boolean | null;
+  created_at?: string | null;
+}
+
+export interface SupabaseVipSubscriptionRow {
+  id: string;
+  user_id: string;
+  is_vip?: boolean | null;
+  gifted_by_founder?: boolean | null;
+  granted_by_email?: string | null;
+  expires_at?: string | null;
+  vip_expires_at?: string | null;
+  started_at?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface SupabaseFounderTopGiftRow {
+  gift_name?: string | null;
+  total_sent?: number | string | null;
+  founder_free_count?: number | string | null;
+  total_coins_moved?: number | string | null;
+}

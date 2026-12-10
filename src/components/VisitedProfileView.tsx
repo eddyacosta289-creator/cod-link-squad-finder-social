@@ -26,6 +26,7 @@ import { RANKS_CATALOG, getRankById } from '../data/ranks';
 import {
   FOUNDER_BADGE_LABEL,
   isFounderGamerTag,
+  isStrictFounderAccount,
   isVipActive,
 } from '../services/sessionService';
 import {
@@ -40,6 +41,7 @@ import {
   UserProfile,
 } from '../types/codlink';
 import { PostInteractionSnapshot } from './ArmeriaView';
+import { FounderVipConfirmModal } from './FounderVipConfirmModal';
 import { GiftArtwork } from './GiftArtwork';
 import { OperatorAvatar } from './OperatorAvatar';
 import {
@@ -143,6 +145,7 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
   onSharePost,
 }) => {
   const [grantingVip, setGrantingVip] = useState(false);
+  const [confirmVipModalOpen, setConfirmVipModalOpen] = useState(false);
   const [activatingPaidVip, setActivatingPaidVip] = useState(false);
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
   const [blockPanelOpen, setBlockPanelOpen] = useState(false);
@@ -152,6 +155,7 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
     ok: boolean;
     message: string;
   } | null>(null);
+  const strictCurrentUserIsFounder = isStrictFounderAccount(currentUser);
 
   const playerIsFounder = Boolean(
     player.isFounder || isFounderGamerTag(player.gamerTag)
@@ -220,6 +224,7 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
 
   const handleGrantVipClick = async () => {
     if (
+      !strictCurrentUserIsFounder ||
       !canGrantVip ||
       player.isFounder ||
       !onGrantFounderVip ||
@@ -233,17 +238,27 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
     try {
       const res = await onGrantFounderVip(player);
       setFounderVipFeedback({ ok: res.ok, message: res.message });
+      setConfirmVipModalOpen(false);
     } finally {
       setGrantingVip(false);
     }
   };
 
   const showFounderCoinBtn =
-    canGrantCoins && !playerIsFounder && Boolean(onOpenFounderCoinTransfer);
+    strictCurrentUserIsFounder &&
+    canGrantCoins &&
+    !playerIsFounder &&
+    Boolean(onOpenFounderCoinTransfer);
   const showFounderPaidVipBtn =
-    canGrantVip && !playerIsFounder && Boolean(onActivatePaidVip);
+    strictCurrentUserIsFounder &&
+    canGrantVip &&
+    !playerIsFounder &&
+    Boolean(onActivatePaidVip);
   const showFounderGiftVipBtn =
-    canGrantVip && !playerIsFounder && Boolean(onGrantFounderVip);
+    strictCurrentUserIsFounder &&
+    canGrantVip &&
+    !playerIsFounder &&
+    Boolean(onGrantFounderVip);
   const showFounderVipBtn = showFounderPaidVipBtn || showFounderGiftVipBtn;
   const showBlockShieldBtn = !playerIsFounder && Boolean(onBlockAndReport);
 
@@ -540,12 +555,14 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
             <button
               type="button"
               disabled={grantingVip || activatingPaidVip}
-              onClick={handleGrantVipClick}
+              onClick={() => setConfirmVipModalOpen(true)}
               className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#18150E] hover:bg-[#241E13] border border-[#E2A43B]/45 text-[#FDE68A] text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
             >
               <Sparkles className="w-4 h-4 text-[#FBBF24]" aria-hidden="true" />
               <span>
-                {grantingVip ? 'Enviando regalo...' : 'Regalar 30 días VIP'}
+                {grantingVip
+                  ? 'Activando VIP...'
+                  : 'Regalar Suscripción VIP'}
               </span>
             </button>
           )}
@@ -1020,6 +1037,17 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
           </div>
         )}
       </section>
+
+      {confirmVipModalOpen && strictCurrentUserIsFounder && (
+        <FounderVipConfirmModal
+          player={player}
+          submitting={grantingVip}
+          onConfirm={handleGrantVipClick}
+          onCancel={() => {
+            if (!grantingVip) setConfirmVipModalOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 };

@@ -8,7 +8,11 @@ import {
   OtherPlayerProfile,
   WalletTransactionRecord,
 } from '../types/codlink';
-import { isSupabaseUuid } from './progressionService';
+import {
+  insertGiftTransactionRow,
+  isSupabaseUuid,
+} from './progressionService';
+import { FOUNDER_EMAIL, FOUNDER_GAMER_TAG } from './sessionService';
 
 export interface SendLcOrGiftResult {
   ok: boolean;
@@ -90,9 +94,14 @@ export async function sendLcOrGiftViaRpc(input: {
       };
     }
 
+    const sessionEmail = (session?.user?.email ?? '').trim().toLowerCase();
+    const effectiveFounder =
+      Boolean(input.isFounder) && sessionEmail === FOUNDER_EMAIL;
+    const effectiveAmount = effectiveFounder ? 0 : safeAmount;
+
     const { data, error } = await supabase.rpc('send_lc_or_gift', {
       p_recipient_id: input.recipientId,
-      p_amount: safeAmount,
+      p_amount: effectiveAmount,
       p_gift_name: input.giftName?.trim() || null,
       p_gift_icon: input.giftIcon?.trim() || null,
     });
@@ -131,18 +140,26 @@ export async function sendLcOrGiftViaRpc(input: {
         payload.balance ??
         payload.link_coins;
       const parsedBalance =
-        typeof rawBalance === 'number' && Number.isFinite(rawBalance)
+        !effectiveFounder &&
+        typeof rawBalance === 'number' &&
+        Number.isFinite(rawBalance)
           ? Math.max(0, Math.floor(rawBalance))
           : undefined;
 
-      // Ensure gift showcase row exists in gift_logs when sending a catalog gift
+      // Ensure gift showcase row + gift_transactions row exist when sending a catalog gift
       if (input.selectedGift) {
         await ensureGiftShowcaseRow({
           senderId,
           receiverId: input.recipientId,
           gift: input.selectedGift,
-          coinsSpent: safeAmount,
-          isFounder: input.isFounder,
+          coinsSpent: effectiveAmount,
+          isFounder: effectiveFounder,
+        });
+        await insertGiftTransactionRow({
+          senderId,
+          receiverId: input.recipientId,
+          gift: input.selectedGift,
+          isFounder: effectiveFounder,
         });
       }
 
@@ -150,7 +167,7 @@ export async function sendLcOrGiftViaRpc(input: {
         ok: true,
         updatedBalance: parsedBalance,
         isFounderUnlimited:
-          Boolean(payload.is_founder) || input.isFounder,
+          Boolean(payload.is_founder) || effectiveFounder,
         message:
           typeof payload.message === 'string' ? payload.message : undefined,
       };
@@ -161,14 +178,20 @@ export async function sendLcOrGiftViaRpc(input: {
         senderId,
         receiverId: input.recipientId,
         gift: input.selectedGift,
-        coinsSpent: safeAmount,
-        isFounder: input.isFounder,
+        coinsSpent: effectiveAmount,
+        isFounder: effectiveFounder,
+      });
+      await insertGiftTransactionRow({
+        senderId,
+        receiverId: input.recipientId,
+        gift: input.selectedGift,
+        isFounder: effectiveFounder,
       });
     }
 
     return {
       ok: true,
-      isFounderUnlimited: input.isFounder,
+      isFounderUnlimited: effectiveFounder,
     };
   } catch (err) {
     return {
@@ -275,24 +298,261 @@ async function invokeFounderVipRpc(
   }
 }
 
+async function verifyCurrentSessionIsStrictFounder(): Promise<{
+  ok: boolean;
+  userId?: string;
+  errorMessage?: string;
+}> {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const user = session?.user;
+  if (!user || !isSupabaseUuid(user.id)) {
+    return {
+      ok: false,
+      errorMessage: 'Debes iniciar sesión con la cuenta de Director Fundador.',
+    };
+  }
+
+  const cleanEmail = (user.email ?? '').trim().toLowerCase();
+  if (cleanEmail !== FOUNDER_EMAIL) {
+    return {
+      ok: false,
+      errorMessage:
+        'Acción exclusiva para el Director Fundador (Eddyboom28 / eddy.acosta289@gmail.com).',
+    };
+  }
+
+  const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
+  const metaUsername = String(meta.username ?? meta.gamer_tag ?? '').trim();
+  if (metaUsername === FOUNDER_GAMER_TAG) {
+    return { ok: true, userId: user.id };
+  }
+
+  const { data: profileRow } = await supabase
+    .from('profiles')
+    .select('username, gamer_tag')
+    .eq('id', user.id)
+    .maybeSingle();
+
+  const dbUsername = String(
+    (profileRow as { username?: string; gamer_tag?: string } | null)
+      ?.username ||
+      (profileRow as { username?: string; gamer_tag?: string } | null)
+        ?.gamer_tag ||
+      ''
+  ).trim();
+
+  if (dbUsername !== FOUNDER_GAMER_TAG) {
+    return {
+      ok: false,
+      errorMessage:
+        'Acción exclusiva para el Director Fundador (Eddyboom28 / eddy.acosta289@gmail.com).',
+    };
+  }
+
+  return { ok: true, userId: user.id };
+}
+
+async function upsertVipSubscriptionRow(params: {
+  targetUserId: string;
+  giftedByFounder: boolean;
+  grantedByEmail: string;
+  expiresAtIso: string;
+}): Promise<{ ok: boolean; errorMessage?: string }> {
+  const nowIso = new Date().toISOString();
+  const fullUpdate = {
+    is_vip: true,
+    gifted_by_founder: params.giftedByFounder,
+    granted_by_email: params.grantedByEmail,
+    expires_at: params.expiresAtIso,
+    updated_at: nowIso,
+  };
+  const altExpiryUpdate = {
+    is_vip: true,
+    gifted_by_founder: params.giftedByFounder,
+    granted_by_email: params.grantedByEmail,
+    vip_expires_at: params.expiresAtIso,
+  };
+  const minimalUpdate = {
+    is_vip: true,
+    gifted_by_founder: params.giftedByFounder,
+    granted_by_email: params.grantedByEmail,
+  };
+
+  try {
+    const { data: existingRow, error: lookupError } = await supabase
+      .from('vip_subscriptions')
+      .select('id')
+      .eq('user_id', params.targetUserId)
+      .maybeSingle();
+
+    if (lookupError && isMissingColumnOrTableError(lookupError)) {
+      // Fallback: attempt direct insert if select failed on column check
+    }
+
+    const candidates = [fullUpdate, altExpiryUpdate, minimalUpdate];
+    if (existingRow && (existingRow as { id?: string }).id) {
+      for (const payload of candidates) {
+        const { error } = await supabase
+          .from('vip_subscriptions')
+          .update(payload)
+          .eq('user_id', params.targetUserId);
+        if (!error) return { ok: true };
+        if (!isMissingColumnOrTableError(error)) {
+          return { ok: false, errorMessage: error.message };
+        }
+      }
+    } else {
+      for (const payload of candidates) {
+        const insertPayload = {
+          user_id: params.targetUserId,
+          ...payload,
+        };
+        const { error } = await supabase
+          .from('vip_subscriptions')
+          .insert(insertPayload);
+        if (!error) return { ok: true };
+        if (error.code === '23505') {
+          const { error: updateErr } = await supabase
+            .from('vip_subscriptions')
+            .update(payload)
+            .eq('user_id', params.targetUserId);
+          if (!updateErr) return { ok: true };
+        }
+        if (!isMissingColumnOrTableError(error)) {
+          return { ok: false, errorMessage: error.message };
+        }
+      }
+    }
+    return { ok: false, errorMessage: 'No se pudo guardar en vip_subscriptions.' };
+  } catch (err) {
+    return {
+      ok: false,
+      errorMessage:
+        err instanceof Error
+          ? err.message
+          : 'No se pudo actualizar vip_subscriptions.',
+    };
+  }
+}
+
 export async function grantFounderVipViaRpc(
   targetUserId: string
 ): Promise<GrantFounderVipResult> {
-  return invokeFounderVipRpc(
+  if (!isSupabaseUuid(targetUserId)) {
+    return {
+      ok: false,
+      message: 'El jugador seleccionado no es válido en Supabase.',
+    };
+  }
+
+  const founderCheck = await verifyCurrentSessionIsStrictFounder();
+  if (!founderCheck.ok || !founderCheck.userId) {
+    return {
+      ok: false,
+      message:
+        founderCheck.errorMessage ||
+        'Acción disponible exclusivamente para el Director Fundador.',
+    };
+  }
+
+  if (founderCheck.userId === targetUserId) {
+    return {
+      ok: false,
+      message: 'La cuenta de Fundador ya cuenta con privilegios completos.',
+    };
+  }
+
+  const defaultExpiry = new Date(
+    Date.now() + 30 * 24 * 60 * 60 * 1000
+  ).toISOString();
+
+  // 1. Ejecutar RPC si está disponible en Supabase (o continuar con vip_subscriptions + profiles)
+  const rpcRes = await invokeFounderVipRpc(
     'grant_founder_vip',
     targetUserId,
-    'Regalo de 30 días VIP activado para este jugador.'
+    'Suscripción VIP regalada exitosamente por el Director Fundador.'
   );
+
+  const finalExpiry = rpcRes.vipExpiresAt || defaultExpiry;
+
+  // 2. Guardar / actualizar registro oficial en public.vip_subscriptions
+  const vipSubRes = await upsertVipSubscriptionRow({
+    targetUserId,
+    giftedByFounder: true,
+    grantedByEmail: FOUNDER_EMAIL,
+    expiresAtIso: finalExpiry,
+  });
+
+  if (!rpcRes.ok) {
+    // Si el RPC no existe todavía pero vip_subscriptions se guardó, también actualizamos profiles como respaldo
+    if (vipSubRes.ok) {
+      await supabase
+        .from('profiles')
+        .update({
+          is_vip: true,
+          vip_expires_at: finalExpiry,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', targetUserId)
+        .then(() => {}, () => {});
+
+      return {
+        ok: true,
+        vipExpiresAt: finalExpiry,
+        message: 'Suscripción VIP regalada por el Director Fundador (30 días).',
+      };
+    }
+    return rpcRes;
+  }
+
+  if (!vipSubRes.ok && vipSubRes.errorMessage) {
+    return {
+      ok: false,
+      message: vipSubRes.errorMessage,
+    };
+  }
+
+  return {
+    ok: true,
+    vipExpiresAt: finalExpiry,
+    message: rpcRes.message,
+  };
 }
 
 export async function activatePaidVipViaRpc(
   targetUserId: string
 ): Promise<GrantFounderVipResult> {
-  return invokeFounderVipRpc(
+  const founderCheck = await verifyCurrentSessionIsStrictFounder();
+  if (!founderCheck.ok) {
+    return {
+      ok: false,
+      message:
+        founderCheck.errorMessage ||
+        'Acción disponible exclusivamente para el Director Fundador.',
+    };
+  }
+
+  const rpcRes = await invokeFounderVipRpc(
     'activate_paid_vip',
     targetUserId,
     'Suscripción VIP pagada (30 días) activada para este jugador.'
   );
+
+  if (rpcRes.ok) {
+    const finalExpiry =
+      rpcRes.vipExpiresAt ||
+      new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    await upsertVipSubscriptionRow({
+      targetUserId,
+      giftedByFounder: false,
+      grantedByEmail: FOUNDER_EMAIL,
+      expiresAtIso: finalExpiry,
+    });
+  }
+
+  return rpcRes;
 }
 
 async function ensureGiftShowcaseRow(params: {

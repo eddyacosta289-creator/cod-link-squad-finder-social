@@ -6,6 +6,7 @@ import {
 } from '../data/ranks';
 import { SupabaseGiftLogRow, SupabaseProfileRow, supabase } from '../lib/supabase';
 import { GiftItem, RankItem, UserProfile } from '../types/codlink';
+import { FOUNDER_EMAIL, FOUNDER_GAMER_TAG } from './sessionService';
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -177,11 +178,50 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
     receiverXpAwarded,
   } = input;
 
-  const isFree = gift.coinCost === 0 || !usesLinkCoins;
+  let verifiedFounder = false;
+  if (isFounder && isSupabaseUuid(senderId)) {
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const sessionEmail = (session?.user?.email ?? '').trim().toLowerCase();
+      const meta = (session?.user?.user_metadata ?? {}) as Record<
+        string,
+        unknown
+      >;
+      const metaUser = String(meta.username ?? meta.gamer_tag ?? '').trim();
+      if (sessionEmail === FOUNDER_EMAIL) {
+        if (metaUser === FOUNDER_GAMER_TAG) {
+          verifiedFounder = true;
+        } else {
+          const { data: pRow } = await supabase
+            .from('profiles')
+            .select('username, gamer_tag')
+            .eq('id', senderId)
+            .maybeSingle();
+          const rowTag = String(
+            (pRow as { username?: string; gamer_tag?: string } | null)
+              ?.username ||
+              (pRow as { username?: string; gamer_tag?: string } | null)
+                ?.gamer_tag ||
+              ''
+          ).trim();
+          verifiedFounder = rowTag === FOUNDER_GAMER_TAG;
+        }
+      }
+    } catch {
+      verifiedFounder = false;
+    }
+  } else if (isFounder) {
+    verifiedFounder = true;
+  }
+
+  const effectiveUsesCoins = !verifiedFounder && usesLinkCoins && gift.coinCost > 0;
+  const isFree = verifiedFounder || gift.coinCost === 0 || !effectiveUsesCoins;
   let startingCoins = Math.max(0, Math.floor(localSenderCoinsBefore));
 
   // Si hay sesión real de Supabase y no es Fundador, verificamos saldo actual
-  if (isSupabaseUuid(senderId) && !isFounder) {
+  if (isSupabaseUuid(senderId) && !verifiedFounder) {
     try {
       const { data: senderRow } = await supabase
         .from('profiles')
@@ -199,7 +239,12 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
     }
   }
 
-  if (!isFounder && usesLinkCoins && gift.coinCost > 0 && startingCoins < gift.coinCost) {
+  if (
+    !verifiedFounder &&
+    effectiveUsesCoins &&
+    gift.coinCost > 0 &&
+    startingCoins < gift.coinCost
+  ) {
     return {
       ok: false,
       errorMessage: `Te faltan ${(gift.coinCost - startingCoins).toLocaleString(
@@ -209,9 +254,9 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
     };
   }
 
-  let nextSenderCoins = isFounder
+  let nextSenderCoins = verifiedFounder
     ? startingCoins
-    : usesLinkCoins && gift.coinCost > 0
+    : effectiveUsesCoins && gift.coinCost > 0
     ? Math.max(0, startingCoins - gift.coinCost)
     : startingCoins;
 
@@ -223,7 +268,7 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
   }
 
   let rpcAlreadyLoggedGift = false;
-  if (usesLinkCoins && gift.coinCost > 0 && isSupabaseUuid(receiverId)) {
+  if (effectiveUsesCoins && gift.coinCost > 0 && isSupabaseUuid(receiverId)) {
     try {
       const { data: rpcData, error: rpcError } = await supabase.rpc(
         'send_lc_or_gift',
@@ -254,7 +299,7 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
             payload.new_balance ??
             payload.balance ??
             payload.link_coins;
-          if (!isFounder && typeof rawBal === 'number' && Number.isFinite(rawBal)) {
+          if (!verifiedFounder && typeof rawBal === 'number' && Number.isFinite(rawBal)) {
             nextSenderCoins = Math.max(0, Math.floor(rawBal));
           }
         }
@@ -278,7 +323,7 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
           /could not find the function|function .* does not exist/i.test(
             rpcError.message ?? ''
           );
-        if (!missingRpc && !isFounder) {
+        if (!missingRpc && !verifiedFounder) {
           return {
             ok: false,
             errorMessage:
@@ -297,7 +342,7 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
     xp: senderNextXp,
     rankLevel: senderNextRankLevel,
     equippedRankId: senderEquippedRankId,
-    linkCoins: usesLinkCoins && !isFounder ? nextSenderCoins : undefined,
+    linkCoins: effectiveUsesCoins && !verifiedFounder ? nextSenderCoins : undefined,
   });
 
   // 2. Registrar transacción en public.gift_logs si aún no existe
@@ -311,11 +356,21 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
       senderXp: senderXpAwarded,
       receiverXp: receiverXpAwarded,
     });
+  }
 
-    // 3. Otorgar XP adicional al receptor en public.profiles cuando es regalo de pago
-    if (!isFree && receiverXpAwarded > 0) {
-      await awardRecipientXpInSupabase(receiverId, receiverXpAwarded);
-    }
+  // 2b. Registrar en public.gift_transactions (usado por ranking founder_top_gifts)
+  if (isSupabaseUuid(receiverId)) {
+    await insertGiftTransactionRow({
+      senderId,
+      receiverId,
+      gift,
+      isFounder: verifiedFounder,
+    });
+  }
+
+  // 3. Otorgar XP adicional al receptor en public.profiles cuando es regalo de pago
+  if (isSupabaseUuid(receiverId) && !isFree && receiverXpAwarded > 0) {
+    await awardRecipientXpInSupabase(receiverId, receiverXpAwarded);
   }
 
   return {
@@ -323,6 +378,82 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
     confirmedSenderCoins: nextSenderCoins,
     giftLogId,
   };
+}
+
+export async function insertGiftTransactionRow(params: {
+  senderId: string;
+  receiverId: string;
+  gift: GiftItem;
+  isFounder: boolean;
+}): Promise<string | undefined> {
+  if (!isSupabaseUuid(params.senderId) || !isSupabaseUuid(params.receiverId)) {
+    return undefined;
+  }
+  const nowIso = new Date().toISOString();
+  const coinsCost = params.isFounder ? 0 : Math.max(0, Math.floor(params.gift.coinCost));
+  const isFounderFree = Boolean(params.isFounder);
+
+  const payloads: Record<string, unknown>[] = [
+    {
+      sender_id: params.senderId,
+      receiver_id: params.receiverId,
+      gift_id: params.gift.id,
+      gift_name: params.gift.name,
+      coins_cost: coinsCost,
+      is_founder_free: isFounderFree,
+      created_at: nowIso,
+    },
+    {
+      sender_id: params.senderId,
+      receiver_id: params.receiverId,
+      gift_name: params.gift.name,
+      coins_cost: coinsCost,
+      is_founder_free: isFounderFree,
+      created_at: nowIso,
+    },
+    {
+      sender_id: params.senderId,
+      recipient_id: params.receiverId,
+      gift_id: params.gift.id,
+      gift_name: params.gift.name,
+      coins_cost: coinsCost,
+      is_founder_free: isFounderFree,
+      created_at: nowIso,
+    },
+    {
+      sender_id: params.senderId,
+      recipient_id: params.receiverId,
+      gift_name: params.gift.name,
+      coins_cost: coinsCost,
+      is_founder_free: isFounderFree,
+    },
+    {
+      sender_id: params.senderId,
+      gift_name: params.gift.name,
+      coins_cost: coinsCost,
+      is_founder_free: isFounderFree,
+    },
+  ];
+
+  for (const payload of payloads) {
+    try {
+      const { data, error } = await supabase
+        .from('gift_transactions')
+        .insert(payload)
+        .select('id')
+        .maybeSingle();
+
+      if (!error) {
+        return (data as { id?: string } | null)?.id;
+      }
+      if (!isMissingColumnError(error)) {
+        return undefined;
+      }
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
 }
 
 async function insertGiftLogRow(params: {

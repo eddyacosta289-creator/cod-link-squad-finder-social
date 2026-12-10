@@ -16,8 +16,7 @@ import {
 } from '../data/gifts';
 import { resolveGiftXpSummary } from '../services/progressionService';
 import {
-  isFounderEmail,
-  isFounderGamerTag,
+  isStrictFounderAccount,
   isVipActive,
 } from '../services/sessionService';
 import {
@@ -79,15 +78,14 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
       ALL_GIFTS_CATALOG[0]
   );
   const [sending, setSending] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [feedback, setFeedback] = useState<{
     ok: boolean;
     text: string;
     gift: GiftItem;
   } | null>(null);
 
-  const isFounderAccount =
-    isFounderEmail(profile.email) ||
-    Boolean(profile.isFounder && isFounderGamerTag(profile.gamerTag, profile.email));
+  const isFounderAccount = isStrictFounderAccount(profile);
   const hasVipAccess = isVipActive(
     profile.isVip,
     profile.vipExpiresAt,
@@ -114,7 +112,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
 
   const selectedXpInfo = resolveGiftXpSummary(selectedGift, isFounderAccount);
 
-  const handlePrimaryAction = async () => {
+  const handlePrimaryAction = () => {
     if (sending) return;
 
     if (vipLocked) {
@@ -138,10 +136,16 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
       return;
     }
 
+    setConfirmOpen(true);
+  };
+
+  const handleConfirmSendGift = async () => {
+    if (sending || !recipient) return;
     setSending(true);
     try {
       const res = await onSendGift(recipient, selectedGift);
       setFeedback({ ok: res.ok, text: res.message, gift: selectedGift });
+      setConfirmOpen(false);
     } finally {
       setSending(false);
     }
@@ -530,6 +534,84 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
           </div>
         </div>
       </div>
+
+      {confirmOpen && recipient && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-gift-send-title"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+          onClick={() => {
+            if (!sending) setConfirmOpen(false);
+          }}
+        >
+          <div
+            className="w-full max-w-sm bg-[#14171C] border border-[#E2A43B]/55 rounded-2xl p-5 space-y-4 shadow-[0_0_28px_rgba(226,164,59,0.2)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#FBBF24]">
+                <Gift className="w-4 h-4" aria-hidden="true" />
+                <span>Confirmar envío de regalo</span>
+              </span>
+              <button
+                type="button"
+                disabled={sending}
+                onClick={() => setConfirmOpen(false)}
+                aria-label="Cancelar confirmación"
+                className="w-8 h-8 rounded-lg bg-[#1C212A] text-[#9CA3AF] hover:text-[#F1F3F5] flex items-center justify-center cursor-pointer disabled:opacity-50"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-[#0E1116] border border-[#242934] flex items-center gap-3">
+              <GiftArtwork gift={selectedGift} size="md" />
+              <div className="min-w-0 flex-1">
+                <h3
+                  id="confirm-gift-send-title"
+                  className="text-sm font-bold text-[#F1F3F5] truncate"
+                >
+                  {selectedGift.name}
+                </h3>
+                <p className="mt-0.5 text-xs text-[#9CA3AF] truncate">
+                  Destinatario:{' '}
+                  <span className="text-[#F1F3F5] font-semibold">
+                    {recipient.gamerTag}
+                  </span>
+                </p>
+                <p className="mt-1 text-xs font-mono-tabular font-semibold text-[#E2A43B]">
+                  {isFounderAccount
+                    ? '0 LC · Gratis (Fundador)'
+                    : selectedGift.coinCost === 0
+                    ? 'GRATIS (0 LC)'
+                    : `${selectedGift.coinCost.toLocaleString('es-ES')} LC`}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={sending}
+                onClick={() => setConfirmOpen(false)}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1B2028] hover:bg-[#242A35] border border-[#2E3543] text-xs font-semibold text-[#E5E7EB] cursor-pointer disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={sending}
+                onClick={handleConfirmSendGift}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition-colors"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{sending ? 'Enviando...' : 'Confirmar envío'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -36,8 +36,7 @@ import {
 import { searchPlayersInSupabase } from '../services/presenceService';
 import {
   FOUNDER_BADGE_LABEL,
-  isFounderEmail,
-  isFounderGamerTag,
+  isStrictFounderAccount,
   isVipActive,
 } from '../services/sessionService';
 import {
@@ -160,17 +159,14 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
       ALL_GIFTS_CATALOG[0]
   );
   const [sendingTransfer, setSendingTransfer] = useState(false);
+  const [confirmGiftOpen, setConfirmGiftOpen] = useState(false);
   const [transferError, setTransferError] = useState('');
   const [transferSuccess, setTransferSuccess] = useState('');
 
   const vipSectionRef = useRef<HTMLDivElement | null>(null);
   const coinsSectionRef = useRef<HTMLDivElement | null>(null);
 
-  const isFounderAccount =
-    isFounderEmail(profile.email) ||
-    Boolean(
-      profile.isFounder && isFounderGamerTag(profile.gamerTag, profile.email)
-    );
+  const isFounderAccount = isStrictFounderAccount(profile);
   const effectiveVip = isVipActive(
     profile.isVip,
     profile.vipExpiresAt,
@@ -398,6 +394,68 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
     onContactFounderReceipt(text);
   };
 
+  const executeSendTransferOrGift = async () => {
+    if (sendingTransfer || !selectedRecipient) return;
+
+    const amountToSend =
+      sendMode === 'gift'
+        ? isFounderAccount
+          ? 0
+          : selectedGift.coinCost
+        : Math.floor(Number(amountInput));
+
+    setSendingTransfer(true);
+    try {
+      const result = await sendLcOrGiftViaRpc({
+        recipientId: selectedRecipient.id,
+        amount: amountToSend,
+        giftName: sendMode === 'gift' ? selectedGift.name : null,
+        giftIcon:
+          sendMode === 'gift' ? selectedGift.iconKey || selectedGift.name : null,
+        isFounder: isFounderAccount,
+        selectedGift: sendMode === 'gift' ? selectedGift : undefined,
+      });
+
+      if (!result.ok) {
+        setTransferError(
+          result.errorMessage || 'No se pudo completar el envío.'
+        );
+        setConfirmGiftOpen(false);
+        return;
+      }
+
+      onWalletTransferCompleted?.({
+        recipient: selectedRecipient,
+        amount: amountToSend,
+        gift: sendMode === 'gift' ? selectedGift : undefined,
+        result,
+      });
+
+      if (sendMode === 'gift') {
+        setTransferSuccess(
+          isFounderAccount
+            ? `Enviaste "${selectedGift.name}" a ${selectedRecipient.gamerTag} sin descuento de saldo (Fundador).`
+            : `Enviaste "${selectedGift.name}" (${amountToSend.toLocaleString(
+                'es-ES'
+              )} LC) a ${selectedRecipient.gamerTag}.`
+        );
+      } else {
+        setTransferSuccess(
+          isFounderAccount
+            ? `Enviaste +${amountToSend.toLocaleString(
+                'es-ES'
+              )} LC a ${selectedRecipient.gamerTag} (Privilegio Fundador sin descuento).`
+            : `Enviaste ${amountToSend.toLocaleString(
+                'es-ES'
+              )} LC a ${selectedRecipient.gamerTag}.`
+        );
+      }
+      setConfirmGiftOpen(false);
+    } finally {
+      setSendingTransfer(false);
+    }
+  };
+
   const handleSendTransferOrGift = async (e: React.FormEvent) => {
     e.preventDefault();
     if (sendingTransfer) return;
@@ -445,54 +503,12 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
       return;
     }
 
-    setSendingTransfer(true);
-    try {
-      const result = await sendLcOrGiftViaRpc({
-        recipientId: selectedRecipient.id,
-        amount: amountToSend,
-        giftName: sendMode === 'gift' ? selectedGift.name : null,
-        giftIcon:
-          sendMode === 'gift' ? selectedGift.iconKey || selectedGift.name : null,
-        isFounder: isFounderAccount,
-        selectedGift: sendMode === 'gift' ? selectedGift : undefined,
-      });
-
-      if (!result.ok) {
-        setTransferError(
-          result.errorMessage || 'No se pudo completar el envío.'
-        );
-        return;
-      }
-
-      onWalletTransferCompleted?.({
-        recipient: selectedRecipient,
-        amount: amountToSend,
-        gift: sendMode === 'gift' ? selectedGift : undefined,
-        result,
-      });
-
-      if (sendMode === 'gift') {
-        setTransferSuccess(
-          isFounderAccount
-            ? `Enviaste "${selectedGift.name}" a ${selectedRecipient.gamerTag} sin descuento de saldo (Fundador).`
-            : `Enviaste "${selectedGift.name}" (${amountToSend.toLocaleString(
-                'es-ES'
-              )} LC) a ${selectedRecipient.gamerTag}.`
-        );
-      } else {
-        setTransferSuccess(
-          isFounderAccount
-            ? `Enviaste +${amountToSend.toLocaleString(
-                'es-ES'
-              )} LC a ${selectedRecipient.gamerTag} (Privilegio Fundador sin descuento).`
-            : `Enviaste ${amountToSend.toLocaleString(
-                'es-ES'
-              )} LC a ${selectedRecipient.gamerTag}.`
-        );
-      }
-    } finally {
-      setSendingTransfer(false);
+    if (sendMode === 'gift') {
+      setConfirmGiftOpen(true);
+      return;
     }
+
+    await executeSendTransferOrGift();
   };
 
   return (
@@ -1469,6 +1485,85 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
               <Download className="w-4 h-4" />
               <span>Descargar imagen QR</span>
             </a>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de confirmación para envío de regalo */}
+      {confirmGiftOpen && selectedRecipient && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="economy-confirm-gift-title"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+          onClick={() => {
+            if (!sendingTransfer) setConfirmGiftOpen(false);
+          }}
+        >
+          <div
+            className="w-full max-w-sm bg-[#14171C] border border-[#E2A43B]/55 rounded-2xl p-5 space-y-4 shadow-[0_0_28px_rgba(226,164,59,0.2)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#FBBF24]">
+                <Gift className="w-4 h-4" aria-hidden="true" />
+                <span>Confirmar envío de regalo</span>
+              </span>
+              <button
+                type="button"
+                disabled={sendingTransfer}
+                onClick={() => setConfirmGiftOpen(false)}
+                aria-label="Cancelar confirmación"
+                className="w-8 h-8 rounded-lg bg-[#1C212A] text-[#9CA3AF] hover:text-[#F1F3F5] flex items-center justify-center cursor-pointer disabled:opacity-50"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-[#0E1116] border border-[#242934] flex items-center gap-3">
+              <GiftArtwork gift={selectedGift} size="md" />
+              <div className="min-w-0 flex-1">
+                <h3
+                  id="economy-confirm-gift-title"
+                  className="text-sm font-bold text-[#F1F3F5] truncate"
+                >
+                  {selectedGift.name}
+                </h3>
+                <p className="mt-0.5 text-xs text-[#9CA3AF] truncate">
+                  Destinatario:{' '}
+                  <span className="text-[#F1F3F5] font-semibold">
+                    {selectedRecipient.gamerTag}
+                  </span>
+                </p>
+                <p className="mt-1 text-xs font-mono-tabular font-semibold text-[#E2A43B]">
+                  {isFounderAccount
+                    ? '0 LC · Gratis (Fundador)'
+                    : `${selectedGift.coinCost.toLocaleString('es-ES')} LC`}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={sendingTransfer}
+                onClick={() => setConfirmGiftOpen(false)}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1B2028] hover:bg-[#242A35] border border-[#2E3543] text-xs font-semibold text-[#E5E7EB] cursor-pointer disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={sendingTransfer}
+                onClick={executeSendTransferOrGift}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition-colors"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>
+                  {sendingTransfer ? 'Enviando...' : 'Confirmar envío'}
+                </span>
+              </button>
+            </div>
           </div>
         </div>
       )}
