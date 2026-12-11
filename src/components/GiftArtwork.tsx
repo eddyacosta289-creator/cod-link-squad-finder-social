@@ -8,6 +8,7 @@ import {
   Flame,
   Hand,
   HardHat,
+  Lock,
   Navigation,
   Package,
   Plane,
@@ -27,6 +28,7 @@ interface GiftArtworkProps {
   size?: 'sm' | 'md' | 'lg';
   className?: string;
   hideVipBadge?: boolean;
+  locked?: boolean;
 }
 
 const GIFT_ICON_MAP: Record<
@@ -57,12 +59,14 @@ const GIFT_ICON_MAP: Record<
 /**
  * Renderiza cualquiera de los 19 Regalos Estándar o 10 Regalos VIP
  * conservando su FONDO ORIGINAL completo con object-cover y bordes redondeados.
+ * Cuando `locked` es true (usuario sin VIP activo), se muestra en blanco y negro (grayscale) con candado.
  */
 export const GiftArtwork: React.FC<GiftArtworkProps> = ({
   gift,
   size = 'md',
   className = '',
   hideVipBadge = false,
+  locked = false,
 }) => {
   const [imgError, setImgError] = useState(false);
   const IconComponent = GIFT_ICON_MAP[gift.iconKey] ?? Award;
@@ -80,10 +84,14 @@ export const GiftArtwork: React.FC<GiftArtworkProps> = ({
   return (
     <div
       className={`relative overflow-hidden shrink-0 flex items-center justify-center border ${
-        gift.isVipExclusive ? 'border-[#E2A43B]/60' : 'border-white/15'
+        locked
+          ? 'border-[#EF4444]/50 grayscale brightness-75 contrast-95'
+          : gift.isVipExclusive
+          ? 'border-[#F97316]/75 shadow-[0_0_12px_rgba(249,115,22,0.25)]'
+          : 'border-white/15'
       } ${boxSize} ${className}`}
       style={{ background: gift.originalBgStyle }}
-      title={gift.name}
+      title={locked ? `${gift.name} (Solo VIP Táctico)` : gift.name}
     >
       {!imgError ? (
         <img
@@ -91,7 +99,7 @@ export const GiftArtwork: React.FC<GiftArtworkProps> = ({
           alt={gift.name}
           referrerPolicy="no-referrer"
           onError={() => setImgError(true)}
-          className="w-full h-full object-cover"
+          className={`w-full h-full object-cover ${locked ? 'grayscale opacity-80' : ''}`}
         />
       ) : (
         <>
@@ -104,16 +112,29 @@ export const GiftArtwork: React.FC<GiftArtworkProps> = ({
           />
           <IconComponent
             className={`${iconSize} relative z-10 drop-shadow-[0_2px_4px_rgba(0,0,0,0.6)]`}
-            style={{ color: gift.accentColor }}
+            style={{ color: locked ? '#9CA3AF' : gift.accentColor }}
           />
         </>
       )}
 
-      {gift.isVipExclusive && !hideVipBadge && (
-        <span className="absolute top-1 right-1 px-1 py-0.5 rounded bg-[#0B0D10]/85 border border-[#E2A43B]/65 text-[8px] font-bold tracking-wide text-[#FBBF24] leading-none pointer-events-none">
-          VIP
+      {locked ? (
+        <span
+          aria-label="Solo VIP Táctico"
+          className="absolute inset-0 bg-black/35 flex items-center justify-center pointer-events-none"
+        >
+          <span className="w-6 h-6 rounded-full bg-[#181214]/90 border border-[#EF4444]/80 flex items-center justify-center shadow-md">
+            <Lock className="w-3.5 h-3.5 text-[#EF4444]" aria-hidden="true" />
+          </span>
         </span>
+      ) : (
+        gift.isVipExclusive &&
+        !hideVipBadge && (
+          <span className="absolute top-1 right-1 px-1 py-0.5 rounded bg-[#0B0D10]/90 border border-[#FACC15]/75 text-[8px] font-bold tracking-wide text-[#FACC15] leading-none pointer-events-none">
+            VIP
+          </span>
+        )
       )}
     </div>
   );
 };
+

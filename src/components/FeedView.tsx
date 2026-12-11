@@ -43,6 +43,7 @@ import {
   FeedCategory,
   FeedPost,
   FriendshipStatus,
+  GiftItem,
   NavDestination,
   OtherPlayerProfile,
   PostCategory,
@@ -59,6 +60,7 @@ import {
   PostShareContext,
 } from './PostInteractionsBar';
 import { RankEmblem } from './RankEmblem';
+import { TacticalGiftsCollapsible } from './TacticalGiftsCollapsible';
 
 interface FeedViewProps {
   profile: UserProfile;
@@ -89,12 +91,20 @@ interface FeedViewProps {
   ) => void;
   onSharePost: (channel: ShareChannel, context: PostShareContext) => void;
   onNavigate: (dest: NavDestination) => void;
-  onOpenEconomy: (focus?: 'coins' | 'vip') => void;
+  onOpenEconomy: (focus?: 'coins' | 'vip' | 'wallet' | 'send' | 'history') => void;
   onVisitPlayer: (player: OtherPlayerProfile) => void;
   onSendFriendRequest: (playerId: string) => void;
   onAcceptFriendRequest?: (playerId: string) => void;
   onOpenPrivateChat: (player: OtherPlayerProfile) => void;
   onOpenSendGift: (player: OtherPlayerProfile | null) => void;
+  onSendGiftDirect?: (
+    recipient: OtherPlayerProfile,
+    gift: GiftItem
+  ) => Promise<{ ok: boolean; message: string }>;
+  onTransferLinkCoins?: (
+    recipient: OtherPlayerProfile,
+    amount: number
+  ) => Promise<{ ok: boolean; message: string }>;
 }
 
 const FILTER_TABS: FeedCategory[] = [
@@ -168,6 +178,8 @@ export const FeedView: React.FC<FeedViewProps> = ({
   onAcceptFriendRequest,
   onOpenPrivateChat,
   onOpenSendGift,
+  onSendGiftDirect,
+  onTransferLinkCoins,
 }) => {
   const [activeFilter, setActiveFilter] = useState<FeedCategory>('Todo');
   const [composerOpen, setComposerOpen] = useState(false);
@@ -338,9 +350,9 @@ export const FeedView: React.FC<FeedViewProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('refugio')}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#151920] hover:bg-[#1B2029] border border-[#252B36] flex items-center gap-2.5 shrink-0 transition-colors cursor-pointer"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#111927] hover:bg-[#162236] border border-[#3B82F6]/45 flex items-center gap-2.5 shrink-0 transition-colors cursor-pointer"
           >
-            <Shield className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+            <Shield className="w-4 h-4 text-[#3B82F6]" aria-hidden="true" />
             <span className="text-xs font-semibold text-[#F1F3F5] whitespace-nowrap">
               Mi Refugio y Privacidad
             </span>
@@ -349,9 +361,9 @@ export const FeedView: React.FC<FeedViewProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('armeria')}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#151920] hover:bg-[#1B2029] border border-[#252B36] flex items-center gap-2.5 shrink-0 transition-colors cursor-pointer"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#111927] hover:bg-[#162236] border border-[#3B82F6]/45 flex items-center gap-2.5 shrink-0 transition-colors cursor-pointer"
           >
-            <Crosshair className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+            <Crosshair className="w-4 h-4 text-[#60A5FA]" aria-hidden="true" />
             <span className="text-xs font-semibold text-[#F1F3F5] whitespace-nowrap">
               Armería · Mis Clases
             </span>
@@ -360,9 +372,9 @@ export const FeedView: React.FC<FeedViewProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('escuadra')}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#151920] hover:bg-[#1B2029] border border-[#252B36] flex items-center gap-2.5 shrink-0 transition-colors cursor-pointer"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#111927] hover:bg-[#162236] border border-[#2563EB]/55 flex items-center gap-2.5 shrink-0 transition-colors cursor-pointer"
           >
-            <Users className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+            <Users className="w-4 h-4 text-[#3B82F6]" aria-hidden="true" />
             <span className="text-xs font-semibold text-[#F1F3F5] whitespace-nowrap">
               Escuadra y Privados
             </span>
@@ -371,10 +383,10 @@ export const FeedView: React.FC<FeedViewProps> = ({
           <button
             type="button"
             onClick={() => onOpenEconomy('vip')}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#1A160E] hover:bg-[#241E12] border border-[#E2A43B]/45 flex items-center gap-2 shrink-0 transition-colors cursor-pointer"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#1C170B] hover:bg-[#29210F] border border-[#FACC15]/55 flex items-center gap-2 shrink-0 transition-colors cursor-pointer"
           >
-            <Crown className="w-4 h-4 text-[#FBBF24]" aria-hidden="true" />
-            <span className="text-xs font-semibold text-[#FBBF24] whitespace-nowrap">
+            <Crown className="w-4 h-4 text-[#FACC15]" aria-hidden="true" />
+            <span className="text-xs font-bold text-[#FACC15] whitespace-nowrap">
               {profile.isVip || profile.isFounder
                 ? 'VIP y Link Coins'
                 : 'Suscribirse VIP ($5/mes)'}
@@ -384,15 +396,27 @@ export const FeedView: React.FC<FeedViewProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('anuncios')}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#151920] hover:bg-[#1B2029] border border-[#252B36] flex items-center gap-2.5 shrink-0 transition-colors cursor-pointer"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#151920] hover:bg-[#1B2029] border border-[#F97316]/40 flex items-center gap-2.5 shrink-0 transition-colors cursor-pointer"
           >
-            <Megaphone className="w-4 h-4 text-[#9CA3AF]" aria-hidden="true" />
-            <span className="text-xs font-medium text-[#D1D5DB] whitespace-nowrap">
+            <Megaphone className="w-4 h-4 text-[#F97316]" aria-hidden="true" />
+            <span className="text-xs font-semibold text-[#FDBA74] whitespace-nowrap">
               Anuncios
             </span>
           </button>
         </div>
       </section>
+
+      {/* Apartado desplegable visible para todos: Regalos / Comprar Regalos */}
+      {onSendGiftDirect && onTransferLinkCoins && (
+        <TacticalGiftsCollapsible
+          profile={profile}
+          extraPlayers={Object.values(extraPlayersById)}
+          blockedIds={blockedIds}
+          onSendGift={onSendGiftDirect}
+          onTransferLinkCoins={onTransferLinkCoins}
+          onOpenEconomy={onOpenEconomy}
+        />
+      )}
 
       {/* Compositor de publicación + Botón rápido + Subir Victoria */}
       <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-4">
@@ -421,22 +445,22 @@ export const FeedView: React.FC<FeedViewProps> = ({
               </button>
             </div>
 
-            <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#1E232C]">
+            <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#1E232C] flex-wrap">
               <button
                 type="button"
                 onClick={openVictoryForm}
-                className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Plus className="w-4 h-4" aria-hidden="true" />
-                <span>+ Subir Victoria</span>
+                <span>Subir Victoria</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => onNavigate('armeria')}
-                className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#1A1F28] hover:bg-[#222936] border border-[#2A313E] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               >
-                <Crosshair className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+                <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Publicar clase en Armería</span>
               </button>
             </div>

@@ -13,6 +13,7 @@ import {
   ExternalLink,
   Gift,
   History,
+  Lock,
   Maximize2,
   MessageCircle,
   QrCode,
@@ -61,6 +62,7 @@ export type EconomyModalFocus = 'coins' | 'vip' | 'wallet' | 'send' | 'history';
 interface EconomyModalProps {
   profile: UserProfile;
   initialFocus?: EconomyModalFocus;
+  initialRecipient?: OtherPlayerProfile | null;
   paymentRequests?: PaymentRequestRecord[];
   walletTransactions?: WalletTransactionRecord[];
   extraPlayers?: OtherPlayerProfile[];
@@ -117,6 +119,7 @@ const QUICK_LC_AMOUNTS = [50, 80, 100, 500, 1000];
 export const EconomyModal: React.FC<EconomyModalProps> = ({
   profile,
   initialFocus,
+  initialRecipient = null,
   paymentRequests = [],
   walletTransactions = [],
   extraPlayers = [],
@@ -150,7 +153,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
   >([]);
   const [sendMode, setSendMode] = useState<'coins' | 'gift'>('coins');
   const [selectedRecipient, setSelectedRecipient] =
-    useState<OtherPlayerProfile | null>(null);
+    useState<OtherPlayerProfile | null>(initialRecipient);
   const [amountInput, setAmountInput] = useState<string>('80');
   const [selectedGift, setSelectedGift] = useState<GiftItem>(
     () =>
@@ -200,10 +203,14 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
   ]);
 
   useEffect(() => {
+    if (initialRecipient) {
+      setSelectedRecipient(initialRecipient);
+      return;
+    }
     if (!selectedRecipient && eligibleRecipients.length > 0) {
       setSelectedRecipient(eligibleRecipients[0]);
     }
-  }, [eligibleRecipients, selectedRecipient]);
+  }, [eligibleRecipients, selectedRecipient, initialRecipient]);
 
   useEffect(() => {
     const q = playerQuery.trim();
@@ -498,17 +505,12 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
       !isFounderAccount
     ) {
       setTransferError(
-        'Este regalo es exclusivo VIP ($5/mes). Activa VIP o elige un regalo estándar.'
+        'Activa tu suscripción VIP para desbloquear este regalo'
       );
       return;
     }
 
-    if (sendMode === 'gift') {
-      setConfirmGiftOpen(true);
-      return;
-    }
-
-    await executeSendTransferOrGift();
+    setConfirmGiftOpen(true);
   };
 
   return (
@@ -1268,28 +1270,61 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                 <p className="text-xs font-medium text-[#D1D5DB]">
                   Elige un regalo de Link Coins para enviar:
                 </p>
-                <div className="grid grid-cols-3 gap-2 max-h-52 overflow-y-auto pr-1">
+                <div className="grid grid-cols-3 gap-2 max-h-56 overflow-y-auto pr-1">
                   {paidGiftsList.map((gift) => {
                     const active = selectedGift.id === gift.id;
+                    const giftVipLocked =
+                      Boolean(gift.isVipExclusive) &&
+                      !effectiveVip &&
+                      !isFounderAccount;
                     return (
                       <button
                         key={gift.id}
                         type="button"
                         onClick={() => {
                           setSelectedGift(gift);
-                          setTransferError('');
+                          if (giftVipLocked) {
+                            setTransferError(
+                              'Activa tu suscripción VIP para desbloquear este regalo'
+                            );
+                          } else {
+                            setTransferError('');
+                          }
                         }}
                         className={`p-2 rounded-xl border flex flex-col items-center text-center cursor-pointer transition-colors ${
-                          active
-                            ? 'bg-[#1D222B] border-[#E2A43B]'
-                            : 'bg-[#0F1216] border-[#222731] hover:border-[#343C4A]'
+                          giftVipLocked
+                            ? active
+                              ? 'bg-[#171618] border-[#EF4444]'
+                              : 'bg-[#121316] border-[#2E3036] opacity-90 hover:border-[#EF4444]/60'
+                            : active
+                            ? 'bg-[#1D222B] border-[#3B82F6]'
+                            : 'bg-[#0F1216] border-[#222731] hover:border-[#3B82F6]/50'
                         }`}
                       >
-                        <GiftArtwork gift={gift} size="sm" />
-                        <span className="mt-1.5 text-[11px] font-semibold text-[#F1F3F5] line-clamp-1">
+                        {giftVipLocked && (
+                          <span className="mb-1 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#2B1215] border border-[#EF4444]/60 text-[8px] font-bold text-[#FCA5A5]">
+                            <Lock className="w-2.5 h-2.5 text-[#EF4444]" />
+                            <span>Solo VIP Táctico</span>
+                          </span>
+                        )}
+                        <GiftArtwork
+                          gift={gift}
+                          size="sm"
+                          locked={giftVipLocked}
+                          hideVipBadge={giftVipLocked}
+                        />
+                        <span
+                          className={`mt-1.5 text-[11px] font-semibold line-clamp-1 ${
+                            giftVipLocked ? 'text-[#9CA3AF]' : 'text-[#F1F3F5]'
+                          }`}
+                        >
                           {gift.name}
                         </span>
-                        <span className="text-[10px] font-mono-tabular text-[#E2A43B] font-bold">
+                        <span
+                          className={`text-[10px] font-mono-tabular font-bold ${
+                            giftVipLocked ? 'text-[#9CA3AF]' : 'text-[#FACC15]'
+                          }`}
+                        >
                           {isFounderAccount
                             ? 'Libre'
                             : `${gift.coinCost.toLocaleString('es-ES')} LC`}
@@ -1489,7 +1524,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
         </div>
       )}
 
-      {/* Modal de confirmación para envío de regalo */}
+      {/* Modal de confirmación para envío de regalo o transferencia de Link Coins */}
       {confirmGiftOpen && selectedRecipient && (
         <div
           role="dialog"
@@ -1501,13 +1536,21 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
           }}
         >
           <div
-            className="w-full max-w-sm bg-[#14171C] border border-[#E2A43B]/55 rounded-2xl p-5 space-y-4 shadow-[0_0_28px_rgba(226,164,59,0.2)]"
+            className="w-full max-w-sm bg-[#14171C] border border-[#F97316]/60 rounded-2xl p-5 space-y-4 shadow-[0_0_28px_rgba(249,115,22,0.22)]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#FBBF24]">
-                <Gift className="w-4 h-4" aria-hidden="true" />
-                <span>Confirmar envío de regalo</span>
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#FB923C]">
+                {sendMode === 'gift' ? (
+                  <Gift className="w-4 h-4 text-[#F97316]" aria-hidden="true" />
+                ) : (
+                  <Coins className="w-4 h-4 text-[#FACC15]" aria-hidden="true" />
+                )}
+                <span>
+                  {sendMode === 'gift'
+                    ? 'Confirmar envío de regalo'
+                    : 'Confirmar envío de Link Coins'}
+                </span>
               </span>
               <button
                 type="button"
@@ -1520,35 +1563,68 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
               </button>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-[#0E1116] border border-[#242934] flex items-center gap-3">
-              <GiftArtwork gift={selectedGift} size="md" />
-              <div className="min-w-0 flex-1">
-                <h3
-                  id="economy-confirm-gift-title"
-                  className="text-sm font-bold text-[#F1F3F5] truncate"
-                >
-                  {selectedGift.name}
-                </h3>
-                <p className="mt-0.5 text-xs text-[#9CA3AF] truncate">
-                  Destinatario:{' '}
-                  <span className="text-[#F1F3F5] font-semibold">
-                    {selectedRecipient.gamerTag}
-                  </span>
-                </p>
-                <p className="mt-1 text-xs font-mono-tabular font-semibold text-[#E2A43B]">
-                  {isFounderAccount
-                    ? '0 LC · Gratis (Fundador)'
-                    : `${selectedGift.coinCost.toLocaleString('es-ES')} LC`}
-                </p>
+            {sendMode === 'gift' ? (
+              <div className="p-3.5 rounded-xl bg-[#0E1116] border border-[#242934] flex items-center gap-3">
+                <GiftArtwork gift={selectedGift} size="md" />
+                <div className="min-w-0 flex-1">
+                  <h3
+                    id="economy-confirm-gift-title"
+                    className="text-sm font-bold text-[#F1F3F5] truncate"
+                  >
+                    {selectedGift.name}
+                  </h3>
+                  <p className="mt-0.5 text-xs text-[#9CA3AF] truncate">
+                    Destinatario:{' '}
+                    <span className="text-[#F1F3F5] font-semibold">
+                      {selectedRecipient.gamerTag}
+                    </span>
+                  </p>
+                  <p className="mt-1 text-xs font-mono-tabular font-bold text-[#FACC15]">
+                    {isFounderAccount
+                      ? '0 LC · Gratis (Fundador)'
+                      : `${selectedGift.coinCost.toLocaleString('es-ES')} LC`}
+                  </p>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="p-3.5 rounded-xl bg-[#0E1116] border border-[#242934] flex items-center gap-3">
+                <div className="w-11 h-11 rounded-xl bg-[#F97316]/20 border border-[#F97316]/60 flex items-center justify-center shrink-0">
+                  <Coins className="w-5 h-5 text-[#FACC15]" aria-hidden="true" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h3
+                    id="economy-confirm-gift-title"
+                    className="text-sm font-bold text-[#F1F3F5] font-mono-tabular"
+                  >
+                    +{Math.max(0, Math.floor(Number(amountInput))).toLocaleString(
+                      'es-ES'
+                    )}{' '}
+                    Link Coins
+                  </h3>
+                  <p className="mt-0.5 text-xs text-[#9CA3AF] truncate">
+                    Destinatario:{' '}
+                    <span className="text-[#F1F3F5] font-semibold">
+                      {selectedRecipient.gamerTag}
+                    </span>
+                  </p>
+                  <p className="mt-1 text-[11px] font-semibold text-[#4ADE80]">
+                    {isFounderAccount
+                      ? 'Sin descuento de saldo (Fundador)'
+                      : `Se descontarán ${Math.max(
+                          0,
+                          Math.floor(Number(amountInput))
+                        ).toLocaleString('es-ES')} LC de tu monedero`}
+                  </p>
+                </div>
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center justify-end gap-2.5">
               <button
                 type="button"
                 disabled={sendingTransfer}
                 onClick={() => setConfirmGiftOpen(false)}
-                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1B2028] hover:bg-[#242A35] border border-[#2E3543] text-xs font-semibold text-[#E5E7EB] cursor-pointer disabled:opacity-50"
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#2B1215] hover:bg-[#3A161A] border border-[#EF4444]/60 text-xs font-semibold text-[#FECACA] cursor-pointer disabled:opacity-50"
               >
                 Cancelar
               </button>
@@ -1556,7 +1632,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                 type="button"
                 disabled={sendingTransfer}
                 onClick={executeSendTransferOrGift}
-                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition-colors"
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition-colors"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>

@@ -168,6 +168,8 @@ import {
   fetchWalletTransactions,
   grantFounderVipViaRpc,
   mapWalletTransactionRow,
+  sendLcOrGiftViaRpc,
+  subscribeToOwnVipSubscription,
   subscribeToWalletChanges,
 } from './services/walletService';
 import {
@@ -330,6 +332,7 @@ export default function App() {
   const [economyModalState, setEconomyModalState] = useState<{
     open: boolean;
     focus?: EconomyModalFocus;
+    recipient?: OtherPlayerProfile | null;
   }>({ open: false });
   const [founderTransferModal, setFounderTransferModal] = useState<{
     open: boolean;
@@ -745,6 +748,7 @@ export default function App() {
     let unsubscribeDbNotifications = () => {};
     let unsubscribePayments = () => {};
     let unsubscribeWallet = () => {};
+    let unsubscribeOwnVip = () => {};
     let unsubscribeChatReactions = () => {};
     const pendingTimers: number[] = [];
 
@@ -1739,6 +1743,23 @@ export default function App() {
           }
         );
 
+        unsubscribeOwnVip = subscribeToOwnVipSubscription(
+          supabaseUserId,
+          ({ isVip: subVip, expiresAt }) => {
+            if (!active) return;
+            setProfile((current) => {
+              if (!current || current.id !== supabaseUserId || current.isFounder) {
+                return current;
+              }
+              return normalizeUserProfile({
+                ...current,
+                isVip: isVipActive(subVip, expiresAt, false),
+                vipExpiresAt: expiresAt ?? current.vipExpiresAt,
+              });
+            });
+          }
+        );
+
         unsubscribeDirectMessages = subscribeToDirectMessages(
           supabaseUserId,
           (dmEvent) => {
@@ -2000,6 +2021,7 @@ export default function App() {
       unsubscribeDbNotifications();
       unsubscribePayments();
       unsubscribeWallet();
+      unsubscribeOwnVip();
       unsubscribeChatReactions();
     };
   }, [profile?.id]);
@@ -2074,8 +2096,11 @@ export default function App() {
 
   const isFounderAccount = isStrictFounderAccount(profile);
 
-  const openEconomy = (focus?: EconomyModalFocus) => {
-    setEconomyModalState({ open: true, focus });
+  const openEconomy = (
+    focus?: EconomyModalFocus,
+    recipient?: OtherPlayerProfile | null
+  ) => {
+    setEconomyModalState({ open: true, focus, recipient: recipient ?? null });
   };
 
   const handleNavigate = (dest: NavDestination) => {
@@ -3673,6 +3698,93 @@ export default function App() {
     };
   };
 
+  const handleTransferLinkCoinsToPlayer = async (
+    recipient: OtherPlayerProfile,
+    amount: number
+  ): Promise<{ ok: boolean; message: string }> => {
+    if (!profile) return { ok: false, message: 'Sesión no disponible.' };
+    if (recipient.id === profile.id) {
+      return {
+        ok: false,
+        message: 'No puedes enviarte Link Coins a ti mismo.',
+      };
+    }
+    if (mutuallyBlockedIds.includes(recipient.id)) {
+      return {
+        ok: false,
+        message: 'No puedes enviar Link Coins a un jugador bloqueado.',
+      };
+    }
+
+    const cleanAmount = Math.max(0, Math.floor(Number(amount) || 0));
+    if (!Number.isFinite(cleanAmount) || cleanAmount <= 0) {
+      return {
+        ok: false,
+        message: 'Ingresa una cantidad válida mayor a 0 Link Coins.',
+      };
+    }
+
+    if (!isFounderAccount && profile.linkCoins < cleanAmount) {
+      return {
+        ok: false,
+        message: `Saldo insuficiente. Te faltan ${(
+          cleanAmount - profile.linkCoins
+        ).toLocaleString('es-ES')} Link Coins.`,
+      };
+    }
+
+    const res = await sendLcOrGiftViaRpc({
+      recipientId: recipient.id,
+      amount: cleanAmount,
+      isFounder: isFounderAccount,
+    });
+
+    if (!res.ok) {
+      return {
+        ok: false,
+        message: res.errorMessage || 'No se pudo completar la transferencia.',
+      };
+    }
+
+    if (!isFounderAccount) {
+      const nextCoins =
+        typeof res.updatedBalance === 'number'
+          ? res.updatedBalance
+          : Math.max(0, profile.linkCoins - cleanAmount);
+      handleUpdateProfile({
+        ...profile,
+        linkCoins: nextCoins,
+      });
+    }
+
+    fetchWalletTransactions(profile.id, socialSnapshot.playersById)
+      .then(setWalletTransactions)
+      .catch(() => {});
+
+    if (recipient.id !== profile.id) {
+      sendNotificationToRecipientsInSupabase({
+        recipientIds: [recipient.id],
+        senderId: profile.id,
+        type: 'coins',
+        title: `${profile.gamerTag} te envió Link Coins`,
+        message: `Recibiste +${cleanAmount.toLocaleString(
+          'es-ES'
+        )} Link Coins de ${profile.gamerTag}.`,
+      }).catch(() => {});
+    }
+
+    return {
+      ok: true,
+      message: isFounderAccount
+        ? `Enviaste +${cleanAmount.toLocaleString('es-ES')} Link Coins a ${
+            recipient.gamerTag
+          } sin descuento de saldo (Fundador).`
+        : `Enviaste ${cleanAmount.toLocaleString('es-ES')} Link Coins a ${
+            recipient.gamerTag
+          }.`,
+    };
+  };
+
   const handleGrantLinkCoins = async (
     recipient: OtherPlayerProfile,
     amount: number,
@@ -4436,6 +4548,7 @@ export default function App() {
                 onOpenSendGift={(player) =>
                   setSendGiftModalState({ recipient: player })
                 }
+                onOpenSendLinkCoins={(player) => openEconomy('send', player)}
                 onOpenFounderCoinTransfer={(player) =>
                   setFounderTransferModal({
                     open: true,
@@ -4489,6 +4602,8 @@ export default function App() {
                     onOpenSendGift={(player) =>
                       setSendGiftModalState({ recipient: player })
                     }
+                    onSendGiftDirect={handleSendGiftToPlayer}
+                    onTransferLinkCoins={handleTransferLinkCoinsToPlayer}
                   />
                 )}
 
@@ -4760,6 +4875,7 @@ export default function App() {
         <EconomyModal
           profile={profile}
           initialFocus={economyModalState.focus}
+          initialRecipient={economyModalState.recipient ?? null}
           paymentRequests={paymentRequests}
           walletTransactions={walletTransactions}
           extraPlayers={Object.values(socialSnapshot.playersById)}

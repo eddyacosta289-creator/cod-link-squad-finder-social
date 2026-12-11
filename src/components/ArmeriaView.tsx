@@ -205,7 +205,7 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
       <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#E2A43B]">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#60A5FA]">
               <Crosshair className="w-4 h-4" aria-hidden="true" />
               <span>Armería · Mis Clases y Meta</span>
             </div>
@@ -220,7 +220,11 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
           <button
             type="button"
             onClick={() => setFormOpen((v) => !v)}
-            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors shrink-0"
+            className={`min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors shrink-0 ${
+              formOpen
+                ? 'bg-[#2B1215] hover:bg-[#3A161A] border border-[#EF4444]/60 text-[#FECACA]'
+                : 'bg-[#2563EB] hover:bg-[#1D4ED8] text-white'
+            }`}
           >
             {formOpen ? (
               <>
@@ -252,7 +256,7 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
               onClick={() => setFilter(item.id)}
               className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 filter === item.id
-                  ? 'bg-[#1F242D] text-[#E2A43B]'
+                  ? 'bg-[#2563EB] text-white'
                   : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
               }`}
             >

@@ -197,6 +197,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     ok: boolean;
     message: string;
   } | null>(null);
+  const [vipShowcaseNotice, setVipShowcaseNotice] = useState('');
 
   const equippedRank = getRankById(profile.equippedRankId);
   const rankProgress = calculateRankProgress(profile.xp ?? 0);
@@ -1832,7 +1833,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
             <button
               type="button"
               onClick={() => onOpenEconomy('coins')}
-              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
               <span>Comprar más LC</span>
@@ -1840,10 +1841,10 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
             <button
               type="button"
               onClick={() => onOpenEconomy('send')}
-              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1A2029] hover:bg-[#232B37] border border-[#E2A43B]/45 text-[#FDE68A] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-[#0B0D10] text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
             >
-              <Send className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
-              <span>Enviar / Regalar LC</span>
+              <Send className="w-4 h-4" aria-hidden="true" />
+              <span>Regalar Link Coins</span>
             </button>
           </div>
         </div>
@@ -2105,17 +2106,25 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
               19 regalos estándar y 10 Regalos VIP con su fondo original completo. Visibilidad: {PRIVACY_LABEL[profile.privacy.gifts]}.
             </p>
           </div>
-          <div className="flex items-center gap-2.5 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
             <span className="text-xs font-mono-tabular text-[#D1D5DB] whitespace-nowrap">
               {totalReceivedCount} recibidos · {totalSentCount} enviados
             </span>
             <button
               type="button"
               onClick={() => onOpenSendGiftFromShowcase()}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" />
               <span>Enviar regalo</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenEconomy('send')}
+              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <Coins className="w-3.5 h-3.5" />
+              <span>Regalar Link Coins</span>
             </button>
           </div>
         </div>
@@ -2125,22 +2134,25 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
             [
               { id: 'recibidos', label: `Recibidos (${totalReceivedCount})` },
               { id: 'enviados', label: `Enviados (${totalSentCount})` },
-              { id: 'catalogo', label: 'Estándar (19)' },
-              { id: 'vip', label: 'Regalos VIP (10)' },
+              { id: 'catalogo', label: 'Regalos Tácticos (19)' },
+              { id: 'vip', label: 'Regalos VIP Tácticos (10)' },
             ] as { id: GiftTab; label: string }[]
           ).map((t) => (
             <button
               key={t.id}
               type="button"
-              onClick={() => setGiftTab(t.id)}
+              onClick={() => {
+                setGiftTab(t.id);
+                setVipShowcaseNotice('');
+              }}
               className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 ${
                 giftTab === t.id
-                  ? 'bg-[#1E242D] text-[#E2A43B]'
+                  ? 'bg-[#2563EB] text-white'
                   : 'text-[#8B93A1] hover:text-[#E5E7EB]'
               }`}
             >
               {t.id === 'vip' && (
-                <Crown className="w-3.5 h-3.5 text-[#FBBF24]" />
+                <Crown className="w-3.5 h-3.5 text-[#FACC15]" />
               )}
               <span>{t.label}</span>
             </button>
@@ -2165,7 +2177,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                     <p className="text-xs text-[#9CA3AF] truncate">
                       De {rec.fromOrToTag} · {rec.lastDateLabel}
                     </p>
-                    <p className="mt-0.5 text-xs font-mono-tabular text-[#E2A43B]">
+                    <p className="mt-0.5 text-xs font-mono-tabular text-[#4ADE80]">
                       x{rec.count}
                     </p>
                   </div>
@@ -2193,7 +2205,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                     <p className="text-xs text-[#9CA3AF] truncate">
                       Para {rec.fromOrToTag} · {rec.lastDateLabel}
                     </p>
-                    <p className="mt-0.5 text-xs font-mono-tabular text-[#D1D5DB]">
+                    <p className="mt-0.5 text-xs font-mono-tabular text-[#60A5FA]">
                       x{rec.count}
                     </p>
                   </div>
@@ -2206,7 +2218,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
         {giftTab === 'catalogo' && (
           <div className="space-y-3">
             <p className="text-xs text-[#9CA3AF]">
-              <strong className="text-[#6EE7B7]">Puños de Alianza</strong> es GRATIS ilimitado (+5 XP). Los otros 18 regalos funcionan con Link Coins para cualquier jugador (VIP o no).
+              <strong className="text-[#4ADE80]">Puños de Alianza</strong> es GRATIS ilimitado (+5 XP). Los otros 18 regalos funcionan con Link Coins para cualquier jugador (VIP o no).
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3">
               {GIFTS_CATALOG.map((gift) => {
@@ -2218,12 +2230,12 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                     onClick={() => onOpenSendGiftFromShowcase(gift.id)}
                     className={`relative p-3 rounded-xl border flex flex-col items-center text-center transition-colors cursor-pointer ${
                       isFreeGift
-                        ? 'bg-[#101B16] hover:bg-[#15241D] border-emerald-500/45 hover:border-emerald-400'
-                        : 'bg-[#0F1216] hover:bg-[#161B22] border-[#222731] hover:border-[#E2A43B]/50'
+                        ? 'bg-[#0F1E16] hover:bg-[#14291E] border-[#22C55E]/50 hover:border-[#22C55E]'
+                        : 'bg-[#0F1216] hover:bg-[#161D29] border-[#222731] hover:border-[#3B82F6]/65'
                     }`}
                   >
                     {isFreeGift && (
-                      <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-[9px] font-bold text-[#6EE7B7]">
+                      <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-[#22C55E]/20 border border-[#22C55E]/55 text-[9px] font-bold text-[#4ADE80]">
                         GRATIS
                       </span>
                     )}
@@ -2233,7 +2245,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                     </p>
                     <p
                       className={`mt-1 text-[11px] font-mono-tabular font-bold ${
-                        isFreeGift ? 'text-[#6EE7B7]' : 'text-[#E2A43B]'
+                        isFreeGift ? 'text-[#4ADE80]' : 'text-[#FACC15]'
                       }`}
                     >
                       {isFreeGift
@@ -2241,11 +2253,11 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                         : `${gift.coinCost.toLocaleString('es-ES')} LC`}
                     </p>
                     {isFounder && !isFreeGift && (
-                      <span className="mt-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/15 border border-[#E2A43B]/40 text-[10px] font-semibold text-[#FBBF24]">
+                      <span className="mt-1 px-1.5 py-0.5 rounded bg-[#FACC15]/15 border border-[#FACC15]/45 text-[10px] font-semibold text-[#FACC15]">
                         Libre (Fundador)
                       </span>
                     )}
-                    <span className="mt-1.5 text-[11px] font-semibold text-[#E2A43B]">
+                    <span className="mt-1.5 text-[11px] font-semibold text-[#60A5FA]">
                       Enviar
                     </span>
                   </button>
@@ -2257,49 +2269,112 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
 
         {giftTab === 'vip' && (
           <div className="space-y-4">
-            <div className="p-3.5 rounded-xl bg-[#18150F] border border-[#E2A43B]/35 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2 text-[#FBBF24] font-semibold">
+            <div className="p-3.5 rounded-xl bg-[#1A130D] border border-[#F97316]/45 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 text-[#FACC15] font-semibold">
                 <Crown className="w-4 h-4 shrink-0" />
                 <span>
-                  Colección Exclusiva VIP · Requiere Suscripción VIP ($5 USD/mes) · Canjeables con Link Coins
+                  Regalos VIP Tácticos · Requiere Suscripción VIP ($5 USD/mes) · Canjeables con Link Coins
                 </span>
               </div>
               {!effectiveVip && (
                 <button
                   type="button"
                   onClick={() => onOpenEconomy('vip')}
-                  className="text-xs font-semibold text-[#E2A43B] hover:underline cursor-pointer"
+                  className="px-3 py-1 rounded-lg bg-[#FACC15] hover:bg-[#EAB308] text-[#0B0D10] text-xs font-bold cursor-pointer"
                 >
-                  Suscribirse VIP ($5/mes)
+                  Activar VIP ($5/mes)
                 </button>
               )}
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3">
-              {VIP_GIFTS_CATALOG.map((gift) => (
+            {vipShowcaseNotice && (
+              <div
+                role="alert"
+                className="p-3 rounded-xl bg-[#2B1215] border border-[#EF4444]/65 flex flex-wrap items-center justify-between gap-2 text-xs text-[#FECACA]"
+              >
+                <span className="inline-flex items-center gap-1.5 font-semibold">
+                  <Lock className="w-4 h-4 text-[#EF4444] shrink-0" />
+                  <span>{vipShowcaseNotice}</span>
+                </span>
                 <button
-                  key={gift.id}
                   type="button"
-                  onClick={() => onOpenSendGiftFromShowcase(gift.id)}
-                  className="p-3 rounded-xl bg-[#131419] hover:bg-[#1A1C24] border border-[#E2A43B]/30 hover:border-[#E2A43B] flex flex-col items-center text-center transition-colors cursor-pointer"
+                  onClick={() => onOpenEconomy('vip')}
+                  className="px-3 py-1 rounded-lg bg-[#FACC15] hover:bg-[#EAB308] text-[#0B0D10] font-bold cursor-pointer"
                 >
-                  <GiftArtwork gift={gift} size="lg" />
-                  <p className="mt-2.5 text-xs font-semibold text-[#F1F3F5] leading-tight">
-                    {gift.name}
-                  </p>
-                  <p className="mt-1 text-[11px] font-mono-tabular font-semibold text-[#FBBF24]">
-                    {gift.coinCost.toLocaleString('es-ES')} LC
-                  </p>
-                  {isFounder && (
-                    <span className="mt-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/15 border border-[#E2A43B]/40 text-[10px] font-semibold text-[#FBBF24]">
-                      Libre (Fundador)
-                    </span>
-                  )}
-                  <span className="mt-1.5 text-[11px] font-semibold text-[#E2A43B]">
-                    Enviar VIP
-                  </span>
+                  Activar VIP ($5/mes)
                 </button>
-              ))}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3">
+              {VIP_GIFTS_CATALOG.map((gift) => {
+                const locked = !effectiveVip && !isFounder;
+                return (
+                  <button
+                    key={gift.id}
+                    type="button"
+                    onClick={() => {
+                      if (locked) {
+                        setVipShowcaseNotice(
+                          'Activa tu suscripción VIP para desbloquear este regalo'
+                        );
+                        return;
+                      }
+                      setVipShowcaseNotice('');
+                      onOpenSendGiftFromShowcase(gift.id);
+                    }}
+                    className={`p-3 rounded-xl border flex flex-col items-center text-center transition-colors cursor-pointer ${
+                      locked
+                        ? 'bg-[#121316] border-[#2E3036] hover:border-[#EF4444]/60 opacity-90'
+                        : 'bg-gradient-to-b from-[#1D150E] to-[#131419] hover:from-[#261B11] border-[#F97316]/45 hover:border-[#FACC15]'
+                    }`}
+                  >
+                    {locked && (
+                      <span className="mb-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#2B1215] border border-[#EF4444]/60 text-[9px] font-bold text-[#FCA5A5]">
+                        <Lock className="w-2.5 h-2.5 text-[#EF4444]" />
+                        <span>Solo VIP Táctico</span>
+                      </span>
+                    )}
+                    <GiftArtwork
+                      gift={gift}
+                      size="lg"
+                      locked={locked}
+                      hideVipBadge={locked}
+                    />
+                    <p
+                      className={`mt-2.5 text-xs font-semibold leading-tight ${
+                        locked ? 'text-[#9CA3AF]' : 'text-[#F1F3F5]'
+                      }`}
+                    >
+                      {gift.name}
+                    </p>
+                    <p
+                      className={`mt-1 text-[11px] font-mono-tabular font-semibold ${
+                        locked ? 'text-[#9CA3AF]' : 'text-[#FACC15]'
+                      }`}
+                    >
+                      {gift.coinCost.toLocaleString('es-ES')} LC
+                    </p>
+                    {locked ? (
+                      <span className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-[#EF4444]">
+                        <Lock className="w-3 h-3" />
+                        <span>Bloqueado</span>
+                      </span>
+                    ) : (
+                      <>
+                        {isFounder && (
+                          <span className="mt-1 px-1.5 py-0.5 rounded bg-[#FACC15]/15 border border-[#FACC15]/45 text-[10px] font-semibold text-[#FACC15]">
+                            Libre (Fundador)
+                          </span>
+                        )}
+                        <span className="mt-1.5 text-[11px] font-bold text-[#FB923C]">
+                          Enviar VIP
+                        </span>
+                      </>
+                    )}
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}

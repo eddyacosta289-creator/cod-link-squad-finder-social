@@ -79,6 +79,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
   );
   const [sending, setSending] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [vipLockedNotice, setVipLockedNotice] = useState('');
   const [feedback, setFeedback] = useState<{
     ok: boolean;
     text: string;
@@ -154,6 +155,8 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
   const renderGiftCard = (gift: GiftItem) => {
     const selected = selectedGift.id === gift.id;
     const isFreeGift = gift.coinCost === 0 && !gift.isVipExclusive;
+    const isGiftVipLocked =
+      Boolean(gift.isVipExclusive) && !hasVipAccess && !isFounderAccount;
     const xpMeta = resolveGiftXpSummary(gift, isFounderAccount);
     const priceLabel = isFreeGift
       ? 'GRATIS'
@@ -166,40 +169,72 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
         onClick={() => {
           setSelectedGift(gift);
           setFeedback(null);
+          if (isGiftVipLocked) {
+            setVipLockedNotice(
+              'Activa tu suscripción VIP para desbloquear este regalo'
+            );
+          } else {
+            setVipLockedNotice('');
+          }
         }}
         className={`relative p-2.5 rounded-xl border flex flex-col items-center text-center transition-colors cursor-pointer ${
-          selected
-            ? 'bg-[#1D222B] border-[#E2A43B]'
+          isGiftVipLocked
+            ? selected
+              ? 'bg-[#171618] border-[#EF4444]'
+              : 'bg-[#121316] border-[#2E3036] hover:border-[#EF4444]/65 opacity-90'
+            : selected
+            ? 'bg-[#1D222B] border-[#3B82F6] ring-1 ring-[#3B82F6]/40'
             : isFreeGift
-            ? 'bg-[#111A16] border-emerald-500/40 hover:border-emerald-400'
+            ? 'bg-[#101E17] border-[#22C55E]/45 hover:border-[#22C55E]'
             : gift.isVipExclusive
-            ? 'bg-[#131418] border-[#E2A43B]/25 hover:border-[#E2A43B]/60'
-            : 'bg-[#0F1216] border-[#222731] hover:border-[#343C4A]'
+            ? 'bg-[#1B140E] border-[#F97316]/45 hover:border-[#FACC15]'
+            : 'bg-[#0F1216] border-[#222731] hover:border-[#3B82F6]/50'
         }`}
       >
         {isFreeGift && (
-          <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-[9px] font-bold tracking-wide text-[#6EE7B7]">
+          <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-[#22C55E]/20 border border-[#22C55E]/60 text-[9px] font-bold tracking-wide text-[#4ADE80]">
             GRATIS
           </span>
         )}
-        <GiftArtwork gift={gift} size="md" />
-        <span className="mt-2 text-[11px] font-semibold text-[#F1F3F5] leading-tight line-clamp-2">
+        {isGiftVipLocked && (
+          <span className="mb-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#2B1215] border border-[#EF4444]/60 text-[9px] font-bold text-[#FCA5A5]">
+            <Lock className="w-2.5 h-2.5 text-[#EF4444]" aria-hidden="true" />
+            <span>Solo VIP Táctico</span>
+          </span>
+        )}
+        <GiftArtwork
+          gift={gift}
+          size="md"
+          locked={isGiftVipLocked}
+          hideVipBadge={isGiftVipLocked}
+        />
+        <span
+          className={`mt-2 text-[11px] font-semibold leading-tight line-clamp-2 ${
+            isGiftVipLocked ? 'text-[#9CA3AF]' : 'text-[#F1F3F5]'
+          }`}
+        >
           {gift.name}
         </span>
         <span
           className={`mt-1 text-[11px] font-mono-tabular font-bold ${
-            isFreeGift ? 'text-[#6EE7B7]' : 'text-[#E2A43B]'
+            isGiftVipLocked
+              ? 'text-[#9CA3AF]'
+              : isFreeGift
+              ? 'text-[#4ADE80]'
+              : 'text-[#FACC15]'
           }`}
         >
           {priceLabel}
         </span>
         <span className="mt-0.5 text-[10px] text-[#9CA3AF]">
-          {isFreeGift
+          {isGiftVipLocked
+            ? 'Bloqueado'
+            : isFreeGift
             ? `+${xpMeta.senderXp} XP · Ilimitado`
             : `+${xpMeta.senderXp} XP / +${xpMeta.receiverXp} XP`}
         </span>
         {isFounderAccount && !isFreeGift && (
-          <span className="mt-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/15 border border-[#E2A43B]/40 text-[10px] font-semibold text-[#FBBF24] leading-none">
+          <span className="mt-1 px-1.5 py-0.5 rounded bg-[#FACC15]/15 border border-[#FACC15]/45 text-[10px] font-semibold text-[#FACC15] leading-none">
             Libre (Fundador)
           </span>
         )}
@@ -364,7 +399,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                 { id: 'Todos', label: 'Todos (29)' },
                 { id: 'Gratis', label: 'Puños GRATIS (1)' },
                 { id: 'Link Coins', label: 'Link Coins (18)' },
-                { id: 'VIP', label: 'Regalos VIP (10)' },
+                { id: 'VIP', label: 'VIP Tácticos (10)' },
               ] as { id: GiftFilter; label: string }[]
             ).map((t) => (
               <button
@@ -373,24 +408,24 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                 onClick={() => setFilter(t.id)}
                 className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 ${
                   filter === t.id
-                    ? 'bg-[#1F242D] text-[#E2A43B]'
+                    ? 'bg-[#2563EB] text-white'
                     : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
                 }`}
               >
                 {t.id === 'VIP' && (
-                  <Crown className="w-3 h-3 text-[#FBBF24]" />
+                  <Crown className="w-3 h-3 text-[#FACC15]" />
                 )}
                 <span>{t.label}</span>
               </button>
             ))}
           </div>
 
-          {/* Catálogo Estándar: 19 Regalos (Puños GRATIS + 18 Link Coins para cualquier usuario) */}
+          {/* Catálogo Estándar: Regalos Tácticos (19) */}
           {standardFiltered.length > 0 && (
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="text-xs font-semibold text-[#E5E7EB]">
-                  Regalos Comunitarios (19)
+                <span className="text-xs font-bold text-[#60A5FA]">
+                  Regalos Tácticos (19)
                 </span>
                 <span className="text-[11px] text-[#8B93A1]">
                   Puños GRATIS ilimitado (+5 XP) · 18 con Link Coins (VIP o no)
@@ -402,18 +437,18 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
             </div>
           )}
 
-          {/* Sección Exclusiva: 10 Regalos VIP */}
+          {/* Sección Exclusiva: Regalos VIP Tácticos (10) */}
           {vipFiltered.length > 0 && (
             <div className="space-y-2.5 pt-2 border-t border-[#20252E]">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-[#FBBF24]">
-                  <Crown className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Regalos VIP Exclusivos (10)</span>
+                <div className="flex items-center gap-1.5 text-xs font-bold text-[#FB923C]">
+                  <Crown className="w-3.5 h-3.5 text-[#FACC15]" aria-hidden="true" />
+                  <span>Regalos VIP Tácticos (10)</span>
                 </div>
                 <span className="text-[11px] text-[#9CA3AF]">
                   {hasVipAccess
                     ? 'Canje exclusivo VIP con Link Coins'
-                    : 'Requiere Suscripción VIP ($5/mes)'}
+                    : 'Solo VIP Táctico ($5/mes)'}
                 </span>
               </div>
               <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
@@ -425,13 +460,13 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
 
         {/* Barra inferior con validación de VIP ($5/mes) o Link Coins insuficientes */}
         <div className="p-4 sm:p-5 border-t border-[#222731] bg-[#101318] space-y-2.5">
-          {vipLocked && (
-            <div className="p-2.5 rounded-xl bg-[#1F1A11] border border-[#E2A43B]/40 flex items-center justify-between gap-2 text-xs text-[#FDE68A]">
-              <span className="flex items-center gap-1.5 min-w-0">
-                <Lock className="w-3.5 h-3.5 text-[#FBBF24] shrink-0" />
+          {(vipLocked || vipLockedNotice) && (
+            <div className="p-2.5 rounded-xl bg-[#2B1215] border border-[#EF4444]/60 flex items-center justify-between gap-2 text-xs text-[#FECACA]">
+              <span className="flex items-center gap-1.5 min-w-0 font-semibold">
+                <Lock className="w-3.5 h-3.5 text-[#EF4444] shrink-0" />
                 <span>
-                  Regalo exclusivo de Suscripción VIP ($5 USD/mes) +{' '}
-                  {selectedGift.coinCost.toLocaleString('es-ES')} LC.
+                  {vipLockedNotice ||
+                    'Activa tu suscripción VIP para desbloquear este regalo'}
                 </span>
               </span>
               <button
@@ -440,9 +475,9 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                   onClose();
                   onOpenEconomy('vip');
                 }}
-                className="px-2.5 py-1 rounded-lg bg-[#E2A43B] text-[#0B0D10] font-semibold whitespace-nowrap cursor-pointer shrink-0"
+                className="px-2.5 py-1 rounded-lg bg-[#FACC15] hover:bg-[#EAB308] text-[#0B0D10] font-bold whitespace-nowrap cursor-pointer shrink-0"
               >
-                Suscribirse PayPal
+                Activar VIP ($5/mes)
               </button>
             </div>
           )}
@@ -595,7 +630,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                 type="button"
                 disabled={sending}
                 onClick={() => setConfirmOpen(false)}
-                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1B2028] hover:bg-[#242A35] border border-[#2E3543] text-xs font-semibold text-[#E5E7EB] cursor-pointer disabled:opacity-50"
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#2B1215] hover:bg-[#3A161A] border border-[#EF4444]/60 text-xs font-semibold text-[#FECACA] cursor-pointer disabled:opacity-50"
               >
                 Cancelar
               </button>
@@ -603,7 +638,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                 type="button"
                 disabled={sending}
                 onClick={handleConfirmSendGift}
-                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition-colors"
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition-colors"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{sending ? 'Enviando...' : 'Confirmar envío'}</span>

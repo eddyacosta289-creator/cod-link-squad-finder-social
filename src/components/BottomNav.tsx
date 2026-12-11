@@ -66,7 +66,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               title={tab.ariaLabel || tab.label}
               onClick={() => onNavigate(tab.id)}
               className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
-                active ? 'text-[#E2A43B]' : 'text-[#8B93A1] hover:text-[#E5E7EB]'
+                active ? 'text-[#3B82F6]' : 'text-[#8B93A1] hover:text-[#E5E7EB]'
               }`}
             >
               {tab.id === 'feed' ? (
@@ -75,7 +75,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                   shape="circle"
                   className={
                     active
-                      ? 'ring-2 ring-[#E2A43B]/75'
+                      ? 'ring-2 ring-[#3B82F6]/85'
                       : 'opacity-85 hover:opacity-100'
                   }
                 />

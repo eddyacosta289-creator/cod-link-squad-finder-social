@@ -77,7 +77,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 onClick={() => onNavigate(item.id)}
                 className={`py-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   isActive
-                    ? 'border-[#E2A43B] text-[#F1F3F5]'
+                    ? 'border-[#3B82F6] text-[#F1F3F5] font-semibold'
                     : 'border-transparent text-[#9CA3AF] hover:text-[#F1F3F5]'
                 }`}
               >
@@ -119,21 +119,21 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={() => onOpenEconomy('wallet')}
-            className="min-h-[34px] sm:min-h-[36px] px-2 sm:px-3.5 py-1 rounded-full bg-gradient-to-r from-[#2E220D] via-[#3D2D12] to-[#2E220D] hover:from-[#3D2D12] hover:to-[#4E3A17] border border-[#E2A43B]/75 shadow-[0_0_12px_rgba(226,164,59,0.22)] flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[34px] sm:min-h-[36px] px-2 sm:px-3.5 py-1 rounded-full bg-gradient-to-r from-[#0F2418] via-[#153322] to-[#0F2418] hover:from-[#153322] hover:to-[#1B422C] border border-[#22C55E]/70 shadow-[0_0_12px_rgba(34,197,94,0.2)] flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             title={
               isFounderAccount
                 ? 'Monedero Link Coins · Saldo Ilimitado (Fundador)'
                 : 'Abrir Monedero de Link Coins'
             }
           >
-            <Coins className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FBBF24] shrink-0" aria-hidden="true" />
+            <Coins className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FACC15] shrink-0" aria-hidden="true" />
             {isFounderAccount ? (
-              <span className="text-[11px] sm:text-xs font-bold font-mono-tabular text-[#FDE68A]">
+              <span className="text-[11px] sm:text-xs font-bold font-mono-tabular text-[#4ADE80]">
                 ∞ <span className="hidden sm:inline">Ilimitado</span>
               </span>
             ) : (
               <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold">
-                <span className="font-mono-tabular text-[#FBBF24]">
+                <span className="font-mono-tabular text-[#4ADE80]">
                   {profile.linkCoins.toLocaleString('es-ES')} LC
                 </span>
                 <span className="hidden sm:inline text-[#FDE68A] font-semibold">
@@ -153,12 +153,12 @@ export const TopBar: React.FC<TopBarProps> = ({
                 ? 'Suscripción VIP activa · Ver beneficios y tienda'
                 : 'Suscribirse al plan VIP ($5/mes) vía PayPal'
             }
-            className={`min-h-[34px] sm:min-h-[36px] px-2 sm:px-3.5 py-1 rounded-xl text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+            className={`min-h-[34px] sm:min-h-[36px] px-2 sm:px-3.5 py-1 rounded-xl text-[11px] sm:text-xs font-bold inline-flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
               isFounderAccount
-                ? 'bg-[#211B10] hover:bg-[#2B2314] border-[#E2A43B]/55 text-[#FBBF24]'
+                ? 'bg-[#211B10] hover:bg-[#2B2314] border-[#FACC15]/60 text-[#FACC15]'
                 : isVipActive
-                ? 'bg-[#172820] hover:bg-[#1D3329] border-emerald-500/45 text-[#6EE7B7]'
-                : 'bg-[#E2A43B] hover:bg-[#EBAC44] border-[#E2A43B] text-[#0B0D10]'
+                ? 'bg-[#10261A] hover:bg-[#163323] border-[#22C55E]/55 text-[#4ADE80]'
+                : 'bg-[#FACC15] hover:bg-[#EAB308] border-[#FACC15] text-[#0B0D10]'
             }`}
           >
             {isFounderAccount ? (

@@ -67,6 +67,7 @@ interface VisitedProfileViewProps {
   onRejectFriendRequest?: (playerId: string) => void;
   onOpenPrivateChat: (player: OtherPlayerProfile) => void;
   onOpenSendGift: (player: OtherPlayerProfile) => void;
+  onOpenSendLinkCoins?: (player: OtherPlayerProfile) => void;
   onOpenFounderCoinTransfer?: (player: OtherPlayerProfile) => void;
   onActivatePaidVip?: (
     player: OtherPlayerProfile
@@ -136,6 +137,7 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
   onRejectFriendRequest,
   onOpenPrivateChat,
   onOpenSendGift,
+  onOpenSendLinkCoins,
   onOpenFounderCoinTransfer,
   onActivatePaidVip,
   onGrantFounderVip,
@@ -507,9 +509,9 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenPrivateChat(player)}
-                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#1B2028] hover:bg-[#232934] border border-[#2E3543] text-[#F1F3F5] text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
-                <MessageCircle className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+                <MessageCircle className="w-4 h-4" aria-hidden="true" />
                 <span>Enviar mensaje privado</span>
               </button>
             </>
@@ -518,21 +520,33 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
           <button
             type="button"
             onClick={() => onOpenSendGift(player)}
-            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#1B2028] hover:bg-[#232934] border border-[#2E3543] text-[#F1F3F5] text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-[#0B0D10] text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
           >
-            <Gift className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+            <Gift className="w-4 h-4" aria-hidden="true" />
             <span>Enviar regalo</span>
           </button>
 
-          {showFounderCoinBtn && (
+          {showFounderCoinBtn ? (
             <button
               type="button"
               onClick={() => onOpenFounderCoinTransfer?.(player)}
-              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#1E1A11] hover:bg-[#2A2315] border border-[#E2A43B]/50 text-[#FBBF24] text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#1E1A11] hover:bg-[#2A2315] border border-[#FACC15]/55 text-[#FACC15] text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <Coins className="w-4 h-4" aria-hidden="true" />
               <span>Enviar Link Coins</span>
             </button>
+          ) : (
+            onOpenSendLinkCoins &&
+            player.id !== currentUser.id && (
+              <button
+                type="button"
+                onClick={() => onOpenSendLinkCoins(player)}
+                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#102619] hover:bg-[#163623] border border-[#22C55E]/55 text-[#4ADE80] text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <Coins className="w-4 h-4" aria-hidden="true" />
+                <span>Regalar Link Coins</span>
+              </button>
+            )
           )}
 
           {showFounderPaidVipBtn && (
@@ -540,9 +554,9 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
               type="button"
               disabled={activatingPaidVip || grantingVip}
               onClick={handleActivatePaidVipClick}
-              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#13251D] hover:bg-[#193327] border border-emerald-500/45 text-emerald-200 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#13251D] hover:bg-[#193327] border border-[#22C55E]/55 text-[#4ADE80] text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
             >
-              <Crown className="w-4 h-4 text-emerald-400" aria-hidden="true" />
+              <Crown className="w-4 h-4 text-[#22C55E]" aria-hidden="true" />
               <span>
                 {activatingPaidVip
                   ? 'Activando VIP...'
@@ -556,9 +570,9 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
               type="button"
               disabled={grantingVip || activatingPaidVip}
               onClick={() => setConfirmVipModalOpen(true)}
-              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#18150E] hover:bg-[#241E13] border border-[#E2A43B]/45 text-[#FDE68A] text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#18150E] hover:bg-[#241E13] border border-[#FACC15]/55 text-[#FACC15] text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
             >
-              <Sparkles className="w-4 h-4 text-[#FBBF24]" aria-hidden="true" />
+              <Sparkles className="w-4 h-4 text-[#FACC15]" aria-hidden="true" />
               <span>
                 {grantingVip
                   ? 'Activando VIP...'
@@ -573,11 +587,11 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
               onClick={() => setBlockPanelOpen((v) => !v)}
               className={`min-h-[44px] px-4 py-2.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
                 blockPanelOpen
-                  ? 'bg-[#3A161B] border-[#991B1B] text-[#FECACA]'
-                  : 'bg-[#1A1316] hover:bg-[#28181C] border-[#4A2227] text-[#FCA5A5]'
+                  ? 'bg-[#3A161B] border-[#EF4444] text-[#FECACA]'
+                  : 'bg-[#1A1316] hover:bg-[#28181C] border-[#EF4444]/50 text-[#FCA5A5]'
               }`}
             >
-              <ShieldAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <ShieldAlert className="w-4 h-4 shrink-0 text-[#EF4444]" aria-hidden="true" />
               <span>Bloquear / Reportar</span>
             </button>
           )}

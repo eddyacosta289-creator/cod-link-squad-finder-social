@@ -456,6 +456,81 @@ export async function insertGiftTransactionRow(params: {
   return undefined;
 }
 
+export async function insertLinkCoinsTransferTransactionRow(params: {
+  senderId: string;
+  receiverId: string;
+  amount: number;
+  isFounder: boolean;
+}): Promise<string | undefined> {
+  if (!isSupabaseUuid(params.senderId) || !isSupabaseUuid(params.receiverId)) {
+    return undefined;
+  }
+  const cleanAmount = Math.max(0, Math.floor(params.amount));
+  const coinsCost = params.isFounder ? 0 : cleanAmount;
+  const isFounderFree = Boolean(params.isFounder);
+  const nowIso = new Date().toISOString();
+  const giftName =
+    cleanAmount > 0
+      ? `Regalo Link Coins (${cleanAmount.toLocaleString('es-ES')} LC)`
+      : 'Regalo Link Coins';
+
+  const payloads: Record<string, unknown>[] = [
+    {
+      sender_id: params.senderId,
+      receiver_id: params.receiverId,
+      gift_id: 'link-coins-transfer',
+      gift_name: giftName,
+      coins_cost: coinsCost,
+      is_founder_free: isFounderFree,
+      created_at: nowIso,
+    },
+    {
+      sender_id: params.senderId,
+      receiver_id: params.receiverId,
+      gift_name: giftName,
+      coins_cost: coinsCost,
+      is_founder_free: isFounderFree,
+      created_at: nowIso,
+    },
+    {
+      sender_id: params.senderId,
+      recipient_id: params.receiverId,
+      gift_id: 'link-coins-transfer',
+      gift_name: giftName,
+      coins_cost: coinsCost,
+      is_founder_free: isFounderFree,
+      created_at: nowIso,
+    },
+    {
+      sender_id: params.senderId,
+      recipient_id: params.receiverId,
+      gift_name: giftName,
+      coins_cost: coinsCost,
+      is_founder_free: isFounderFree,
+    },
+  ];
+
+  for (const payload of payloads) {
+    try {
+      const { data, error } = await supabase
+        .from('gift_transactions')
+        .insert(payload)
+        .select('id')
+        .maybeSingle();
+
+      if (!error) {
+        return (data as { id?: string } | null)?.id;
+      }
+      if (!isMissingColumnError(error)) {
+        return undefined;
+      }
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
 async function insertGiftLogRow(params: {
   senderId: string;
   receiverId: string;

@@ -44,6 +44,7 @@ import {
   syncProfileToSupabaseIfConfigured,
   upsertProfileRowInSupabase,
 } from './storageAdapter';
+import { fetchActiveVipSubscriptionForUser } from './walletService';
 
 function mapSupabaseAuthError(err: { message?: string; status?: number }): string {
   const msg = (err.message ?? '').toLowerCase();
@@ -416,8 +417,14 @@ export async function restoreSupabaseSession(): Promise<UserProfile | null> {
     } = await supabase.auth.getSession();
     if (!session?.user) return null;
 
-    const { row } = await fetchSupabaseProfileRowById(session.user.id);
-    const merged = buildUserProfileFromSupabase(session.user, row);
+    const [{ row }, vipSub] = await Promise.all([
+      fetchSupabaseProfileRowById(session.user.id),
+      fetchActiveVipSubscriptionForUser(session.user.id),
+    ]);
+    const merged = buildUserProfileFromSupabase(session.user, row, {
+      isVip: vipSub?.isVip ? true : undefined,
+      vipExpiresAt: vipSub?.expiresAt ?? undefined,
+    });
     if (!row) {
       await upsertProfileRowInSupabase(session.user.id, merged).catch(() => {});
     } else {
@@ -597,8 +604,14 @@ export async function loginWithIdentifierPassword(input: {
     throw new Error('No se pudo iniciar sesión en Supabase.');
   }
 
-  const { row } = await fetchSupabaseProfileRowById(data.user.id);
-  const merged = buildUserProfileFromSupabase(data.user, row);
+  const [{ row }, vipSub] = await Promise.all([
+    fetchSupabaseProfileRowById(data.user.id),
+    fetchActiveVipSubscriptionForUser(data.user.id),
+  ]);
+  const merged = buildUserProfileFromSupabase(data.user, row, {
+    isVip: vipSub?.isVip ? true : undefined,
+    vipExpiresAt: vipSub?.expiresAt ?? undefined,
+  });
   if (!row) {
     await upsertProfileRowInSupabase(data.user.id, merged).catch(() => {});
   } else {

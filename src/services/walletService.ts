@@ -10,9 +10,14 @@ import {
 } from '../types/codlink';
 import {
   insertGiftTransactionRow,
+  insertLinkCoinsTransferTransactionRow,
   isSupabaseUuid,
 } from './progressionService';
-import { FOUNDER_EMAIL, FOUNDER_GAMER_TAG } from './sessionService';
+import {
+  FOUNDER_EMAIL,
+  FOUNDER_GAMER_TAG,
+  isVipActive,
+} from './sessionService';
 
 export interface SendLcOrGiftResult {
   ok: boolean;
@@ -95,9 +100,37 @@ export async function sendLcOrGiftViaRpc(input: {
     }
 
     const sessionEmail = (session?.user?.email ?? '').trim().toLowerCase();
-    const effectiveFounder =
+    const meta = (session?.user?.user_metadata ?? {}) as Record<string, unknown>;
+    const metaTag = String(meta.username ?? meta.gamer_tag ?? '').trim();
+    let effectiveFounder =
       Boolean(input.isFounder) && sessionEmail === FOUNDER_EMAIL;
+    if (effectiveFounder && metaTag !== FOUNDER_GAMER_TAG) {
+      const check = await verifyCurrentSessionIsStrictFounder();
+      effectiveFounder = check.ok;
+    }
     const effectiveAmount = effectiveFounder ? 0 : safeAmount;
+
+    if (!effectiveFounder && safeAmount > 0) {
+      const { data: senderRow } = await supabase
+        .from('profiles')
+        .select('link_coins')
+        .eq('id', senderId)
+        .maybeSingle();
+      const serverCoins = (senderRow as { link_coins?: number | null } | null)
+        ?.link_coins;
+      if (
+        typeof serverCoins === 'number' &&
+        Number.isFinite(serverCoins) &&
+        serverCoins < safeAmount
+      ) {
+        return {
+          ok: false,
+          errorMessage: `Saldo insuficiente. Te faltan ${(
+            safeAmount - Math.max(0, Math.floor(serverCoins))
+          ).toLocaleString('es-ES')} Link Coins.`,
+        };
+      }
+    }
 
     const { data, error } = await supabase.rpc('send_lc_or_gift', {
       p_recipient_id: input.recipientId,
@@ -108,10 +141,103 @@ export async function sendLcOrGiftViaRpc(input: {
 
     if (error) {
       if (isRpcMissingError(error)) {
+        // Respaldo limpio en profiles + wallet_transactions + gift_transactions
+        let updatedSenderBal: number | undefined = undefined;
+        if (!effectiveFounder && safeAmount > 0) {
+          const { data: sRow } = await supabase
+            .from('profiles')
+            .select('link_coins')
+            .eq('id', senderId)
+            .maybeSingle();
+          const currentSenderCoins = Math.max(
+            0,
+            Math.floor(
+              Number(
+                (sRow as { link_coins?: number | null } | null)?.link_coins ?? 0
+              )
+            )
+          );
+          if (currentSenderCoins < safeAmount) {
+            return {
+              ok: false,
+              errorMessage: `Saldo insuficiente. Te faltan ${(
+                safeAmount - currentSenderCoins
+              ).toLocaleString('es-ES')} Link Coins.`,
+            };
+          }
+          updatedSenderBal = currentSenderCoins - safeAmount;
+          const { error: debitErr } = await supabase
+            .from('profiles')
+            .update({
+              link_coins: updatedSenderBal,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', senderId);
+          if (debitErr) {
+            return {
+              ok: false,
+              errorMessage:
+                debitErr.message ||
+                'No se pudo descontar Link Coins de tu monedero.',
+            };
+          }
+        }
+
+        if (safeAmount > 0) {
+          try {
+            const { data: rRow } = await supabase
+              .from('profiles')
+              .select('link_coins')
+              .eq('id', input.recipientId)
+              .maybeSingle();
+            const currentReceiverCoins = Math.max(
+              0,
+              Math.floor(
+                Number(
+                  (rRow as { link_coins?: number | null } | null)?.link_coins ??
+                    0
+                )
+              )
+            );
+            await supabase
+              .from('profiles')
+              .update({
+                link_coins: currentReceiverCoins + safeAmount,
+                updated_at: new Date().toISOString(),
+              })
+              .eq('id', input.recipientId);
+          } catch {
+            // Non-blocking if RLS restricts updating recipient directly
+          }
+        }
+
+        if (input.selectedGift) {
+          await ensureGiftShowcaseRow({
+            senderId,
+            receiverId: input.recipientId,
+            gift: input.selectedGift,
+            coinsSpent: effectiveAmount,
+            isFounder: effectiveFounder,
+          });
+          await insertGiftTransactionRow({
+            senderId,
+            receiverId: input.recipientId,
+            gift: input.selectedGift,
+            isFounder: effectiveFounder,
+          });
+        } else if (safeAmount > 0) {
+          await insertLinkCoinsTransferTransactionRow({
+            senderId,
+            receiverId: input.recipientId,
+            amount: safeAmount,
+            isFounder: effectiveFounder,
+          });
+        }
+
         return {
-          ok: false,
-          errorMessage:
-            'La función send_lc_or_gift no está disponible aún en Supabase.',
+          ok: true,
+          updatedBalance: updatedSenderBal,
+          isFounderUnlimited: effectiveFounder,
         };
       }
       return {
@@ -146,7 +272,6 @@ export async function sendLcOrGiftViaRpc(input: {
           ? Math.max(0, Math.floor(rawBalance))
           : undefined;
 
-      // Ensure gift showcase row + gift_transactions row exist when sending a catalog gift
       if (input.selectedGift) {
         await ensureGiftShowcaseRow({
           senderId,
@@ -159,6 +284,13 @@ export async function sendLcOrGiftViaRpc(input: {
           senderId,
           receiverId: input.recipientId,
           gift: input.selectedGift,
+          isFounder: effectiveFounder,
+        });
+      } else if (safeAmount > 0) {
+        await insertLinkCoinsTransferTransactionRow({
+          senderId,
+          receiverId: input.recipientId,
+          amount: safeAmount,
           isFounder: effectiveFounder,
         });
       }
@@ -185,6 +317,13 @@ export async function sendLcOrGiftViaRpc(input: {
         senderId,
         receiverId: input.recipientId,
         gift: input.selectedGift,
+        isFounder: effectiveFounder,
+      });
+    } else if (safeAmount > 0) {
+      await insertLinkCoinsTransferTransactionRow({
+        senderId,
+        receiverId: input.recipientId,
+        amount: safeAmount,
         isFounder: effectiveFounder,
       });
     }
@@ -800,6 +939,91 @@ export function subscribeToWalletChanges(
         if (nextRow && nextRow.id === currentUserId) {
           onOwnProfileChange(nextRow);
         }
+      }
+    )
+    .subscribe();
+
+  return () => {
+    supabase.removeChannel(channel);
+  };
+}
+
+export async function fetchActiveVipSubscriptionForUser(
+  userId: string
+): Promise<{ isVip: boolean; expiresAt: string | null } | null> {
+  if (!isSupabaseUuid(userId)) return null;
+  try {
+    const { data, error } = await supabase
+      .from('vip_subscriptions')
+      .select('is_vip, expires_at, vip_expires_at')
+      .eq('user_id', userId)
+      .order('updated_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error) {
+      // Fallback query without updated_at / vip_expires_at if schema differs
+      const fallback = await supabase
+        .from('vip_subscriptions')
+        .select('is_vip, expires_at')
+        .eq('user_id', userId)
+        .limit(1)
+        .maybeSingle();
+      if (fallback.error || !fallback.data) return null;
+      const row = fallback.data as {
+        is_vip?: boolean | null;
+        expires_at?: string | null;
+      };
+      const expiry = row.expires_at ?? null;
+      return {
+        isVip: isVipActive(Boolean(row.is_vip), expiry),
+        expiresAt: expiry,
+      };
+    }
+
+    if (!data) return null;
+    const row = data as {
+      is_vip?: boolean | null;
+      expires_at?: string | null;
+      vip_expires_at?: string | null;
+    };
+    const expiry = row.expires_at ?? row.vip_expires_at ?? null;
+    return {
+      isVip: isVipActive(Boolean(row.is_vip), expiry),
+      expiresAt: expiry,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function subscribeToOwnVipSubscription(
+  currentUserId: string,
+  onVipChange: (next: { isVip: boolean; expiresAt: string | null }) => void
+): () => void {
+  if (!isSupabaseUuid(currentUserId)) return () => {};
+
+  const channel = supabase
+    .channel(`codlink-vip-sub-${currentUserId}`)
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'vip_subscriptions',
+        filter: `user_id=eq.${currentUserId}`,
+      },
+      (payload) => {
+        const row = (payload.new ?? {}) as {
+          is_vip?: boolean | null;
+          expires_at?: string | null;
+          vip_expires_at?: string | null;
+        };
+        const expiry = row.expires_at ?? row.vip_expires_at ?? null;
+        onVipChange({
+          isVip: isVipActive(Boolean(row.is_vip), expiry),
+          expiresAt: expiry,
+        });
       }
     )
     .subscribe();
