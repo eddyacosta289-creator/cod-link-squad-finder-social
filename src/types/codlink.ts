@@ -264,21 +264,6 @@ export interface VoiceNoteMeta {
   waveform?: number[];
 }
 
-export type PaymentRequestStatus = 'pending' | 'approved' | 'rejected';
-
-export interface PaymentRequestRecord {
-  id: string;
-  userId: string;
-  requestType: 'coins' | 'vip';
-  packageId?: string;
-  packageLabel: string;
-  coinsAmount?: number;
-  amountUsd: number;
-  paymentMethod: 'paypal' | 'binance_qr';
-  status: PaymentRequestStatus;
-  createdAtLabel: string;
-}
-
 export type PurchaseRequestStatus = 'pendiente' | 'aprobado' | 'cancelado';
 
 export interface PurchaseRequestRecord {
@@ -288,6 +273,7 @@ export interface PurchaseRequestRecord {
   gamerTag: string;
   gameId: string;
   requestType: 'link_coins' | 'vip';
+  packageId?: string;
   packageName: string;
   coinsAmount: number;
   usdAmount: number;

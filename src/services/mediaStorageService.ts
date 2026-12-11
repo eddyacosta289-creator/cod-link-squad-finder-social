@@ -154,6 +154,10 @@ export async function uploadChatImageMedia(file: File): Promise<string> {
   });
 }
 
+export function validatePaymentReceiptFile(file: File): void {
+  validateImageFile(file);
+}
+
 export async function uploadPaymentReceiptMedia(file: File): Promise<string> {
   const authUid = await requireAuthenticatedUserId();
   const { mime, ext } = validateImageFile(file);

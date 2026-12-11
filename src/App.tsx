@@ -89,11 +89,6 @@ import {
   togglePostReactionInSupabase,
 } from './services/feedService';
 import {
-  fetchUserPaymentRequests,
-  submitPaymentRequestInSupabase,
-  subscribeToPaymentRequests,
-} from './services/paymentService';
-import {
   OnlinePresenceUser,
   SocialRealtimeSnapshot,
   acceptFriendRequestInSupabase,
@@ -194,7 +189,6 @@ import {
   NavDestination,
   NotificationItem,
   OtherPlayerProfile,
-  PaymentRequestRecord,
   PlayerRole,
   PostCategory,
   PrivacySettings,
@@ -313,9 +307,6 @@ export default function App() {
   const [createSquadOpen, setCreateSquadOpen] = useState(false);
   const [creatingSquad, setCreatingSquad] = useState(false);
   const [createSquadError, setCreateSquadError] = useState('');
-  const [paymentRequests, setPaymentRequests] = useState<PaymentRequestRecord[]>(
-    []
-  );
   const [purchaseRequests, setPurchaseRequests] = useState<
     PurchaseRequestRecord[]
   >([]);
@@ -426,7 +417,6 @@ export default function App() {
   const seenWalletTxIdsRef = useRef<Set<string>>(new Set());
   const prevIncomingPendingIdsRef = useRef<Set<string> | null>(null);
   const readNotifIdsRef = useRef<Set<string>>(new Set());
-  const paymentStatusMapRef = useRef<Map<string, string>>(new Map());
   const purchaseStatusMapRef = useRef<Map<string, string>>(new Map());
 
   const persistNotifAsRead = (userId: string, notifIds: string[]) => {
@@ -759,7 +749,6 @@ export default function App() {
     let unsubscribeSquadMessages = () => {};
     let unsubscribeTacticalSquads = () => {};
     let unsubscribeDbNotifications = () => {};
-    let unsubscribePayments = () => {};
     let unsubscribePurchaseRequests = () => {};
     let unsubscribeWallet = () => {};
     let unsubscribeOwnVip = () => {};
@@ -1066,30 +1055,6 @@ export default function App() {
       });
     };
 
-    const refreshPaymentsFromDb = async (uid: string) => {
-      const list = await fetchUserPaymentRequests(uid);
-      if (!active) return;
-      let shouldRefreshProfile = false;
-      for (const req of list) {
-        const prevStatus = paymentStatusMapRef.current.get(req.id);
-        if (prevStatus === 'pending' && req.status === 'approved') {
-          shouldRefreshProfile = true;
-        }
-        paymentStatusMapRef.current.set(req.id, req.status);
-      }
-      setPaymentRequests(list);
-
-      if (shouldRefreshProfile) {
-        const updated = await restoreSupabaseSession();
-        if (active && updated) {
-          setProfile(updated);
-          showXpFeedback(
-            'Tu pago ha sido aprobado y tu saldo o membresía fue actualizado.'
-          );
-        }
-      }
-    };
-
     const refreshPurchaseRequestsFromDb = async (
       uid: string,
       currentUser: UserProfile | null,
@@ -1267,7 +1232,6 @@ export default function App() {
         const currentProf = profileRef.current;
         updateOnlinePresence(supabaseUserId, true).catch(() => {});
         refreshSocial(supabaseUserId, true).catch(() => {});
-        refreshPaymentsFromDb(supabaseUserId).catch(() => {});
         refreshPurchaseRequestsFromDb(
           supabaseUserId,
           currentProf,
@@ -1606,10 +1570,6 @@ export default function App() {
             );
           }
         );
-
-        unsubscribePayments = subscribeToPaymentRequests(supabaseUserId, () => {
-          refreshPaymentsFromDb(supabaseUserId).catch(() => {});
-        });
 
         unsubscribePurchaseRequests = subscribeToPurchaseRequests(
           supabaseUserId,
@@ -2051,7 +2011,6 @@ export default function App() {
         supabase.auth.getSession().catch(() => {});
         updateOnlinePresence(supabaseUserId, true).catch(() => {});
         refreshSocial(supabaseUserId, false).catch(() => {});
-        refreshPaymentsFromDb(supabaseUserId).catch(() => {});
         refreshPurchaseRequestsFromDb(
           supabaseUserId,
           profileRef.current,
@@ -2097,7 +2056,6 @@ export default function App() {
       unsubscribeSquadMessages();
       unsubscribeTacticalSquads();
       unsubscribeDbNotifications();
-      unsubscribePayments();
       unsubscribePurchaseRequests();
       unsubscribeWallet();
       unsubscribeOwnVip();
@@ -4009,20 +3967,6 @@ export default function App() {
     return res;
   };
 
-  const handleSubmitPaymentRequest = async (input: {
-    requestType: 'coins' | 'vip';
-    packageId?: string;
-    packageLabel: string;
-    coinsAmount?: number;
-    amountUsd: number;
-    paymentMethod: 'paypal' | 'binance_qr';
-  }) => {
-    const created = await submitPaymentRequestInSupabase(input);
-    paymentStatusMapRef.current.set(created.id, created.status);
-    setPaymentRequests((prev) => [created, ...prev]);
-    showXpFeedback('Solicitud de pago enviada para verificación.');
-  };
-
   const refreshPurchaseRequestsNow = async () => {
     const currentUser = profileRef.current;
     if (!currentUser) return;
@@ -4039,6 +3983,7 @@ export default function App() {
 
   const handleSubmitPurchaseRequest = async (input: {
     requestType: 'link_coins' | 'vip';
+    packageId: string;
     packageName: string;
     coinsAmount: number;
     usdAmount: number;
@@ -4363,7 +4308,6 @@ export default function App() {
     seenWalletTxIdsRef.current.clear();
     prevIncomingPendingIdsRef.current = null;
     readNotifIdsRef.current.clear();
-    paymentStatusMapRef.current.clear();
     purchaseStatusMapRef.current.clear();
     setSocialLoaded(false);
     setVisitedFriendsList([]);
@@ -4376,7 +4320,6 @@ export default function App() {
     setPrivateChats({});
     setSquadChats({});
     setChatMessageReactions({});
-    setPaymentRequests([]);
     setPurchaseRequests([]);
     setWalletTransactions([]);
     setVisitedReceivedGifts([]);
@@ -5081,13 +5024,11 @@ export default function App() {
           profile={profile}
           initialFocus={economyModalState.focus}
           initialRecipient={economyModalState.recipient ?? null}
-          paymentRequests={paymentRequests}
           purchaseRequests={purchaseRequests}
           walletTransactions={walletTransactions}
           extraPlayers={Object.values(socialSnapshot.playersById)}
           blockedIds={mutuallyBlockedIds}
           onClose={() => setEconomyModalState({ open: false })}
-          onSubmitPaymentRequest={handleSubmitPaymentRequest}
           onSubmitPurchaseRequest={handleSubmitPurchaseRequest}
           onWalletTransferCompleted={({ recipient, amount, gift, result }) => {
             if (

@@ -98,6 +98,7 @@ export function mapPurchaseRequestRow(
     gamerTag: String(row.gamer_tag || row.username || 'Operador').trim(),
     gameId: String(row.game_id || '').trim(),
     requestType: reqType,
+    packageId: row.package_id ? String(row.package_id).trim() : undefined,
     packageName: String(
       row.package_name ||
         (reqType === 'vip'
@@ -160,6 +161,7 @@ export async function resolveFounderUserId(
 export async function createPurchaseRequestInSupabase(input: {
   currentUser: UserProfile;
   requestType: 'link_coins' | 'vip';
+  packageId: string;
   packageName: string;
   coinsAmount: number;
   usdAmount: number;
@@ -190,56 +192,29 @@ export async function createPurchaseRequestInSupabase(input: {
     gamer_tag: input.currentUser.gamerTag,
     game_id: input.currentUser.codUid || 'Sin ID',
     request_type: input.requestType,
+    package_id: input.packageId,
     package_name: input.packageName,
     coins_amount: cleanCoins,
     usd_amount: cleanUsd,
     payment_method: input.paymentMethod,
     receipt_url: safeReceiptUrl,
-    status: 'pendiente',
+    status: 'pendiente' as const,
   };
 
-  let createdRow: SupabasePurchaseRequestRow | null = null;
-  let lastError: { code?: string; message?: string } | null = null;
-
-  const firstRes = await supabase
+  const { data: createdData, error: insertError } = await supabase
     .from('purchase_requests')
     .insert(payload)
     .select('*')
     .single();
 
-  if (!firstRes.error && firstRes.data) {
-    createdRow = firstRes.data as SupabasePurchaseRequestRow;
-  } else {
-    lastError = firstRes.error;
-    if (isMissingColumnError(firstRes.error)) {
-      const minimalRes = await supabase
-        .from('purchase_requests')
-        .insert({
-          user_id: authUid,
-          request_type: input.requestType,
-          package_name: input.packageName,
-          coins_amount: cleanCoins,
-          usd_amount: cleanUsd,
-          payment_method: input.paymentMethod,
-          receipt_url: safeReceiptUrl,
-          status: 'pendiente',
-        })
-        .select('*')
-        .single();
-      if (!minimalRes.error && minimalRes.data) {
-        createdRow = minimalRes.data as SupabasePurchaseRequestRow;
-      } else {
-        lastError = minimalRes.error;
-      }
-    }
-  }
-
-  if (!createdRow) {
+  if (insertError || !createdData) {
     throw new Error(
-      lastError?.message ||
+      insertError?.message ||
         'No se pudo guardar la solicitud de compra en Supabase.'
     );
   }
+
+  const createdRow = createdData as SupabasePurchaseRequestRow;
 
   const mapped = mapPurchaseRequestRow(createdRow);
   if (!mapped) {

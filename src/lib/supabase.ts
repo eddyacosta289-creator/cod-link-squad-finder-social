@@ -195,19 +195,6 @@ export interface SupabaseArmoryItemRow {
   profiles?: SupabaseProfileRow | SupabaseProfileRow[] | null;
 }
 
-export interface SupabasePaymentRequestRow {
-  id: string;
-  user_id: string;
-  request_type?: 'coins' | 'vip' | string | null;
-  package_id?: string | null;
-  package_label?: string | null;
-  coins_amount?: number | null;
-  amount_usd?: number | null;
-  payment_method?: 'paypal' | 'binance_qr' | string | null;
-  status?: 'pending' | 'approved' | 'rejected' | string | null;
-  created_at?: string | null;
-}
-
 export interface SupabasePurchaseRequestRow {
   id: string;
   user_id: string;
@@ -215,6 +202,7 @@ export interface SupabasePurchaseRequestRow {
   gamer_tag?: string | null;
   game_id?: string | null;
   request_type?: 'link_coins' | 'vip' | string | null;
+  package_id?: string | null;
   package_name?: string | null;
   coins_amount?: number | null;
   usd_amount?: number | null;
