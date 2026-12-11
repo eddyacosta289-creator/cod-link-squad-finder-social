@@ -208,6 +208,23 @@ export interface SupabasePaymentRequestRow {
   created_at?: string | null;
 }
 
+export interface SupabasePurchaseRequestRow {
+  id: string;
+  user_id: string;
+  username?: string | null;
+  gamer_tag?: string | null;
+  game_id?: string | null;
+  request_type?: 'link_coins' | 'vip' | string | null;
+  package_name?: string | null;
+  coins_amount?: number | null;
+  usd_amount?: number | null;
+  payment_method?: string | null;
+  receipt_url?: string | null;
+  status?: 'pendiente' | 'aprobado' | 'cancelado' | string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
 export interface SupabaseSquadMessageRow {
   id: string;
   squad_id?: string | null;

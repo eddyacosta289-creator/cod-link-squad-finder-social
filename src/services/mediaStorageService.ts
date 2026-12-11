@@ -154,6 +154,22 @@ export async function uploadChatImageMedia(file: File): Promise<string> {
   });
 }
 
+export async function uploadPaymentReceiptMedia(file: File): Promise<string> {
+  const authUid = await requireAuthenticatedUserId();
+  const { mime, ext } = validateImageFile(file);
+  const path = `payment-receipts/${authUid}/${Date.now()}-${randomSuffix()}.${ext}`;
+  const url = await uploadToCodlinkBucket({
+    path,
+    file,
+    contentType: mime,
+    upsert: false,
+  });
+  if (!url.startsWith('https://') && !url.startsWith('http://')) {
+    throw new Error('URL de comprobante inválida.');
+  }
+  return url;
+}
+
 export async function uploadVoiceNoteMedia(blob: Blob): Promise<string> {
   const authUid = await requireAuthenticatedUserId();
   const { mime, ext } = validateAudioBlob(blob);

@@ -19,6 +19,7 @@ import {
 import { CODLINK_ASSETS } from '../data/assetRegistry';
 import { SQUAD_CHANNELS } from '../data/players';
 import { getRankById } from '../data/ranks';
+import { extractPurchaseRequestFromMessageText } from '../services/purchaseRequestsService';
 import {
   FOUNDER_BADGE_LABEL,
   isFounderEmail,
@@ -281,6 +282,18 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
     profile.friendIds.includes(p.id)
   );
 
+  const unreadByPeerId: Record<string, number> = {};
+  let totalUnreadDirectMessages = 0;
+  for (const player of otherPlayers) {
+    const unread = (privateChats[player.id] ?? []).filter(
+      (m) => !m.isOptimistic && m.senderId !== profile.id && !m.readAt
+    ).length;
+    if (unread > 0) {
+      unreadByPeerId[player.id] = unread;
+      totalUnreadDirectMessages += unread;
+    }
+  }
+
   const activePrivateThreadsCount = otherPlayers.filter(
     (p) => (privateChats[p.id]?.length ?? 0) > 0
   ).length;
@@ -296,6 +309,9 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
       );
     })
     .sort((a, b) => {
+      const aUnread = unreadByPeerId[a.id] ?? 0;
+      const bUnread = unreadByPeerId[b.id] ?? 0;
+      if (aUnread !== bUnread) return bUnread - aUnread;
       const aLen = privateChats[a.id]?.length ?? 0;
       const bLen = privateChats[b.id]?.length ?? 0;
       if (aLen !== bLen) return bLen - aLen;
@@ -376,6 +392,13 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
               >
                 <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>1 a 1 ({activePrivateThreadsCount})</span>
+                {totalUnreadDirectMessages > 0 && (
+                  <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#EF4444] text-white text-[10px] font-bold font-mono-tabular inline-flex items-center justify-center leading-none">
+                    {totalUnreadDirectMessages > 99
+                      ? '99+'
+                      : totalUnreadDirectMessages}
+                  </span>
+                )}
               </button>
             </div>
           </div>
@@ -389,8 +412,11 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
             <div className="flex items-center gap-2">
               <UserPlus className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
               <h2 className="text-sm font-semibold text-[#F1F3F5]">
-                Solicitudes de amistad recibidas ({incomingPendingPlayers.length})
+                Solicitudes de amistad recibidas
               </h2>
+              <span className="min-w-[20px] h-[20px] px-1.5 rounded-full bg-[#FACC15] text-[#0B0D10] text-[11px] font-bold font-mono-tabular inline-flex items-center justify-center leading-none">
+                {incomingPendingPlayers.length}
+              </span>
             </div>
             <span className="text-[11px] font-mono-tabular text-[#6EE7B7]">
               +30 XP al aceptar
@@ -1413,13 +1439,21 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
               filteredPrivatePlayers.map((player) => {
                 const thread = privateChats[player.id] ?? [];
                 const lastMsg = thread[thread.length - 1];
+                const unreadCount = unreadByPeerId[player.id] ?? 0;
+                const cleanLastMsgText = lastMsg
+                  ? extractPurchaseRequestFromMessageText(lastMsg.text).cleanText
+                  : '';
                 const rank = getRankById(player.equippedRankId);
                 const isFriend = profile.friendIds.includes(player.id);
 
                 return (
                   <div
                     key={player.id}
-                    className="p-3.5 rounded-xl bg-[#0F1216] border border-[#222731] flex items-center justify-between gap-3"
+                    className={`p-3.5 rounded-xl bg-[#0F1216] border flex items-center justify-between gap-3 ${
+                      unreadCount > 0
+                        ? 'border-[#EF4444]/55 bg-[#151216]'
+                        : 'border-[#222731]'
+                    }`}
                   >
                     <button
                       type="button"
@@ -1458,18 +1492,24 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-[#8B93A1] truncate">
+                        <p
+                          className={`text-xs truncate ${
+                            unreadCount > 0
+                              ? 'text-[#F1F3F5] font-medium'
+                              : 'text-[#8B93A1]'
+                          }`}
+                        >
                           {lastMsg
                             ? `${
                                 lastMsg.senderId === profile.id ? 'Tú: ' : ''
                               }${
-                                lastMsg.voiceNote && !lastMsg.text.trim()
+                                lastMsg.voiceNote && !cleanLastMsgText
                                   ? `Nota de voz (${formatVoiceDuration(
                                       lastMsg.voiceNote.durationSec
                                     )})`
-                                  : lastMsg.imageUrl && !lastMsg.text.trim()
+                                  : lastMsg.imageUrl && !cleanLastMsgText
                                   ? '📷 Foto o captura'
-                                  : lastMsg.text
+                                  : cleanLastMsgText
                               }`
                             : `${player.role} · Sin mensajes aún`}
                         </p>
@@ -1477,6 +1517,14 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                     </button>
 
                     <div className="flex items-center gap-2 shrink-0">
+                      {unreadCount > 0 && (
+                        <span
+                          aria-label={`${unreadCount} mensajes sin leer`}
+                          className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-[#EF4444] text-white text-[11px] font-bold font-mono-tabular inline-flex items-center justify-center leading-none"
+                        >
+                          {unreadCount > 99 ? '99+' : unreadCount}
+                        </span>
+                      )}
                       {lastMsg && (
                         <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-mono-tabular text-[#6B7280]">
                           <span>{lastMsg.timestampLabel}</span>

@@ -13,13 +13,14 @@ import {
   ExternalLink,
   Gift,
   History,
+  ImagePlus,
   Lock,
   Maximize2,
-  MessageCircle,
   QrCode,
   Search,
   Send,
   ShieldCheck,
+  Trash2,
   Wallet,
   X,
 } from 'lucide-react';
@@ -34,6 +35,7 @@ import {
   VIP_SUBSCRIPTION_PRICE_USD,
   VIP_SUBSCRIPTION_PRICE_USDT,
 } from '../data/seedFeed';
+import { uploadPaymentReceiptMedia } from '../services/mediaStorageService';
 import { searchPlayersInSupabase } from '../services/presenceService';
 import {
   FOUNDER_BADGE_LABEL,
@@ -49,6 +51,8 @@ import {
   LinkCoinPackage,
   OtherPlayerProfile,
   PaymentRequestRecord,
+  PurchaseRequestRecord,
+  PurchaseRequestStatus,
   UserProfile,
   WalletTransactionRecord,
 } from '../types/codlink';
@@ -64,11 +68,20 @@ interface EconomyModalProps {
   initialFocus?: EconomyModalFocus;
   initialRecipient?: OtherPlayerProfile | null;
   paymentRequests?: PaymentRequestRecord[];
+  purchaseRequests?: PurchaseRequestRecord[];
   walletTransactions?: WalletTransactionRecord[];
   extraPlayers?: OtherPlayerProfile[];
   blockedIds?: string[];
   onClose: () => void;
-  onSubmitPaymentRequest: (input: {
+  onSubmitPurchaseRequest?: (input: {
+    requestType: 'link_coins' | 'vip';
+    packageName: string;
+    coinsAmount: number;
+    usdAmount: number;
+    paymentMethod: 'paypal' | 'binance_pay';
+    receiptUrl: string;
+  }) => Promise<PurchaseRequestRecord>;
+  onSubmitPaymentRequest?: (input: {
     requestType: 'coins' | 'vip';
     packageId?: string;
     packageLabel: string;
@@ -82,10 +95,6 @@ interface EconomyModalProps {
     gift?: GiftItem;
     result: SendLcOrGiftResult;
   }) => void;
-  onReportVipPayment?: (
-    paymentMethod: 'paypal' | 'binance_qr'
-  ) => Promise<{ ok: boolean; message: string }>;
-  onContactFounderReceipt?: (prefillText: string) => void;
 }
 
 type WalletTab = 'comprar' | 'enviar' | 'historial';
@@ -109,8 +118,26 @@ const STATUS_BADGE: Record<
     className: 'bg-[#10B981]/15 border-[#10B981]/40 text-[#6EE7B7]',
   },
   rejected: {
-    label: 'Rechazado',
+    label: 'Cancelado',
     className: 'bg-[#EF4444]/15 border-[#EF4444]/40 text-[#FCA5A5]',
+  },
+};
+
+const PURCHASE_STATUS_BADGE: Record<
+  PurchaseRequestStatus,
+  { label: string; className: string }
+> = {
+  pendiente: {
+    label: 'Pendiente',
+    className: 'bg-[#F59E0B]/20 border-[#F59E0B]/50 text-[#FCD34D]',
+  },
+  aprobado: {
+    label: 'Aprobado',
+    className: 'bg-[#10B981]/20 border-[#10B981]/50 text-[#6EE7B7]',
+  },
+  cancelado: {
+    label: 'Cancelado',
+    className: 'bg-[#EF4444]/20 border-[#EF4444]/50 text-[#FCA5A5]',
   },
 };
 
@@ -121,14 +148,14 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
   initialFocus,
   initialRecipient = null,
   paymentRequests = [],
+  purchaseRequests = [],
   walletTransactions = [],
   extraPlayers = [],
   blockedIds = [],
   onClose,
+  onSubmitPurchaseRequest,
   onSubmitPaymentRequest,
   onWalletTransferCompleted,
-  onReportVipPayment,
-  onContactFounderReceipt,
 }) => {
   const [activeTab, setActiveTab] = useState<WalletTab>(() => {
     if (initialFocus === 'send') return 'enviar';
@@ -140,9 +167,12 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [copiedBinanceId, setCopiedBinanceId] = useState(false);
   const [qrZoomOpen, setQrZoomOpen] = useState(false);
+  const [receiptUrl, setReceiptUrl] = useState('');
+  const [receiptUploading, setReceiptUploading] = useState(false);
+  const [receiptPreviewZoom, setReceiptPreviewZoom] = useState<string | null>(
+    null
+  );
   const [feedback, setFeedback] = useState('');
-  const [vipReportFeedback, setVipReportFeedback] = useState('');
-  const [reportingVipPayment, setReportingVipPayment] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -287,118 +317,103 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
     setTimeout(() => setCopiedBinanceId(false), 2200);
   };
 
-  const handleReportVipPaymentDirect = async (
-    methodOverride?: PaymentMethod
+  const handleReceiptFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
   ) => {
-    if (reportingVipPayment || submitting) return;
-    const chosen = methodOverride ?? paymentMethod;
-    const dbMethod: 'paypal' | 'binance_qr' =
-      chosen === 'paypal' ? 'paypal' : 'binance_qr';
-    const methodLabel =
-      chosen === 'paypal' ? 'PayPal ($5 USD)' : 'Binance Pay (5 USDT)';
-
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || receiptUploading) return;
     setSubmitError('');
-    setVipReportFeedback('');
-    setReportingVipPayment(true);
+    setReceiptUploading(true);
     try {
-      if (onReportVipPayment) {
-        const res = await onReportVipPayment(dbMethod);
-        setVipReportFeedback(res.message);
-        setFeedback(res.message);
-      } else {
-        await onSubmitPaymentRequest({
-          requestType: 'vip',
-          packageId: 'vip-monthly',
-          packageLabel: 'Suscripción VIP COD LINK (1 mes)',
-          amountUsd: VIP_SUBSCRIPTION_PRICE_USD,
-          paymentMethod: dbMethod,
-        });
-        const msg = `Comprobante VIP (${methodLabel}) reportado con Gamer Tag ${profile.gamerTag} e ID ${profile.codUid}.`;
-        setVipReportFeedback(msg);
-        setFeedback(msg);
-      }
-      if (checkout?.kind === 'vip') {
-        setCheckout(null);
-      }
+      const uploadedUrl = await uploadPaymentReceiptMedia(file);
+      setReceiptUrl(uploadedUrl);
     } catch (err) {
       setSubmitError(
         err instanceof Error
           ? err.message
-          : 'No se pudo reportar tu comprobante VIP.'
+          : 'No se pudo subir la captura del comprobante.'
       );
     } finally {
-      setReportingVipPayment(false);
+      setReceiptUploading(false);
     }
   };
 
   const handleConfirmPaymentSubmitted = async () => {
-    if (!checkout || submitting) return;
+    if (!checkout || submitting || receiptUploading) return;
+    if (!receiptUrl) {
+      setSubmitError(
+        'Debes subir la captura de pantalla de tu comprobante de pago antes de enviar la solicitud.'
+      );
+      return;
+    }
+
     setSubmitError('');
     setSubmitting(true);
     const methodLabel =
-      paymentMethod === 'paypal' ? 'PayPal' : 'Binance Pay (QR)';
-    const dbMethod: 'paypal' | 'binance_qr' =
+      paymentMethod === 'paypal' ? 'PayPal' : 'Binance Pay';
+    const purchaseMethod: 'paypal' | 'binance_pay' =
+      paymentMethod === 'paypal' ? 'paypal' : 'binance_pay';
+    const legacyMethod: 'paypal' | 'binance_qr' =
       paymentMethod === 'paypal' ? 'paypal' : 'binance_qr';
 
     try {
-      if (checkout.kind === 'coins') {
-        const total = checkout.pkg.coins + checkout.pkg.bonusCoins;
-        await onSubmitPaymentRequest({
-          requestType: 'coins',
-          packageId: checkout.pkg.id,
-          packageLabel: `${checkout.pkg.label} (${total.toLocaleString('es-ES')} LC)`,
-          coinsAmount: total,
-          amountUsd: checkout.pkg.usdPrice,
-          paymentMethod: dbMethod,
+      const totalCoins =
+        checkout.kind === 'coins'
+          ? checkout.pkg.coins + checkout.pkg.bonusCoins
+          : 0;
+      const packageName =
+        checkout.kind === 'coins'
+          ? `${checkout.pkg.label} (${totalCoins.toLocaleString('es-ES')} LC)`
+          : 'Suscripción VIP COD LINK (1 mes)';
+      const usdAmount =
+        checkout.kind === 'coins'
+          ? checkout.pkg.usdPrice
+          : VIP_SUBSCRIPTION_PRICE_USD;
+
+      if (onSubmitPurchaseRequest) {
+        await onSubmitPurchaseRequest({
+          requestType: checkout.kind === 'coins' ? 'link_coins' : 'vip',
+          packageName,
+          coinsAmount: totalCoins,
+          usdAmount,
+          paymentMethod: purchaseMethod,
+          receiptUrl,
         });
-        setFeedback(
-          `Solicitud enviada vía ${methodLabel} ($${checkout.pkg.usdPrice.toFixed(
-            2
-          )} USD) para +${total.toLocaleString(
-            'es-ES'
-          )} Link Coins. Estado: Pendiente de verificación.`
-        );
-      } else if (onReportVipPayment) {
-        const res = await onReportVipPayment(dbMethod);
-        setVipReportFeedback(res.message);
-        setFeedback(res.message);
-      } else {
+      } else if (onSubmitPaymentRequest) {
         await onSubmitPaymentRequest({
-          requestType: 'vip',
-          packageId: 'vip-monthly',
-          packageLabel: 'Suscripción VIP COD LINK (1 mes)',
-          amountUsd: VIP_SUBSCRIPTION_PRICE_USD,
-          paymentMethod: dbMethod,
+          requestType: checkout.kind === 'coins' ? 'coins' : 'vip',
+          packageId:
+            checkout.kind === 'coins' ? checkout.pkg.id : 'vip-monthly',
+          packageLabel: packageName,
+          coinsAmount: totalCoins > 0 ? totalCoins : undefined,
+          amountUsd: usdAmount,
+          paymentMethod: legacyMethod,
         });
-        setFeedback(
-          `Solicitud de Suscripción VIP enviada vía ${methodLabel} ($${VIP_SUBSCRIPTION_PRICE_USD.toFixed(
-            2
-          )} USD). Estado: Pendiente de verificación.`
-        );
       }
+
+      setFeedback(
+        checkout.kind === 'coins'
+          ? `Solicitud enviada vía ${methodLabel} ($${usdAmount.toFixed(
+              2
+            )} USD) por +${totalCoins.toLocaleString(
+              'es-ES'
+            )} LC con tu comprobante adjunto. Eddyboom28 recibió la captura. Estado: Pendiente.`
+          : `Solicitud VIP enviada vía ${methodLabel} ($${usdAmount.toFixed(
+              2
+            )} USD) con tu comprobante adjunto. Eddyboom28 recibió la captura. Estado: Pendiente.`
+      );
+      setReceiptUrl('');
       setCheckout(null);
     } catch (err) {
       setSubmitError(
         err instanceof Error
           ? err.message
-          : 'No se pudo registrar tu solicitud de pago en Supabase.'
+          : 'No se pudo registrar tu solicitud de compra en Supabase.'
       );
     } finally {
       setSubmitting(false);
     }
-  };
-
-  const handleSendReceiptToFounder = () => {
-    if (!checkout || !onContactFounderReceipt) return;
-    const methodLabel =
-      paymentMethod === 'paypal' ? 'PayPal' : 'Binance Pay (QR)';
-    const text = `Hola Eddyboom28, envié mi pago de $${checkoutUsd.toFixed(
-      2
-    )} USD por ${methodLabel} para "${checkoutTitle}" (Gamer Tag: ${
-      profile.gamerTag
-    } · ID: ${profile.codUid}). Aquí va mi comprobante para activación:`;
-    onClose();
-    onContactFounderReceipt(text);
   };
 
   const executeSendTransferOrGift = async () => {
@@ -843,6 +858,101 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
               </div>
             )}
 
+            {/* Comprobante de pago OBLIGATORIO (Captura de pantalla) */}
+            <div className="p-4 rounded-xl bg-[#10141B] border border-[#E2A43B]/45 space-y-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <p className="text-xs font-bold text-[#FDE68A] flex items-center gap-1.5">
+                  <ImagePlus className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+                  <span>Comprobante de pago (Obligatorio)</span>
+                </p>
+                {receiptUrl ? (
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-500/45 text-[10px] font-bold text-[#6EE7B7]">
+                    Captura adjunta
+                  </span>
+                ) : (
+                  <span className="px-2 py-0.5 rounded-md bg-[#EF4444]/20 border border-[#EF4444]/45 text-[10px] font-bold text-[#FCA5A5]">
+                    Requerido
+                  </span>
+                )}
+              </div>
+
+              <p className="text-[11px] text-[#9CA3AF] leading-relaxed">
+                Adjunta la captura de pantalla de tu transferencia por{' '}
+                <strong className="text-[#F1F3F5]">
+                  ${checkoutUsd.toFixed(2)} USD
+                </strong>
+                . Se enviará automáticamente al Director Fundador ({' '}
+                <strong className="text-[#FBBF24]">Eddyboom28</strong>) junto a tu solicitud.
+              </p>
+
+              {receiptUrl ? (
+                <div className="p-2.5 rounded-xl bg-[#0B0D10] border border-emerald-500/40 flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setReceiptPreviewZoom(receiptUrl)}
+                    className="w-16 h-16 rounded-lg overflow-hidden border border-[#2D3542] shrink-0 cursor-pointer hover:opacity-90"
+                    title="Tocar para ampliar captura"
+                  >
+                    <img
+                      src={receiptUrl}
+                      alt="Captura de comprobante de pago"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <p className="text-xs font-semibold text-[#6EE7B7] truncate">
+                      Captura lista para revisión
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#1A2029] hover:bg-[#232B37] border border-[#2C3442] text-[11px] font-semibold text-[#E5E7EB] cursor-pointer inline-flex items-center gap-1">
+                        <ImagePlus className="w-3 h-3 text-[#E2A43B]" />
+                        <span>Cambiar captura</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,image/gif"
+                          disabled={receiptUploading || submitting}
+                          onChange={handleReceiptFileChange}
+                          className="sr-only"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => setReceiptUrl('')}
+                        className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#251518] hover:bg-[#331B20] border border-[#5B2228] text-[11px] font-semibold text-[#FCA5A5] inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Quitar</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <label
+                  className={`w-full min-h-[48px] px-4 py-3 rounded-xl border-2 border-dashed flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
+                    receiptUploading
+                      ? 'bg-[#151922] border-[#E2A43B]/40 text-[#9CA3AF] cursor-wait'
+                      : 'bg-[#0B0D10] hover:bg-[#141820] border-[#E2A43B]/55 text-[#FDE68A] cursor-pointer'
+                  }`}
+                >
+                  <ImagePlus className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+                  <span>
+                    {receiptUploading
+                      ? 'Subiendo captura del comprobante...'
+                      : 'Subir captura del comprobante (JPG / PNG / WEBP)'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    disabled={receiptUploading || submitting}
+                    onChange={handleReceiptFileChange}
+                    className="sr-only"
+                  />
+                </label>
+              )}
+            </div>
+
             {submitError && (
               <p
                 role="alert"
@@ -854,23 +964,13 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
 
             {/* Acciones finales del comprobante */}
             <div className="space-y-2 pt-1">
-              {!isFounderAccount && onContactFounderReceipt && (
-                <button
-                  type="button"
-                  onClick={handleSendReceiptToFounder}
-                  className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-[#1A1F28] hover:bg-[#232A36] border border-[#E2A43B]/45 text-[#FBBF24] text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
-                >
-                  <MessageCircle className="w-4 h-4" aria-hidden="true" />
-                  <span>Enviar comprobante por chat a Eddyboom28</span>
-                </button>
-              )}
-
               <div className="flex items-center gap-2.5">
                 <button
                   type="button"
-                  disabled={submitting || reportingVipPayment}
+                  disabled={submitting || receiptUploading}
                   onClick={() => {
                     setSubmitError('');
+                    setReceiptUrl('');
                     setCheckout(null);
                   }}
                   className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-xs font-semibold text-[#E5E7EB] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
@@ -881,15 +981,17 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
 
                 <button
                   type="button"
-                  disabled={submitting || reportingVipPayment}
+                  disabled={submitting || receiptUploading || !receiptUrl}
                   onClick={handleConfirmPaymentSubmitted}
-                  className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-60 text-[#0B0D10] text-xs sm:text-sm font-semibold cursor-pointer transition-colors"
+                  className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-50 disabled:cursor-not-allowed text-[#0B0D10] text-xs sm:text-sm font-bold cursor-pointer transition-colors"
                 >
-                  {submitting || reportingVipPayment
-                    ? 'Enviando reporte...'
-                    : checkout.kind === 'vip'
-                    ? 'Ya realicé mi pago / Reportar comprobante'
-                    : 'Ya envié el pago · Registrar solicitud'}
+                  {submitting
+                    ? 'Enviando solicitud y captura...'
+                    : receiptUploading
+                    ? 'Subiendo captura...'
+                    : !receiptUrl
+                    ? 'Adjunta tu comprobante primero'
+                    : 'Enviar solicitud con comprobante'}
                 </button>
               </div>
             </div>
@@ -939,6 +1041,8 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                       type="button"
                       onClick={() => {
                         setFeedback('');
+                        setSubmitError('');
+                        setReceiptUrl('');
                         setCheckout({ kind: 'coins', pkg });
                       }}
                       className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1D2430] hover:bg-[#252E3D] border border-[#333D4E] text-xs font-semibold text-[#F1F3F5] whitespace-nowrap cursor-pointer transition-colors shrink-0"
@@ -1033,8 +1137,8 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                           type="button"
                           onClick={() => {
                             setFeedback('');
-                            setVipReportFeedback('');
                             setSubmitError('');
+                            setReceiptUrl('');
                             setPaymentMethod('paypal');
                             setCheckout({ kind: 'vip' });
                           }}
@@ -1048,8 +1152,8 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                           type="button"
                           onClick={() => {
                             setFeedback('');
-                            setVipReportFeedback('');
                             setSubmitError('');
+                            setReceiptUrl('');
                             setPaymentMethod('binance');
                             setCheckout({ kind: 'vip' });
                           }}
@@ -1062,32 +1166,81 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
 
                       <button
                         type="button"
-                        disabled={reportingVipPayment}
-                        onClick={() => handleReportVipPaymentDirect()}
-                        className="w-full min-h-[40px] px-3.5 py-2 rounded-xl bg-[#1E1A11] hover:bg-[#2A2315] border border-[#E2A43B]/50 text-[#FDE68A] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-55"
+                        onClick={() => {
+                          setFeedback('');
+                          setSubmitError('');
+                          setReceiptUrl('');
+                          setCheckout({ kind: 'vip' });
+                        }}
+                        className="w-full min-h-[40px] px-3.5 py-2 rounded-xl bg-[#1E1A11] hover:bg-[#2A2315] border border-[#E2A43B]/50 text-[#FDE68A] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                       >
-                        <CheckCircle2 className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
-                        <span>
-                          {reportingVipPayment
-                            ? 'Enviando notificación al Director Fundador...'
-                            : 'Ya realicé mi pago / Reportar comprobante'}
-                        </span>
+                        <ImagePlus className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+                        <span>Ya realicé mi pago / Subir comprobante VIP</span>
                       </button>
-
-                      {vipReportFeedback && (
-                        <div
-                          role="status"
-                          className="p-2.5 rounded-xl bg-[#1A241E] border border-[#2B4736] text-[11px] text-[#A7F3D0] flex items-start gap-2"
-                        >
-                          <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#34D399]" />
-                          <span>{vipReportFeedback}</span>
-                        </div>
-                      )}
                     </>
                   )}
                 </div>
               </div>
             </div>
+
+            {/* Estado en vivo de solicitudes de compra del jugador */}
+            {purchaseRequests.length > 0 && (
+              <div className="mt-6 pt-5 border-t border-[#222731] space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-[#F1F3F5]">
+                    Estado de tus solicitudes de compra
+                  </h3>
+                  <span className="text-[11px] font-mono-tabular text-[#8B93A1]">
+                    En tiempo real
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {purchaseRequests.slice(0, 5).map((req) => {
+                    const badge = PURCHASE_STATUS_BADGE[req.status];
+                    return (
+                      <div
+                        key={req.id}
+                        className="p-3 rounded-xl bg-[#0F1216] border border-[#242A34] flex items-center justify-between gap-2.5"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {req.receiptUrl && (
+                            <button
+                              type="button"
+                              onClick={() => setReceiptPreviewZoom(req.receiptUrl)}
+                              className="w-10 h-10 rounded-lg overflow-hidden border border-[#2D3542] shrink-0 cursor-pointer"
+                              title="Ver captura del comprobante"
+                            >
+                              <img
+                                src={req.receiptUrl}
+                                alt={`Comprobante ${req.packageName}`}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
+                            </button>
+                          )}
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-[#F1F3F5] truncate">
+                              {req.packageName}
+                            </p>
+                            <p className="text-[11px] text-[#8B93A1] truncate">
+                              {req.paymentMethod === 'binance_pay'
+                                ? 'Binance Pay'
+                                : 'PayPal'}{' '}
+                              · ${req.usdAmount.toFixed(2)} USD · {req.createdAtLabel}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={`px-2.5 py-1 rounded-md border text-[11px] font-bold shrink-0 ${badge.className}`}
+                        >
+                          {badge.label}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </>
         ) : activeTab === 'enviar' ? (
           <form onSubmit={handleSendTransferOrGift} className="mt-5 space-y-4">
@@ -1434,17 +1587,61 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
               )}
             </div>
 
-            {paymentRequests.length > 0 && (
+            {(purchaseRequests.length > 0 || paymentRequests.length > 0) && (
               <div className="pt-4 border-t border-[#222731] space-y-2.5">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-semibold text-[#F1F3F5]">
-                    Tus solicitudes de pago
+                    Tus solicitudes de compra
                   </h3>
                   <span className="text-[11px] text-[#8B93A1]">
                     PayPal / Binance
                   </span>
                 </div>
                 <div className="space-y-2">
+                  {purchaseRequests.slice(0, 12).map((req) => {
+                    const badge = PURCHASE_STATUS_BADGE[req.status];
+                    return (
+                      <div
+                        key={req.id}
+                        className="p-3 rounded-xl bg-[#0F1216] border border-[#242A34] flex items-center justify-between gap-2.5"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {req.receiptUrl && (
+                            <button
+                              type="button"
+                              onClick={() => setReceiptPreviewZoom(req.receiptUrl)}
+                              className="w-10 h-10 rounded-lg overflow-hidden border border-[#2D3542] shrink-0 cursor-pointer"
+                              title="Ampliar captura"
+                            >
+                              <img
+                                src={req.receiptUrl}
+                                alt={`Comprobante ${req.packageName}`}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
+                            </button>
+                          )}
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-[#F1F3F5] truncate">
+                              {req.packageName}
+                            </p>
+                            <p className="text-[11px] text-[#8B93A1]">
+                              {req.paymentMethod === 'binance_pay'
+                                ? 'Binance Pay'
+                                : 'PayPal'}{' '}
+                              · ${req.usdAmount.toFixed(2)} USD ·{' '}
+                              {req.createdAtLabel}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-md border text-[11px] font-bold shrink-0 ${badge.className}`}
+                        >
+                          {badge.label}
+                        </span>
+                      </div>
+                    );
+                  })}
                   {paymentRequests.slice(0, 6).map((req) => {
                     const badge = STATUS_BADGE[req.status];
                     return (
@@ -1478,6 +1675,42 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
           </div>
         )}
       </div>
+
+      {/* Modal de ampliación de captura de comprobante */}
+      {receiptPreviewZoom && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Comprobante ampliado"
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/90 p-4"
+          onClick={() => setReceiptPreviewZoom(null)}
+        >
+          <div
+            className="max-w-lg w-full bg-[#14171C] border border-[#2D3543] rounded-2xl p-4 space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-[#FDE68A]">
+                Comprobante de pago
+              </span>
+              <button
+                type="button"
+                onClick={() => setReceiptPreviewZoom(null)}
+                aria-label="Cerrar captura"
+                className="w-8 h-8 rounded-lg bg-[#1E232C] text-[#F1F3F5] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <img
+              src={receiptPreviewZoom}
+              alt="Comprobante de pago ampliado"
+              referrerPolicy="no-referrer"
+              className="w-full max-h-[75dvh] object-contain rounded-xl bg-[#0B0D10]"
+            />
+          </div>
+        </div>
+      )}
 
       {/* Modal de ampliación de QR Binance Pay */}
       {qrZoomOpen && (

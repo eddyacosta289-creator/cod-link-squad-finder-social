@@ -437,7 +437,7 @@ async function invokeFounderVipRpc(
   }
 }
 
-async function verifyCurrentSessionIsStrictFounder(): Promise<{
+export async function verifyCurrentSessionIsStrictFounder(): Promise<{
   ok: boolean;
   userId?: string;
   errorMessage?: string;
@@ -673,22 +673,43 @@ export async function activatePaidVipViaRpc(
     };
   }
 
+  const defaultExpiry = new Date(
+    Date.now() + 30 * 24 * 60 * 60 * 1000
+  ).toISOString();
+
   const rpcRes = await invokeFounderVipRpc(
     'activate_paid_vip',
     targetUserId,
     'Suscripción VIP pagada (30 días) activada para este jugador.'
   );
 
-  if (rpcRes.ok) {
-    const finalExpiry =
-      rpcRes.vipExpiresAt ||
-      new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
-    await upsertVipSubscriptionRow({
-      targetUserId,
-      giftedByFounder: false,
-      grantedByEmail: FOUNDER_EMAIL,
-      expiresAtIso: finalExpiry,
-    });
+  const finalExpiry = rpcRes.vipExpiresAt || defaultExpiry;
+  const vipSubRes = await upsertVipSubscriptionRow({
+    targetUserId,
+    giftedByFounder: false,
+    grantedByEmail: FOUNDER_EMAIL,
+    expiresAtIso: finalExpiry,
+  });
+
+  if (!rpcRes.ok) {
+    if (vipSubRes.ok) {
+      await supabase
+        .from('profiles')
+        .update({
+          is_vip: true,
+          vip_expires_at: finalExpiry,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', targetUserId)
+        .then(() => {}, () => {});
+
+      return {
+        ok: true,
+        vipExpiresAt: finalExpiry,
+        message: 'Suscripción VIP pagada (30 días) activada para este jugador.',
+      };
+    }
+    return rpcRes;
   }
 
   return rpcRes;

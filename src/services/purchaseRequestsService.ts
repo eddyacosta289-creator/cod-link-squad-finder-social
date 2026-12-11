@@ -1,0 +1,680 @@
+import {
+  SupabasePurchaseRequestRow,
+  SupabaseWalletTransactionRow,
+  supabase,
+} from '../lib/supabase';
+import {
+  OtherPlayerProfile,
+  PurchaseRequestRecord,
+  PurchaseRequestStatus,
+  UserProfile,
+} from '../types/codlink';
+import { sendDirectMessageInSupabase } from './directMessagesService';
+import { formatRelativeTimeLabel } from './feedService';
+import { isSupabaseUuid } from './progressionService';
+import {
+  FOUNDER_EMAIL,
+  FOUNDER_GAMER_TAG,
+  isFounderGamerTag,
+  isStrictFounderAccount,
+} from './sessionService';
+import { sendNotificationToRecipientsInSupabase } from './tacticalSquadService';
+import {
+  activatePaidVipViaRpc,
+  verifyCurrentSessionIsStrictFounder,
+} from './walletService';
+
+const PURCHASE_REQ_MARKER_REGEX = /\[\[purchase_req:([a-zA-Z0-9-]+)\]\]/i;
+
+export function buildPurchaseMessageMarker(requestId: string): string {
+  return `[[purchase_req:${requestId}]]`;
+}
+
+export function extractPurchaseRequestFromMessageText(text: string): {
+  purchaseRequestId: string | null;
+  cleanText: string;
+} {
+  const match = text.match(PURCHASE_REQ_MARKER_REGEX);
+  if (!match) {
+    return { purchaseRequestId: null, cleanText: text };
+  }
+  const cleanText = text.replace(PURCHASE_REQ_MARKER_REGEX, '').trim();
+  return {
+    purchaseRequestId: match[1] ? String(match[1]).trim() : null,
+    cleanText,
+  };
+}
+
+function sanitizeSafeUrl(raw: string | null | undefined): string {
+  const clean = (raw ?? '').trim();
+  if (clean.startsWith('https://') || clean.startsWith('http://')) {
+    return clean;
+  }
+  return '';
+}
+
+function normalizePurchaseStatus(
+  raw: string | null | undefined
+): PurchaseRequestStatus {
+  const val = (raw ?? '').trim().toLowerCase();
+  if (val === 'aprobado' || val === 'approved') return 'aprobado';
+  if (val === 'cancelado' || val === 'rejected' || val === 'cancelled') {
+    return 'cancelado';
+  }
+  return 'pendiente';
+}
+
+function isMissingColumnError(
+  err: { code?: string; message?: string } | null
+): boolean {
+  if (!err) return false;
+  return (
+    err.code === 'PGRST204' ||
+    err.code === '42703' ||
+    err.code === '42P01' ||
+    err.code === 'PGRST205' ||
+    /column .* does not exist|relation .* does not exist|schema cache/i.test(
+      err.message ?? ''
+    )
+  );
+}
+
+export function mapPurchaseRequestRow(
+  row: SupabasePurchaseRequestRow
+): PurchaseRequestRecord | null {
+  if (!row?.id || !row.user_id) return null;
+  const reqType =
+    String(row.request_type ?? '').toLowerCase() === 'vip'
+      ? 'vip'
+      : 'link_coins';
+  const rawMethod = String(row.payment_method ?? '').toLowerCase();
+  const paymentMethod: 'paypal' | 'binance_pay' =
+    rawMethod.includes('binance') ? 'binance_pay' : 'paypal';
+
+  return {
+    id: String(row.id),
+    userId: String(row.user_id),
+    username: String(row.username || row.gamer_tag || 'Operador').trim(),
+    gamerTag: String(row.gamer_tag || row.username || 'Operador').trim(),
+    gameId: String(row.game_id || '').trim(),
+    requestType: reqType,
+    packageName: String(
+      row.package_name ||
+        (reqType === 'vip'
+          ? 'Suscripción VIP COD LINK (1 mes)'
+          : 'Paquete Link Coins')
+    ).trim(),
+    coinsAmount: Math.max(0, Math.floor(Number(row.coins_amount ?? 0) || 0)),
+    usdAmount: Math.max(0, Number(row.usd_amount ?? 0) || 0),
+    paymentMethod,
+    receiptUrl: sanitizeSafeUrl(row.receipt_url),
+    status: normalizePurchaseStatus(row.status),
+    createdAt: row.created_at ?? null,
+    createdAtLabel: formatRelativeTimeLabel(row.created_at),
+  };
+}
+
+export async function resolveFounderUserId(
+  playersById?: Record<string, OtherPlayerProfile>
+): Promise<string | null> {
+  if (playersById) {
+    const cachedFounder = Object.values(playersById).find(
+      (p) => Boolean(p.isFounder) || isFounderGamerTag(p.gamerTag)
+    );
+    if (cachedFounder && isSupabaseUuid(cachedFounder.id)) {
+      return cachedFounder.id;
+    }
+  }
+
+  try {
+    const { data } = await supabase
+      .from('profiles')
+      .select('id, username, gamer_tag, email, is_founder')
+      .or(
+        `username.eq.${FOUNDER_GAMER_TAG},gamer_tag.eq.${FOUNDER_GAMER_TAG},email.eq.${FOUNDER_EMAIL},is_founder.eq.true`
+      )
+      .limit(5);
+
+    if (Array.isArray(data)) {
+      const strict = data.find((r) => {
+        const email = String((r as { email?: string }).email ?? '').toLowerCase();
+        const tag = String(
+          (r as { username?: string; gamer_tag?: string }).username ||
+            (r as { gamer_tag?: string }).gamer_tag ||
+            ''
+        ).trim();
+        return email === FOUNDER_EMAIL || tag === FOUNDER_GAMER_TAG;
+      });
+      const chosen = strict ?? data[0];
+      if (chosen?.id && isSupabaseUuid(String(chosen.id))) {
+        return String(chosen.id);
+      }
+    }
+  } catch {
+    // ignore lookup fallback errors
+  }
+
+  return null;
+}
+
+export async function createPurchaseRequestInSupabase(input: {
+  currentUser: UserProfile;
+  requestType: 'link_coins' | 'vip';
+  packageName: string;
+  coinsAmount: number;
+  usdAmount: number;
+  paymentMethod: 'paypal' | 'binance_pay';
+  receiptUrl: string;
+  playersById?: Record<string, OtherPlayerProfile>;
+}): Promise<PurchaseRequestRecord> {
+  const safeReceiptUrl = sanitizeSafeUrl(input.receiptUrl);
+  if (!safeReceiptUrl) {
+    throw new Error(
+      'Debes adjuntar y subir la captura de pantalla de tu comprobante antes de enviar la solicitud.'
+    );
+  }
+
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const authUid = session?.user?.id;
+  if (!authUid || !isSupabaseUuid(authUid)) {
+    throw new Error('Inicia sesión para enviar tu solicitud de compra.');
+  }
+
+  const cleanCoins = Math.max(0, Math.floor(Number(input.coinsAmount) || 0));
+  const cleanUsd = Number(Math.max(0, input.usdAmount).toFixed(2));
+  const payload = {
+    user_id: authUid,
+    username: input.currentUser.gamerTag,
+    gamer_tag: input.currentUser.gamerTag,
+    game_id: input.currentUser.codUid || 'Sin ID',
+    request_type: input.requestType,
+    package_name: input.packageName,
+    coins_amount: cleanCoins,
+    usd_amount: cleanUsd,
+    payment_method: input.paymentMethod,
+    receipt_url: safeReceiptUrl,
+    status: 'pendiente',
+  };
+
+  let createdRow: SupabasePurchaseRequestRow | null = null;
+  let lastError: { code?: string; message?: string } | null = null;
+
+  const firstRes = await supabase
+    .from('purchase_requests')
+    .insert(payload)
+    .select('*')
+    .single();
+
+  if (!firstRes.error && firstRes.data) {
+    createdRow = firstRes.data as SupabasePurchaseRequestRow;
+  } else {
+    lastError = firstRes.error;
+    if (isMissingColumnError(firstRes.error)) {
+      const minimalRes = await supabase
+        .from('purchase_requests')
+        .insert({
+          user_id: authUid,
+          request_type: input.requestType,
+          package_name: input.packageName,
+          coins_amount: cleanCoins,
+          usd_amount: cleanUsd,
+          payment_method: input.paymentMethod,
+          receipt_url: safeReceiptUrl,
+          status: 'pendiente',
+        })
+        .select('*')
+        .single();
+      if (!minimalRes.error && minimalRes.data) {
+        createdRow = minimalRes.data as SupabasePurchaseRequestRow;
+      } else {
+        lastError = minimalRes.error;
+      }
+    }
+  }
+
+  if (!createdRow) {
+    throw new Error(
+      lastError?.message ||
+        'No se pudo guardar la solicitud de compra en Supabase.'
+    );
+  }
+
+  const mapped = mapPurchaseRequestRow(createdRow);
+  if (!mapped) {
+    throw new Error('Respuesta inválida al guardar la solicitud de compra.');
+  }
+
+  // Enviar notificación + mensaje directo con la captura visible al Director Fundador (Eddyboom28)
+  const founderId = await resolveFounderUserId(input.playersById);
+  if (founderId && founderId !== authUid) {
+    const methodLabel =
+      input.paymentMethod === 'binance_pay' ? 'Binance Pay' : 'PayPal';
+    const benefitLabel =
+      input.requestType === 'vip'
+        ? 'Suscripción VIP (30 días)'
+        : `+${cleanCoins.toLocaleString('es-ES')} Link Coins`;
+
+    const dmMessageText = [
+      `Comprobante de compra enviado para revisión:`,
+      `• Paquete: ${input.packageName} (${benefitLabel})`,
+      `• Monto: $${cleanUsd.toFixed(2)} USD vía ${methodLabel}`,
+      `• Jugador: ${input.currentUser.gamerTag} · COD ID: ${
+        input.currentUser.codUid || 'Sin ID'
+      }`,
+      buildPurchaseMessageMarker(mapped.id),
+    ].join('\n');
+
+    await Promise.allSettled([
+      sendDirectMessageInSupabase({
+        receiverId: founderId,
+        content: dmMessageText,
+        imageUrl: safeReceiptUrl,
+        currentUser: input.currentUser,
+        playersById: input.playersById ?? {},
+      }),
+      sendNotificationToRecipientsInSupabase({
+        recipientIds: [founderId],
+        senderId: authUid,
+        type: 'purchase_request',
+        title: `Nueva solicitud de compra · ${input.currentUser.gamerTag}`,
+        message: `${input.currentUser.gamerTag} (ID: ${
+          input.currentUser.codUid || 'Sin ID'
+        }) envió comprobante por ${input.packageName} ($${cleanUsd.toFixed(
+          2
+        )} USD vía ${methodLabel}).`,
+      }),
+    ]);
+  }
+
+  return mapped;
+}
+
+export async function fetchOwnPurchaseRequests(
+  userId: string
+): Promise<PurchaseRequestRecord[]> {
+  if (!isSupabaseUuid(userId)) return [];
+  try {
+    const { data, error } = await supabase
+      .from('purchase_requests')
+      .select('*')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(40);
+
+    if (error || !Array.isArray(data)) return [];
+    return (data as SupabasePurchaseRequestRow[])
+      .map(mapPurchaseRequestRow)
+      .filter((r): r is PurchaseRequestRecord => Boolean(r));
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchAllPurchaseRequestsForFounder(
+  currentUser: UserProfile | null
+): Promise<PurchaseRequestRecord[]> {
+  if (!isStrictFounderAccount(currentUser)) return [];
+  const check = await verifyCurrentSessionIsStrictFounder();
+  if (!check.ok) return [];
+
+  try {
+    const { data, error } = await supabase
+      .from('purchase_requests')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(120);
+
+    if (error || !Array.isArray(data)) return [];
+    return (data as SupabasePurchaseRequestRow[])
+      .map(mapPurchaseRequestRow)
+      .filter((r): r is PurchaseRequestRecord => Boolean(r));
+  } catch {
+    return [];
+  }
+}
+
+export function subscribeToPurchaseRequests(
+  currentUserId: string,
+  isStrictFounder: boolean,
+  onChange: () => void
+): () => void {
+  if (!isSupabaseUuid(currentUserId)) return () => {};
+
+  const filterConfig = isStrictFounder
+    ? {
+        event: '*' as const,
+        schema: 'public',
+        table: 'purchase_requests',
+      }
+    : {
+        event: '*' as const,
+        schema: 'public',
+        table: 'purchase_requests',
+        filter: `user_id=eq.${currentUserId}`,
+      };
+
+  const channel = supabase
+    .channel(`codlink-purchase-requests-${currentUserId}`)
+    .on('postgres_changes', filterConfig, () => {
+      onChange();
+    })
+    .subscribe();
+
+  return () => {
+    supabase.removeChannel(channel);
+  };
+}
+
+async function updatePurchaseStatusRow(
+  requestId: string,
+  nextStatus: PurchaseRequestStatus,
+  onlyIfNotApproved = false
+): Promise<{ ok: boolean; errorMessage?: string }> {
+  const nowIso = new Date().toISOString();
+  const buildQuery = (payload: Record<string, unknown>) => {
+    let q = supabase.from('purchase_requests').update(payload).eq('id', requestId);
+    if (onlyIfNotApproved) {
+      q = q.neq('status', 'aprobado');
+    }
+    return q.select('id');
+  };
+
+  let res = await buildQuery({ status: nextStatus, updated_at: nowIso });
+  if (res.error && isMissingColumnError(res.error)) {
+    res = await buildQuery({ status: nextStatus });
+  }
+
+  if (res.error) {
+    return {
+      ok: false,
+      errorMessage:
+        res.error.message || 'No se pudo actualizar el estado de la solicitud.',
+    };
+  }
+
+  if (onlyIfNotApproved && (!Array.isArray(res.data) || res.data.length === 0)) {
+    return {
+      ok: false,
+      errorMessage: 'Esta solicitud ya fue aprobada anteriormente.',
+    };
+  }
+
+  return { ok: true };
+}
+
+async function creditLinkCoinsDirectAsFounder(params: {
+  founderId: string;
+  targetUserId: string;
+  coinsAmount: number;
+  packageName: string;
+}): Promise<{ ok: boolean; errorMessage?: string }> {
+  const { data: targetRow, error: readErr } = await supabase
+    .from('profiles')
+    .select('link_coins')
+    .eq('id', params.targetUserId)
+    .maybeSingle();
+
+  if (readErr || !targetRow) {
+    return {
+      ok: false,
+      errorMessage:
+        readErr?.message ||
+        'No se pudo encontrar el monedero del jugador en Supabase.',
+    };
+  }
+
+  const currentCoins = Math.max(
+    0,
+    Math.floor(
+      Number((targetRow as { link_coins?: number | null }).link_coins ?? 0) || 0
+    )
+  );
+  const nextBalance = currentCoins + params.coinsAmount;
+
+  const { error: updateErr } = await supabase
+    .from('profiles')
+    .update({
+      link_coins: nextBalance,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', params.targetUserId);
+
+  if (updateErr) {
+    return {
+      ok: false,
+      errorMessage:
+        updateErr.message ||
+        'No se pudo acreditar el saldo de Link Coins al jugador.',
+    };
+  }
+
+  // Registrar movimiento en wallet_transactions (no bloqueante si columna difiere)
+  const txPayloads: Partial<SupabaseWalletTransactionRow>[] = [
+    {
+      user_id: params.targetUserId,
+      sender_id: params.founderId,
+      receiver_id: params.targetUserId,
+      recipient_id: params.targetUserId,
+      tx_type: 'recharge',
+      type: 'recharge',
+      amount: params.coinsAmount,
+      description: `Compra aprobada: ${params.packageName} (+${params.coinsAmount.toLocaleString(
+        'es-ES'
+      )} LC)`,
+    },
+    {
+      user_id: params.targetUserId,
+      sender_id: params.founderId,
+      receiver_id: params.targetUserId,
+      type: 'recharge',
+      amount: params.coinsAmount,
+      description: `Recarga aprobada: +${params.coinsAmount.toLocaleString(
+        'es-ES'
+      )} Link Coins`,
+    },
+    {
+      user_id: params.targetUserId,
+      type: 'recharge',
+      amount: params.coinsAmount,
+      description: `Recarga aprobada: +${params.coinsAmount.toLocaleString(
+        'es-ES'
+      )} Link Coins`,
+    },
+  ];
+
+  for (const tx of txPayloads) {
+    const txRes = await supabase.from('wallet_transactions').insert(tx);
+    if (!txRes.error) break;
+    if (!isMissingColumnError(txRes.error)) break;
+  }
+
+  return { ok: true };
+}
+
+export async function approvePurchaseRequestAsFounder(
+  request: PurchaseRequestRecord
+): Promise<{ ok: boolean; message: string }> {
+  const founderCheck = await verifyCurrentSessionIsStrictFounder();
+  if (!founderCheck.ok || !founderCheck.userId) {
+    return {
+      ok: false,
+      message:
+        founderCheck.errorMessage ||
+        'Acción disponible exclusivamente para el Director Fundador.',
+    };
+  }
+
+  if (request.status === 'aprobado') {
+    return {
+      ok: false,
+      message: 'Esta solicitud ya fue aprobada y acreditada.',
+    };
+  }
+
+  const updateRes = await updatePurchaseStatusRow(request.id, 'aprobado', true);
+  if (!updateRes.ok) {
+    return {
+      ok: false,
+      message:
+        updateRes.errorMessage || 'No se pudo aprobar la solicitud.',
+    };
+  }
+
+  if (request.requestType === 'vip') {
+    const vipRes = await activatePaidVipViaRpc(request.userId);
+    if (!vipRes.ok) {
+      await updatePurchaseStatusRow(request.id, 'pendiente', false).catch(
+        () => {}
+      );
+      return {
+        ok: false,
+        message: vipRes.message || 'No se pudo activar la membresía VIP.',
+      };
+    }
+
+    if (request.userId !== founderCheck.userId) {
+      sendNotificationToRecipientsInSupabase({
+        recipientIds: [request.userId],
+        senderId: founderCheck.userId,
+        type: 'vip_paid',
+        title: '¡Compra VIP aprobada!',
+        message: `${FOUNDER_GAMER_TAG} aprobó tu comprobante por ${request.packageName}. Tu Suscripción VIP de 30 días ya está activa.`,
+      }).catch(() => {});
+    }
+
+    return {
+      ok: true,
+      message: `Compra VIP aprobada para ${request.gamerTag}. Membresía activa por 30 días.`,
+    };
+  }
+
+  const coinsToCredit = Math.max(0, Math.floor(request.coinsAmount));
+  if (coinsToCredit <= 0) {
+    await updatePurchaseStatusRow(request.id, 'pendiente', false).catch(
+      () => {}
+    );
+    return {
+      ok: false,
+      message: 'El paquete seleccionado no tiene una cantidad válida de Link Coins.',
+    };
+  }
+
+  const creditRes = await creditLinkCoinsDirectAsFounder({
+    founderId: founderCheck.userId,
+    targetUserId: request.userId,
+    coinsAmount: coinsToCredit,
+    packageName: request.packageName,
+  });
+
+  if (!creditRes.ok) {
+    await updatePurchaseStatusRow(request.id, 'pendiente', false).catch(
+      () => {}
+    );
+    return {
+      ok: false,
+      message:
+        creditRes.errorMessage ||
+        'No se pudieron acreditar los Link Coins al jugador.',
+    };
+  }
+
+  if (request.userId !== founderCheck.userId) {
+    sendNotificationToRecipientsInSupabase({
+      recipientIds: [request.userId],
+      senderId: founderCheck.userId,
+      type: 'coins',
+      title: `¡Compra aprobada! +${coinsToCredit.toLocaleString('es-ES')} LC`,
+      message: `${FOUNDER_GAMER_TAG} aprobó tu pago por ${request.packageName} y acreditó +${coinsToCredit.toLocaleString(
+        'es-ES'
+      )} Link Coins en tu monedero.`,
+    }).catch(() => {});
+  }
+
+  return {
+    ok: true,
+    message: `Pago aprobado: se acreditaron +${coinsToCredit.toLocaleString(
+      'es-ES'
+    )} LC a ${request.gamerTag}.`,
+  };
+}
+
+export async function markPurchaseRequestPendingAsFounder(
+  request: PurchaseRequestRecord
+): Promise<{ ok: boolean; message: string }> {
+  const founderCheck = await verifyCurrentSessionIsStrictFounder();
+  if (!founderCheck.ok) {
+    return {
+      ok: false,
+      message:
+        founderCheck.errorMessage ||
+        'Acción disponible exclusivamente para el Director Fundador.',
+    };
+  }
+
+  if (request.status === 'aprobado') {
+    return {
+      ok: false,
+      message: 'Esta solicitud ya fue aprobada y acreditada.',
+    };
+  }
+
+  const res = await updatePurchaseStatusRow(request.id, 'pendiente', false);
+  if (!res.ok) {
+    return {
+      ok: false,
+      message:
+        res.errorMessage || 'No se pudo marcar la solicitud como pendiente.',
+    };
+  }
+
+  return {
+    ok: true,
+    message: `Solicitud de ${request.gamerTag} marcada en estado Pendiente (en revisión).`,
+  };
+}
+
+export async function cancelPurchaseRequestAsFounder(
+  request: PurchaseRequestRecord
+): Promise<{ ok: boolean; message: string }> {
+  const founderCheck = await verifyCurrentSessionIsStrictFounder();
+  if (!founderCheck.ok || !founderCheck.userId) {
+    return {
+      ok: false,
+      message:
+        founderCheck.errorMessage ||
+        'Acción disponible exclusivamente para el Director Fundador.',
+    };
+  }
+
+  if (request.status === 'aprobado') {
+    return {
+      ok: false,
+      message: 'No se puede cancelar una solicitud que ya fue aprobada y acreditada.',
+    };
+  }
+
+  const res = await updatePurchaseStatusRow(request.id, 'cancelado', false);
+  if (!res.ok) {
+    return {
+      ok: false,
+      message: res.errorMessage || 'No se pudo cancelar la solicitud.',
+    };
+  }
+
+  if (request.userId !== founderCheck.userId) {
+    sendNotificationToRecipientsInSupabase({
+      recipientIds: [request.userId],
+      senderId: founderCheck.userId,
+      type: 'purchase_status',
+      title: `Solicitud cancelada · ${request.packageName}`,
+      message: `Tu solicitud de compra (${request.packageName}) fue cancelada tras la revisión del comprobante. No se acreditó saldo ni VIP.`,
+    }).catch(() => {});
+  }
+
+  return {
+    ok: true,
+    message: `Solicitud de ${request.gamerTag} cancelada sin acreditar monedas ni VIP.`,
+  };
+}

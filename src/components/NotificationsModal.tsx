@@ -9,6 +9,7 @@ import {
   Gift,
   MessageCircle,
   MessageSquare,
+  Receipt,
   Share2,
   Shield,
   UserPlus,
@@ -41,6 +42,8 @@ interface NotificationsModalProps {
   onOpenSquadFromNotif: (notif: NotificationItem) => void;
   onOpenFeedFromNotif: (notif: NotificationItem) => void;
   onOpenRefugioFromNotif: (notif: NotificationItem) => void;
+  onOpenFounderPanelFromNotif?: (notif: NotificationItem) => void;
+  onOpenEconomyFromNotif?: (notif: NotificationItem) => void;
   onClose: () => void;
 }
 
@@ -63,6 +66,8 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   onOpenSquadFromNotif,
   onOpenFeedFromNotif,
   onOpenRefugioFromNotif,
+  onOpenFounderPanelFromNotif,
+  onOpenEconomyFromNotif,
   onClose,
 }) => {
   const [activeTab, setActiveTab] = useState<NotificationCategory>('todas');
@@ -168,6 +173,20 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/50 text-[10px] font-semibold text-[#FDE68A]">
             <Crown className="w-3 h-3" aria-hidden="true" />
             Comprobante VIP
+          </span>
+        );
+      case 'purchase_request':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/50 text-[10px] font-semibold text-[#FDE68A]">
+            <Receipt className="w-3 h-3" aria-hidden="true" />
+            Solicitud de compra
+          </span>
+        );
+      case 'purchase_status':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/40 text-[10px] font-semibold text-rose-300">
+            <Receipt className="w-3 h-3" aria-hidden="true" />
+            Estado de compra
           </span>
         );
       case 'gift':
@@ -527,6 +546,42 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                           </button>
                         )}
 
+                        {notif.subtype === 'purchase_request' && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (onOpenFounderPanelFromNotif) {
+                                onOpenFounderPanelFromNotif(notif);
+                              } else {
+                                onOpenRefugioFromNotif(notif);
+                              }
+                            }}
+                            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <Receipt className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Revisar comprobante en Panel Fundador</span>
+                          </button>
+                        )}
+
+                        {notif.subtype === 'purchase_status' && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (onOpenEconomyFromNotif) {
+                                onOpenEconomyFromNotif(notif);
+                              } else {
+                                onOpenRefugioFromNotif(notif);
+                              }
+                            }}
+                            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#1A2029] hover:bg-[#232B37] border border-[#2C3442] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <Coins className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+                            <span>Ver estado en mi Monedero</span>
+                          </button>
+                        )}
+
                         {(notif.subtype === 'gift' ||
                           notif.subtype === 'coins' ||
                           notif.subtype === 'vip_paid' ||
@@ -536,7 +591,19 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              onOpenRefugioFromNotif(notif);
+                              if (
+                                notif.subtype === 'vip_payment_report' &&
+                                onOpenFounderPanelFromNotif
+                              ) {
+                                onOpenFounderPanelFromNotif(notif);
+                              } else if (
+                                notif.subtype === 'coins' &&
+                                onOpenEconomyFromNotif
+                              ) {
+                                onOpenEconomyFromNotif(notif);
+                              } else {
+                                onOpenRefugioFromNotif(notif);
+                              }
                             }}
                             className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#1A2029] hover:bg-[#232B37] border border-[#2C3442] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                           >
@@ -549,7 +616,9 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                             )}
                             <span>
                               {notif.subtype === 'vip_payment_report'
-                                ? 'Ir a Administración VIP'
+                                ? 'Revisar en Panel Fundador'
+                                : notif.subtype === 'coins'
+                                ? 'Ver en mi Monedero'
                                 : 'Ver en mi Refugio'}
                             </span>
                           </button>

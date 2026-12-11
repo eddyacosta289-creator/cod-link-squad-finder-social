@@ -12,6 +12,9 @@ import { CodLinkLogo } from './CodLinkLogo';
 interface BottomNavProps {
   activeNav: NavDestination;
   isFounder?: boolean;
+  unreadPrivateMessagesCount?: number;
+  pendingFriendRequestsCount?: number;
+  pendingPurchaseRequestsCount?: number;
   onNavigate: (dest: NavDestination) => void;
 }
 
@@ -31,6 +34,9 @@ const MOBILE_TABS: {
 export const BottomNav: React.FC<BottomNavProps> = ({
   activeNav,
   isFounder = false,
+  unreadPrivateMessagesCount = 0,
+  pendingFriendRequestsCount = 0,
+  pendingPurchaseRequestsCount = 0,
   onNavigate,
 }) => {
   const tabs = isFounder
@@ -45,10 +51,17 @@ export const BottomNav: React.FC<BottomNavProps> = ({
       ]
     : MOBILE_TABS;
 
+  const getTabBadge = (id: NavDestination): number => {
+    if (id === 'escuadra') return unreadPrivateMessagesCount;
+    if (id === 'refugio') return pendingFriendRequestsCount;
+    if (id === 'founder' && isFounder) return pendingPurchaseRequestsCount;
+    return 0;
+  };
+
   return (
     <nav
       aria-label="Navegación inferior móvil"
-      className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#0E1116]/95 backdrop-blur-md border-t border-[#222730] pb-safe"
+      className="lg:hidden fixed bottom-0 left-0 right-0 z-40 max-w-full overflow-x-hidden bg-[#0E1116]/95 backdrop-blur-md border-t border-[#222730] pb-safe"
     >
       <div
         className={`grid ${
@@ -58,30 +71,48 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const active = activeNav === tab.id;
+          const badgeCount = getTabBadge(tab.id);
           return (
             <button
               key={tab.id}
               type="button"
-              aria-label={tab.ariaLabel || tab.label}
+              aria-label={
+                badgeCount > 0
+                  ? `${tab.ariaLabel || tab.label} (${badgeCount})`
+                  : tab.ariaLabel || tab.label
+              }
               title={tab.ariaLabel || tab.label}
               onClick={() => onNavigate(tab.id)}
               className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
                 active ? 'text-[#3B82F6]' : 'text-[#8B93A1] hover:text-[#E5E7EB]'
               }`}
             >
-              {tab.id === 'feed' ? (
-                <CodLinkLogo
-                  size="xs"
-                  shape="circle"
-                  className={
-                    active
-                      ? 'ring-2 ring-[#3B82F6]/85'
-                      : 'opacity-85 hover:opacity-100'
-                  }
-                />
-              ) : (
-                Icon && <Icon className="w-5 h-5" aria-hidden="true" />
-              )}
+              <span className="relative inline-flex items-center justify-center">
+                {tab.id === 'feed' ? (
+                  <CodLinkLogo
+                    size="xs"
+                    shape="circle"
+                    className={
+                      active
+                        ? 'ring-2 ring-[#3B82F6]/85'
+                        : 'opacity-85 hover:opacity-100'
+                    }
+                  />
+                ) : (
+                  Icon && <Icon className="w-5 h-5" aria-hidden="true" />
+                )}
+                {badgeCount > 0 && (
+                  <span
+                    className={`absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full text-[9px] font-bold font-mono-tabular flex items-center justify-center leading-none ring-2 ring-[#0E1116] ${
+                      tab.id === 'refugio'
+                        ? 'bg-[#FACC15] text-[#0B0D10]'
+                        : 'bg-[#EF4444] text-white'
+                    }`}
+                  >
+                    {badgeCount > 99 ? '99+' : badgeCount}
+                  </span>
+                )}
+              </span>
               <span className="text-[11px] font-medium tracking-tight whitespace-nowrap">
                 {tab.label}
               </span>

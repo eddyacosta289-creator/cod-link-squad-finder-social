@@ -4,6 +4,8 @@ import {
   Check,
   CheckCheck,
   Clock,
+  Coins,
+  Crown,
   Gift,
   Lock,
   MessageCircle,
@@ -12,12 +14,15 @@ import {
   Trash2,
   User,
   X,
+  XCircle,
 } from 'lucide-react';
 import { getRankById } from '../data/ranks';
+import { extractPurchaseRequestFromMessageText } from '../services/purchaseRequestsService';
 import {
   FOUNDER_BADGE_LABEL,
   isFounderEmail,
   isFounderGamerTag,
+  isStrictFounderAccount,
   isVipActive,
 } from '../services/sessionService';
 import {
@@ -26,6 +31,7 @@ import {
   ChatReactionType,
   FriendshipStatus,
   OtherPlayerProfile,
+  PurchaseRequestRecord,
   UserProfile,
   VoiceNoteMeta,
 } from '../types/codlink';
@@ -49,12 +55,22 @@ interface PrivateChatModalProps {
   friendshipStatus: FriendshipStatus;
   messages: ChatMessage[];
   messageReactions?: Record<string, ChatMessageReactionSummary>;
+  purchaseRequests?: PurchaseRequestRecord[];
   initialDraft?: string;
   onSendMessage: (
     text: string,
     voiceNote?: VoiceNoteMeta,
     imageUrl?: string
   ) => void;
+  onApprovePurchaseRequest?: (
+    req: PurchaseRequestRecord
+  ) => Promise<{ ok: boolean; message: string }>;
+  onMarkPurchasePending?: (
+    req: PurchaseRequestRecord
+  ) => Promise<{ ok: boolean; message: string }>;
+  onCancelPurchaseRequest?: (
+    req: PurchaseRequestRecord
+  ) => Promise<{ ok: boolean; message: string }>;
   onToggleMessageReaction?: (
     msg: ChatMessage,
     reaction: ChatReactionType
@@ -88,8 +104,12 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
   friendshipStatus,
   messages,
   messageReactions = {},
+  purchaseRequests = [],
   initialDraft = '',
   onSendMessage,
+  onApprovePurchaseRequest,
+  onMarkPurchasePending,
+  onCancelPurchaseRequest,
   onToggleMessageReaction,
   onDeleteMessage,
   onBlockAndReport,
@@ -111,10 +131,18 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
   const [blockPanelOpen, setBlockPanelOpen] = useState(false);
   const [blockReason, setBlockReason] = useState(BLOCK_REASONS[0]);
   const [blockingUser, setBlockingUser] = useState(false);
+  const [purchaseActionBusyId, setPurchaseActionBusyId] = useState<string | null>(
+    null
+  );
+  const [purchaseFeedbackById, setPurchaseFeedbackById] = useState<
+    Record<string, { ok: boolean; message: string }>
+  >({});
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const targetRank = getRankById(targetPlayer.equippedRankId);
+  const strictCurrentIsFounder = isStrictFounderAccount(currentUser);
   const currentIsFounder =
+    strictCurrentIsFounder ||
     isFounderEmail(currentUser.email) ||
     Boolean(
       currentUser.isFounder &&
@@ -171,16 +199,17 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
   };
 
   const handleShareMessage = async (msg: ChatMessage) => {
+    const { cleanText } = extractPurchaseRequestFromMessageText(msg.text);
     const mediaUrl = msg.imageUrl || msg.voiceNote?.audioUrl;
-    const shareText = msg.text.trim()
-      ? msg.text.trim()
+    const shareText = cleanText
+      ? cleanText
       : msg.voiceNote
       ? `Nota de voz de ${msg.senderName} en COD LINK (${msg.voiceNote.durationSec}s)`
       : msg.imageUrl
       ? `Imagen compartida por ${msg.senderName} en COD LINK`
       : 'Mensaje de COD LINK';
 
-    const copyFallback = [msg.text.trim(), mediaUrl].filter(Boolean).join('\n') || shareText;
+    const copyFallback = [cleanText, mediaUrl].filter(Boolean).join('\n') || shareText;
 
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
@@ -229,6 +258,31 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
       setBlockPanelOpen(false);
     } finally {
       setBlockingUser(false);
+    }
+  };
+
+  const handlePurchaseDecision = async (
+    req: PurchaseRequestRecord,
+    decision: 'approve' | 'pending' | 'cancel'
+  ) => {
+    if (!strictCurrentIsFounder || purchaseActionBusyId) return;
+    const handler =
+      decision === 'approve'
+        ? onApprovePurchaseRequest
+        : decision === 'pending'
+        ? onMarkPurchasePending
+        : onCancelPurchaseRequest;
+    if (!handler) return;
+
+    setPurchaseActionBusyId(`${req.id}-${decision}`);
+    try {
+      const res = await handler(req);
+      setPurchaseFeedbackById((prev) => ({
+        ...prev,
+        [req.id]: res,
+      }));
+    } finally {
+      setPurchaseActionBusyId(null);
     }
   };
 
@@ -412,6 +466,25 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                 const isMine = msg.senderId === currentUser.id;
                 const msgReactions = messageReactions[msg.id];
                 const isPickerOpen = openReactionMsgId === msg.id;
+                const { purchaseRequestId, cleanText } =
+                  extractPurchaseRequestFromMessageText(msg.text);
+                const matchedPurchase =
+                  strictCurrentIsFounder && !isMine
+                    ? (purchaseRequestId
+                        ? purchaseRequests.find((r) => r.id === purchaseRequestId)
+                        : undefined) ||
+                      (msg.imageUrl
+                        ? purchaseRequests.find(
+                            (r) =>
+                              r.receiptUrl === msg.imageUrl &&
+                              r.userId === msg.senderId
+                          )
+                        : undefined)
+                    : undefined;
+                const purchaseFeedback = matchedPurchase
+                  ? purchaseFeedbackById[matchedPurchase.id]
+                  : undefined;
+
                 return (
                   <div
                     key={msg.id}
@@ -471,9 +544,9 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                             : 'bg-[#161A21] border border-[#242A35] text-[#F1F3F5] rounded-bl-sm'
                         }`}
                       >
-                        {msg.text && (
-                          <p className="leading-relaxed break-words">
-                            {msg.text}
+                        {cleanText && (
+                          <p className="leading-relaxed break-words whitespace-pre-line">
+                            {cleanText}
                           </p>
                         )}
                         {msg.imageUrl && (
@@ -483,10 +556,137 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                             variant={isMine ? 'gold' : 'dark'}
                           />
                         )}
+                        {!msg.imageUrl && matchedPurchase?.receiptUrl && (
+                          <ChatImageBubble
+                            imageUrl={matchedPurchase.receiptUrl}
+                            onExpand={setExpandedImageUrl}
+                            variant="dark"
+                          />
+                        )}
+                        {matchedPurchase && (
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="mt-2.5 p-2.5 rounded-xl bg-[#0D1015] border border-[#E2A43B]/45 space-y-2 text-xs"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <span className="inline-flex items-center gap-1 font-bold text-[#FBBF24]">
+                                {matchedPurchase.requestType === 'vip' ? (
+                                  <Crown className="w-3.5 h-3.5" aria-hidden="true" />
+                                ) : (
+                                  <Coins className="w-3.5 h-3.5" aria-hidden="true" />
+                                )}
+                                <span>{matchedPurchase.packageName}</span>
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                  matchedPurchase.status === 'aprobado'
+                                    ? 'bg-[#15291E] border-emerald-500/45 text-[#6EE7B7]'
+                                    : matchedPurchase.status === 'cancelado'
+                                    ? 'bg-[#2B1618] border-[#7F2932] text-[#FCA5A5]'
+                                    : 'bg-[#2B2212] border-amber-500/45 text-[#FDE68A]'
+                                }`}
+                              >
+                                {matchedPurchase.status === 'aprobado'
+                                  ? 'Aprobado'
+                                  : matchedPurchase.status === 'cancelado'
+                                  ? 'Cancelado'
+                                  : 'Pendiente'}
+                              </span>
+                            </div>
+
+                            <p className="text-[11px] text-[#9CA3AF]">
+                              Jugador:{' '}
+                              <strong className="text-[#E5E7EB]">
+                                {matchedPurchase.gamerTag}
+                              </strong>{' '}
+                              · ID: {matchedPurchase.gameId || 'Sin ID'} ·{' '}
+                              {matchedPurchase.requestType === 'vip'
+                                ? 'VIP 30 días'
+                                : `+${matchedPurchase.coinsAmount.toLocaleString(
+                                    'es-ES'
+                                  )} LC`}{' '}
+                              (${matchedPurchase.usdAmount.toFixed(2)} USD)
+                            </p>
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={
+                                  Boolean(purchaseActionBusyId) ||
+                                  matchedPurchase.status === 'aprobado'
+                                }
+                                onClick={() =>
+                                  handlePurchaseDecision(
+                                    matchedPurchase,
+                                    'approve'
+                                  )
+                                }
+                                className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-45 text-[#05120A] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                              >
+                                <Check className="w-3 h-3" aria-hidden="true" />
+                                <span>
+                                  {purchaseActionBusyId ===
+                                  `${matchedPurchase.id}-approve`
+                                    ? 'Aprobando...'
+                                    : 'Aprobar'}
+                                </span>
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={
+                                  Boolean(purchaseActionBusyId) ||
+                                  matchedPurchase.status === 'aprobado'
+                                }
+                                onClick={() =>
+                                  handlePurchaseDecision(
+                                    matchedPurchase,
+                                    'pending'
+                                  )
+                                }
+                                className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#2B2212] hover:bg-[#3A2D16] disabled:opacity-45 border border-[#FACC15]/45 text-[#FDE68A] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                              >
+                                <Clock className="w-3 h-3" aria-hidden="true" />
+                                <span>Pendiente</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={
+                                  Boolean(purchaseActionBusyId) ||
+                                  matchedPurchase.status === 'aprobado'
+                                }
+                                onClick={() =>
+                                  handlePurchaseDecision(
+                                    matchedPurchase,
+                                    'cancel'
+                                  )
+                                }
+                                className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#2C1618] hover:bg-[#3D1D20] disabled:opacity-45 border border-[#EF4444]/45 text-[#FCA5A5] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                              >
+                                <XCircle className="w-3 h-3" aria-hidden="true" />
+                                <span>Cancelar</span>
+                              </button>
+                            </div>
+
+                            {purchaseFeedback && (
+                              <p
+                                role="status"
+                                className={`text-[11px] px-2 py-1 rounded-lg ${
+                                  purchaseFeedback.ok
+                                    ? 'bg-[#15291E] text-[#6EE7B7]'
+                                    : 'bg-[#2B1618] text-[#FCA5A5]'
+                                }`}
+                              >
+                                {purchaseFeedback.message}
+                              </p>
+                            )}
+                          </div>
+                        )}
                         {msg.voiceNote && (
                           <div
                             className={
-                              msg.text || msg.imageUrl ? 'mt-2' : ''
+                              cleanText || msg.imageUrl ? 'mt-2' : ''
                             }
                           >
                             <VoiceNotePlayer

@@ -13,6 +13,9 @@ interface TopBarProps {
   profile: UserProfile;
   activeNav: NavDestination;
   unreadNotificationsCount: number;
+  unreadPrivateMessagesCount?: number;
+  pendingFriendRequestsCount?: number;
+  pendingPurchaseRequestsCount?: number;
   onlinePlayersCount: number;
   onNavigate: (dest: NavDestination) => void;
   onOpenEconomy: (focus?: 'coins' | 'vip' | 'wallet' | 'send' | 'history') => void;
@@ -33,6 +36,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   profile,
   activeNav,
   unreadNotificationsCount,
+  unreadPrivateMessagesCount = 0,
+  pendingFriendRequestsCount = 0,
+  pendingPurchaseRequestsCount = 0,
   onlinePlayersCount,
   onNavigate,
   onOpenEconomy,
@@ -50,6 +56,15 @@ export const TopBar: React.FC<TopBarProps> = ({
     isFounderAccount
   ) && !isFounderAccount;
 
+  const getNavBadgeCount = (dest: NavDestination): number => {
+    if (dest === 'escuadra') return unreadPrivateMessagesCount;
+    if (dest === 'refugio') return pendingFriendRequestsCount;
+    if (dest === 'founder' && isFounderAccount) {
+      return pendingPurchaseRequestsCount;
+    }
+    return 0;
+  };
+
   return (
     <header className="sticky top-0 z-30 h-[54px] max-w-full overflow-x-hidden bg-[#0E1116]/90 backdrop-blur-md border-b border-[#222730]">
       <div className="max-w-7xl mx-auto h-full px-2.5 sm:px-6 flex items-center justify-between gap-1.5 sm:gap-5">
@@ -66,22 +81,34 @@ export const TopBar: React.FC<TopBarProps> = ({
         {/* Zone 2: Desktop Single-Line Navigation */}
         <nav
           aria-label="Navegación principal"
-          className="hidden lg:flex items-center gap-6 text-sm font-medium"
+          className="hidden lg:flex items-center gap-5 text-sm font-medium"
         >
           {navItems.map((item) => {
             const isActive = activeNav === item.id;
+            const badgeCount = getNavBadgeCount(item.id);
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => onNavigate(item.id)}
-                className={`py-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`py-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 ${
                   isActive
                     ? 'border-[#3B82F6] text-[#F1F3F5] font-semibold'
                     : 'border-transparent text-[#9CA3AF] hover:text-[#F1F3F5]'
                 }`}
               >
-                {item.label}
+                <span>{item.label}</span>
+                {badgeCount > 0 && (
+                  <span
+                    className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold font-mono-tabular inline-flex items-center justify-center leading-none ${
+                      item.id === 'refugio'
+                        ? 'bg-[#FACC15] text-[#0B0D10]'
+                        : 'bg-[#EF4444] text-white'
+                    }`}
+                  >
+                    {badgeCount > 99 ? '99+' : badgeCount}
+                  </span>
+                )}
               </button>
             );
           })}

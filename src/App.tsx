@@ -119,6 +119,15 @@ import {
   verifyAndSyncGiftTransactionInSupabase,
 } from './services/progressionService';
 import {
+  approvePurchaseRequestAsFounder,
+  cancelPurchaseRequestAsFounder,
+  createPurchaseRequestInSupabase,
+  fetchAllPurchaseRequestsForFounder,
+  fetchOwnPurchaseRequests,
+  markPurchaseRequestPendingAsFounder,
+  subscribeToPurchaseRequests,
+} from './services/purchaseRequestsService';
+import {
   FOUNDER_BADGE_LABEL,
   FOUNDER_COD_UID,
   FOUNDER_GAMER_TAG,
@@ -158,7 +167,6 @@ import {
   mapSupabaseNotificationRow,
   markNotificationReadInSupabase,
   removeSquadMemberInSupabase,
-  reportVipPaymentToFounderInSupabase,
   sendNotificationToRecipientsInSupabase,
   subscribeToNotificationsTable,
   subscribeToTacticalSquads,
@@ -190,6 +198,7 @@ import {
   PlayerRole,
   PostCategory,
   PrivacySettings,
+  PurchaseRequestRecord,
   ReactionType,
   ShareChannel,
   SquadInviteMeta,
@@ -307,6 +316,9 @@ export default function App() {
   const [paymentRequests, setPaymentRequests] = useState<PaymentRequestRecord[]>(
     []
   );
+  const [purchaseRequests, setPurchaseRequests] = useState<
+    PurchaseRequestRecord[]
+  >([]);
   const [walletTransactions, setWalletTransactions] = useState<
     WalletTransactionRecord[]
   >([]);
@@ -415,6 +427,7 @@ export default function App() {
   const prevIncomingPendingIdsRef = useRef<Set<string> | null>(null);
   const readNotifIdsRef = useRef<Set<string>>(new Set());
   const paymentStatusMapRef = useRef<Map<string, string>>(new Map());
+  const purchaseStatusMapRef = useRef<Map<string, string>>(new Map());
 
   const persistNotifAsRead = (userId: string, notifIds: string[]) => {
     if (!userId || notifIds.length === 0) return;
@@ -747,6 +760,7 @@ export default function App() {
     let unsubscribeTacticalSquads = () => {};
     let unsubscribeDbNotifications = () => {};
     let unsubscribePayments = () => {};
+    let unsubscribePurchaseRequests = () => {};
     let unsubscribeWallet = () => {};
     let unsubscribeOwnVip = () => {};
     let unsubscribeChatReactions = () => {};
@@ -1076,6 +1090,49 @@ export default function App() {
       }
     };
 
+    const refreshPurchaseRequestsFromDb = async (
+      uid: string,
+      currentUser: UserProfile | null,
+      initialSeed = false
+    ) => {
+      const list = isStrictFounderAccount(currentUser)
+        ? await fetchAllPurchaseRequestsForFounder(currentUser)
+        : await fetchOwnPurchaseRequests(uid);
+      if (!active) return;
+
+      let shouldRefreshProfile = false;
+      let hasCancelledTransition = false;
+      for (const req of list) {
+        if (req.userId === uid) {
+          const prevStatus = purchaseStatusMapRef.current.get(req.id);
+          if (!initialSeed && prevStatus === 'pendiente') {
+            if (req.status === 'aprobado') shouldRefreshProfile = true;
+            if (req.status === 'cancelado') hasCancelledTransition = true;
+          }
+          purchaseStatusMapRef.current.set(req.id, req.status);
+        }
+      }
+      setPurchaseRequests(list);
+
+      if (shouldRefreshProfile) {
+        const updated = await restoreSupabaseSession();
+        if (active && updated) {
+          setProfile(updated);
+          fetchWalletTransactions(uid, playersByIdRef.current)
+            .then((txs) => active && setWalletTransactions(txs))
+            .catch(() => {});
+          showXpFeedback(
+            '¡Tu compra fue aprobada! Saldo o membresía VIP actualizado.',
+            true
+          );
+        }
+      } else if (hasCancelledTransition) {
+        showXpFeedback(
+          'Tu solicitud de compra fue cancelada tras la revisión del comprobante.'
+        );
+      }
+    };
+
     const refreshWalletFromDb = async (
       uid: string,
       playersMap: Record<string, OtherPlayerProfile>,
@@ -1207,14 +1264,18 @@ export default function App() {
         readNotifIdsRef.current = loadReadNotificationIds(supabaseUserId);
         const currentPerm = getNotificationPermissionState();
         setNotifPermission(currentPerm);
+        const currentProf = profileRef.current;
         updateOnlinePresence(supabaseUserId, true).catch(() => {});
         refreshSocial(supabaseUserId, true).catch(() => {});
         refreshPaymentsFromDb(supabaseUserId).catch(() => {});
+        refreshPurchaseRequestsFromDb(
+          supabaseUserId,
+          currentProf,
+          true
+        ).catch(() => {});
         refreshWalletFromDb(supabaseUserId, playersByIdRef.current, true).catch(
           () => {}
         );
-
-        const currentProf = profileRef.current;
         unsubscribeOnlinePresence = subscribeToOnlineUsersPresence(
           {
             user_id: supabaseUserId,
@@ -1549,6 +1610,18 @@ export default function App() {
         unsubscribePayments = subscribeToPaymentRequests(supabaseUserId, () => {
           refreshPaymentsFromDb(supabaseUserId).catch(() => {});
         });
+
+        unsubscribePurchaseRequests = subscribeToPurchaseRequests(
+          supabaseUserId,
+          isStrictFounderAccount(currentProf),
+          () => {
+            refreshPurchaseRequestsFromDb(
+              supabaseUserId,
+              profileRef.current,
+              false
+            ).catch(() => {});
+          }
+        );
 
         unsubscribeWallet = subscribeToWalletChanges(
           supabaseUserId,
@@ -1979,6 +2052,11 @@ export default function App() {
         updateOnlinePresence(supabaseUserId, true).catch(() => {});
         refreshSocial(supabaseUserId, false).catch(() => {});
         refreshPaymentsFromDb(supabaseUserId).catch(() => {});
+        refreshPurchaseRequestsFromDb(
+          supabaseUserId,
+          profileRef.current,
+          false
+        ).catch(() => {});
         refreshWalletFromDb(supabaseUserId, playersByIdRef.current, false).catch(
           () => {}
         );
@@ -2020,6 +2098,7 @@ export default function App() {
       unsubscribeTacticalSquads();
       unsubscribeDbNotifications();
       unsubscribePayments();
+      unsubscribePurchaseRequests();
       unsubscribeWallet();
       unsubscribeOwnVip();
       unsubscribeChatReactions();
@@ -3944,33 +4023,94 @@ export default function App() {
     showXpFeedback('Solicitud de pago enviada para verificación.');
   };
 
-  const handleReportVipPayment = async (
-    paymentMethod: 'paypal' | 'binance_qr'
-  ): Promise<{ ok: boolean; message: string }> => {
+  const refreshPurchaseRequestsNow = async () => {
+    const currentUser = profileRef.current;
+    if (!currentUser) return;
+    const list = isStrictFounderAccount(currentUser)
+      ? await fetchAllPurchaseRequestsForFounder(currentUser)
+      : await fetchOwnPurchaseRequests(currentUser.id);
+    for (const req of list) {
+      if (req.userId === currentUser.id) {
+        purchaseStatusMapRef.current.set(req.id, req.status);
+      }
+    }
+    setPurchaseRequests(list);
+  };
+
+  const handleSubmitPurchaseRequest = async (input: {
+    requestType: 'link_coins' | 'vip';
+    packageName: string;
+    coinsAmount: number;
+    usdAmount: number;
+    paymentMethod: 'paypal' | 'binance_pay';
+    receiptUrl: string;
+  }): Promise<PurchaseRequestRecord> => {
     if (!profile) {
-      return { ok: false, message: 'Sesión no disponible.' };
+      throw new Error('Inicia sesión para enviar tu comprobante.');
     }
-    try {
-      await handleSubmitPaymentRequest({
-        requestType: 'vip',
-        packageId: 'vip-monthly',
-        packageLabel: 'Suscripción VIP COD LINK (1 mes)',
-        amountUsd: 5,
-        paymentMethod,
-      });
-    } catch {
-      // Continuar para asegurar el envío de notificación al Director Fundador
-    }
-    const founderPlayer = Object.values(socialSnapshot.playersById).find(
-      (p) => Boolean(p.isFounder) || isFounderGamerTag(p.gamerTag)
-    );
-    const reportRes = await reportVipPaymentToFounderInSupabase({
+    const created = await createPurchaseRequestInSupabase({
+      ...input,
       currentUser: profile,
-      paymentMethod,
-      founderIdHint: founderPlayer?.id,
+      playersById: socialSnapshot.playersById,
     });
-    showXpFeedback(reportRes.message, true);
-    return { ok: true, message: reportRes.message };
+    purchaseStatusMapRef.current.set(created.id, created.status);
+    setPurchaseRequests((prev) => [
+      created,
+      ...prev.filter((r) => r.id !== created.id),
+    ]);
+    fetchDirectMessagesForUser(profile, socialSnapshot.playersById)
+      .then(setPrivateChats)
+      .catch(() => {});
+    showXpFeedback(
+      'Comprobante enviado al Director Fundador (Eddyboom28). Estado: Pendiente.',
+      true
+    );
+    return created;
+  };
+
+  const handleApprovePurchaseRequest = async (
+    req: PurchaseRequestRecord
+  ): Promise<{ ok: boolean; message: string }> => {
+    const res = await approvePurchaseRequestAsFounder(req);
+    if (res.ok) {
+      await refreshPurchaseRequestsNow();
+      refreshSupabaseSocialNow().catch(() => {});
+      if (profile) {
+        fetchWalletTransactions(profile.id, socialSnapshot.playersById)
+          .then(setWalletTransactions)
+          .catch(() => {});
+      }
+      showXpFeedback(res.message, true);
+    } else {
+      showXpFeedback(res.message);
+    }
+    return res;
+  };
+
+  const handleMarkPurchasePending = async (
+    req: PurchaseRequestRecord
+  ): Promise<{ ok: boolean; message: string }> => {
+    const res = await markPurchaseRequestPendingAsFounder(req);
+    if (res.ok) {
+      await refreshPurchaseRequestsNow();
+      showXpFeedback(res.message);
+    } else {
+      showXpFeedback(res.message);
+    }
+    return res;
+  };
+
+  const handleCancelPurchaseRequest = async (
+    req: PurchaseRequestRecord
+  ): Promise<{ ok: boolean; message: string }> => {
+    const res = await cancelPurchaseRequestAsFounder(req);
+    if (res.ok) {
+      await refreshPurchaseRequestsNow();
+      showXpFeedback(res.message);
+    } else {
+      showXpFeedback(res.message);
+    }
+    return res;
   };
 
   const handleOpenNotifications = () => {
@@ -4201,6 +4341,22 @@ export default function App() {
     handleNavigate('refugio');
   };
 
+  const handleOpenFounderPanelFromNotif = (notif: NotificationItem) => {
+    handleMarkNotificationRead(notif.id);
+    setNotificationsOpen(false);
+    if (isFounderAccount) {
+      handleNavigate('founder');
+      return;
+    }
+    handleNavigate('refugio');
+  };
+
+  const handleOpenEconomyFromNotif = (notif: NotificationItem) => {
+    handleMarkNotificationRead(notif.id);
+    setNotificationsOpen(false);
+    openEconomy(notif.subtype === 'purchase_status' ? 'history' : 'wallet');
+  };
+
   const handleResetSession = async () => {
     await logoutSession();
     seenGiftLogIdsRef.current.clear();
@@ -4208,6 +4364,7 @@ export default function App() {
     prevIncomingPendingIdsRef.current = null;
     readNotifIdsRef.current.clear();
     paymentStatusMapRef.current.clear();
+    purchaseStatusMapRef.current.clear();
     setSocialLoaded(false);
     setVisitedFriendsList([]);
     setTacticalSquads([]);
@@ -4220,6 +4377,7 @@ export default function App() {
     setSquadChats({});
     setChatMessageReactions({});
     setPaymentRequests([]);
+    setPurchaseRequests([]);
     setWalletTransactions([]);
     setVisitedReceivedGifts([]);
     setCoinTransfers([]);
@@ -4366,6 +4524,22 @@ export default function App() {
   const unreadNotificationsCount = visibleNotifications.filter(
     (n) => !n.read
   ).length;
+  const unreadPrivateMessagesCount = Object.entries(privateChats).reduce(
+    (sum, [peerId, thread]) => {
+      if (mutuallyBlockedIds.includes(peerId)) return sum;
+      return (
+        sum +
+        thread.filter(
+          (m) => !m.isOptimistic && m.senderId !== profile.id && !m.readAt
+        ).length
+      );
+    },
+    0
+  );
+  const pendingFriendRequestsCount = incomingPendingPlayers.length;
+  const pendingPurchaseRequestsCount = isFounderAccount
+    ? purchaseRequests.filter((r) => r.status === 'pendiente').length
+    : 0;
 
   return (
     <div className="min-h-dvh max-w-full overflow-x-hidden bg-[#0B0D10] text-[#F1F3F5] flex flex-col">
@@ -4373,6 +4547,9 @@ export default function App() {
         profile={profile}
         activeNav={activeNav}
         unreadNotificationsCount={unreadNotificationsCount}
+        unreadPrivateMessagesCount={unreadPrivateMessagesCount}
+        pendingFriendRequestsCount={pendingFriendRequestsCount}
+        pendingPurchaseRequestsCount={pendingPurchaseRequestsCount}
         onlinePlayersCount={visibleOnlinePublicPlayers.length}
         onNavigate={handleNavigate}
         onOpenEconomy={(focus) => openEconomy(focus)}
@@ -4505,6 +4682,14 @@ export default function App() {
               ).map((item) => {
                 const Icon = item.icon;
                 const active = !visitedPlayer && activeNav === item.id;
+                const sidebarBadge =
+                  item.id === 'escuadra'
+                    ? unreadPrivateMessagesCount
+                    : item.id === 'refugio'
+                    ? pendingFriendRequestsCount
+                    : item.id === 'founder' && isFounderAccount
+                    ? pendingPurchaseRequestsCount
+                    : 0;
                 return (
                   <button
                     key={item.id}
@@ -4520,6 +4705,17 @@ export default function App() {
                       <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
                       <span className="truncate">{item.label}</span>
                     </span>
+                    {sidebarBadge > 0 && (
+                      <span
+                        className={`min-w-[20px] h-[20px] px-1.5 rounded-full text-[11px] font-bold font-mono-tabular inline-flex items-center justify-center leading-none shrink-0 ${
+                          item.id === 'refugio'
+                            ? 'bg-[#FACC15] text-[#0B0D10]'
+                            : 'bg-[#EF4444] text-white'
+                        }`}
+                      >
+                        {sidebarBadge > 99 ? '99+' : sidebarBadge}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -4708,6 +4904,7 @@ export default function App() {
                         ? () => handleNavigate('founder')
                         : undefined
                     }
+                    pendingPurchaseRequestsCount={pendingPurchaseRequestsCount}
                     onActivatePaidVip={
                       isFounderAccount ? handleActivatePaidVip : undefined
                     }
@@ -4752,6 +4949,11 @@ export default function App() {
                   <FounderPanelView
                     profile={profile}
                     extraPlayersById={socialSnapshot.playersById}
+                    purchaseRequests={purchaseRequests}
+                    onApprovePurchaseRequest={handleApprovePurchaseRequest}
+                    onMarkPurchasePending={handleMarkPurchasePending}
+                    onCancelPurchaseRequest={handleCancelPurchaseRequest}
+                    onRefreshPurchaseRequests={refreshPurchaseRequestsNow}
                     onVisitPlayer={safeVisitPlayer}
                     onBackToFeed={() => handleNavigate('feed')}
                   />
@@ -4868,6 +5070,9 @@ export default function App() {
       <BottomNav
         activeNav={activeNav}
         isFounder={isFounderAccount}
+        unreadPrivateMessagesCount={unreadPrivateMessagesCount}
+        pendingFriendRequestsCount={pendingFriendRequestsCount}
+        pendingPurchaseRequestsCount={pendingPurchaseRequestsCount}
         onNavigate={handleNavigate}
       />
 
@@ -4877,12 +5082,13 @@ export default function App() {
           initialFocus={economyModalState.focus}
           initialRecipient={economyModalState.recipient ?? null}
           paymentRequests={paymentRequests}
+          purchaseRequests={purchaseRequests}
           walletTransactions={walletTransactions}
           extraPlayers={Object.values(socialSnapshot.playersById)}
           blockedIds={mutuallyBlockedIds}
           onClose={() => setEconomyModalState({ open: false })}
           onSubmitPaymentRequest={handleSubmitPaymentRequest}
-          onReportVipPayment={handleReportVipPayment}
+          onSubmitPurchaseRequest={handleSubmitPurchaseRequest}
           onWalletTransferCompleted={({ recipient, amount, gift, result }) => {
             if (
               !isFounderAccount &&
@@ -4939,19 +5145,6 @@ export default function App() {
                 .catch(() => {});
             }
           }}
-          onContactFounderReceipt={(prefillText) => {
-            const admin = Object.values(socialSnapshot.playersById).find(
-              (p) =>
-                p.id !== profile.id &&
-                (Boolean(p.isFounder) || isFounderGamerTag(p.gamerTag))
-            );
-            if (admin) {
-              setPrivateChatInitialDraft(prefillText);
-              setPrivateChatTarget(admin);
-            } else {
-              handleNavigate('escuadra');
-            }
-          }}
         />
       )}
 
@@ -4982,6 +5175,7 @@ export default function App() {
           friendshipStatus={getFriendshipStatus(privateChatTarget.id)}
           messages={privateChats[privateChatTarget.id] ?? []}
           messageReactions={chatMessageReactions}
+          purchaseRequests={purchaseRequests}
           initialDraft={privateChatInitialDraft}
           onSendMessage={(text, voiceNote, imageUrl) =>
             handleSendPrivateMessage(
@@ -4990,6 +5184,15 @@ export default function App() {
               voiceNote,
               imageUrl
             )
+          }
+          onApprovePurchaseRequest={
+            isFounderAccount ? handleApprovePurchaseRequest : undefined
+          }
+          onMarkPurchasePending={
+            isFounderAccount ? handleMarkPurchasePending : undefined
+          }
+          onCancelPurchaseRequest={
+            isFounderAccount ? handleCancelPurchaseRequest : undefined
           }
           onToggleMessageReaction={(msg, reaction) =>
             handleToggleChatMessageReaction(msg, reaction)
@@ -5050,6 +5253,8 @@ export default function App() {
           onOpenSquadFromNotif={handleOpenSquadFromNotif}
           onOpenFeedFromNotif={handleOpenFeedFromNotif}
           onOpenRefugioFromNotif={handleOpenRefugioFromNotif}
+          onOpenFounderPanelFromNotif={handleOpenFounderPanelFromNotif}
+          onOpenEconomyFromNotif={handleOpenEconomyFromNotif}
           onClose={() => setNotificationsOpen(false)}
         />
       )}

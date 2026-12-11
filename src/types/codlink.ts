@@ -279,6 +279,25 @@ export interface PaymentRequestRecord {
   createdAtLabel: string;
 }
 
+export type PurchaseRequestStatus = 'pendiente' | 'aprobado' | 'cancelado';
+
+export interface PurchaseRequestRecord {
+  id: string;
+  userId: string;
+  username: string;
+  gamerTag: string;
+  gameId: string;
+  requestType: 'link_coins' | 'vip';
+  packageName: string;
+  coinsAmount: number;
+  usdAmount: number;
+  paymentMethod: 'paypal' | 'binance_pay';
+  receiptUrl: string;
+  status: PurchaseRequestStatus;
+  createdAt?: string | null;
+  createdAtLabel: string;
+}
+
 export interface ChatMessage {
   id: string;
   senderId: string;
@@ -394,7 +413,9 @@ export interface NotificationItem {
     | 'coins'
     | 'vip_paid'
     | 'vip_gift'
-    | 'vip_payment_report';
+    | 'vip_payment_report'
+    | 'purchase_request'
+    | 'purchase_status';
   actorId: string;
   actorName: string;
   actorAvatar: string;

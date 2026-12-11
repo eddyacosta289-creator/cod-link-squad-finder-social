@@ -97,6 +97,7 @@ interface RefugioProfileProps {
   onOpenSendGiftFromShowcase: (giftId?: string) => void;
   onOpenFounderTransfer?: () => void;
   onOpenFounderPanel?: () => void;
+  pendingPurchaseRequestsCount?: number;
   onActivatePaidVip?: (
     player: OtherPlayerProfile
   ) => Promise<{ ok: boolean; message: string; vipExpiresAt?: string }>;
@@ -155,6 +156,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   onOpenSendGiftFromShowcase,
   onOpenFounderTransfer,
   onOpenFounderPanel,
+  pendingPurchaseRequestsCount = 0,
   onActivatePaidVip,
   onGrantFounderVip,
   coinTransfersCount = 0,
@@ -1107,6 +1109,13 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                     >
                       <BarChart3 className="w-3.5 h-3.5 text-[#FBBF24]" aria-hidden="true" />
                       <span>Panel Fundador</span>
+                      {pendingPurchaseRequestsCount > 0 && (
+                        <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#EF4444] text-white text-[10px] font-bold font-mono-tabular inline-flex items-center justify-center leading-none">
+                          {pendingPurchaseRequestsCount > 99
+                            ? '99+'
+                            : pendingPurchaseRequestsCount}
+                        </span>
+                      )}
                     </button>
                   )}
                   {onOpenFounderTransfer && (
@@ -1665,8 +1674,11 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
 
         {incomingPendingPlayers.length > 0 && (
           <div className="mb-4 p-3.5 rounded-xl bg-[#161922] border border-[#E2A43B]/40 space-y-2.5">
-            <p className="text-xs font-semibold text-[#FBBF24]">
-              Solicitudes de amistad recibidas ({incomingPendingPlayers.length})
+            <p className="text-xs font-semibold text-[#FBBF24] flex items-center gap-2">
+              <span>Solicitudes de amistad recibidas</span>
+              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#FACC15] text-[#0B0D10] text-[10px] font-bold font-mono-tabular inline-flex items-center justify-center leading-none">
+                {incomingPendingPlayers.length}
+              </span>
             </p>
             <div className="space-y-2">
               {incomingPendingPlayers.map((reqPlayer) => (
