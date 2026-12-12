@@ -344,6 +344,24 @@ export interface IncomingPrivateCall {
   createdAt: string;
 }
 
+export type SquadJoinMode = 'abierta' | 'solicitud';
+
+export type SquadRequestType = 'solicitud' | 'invitacion';
+
+export type SquadRequestStatus = 'pendiente' | 'aceptada' | 'rechazada';
+
+export interface SquadRequestRecord {
+  id: string;
+  squadId: string;
+  userId: string;
+  leaderUserId?: string;
+  requestType: SquadRequestType;
+  status: SquadRequestStatus;
+  createdAt?: string | null;
+  createdAtLabel: string;
+  userProfile?: OtherPlayerProfile;
+}
+
 export interface TacticalSquad {
   id: string;
   name: string;
@@ -351,6 +369,7 @@ export interface TacticalSquad {
   specialty: string;
   description?: string;
   leaderId: string;
+  joinMode: SquadJoinMode;
   maxMembers: number;
   createdAt?: string | null;
   members: TacticalSquadMember[];

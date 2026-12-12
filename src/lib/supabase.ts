@@ -239,8 +239,10 @@ export interface SupabaseSquadRow {
   role?: string | null;
   description?: string | null;
   leader_id?: string | null;
+  leader_user_id?: string | null;
   creator_id?: string | null;
   created_by?: string | null;
+  join_mode?: 'abierta' | 'solicitud' | string | null;
   max_members?: number | null;
   created_at?: string | null;
 }
@@ -256,6 +258,20 @@ export interface SupabaseSquadMemberRow {
   cam_on?: boolean | null;
   joined_at?: string | null;
   created_at?: string | null;
+}
+
+export interface SupabaseSquadRequestRow {
+  id: string;
+  squad_id: string;
+  user_id?: string | null;
+  requester_id?: string | null;
+  target_user_id?: string | null;
+  leader_user_id?: string | null;
+  sender_id?: string | null;
+  request_type?: 'solicitud' | 'invitacion' | string | null;
+  status?: 'pendiente' | 'aceptada' | 'rechazada' | string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
 }
 
 export interface SupabaseNotificationRow {

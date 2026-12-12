@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { Crown, Shield, Users, X } from 'lucide-react';
+import { Crown, Lock, Shield, Unlock, Users, X } from 'lucide-react';
 import {
   MAX_SQUAD_MEMBERS,
   TACTICAL_SQUAD_MODES,
   TACTICAL_SQUAD_SPECIALTIES,
 } from '../services/tacticalSquadService';
+import { SquadJoinMode } from '../types/codlink';
 
 interface CreateSquadModalProps {
   open: boolean;
@@ -14,6 +15,7 @@ interface CreateSquadModalProps {
     name: string;
     mode: string;
     maxMembers: number;
+    joinMode: SquadJoinMode;
     specialty: string;
     description?: string;
   }) => Promise<boolean>;
@@ -37,6 +39,7 @@ export const CreateSquadModal: React.FC<CreateSquadModalProps> = ({
   const [name, setName] = useState('');
   const [mode, setMode] = useState<string>(TACTICAL_SQUAD_MODES[0]);
   const [maxMembers, setMaxMembers] = useState<number>(MAX_SQUAD_MEMBERS);
+  const [joinMode, setJoinMode] = useState<SquadJoinMode>('abierta');
   const [specialty, setSpecialty] = useState<string>(
     TACTICAL_SQUAD_SPECIALTIES[0]
   );
@@ -66,6 +69,7 @@ export const CreateSquadModal: React.FC<CreateSquadModalProps> = ({
       name: cleanName,
       mode,
       maxMembers,
+      joinMode,
       specialty: resolvedSpecialty,
       description: description.trim() || undefined,
     });
@@ -73,6 +77,7 @@ export const CreateSquadModal: React.FC<CreateSquadModalProps> = ({
       setName('');
       setMode(TACTICAL_SQUAD_MODES[0]);
       setMaxMembers(MAX_SQUAD_MEMBERS);
+      setJoinMode('abierta');
       setCustomSpecialty('');
       setDescription('');
       onClose();
@@ -195,6 +200,57 @@ export const CreateSquadModal: React.FC<CreateSquadModalProps> = ({
                   );
                 })}
               </div>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-[#D1D5DB] mb-1.5">
+              Acceso a la escuadra
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setJoinMode('abierta')}
+                className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                  joinMode === 'abierta'
+                    ? 'bg-emerald-500/15 border-emerald-400/70 text-[#F1F3F5]'
+                    : 'bg-[#0F1216] border-[#252B36] text-[#9CA3AF] hover:text-[#F1F3F5]'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 text-xs font-bold">
+                  <Unlock
+                    className={`w-3.5 h-3.5 ${
+                      joinMode === 'abierta' ? 'text-emerald-400' : 'text-[#8B93A1]'
+                    }`}
+                  />
+                  <span>Entrada libre</span>
+                </div>
+                <p className="mt-0.5 text-[11px] text-[#9CA3AF]">
+                  Cualquier jugador entra directo si hay cupo.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setJoinMode('solicitud')}
+                className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                  joinMode === 'solicitud'
+                    ? 'bg-[#E2A43B]/15 border-[#E2A43B] text-[#F1F3F5]'
+                    : 'bg-[#0F1216] border-[#252B36] text-[#9CA3AF] hover:text-[#F1F3F5]'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 text-xs font-bold">
+                  <Lock
+                    className={`w-3.5 h-3.5 ${
+                      joinMode === 'solicitud' ? 'text-[#FBBF24]' : 'text-[#8B93A1]'
+                    }`}
+                  />
+                  <span>Con aprobación</span>
+                </div>
+                <p className="mt-0.5 text-[11px] text-[#9CA3AF]">
+                  Los jugadores piden solicitud y tú decides si entran.
+                </p>
+              </button>
             </div>
           </div>
 

@@ -3,12 +3,17 @@ import {
   SupabaseNotificationRow,
   SupabaseProfileRow,
   SupabaseSquadMemberRow,
+  SupabaseSquadRequestRow,
   SupabaseSquadRow,
   supabase,
 } from '../lib/supabase';
 import {
   NotificationItem,
   OtherPlayerProfile,
+  SquadJoinMode,
+  SquadRequestRecord,
+  SquadRequestStatus,
+  SquadRequestType,
   TacticalSquad,
   TacticalSquadMember,
   UserProfile,
@@ -70,8 +75,13 @@ function resolveMemberUserId(row: SupabaseSquadMemberRow): string {
 
 function resolveSquadLeaderId(row: SupabaseSquadRow): string {
   return String(
-    row.leader_id || row.creator_id || row.created_by || ''
+    row.leader_id || row.leader_user_id || row.creator_id || row.created_by || ''
   ).trim();
+}
+
+function resolveSquadJoinMode(row: SupabaseSquadRow): SquadJoinMode {
+  const raw = String(row.join_mode || '').trim().toLowerCase();
+  return raw === 'solicitud' ? 'solicitud' : 'abierta';
 }
 
 function parseSpecialtyWithModePrefix(raw: string): {
@@ -217,6 +227,7 @@ async function hydrateSquadRows(
       description: row.description ?? undefined,
       leaderId:
         leaderId || members.find((m) => m.role === 'leader')?.userId || '',
+      joinMode: resolveSquadJoinMode(row),
       maxMembers: Math.min(
         MAX_SQUAD_MEMBERS,
         Math.max(safeMax, Math.min(MAX_SQUAD_MEMBERS, members.length))
@@ -326,6 +337,24 @@ export async function fetchMyTacticalSquads(
       }
     }
 
+    // También consultar por leader_user_id si existe la columna
+    try {
+      const byLeaderUserRes = await supabase
+        .from('squads')
+        .select('*')
+        .eq('leader_user_id', currentUserId);
+      if (!byLeaderUserRes.error && Array.isArray(byLeaderUserRes.data)) {
+        for (const row of byLeaderUserRes.data as SupabaseSquadRow[]) {
+          if (row.id && !squadIds.has(String(row.id))) {
+            squadIds.add(String(row.id));
+            directLeaderSquads.push(row);
+          }
+        }
+      }
+    } catch {
+      // ignore if column does not exist
+    }
+
     if (squadIds.size === 0) return [];
 
     const allIds = Array.from(squadIds);
@@ -365,6 +394,7 @@ export async function createTacticalSquadInSupabase(input: {
   name: string;
   mode?: string;
   maxMembers?: number;
+  joinMode?: SquadJoinMode;
   specialty: string;
   description?: string;
   currentUser: UserProfile;
@@ -373,6 +403,8 @@ export async function createTacticalSquadInSupabase(input: {
   const cleanMode = (input.mode ?? 'BR').trim() || 'BR';
   const cleanSpecialty = input.specialty.trim() || 'Escuadra Ranked';
   const cleanDescription = input.description?.trim() || undefined;
+  const resolvedJoinMode: SquadJoinMode =
+    input.joinMode === 'solicitud' ? 'solicitud' : 'abierta';
   const resolvedMaxMembers = Math.max(
     2,
     Math.min(
@@ -407,6 +439,25 @@ export async function createTacticalSquadInSupabase(input: {
       specialty: cleanSpecialty,
       description: cleanDescription ?? null,
       leader_id: authUid,
+      leader_user_id: authUid,
+      join_mode: resolvedJoinMode,
+      max_members: resolvedMaxMembers,
+    },
+    {
+      name: cleanName,
+      mode: cleanMode,
+      specialty: cleanSpecialty,
+      description: cleanDescription ?? null,
+      leader_id: authUid,
+      join_mode: resolvedJoinMode,
+      max_members: resolvedMaxMembers,
+    },
+    {
+      name: cleanName,
+      mode: cleanMode,
+      specialty: cleanSpecialty,
+      description: cleanDescription ?? null,
+      leader_id: authUid,
       max_members: resolvedMaxMembers,
     },
     {
@@ -415,6 +466,23 @@ export async function createTacticalSquadInSupabase(input: {
       specialty: cleanSpecialty,
       description: cleanDescription ?? null,
       leader_id: authUid,
+      join_mode: resolvedJoinMode,
+      max_members: resolvedMaxMembers,
+    },
+    {
+      name: cleanName,
+      game_mode: cleanMode,
+      specialty: cleanSpecialty,
+      description: cleanDescription ?? null,
+      leader_id: authUid,
+      max_members: resolvedMaxMembers,
+    },
+    {
+      name: cleanName,
+      specialty: specialtyWithMode,
+      description: cleanDescription ?? null,
+      leader_id: authUid,
+      join_mode: resolvedJoinMode,
       max_members: resolvedMaxMembers,
     },
     {
@@ -548,6 +616,7 @@ export async function createTacticalSquadInSupabase(input: {
       specialty: cleanSpecialty,
       description: cleanDescription,
       leaderId: authUid,
+      joinMode: resolvedJoinMode,
       maxMembers: resolvedMaxMembers,
       createdAt: createdSquadRow.created_at ?? new Date().toISOString(),
       members: [
@@ -1431,4 +1500,538 @@ export async function checkUsersBlockedForCall(
   }
   return false;
 }
+
+function normalizeSquadRequestType(raw?: string | null): SquadRequestType {
+  const val = String(raw || '').trim().toLowerCase();
+  return val === 'invitacion' || val === 'invitation' || val === 'invite'
+    ? 'invitacion'
+    : 'solicitud';
+}
+
+function normalizeSquadRequestStatus(raw?: string | null): SquadRequestStatus {
+  const val = String(raw || '').trim().toLowerCase();
+  if (val === 'aceptada' || val === 'accepted' || val === 'aprobada') {
+    return 'aceptada';
+  }
+  if (val === 'rechazada' || val === 'rejected' || val === 'cancelada') {
+    return 'rechazada';
+  }
+  return 'pendiente';
+}
+
+export async function fetchSquadRequestsForUser(
+  currentUserId: string,
+  playersById: Record<string, OtherPlayerProfile>,
+  leaderSquadIds: string[] = []
+): Promise<SquadRequestRecord[]> {
+  if (!isSupabaseUuid(currentUserId)) return [];
+
+  try {
+    const collectedRows = new Map<string, SupabaseSquadRequestRow>();
+    const queries: Promise<void>[] = [];
+
+    queries.push(
+      (async () => {
+        const res = await supabase
+          .from('squad_requests')
+          .select('*')
+          .eq('user_id', currentUserId)
+          .order('created_at', { ascending: false })
+          .limit(100);
+        if (!res.error && Array.isArray(res.data)) {
+          for (const row of res.data as SupabaseSquadRequestRow[]) {
+            if (row.id) collectedRows.set(String(row.id), row);
+          }
+        }
+      })()
+    );
+
+    if (leaderSquadIds.length > 0) {
+      queries.push(
+        (async () => {
+          const res = await supabase
+            .from('squad_requests')
+            .select('*')
+            .in('squad_id', leaderSquadIds)
+            .order('created_at', { ascending: false })
+            .limit(150);
+          if (!res.error && Array.isArray(res.data)) {
+            for (const row of res.data as SupabaseSquadRequestRow[]) {
+              if (row.id) collectedRows.set(String(row.id), row);
+            }
+          }
+        })()
+      );
+    }
+
+    queries.push(
+      (async () => {
+        const res = await supabase
+          .from('squad_requests')
+          .select('*')
+          .eq('leader_user_id', currentUserId)
+          .order('created_at', { ascending: false })
+          .limit(150);
+        if (!res.error && Array.isArray(res.data)) {
+          for (const row of res.data as SupabaseSquadRequestRow[]) {
+            if (row.id) collectedRows.set(String(row.id), row);
+          }
+        }
+      })()
+    );
+
+    await Promise.allSettled(queries);
+
+    const rows = Array.from(collectedRows.values());
+    if (rows.length === 0) return [];
+
+    const neededProfileIds = Array.from(
+      new Set(
+        rows
+          .flatMap((r) => [
+            String(r.user_id || r.requester_id || r.target_user_id || '').trim(),
+            String(r.leader_user_id || r.sender_id || '').trim(),
+          ])
+          .filter((id) => isSupabaseUuid(id))
+      )
+    );
+    const enriched = await fetchMissingProfiles(neededProfileIds, playersById);
+
+    return rows
+      .map((row): SquadRequestRecord | null => {
+        const uid = String(
+          row.user_id || row.requester_id || row.target_user_id || ''
+        ).trim();
+        if (!row.squad_id || !uid) return null;
+        const lid = String(row.leader_user_id || row.sender_id || '').trim();
+        return {
+          id: String(row.id),
+          squadId: String(row.squad_id),
+          userId: uid,
+          leaderUserId: lid || undefined,
+          requestType: normalizeSquadRequestType(row.request_type),
+          status: normalizeSquadRequestStatus(row.status),
+          createdAt: row.created_at ?? null,
+          createdAtLabel: row.created_at
+            ? formatRelativeTimeLabel(row.created_at)
+            : 'Ahora mismo',
+          userProfile: enriched[uid],
+        };
+      })
+      .filter((item): item is SquadRequestRecord => item !== null)
+      .sort((a, b) =>
+        String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+      );
+  } catch {
+    return [];
+  }
+}
+
+export async function createSquadJoinRequestInSupabase(input: {
+  squad: TacticalSquad;
+  currentUser: UserProfile;
+}): Promise<{ ok: boolean; message: string; request?: SquadRequestRecord }> {
+  const { squad, currentUser } = input;
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const authUid = session?.user?.id || currentUser.id;
+  if (!isSupabaseUuid(authUid)) {
+    return {
+      ok: false,
+      message: 'Inicia sesión para enviar solicitudes a escuadras.',
+    };
+  }
+
+  if (
+    squad.leaderId === authUid ||
+    squad.members.some((m) => m.userId === authUid)
+  ) {
+    return {
+      ok: false,
+      message: `Ya formas parte de ${squad.name}.`,
+    };
+  }
+
+  const maxSlots = Math.min(MAX_SQUAD_MEMBERS, squad.maxMembers || MAX_SQUAD_MEMBERS);
+  if (squad.members.length >= maxSlots) {
+    return {
+      ok: false,
+      message: `La escuadra ${squad.name} ya está completa (${maxSlots}/${maxSlots}).`,
+    };
+  }
+
+  try {
+    const existingRes = await supabase
+      .from('squad_requests')
+      .select('id, status')
+      .eq('squad_id', squad.id)
+      .eq('user_id', authUid)
+      .eq('status', 'pendiente')
+      .limit(1);
+    if (!existingRes.error && Array.isArray(existingRes.data) && existingRes.data.length > 0) {
+      return {
+        ok: true,
+        message: `Ya enviaste una solicitud pendiente a "${squad.name}".`,
+      };
+    }
+  } catch {
+    // ignore duplicate pre-check failure
+  }
+
+  const payloadCandidates: Record<string, unknown>[] = [
+    {
+      squad_id: squad.id,
+      user_id: authUid,
+      leader_user_id: squad.leaderId || null,
+      request_type: 'solicitud',
+      status: 'pendiente',
+    },
+    {
+      squad_id: squad.id,
+      user_id: authUid,
+      request_type: 'solicitud',
+      status: 'pendiente',
+    },
+  ];
+
+  let insertedRow: SupabaseSquadRequestRow | null = null;
+  let lastError: { code?: string; message?: string } | null = null;
+
+  for (const payload of payloadCandidates) {
+    const res = await supabase
+      .from('squad_requests')
+      .insert(payload)
+      .select('*')
+      .maybeSingle();
+    if (!res.error) {
+      insertedRow = (res.data as SupabaseSquadRequestRow) ?? null;
+      lastError = null;
+      break;
+    }
+    lastError = res.error;
+    if (!isMissingColumnError(res.error)) {
+      break;
+    }
+  }
+
+  if (lastError) {
+    return {
+      ok: false,
+      message:
+        lastError.message || 'No se pudo enviar la solicitud a la escuadra.',
+    };
+  }
+
+  if (squad.leaderId && squad.leaderId !== authUid) {
+    sendNotificationToRecipientsInSupabase({
+      recipientIds: [squad.leaderId],
+      senderId: authUid,
+      type: 'squad_invite',
+      title: `${currentUser.gamerTag} pidió unirse a ${squad.name}`,
+      message: `${currentUser.gamerTag} envió una solicitud para ingresar a tu escuadra "${squad.name}".`,
+      squadId: squad.id,
+    }).catch(() => {});
+  }
+
+  return {
+    ok: true,
+    message: `Solicitud enviada al líder de "${squad.name}".`,
+    request: {
+      id: String(insertedRow?.id || `sqreq-${Date.now()}`),
+      squadId: squad.id,
+      userId: authUid,
+      leaderUserId: squad.leaderId || undefined,
+      requestType: 'solicitud',
+      status: 'pendiente',
+      createdAt: insertedRow?.created_at ?? new Date().toISOString(),
+      createdAtLabel: 'Ahora mismo',
+    },
+  };
+}
+
+export async function sendSquadInvitationInSupabase(input: {
+  squad: TacticalSquad;
+  targetPlayer: OtherPlayerProfile;
+  currentUser: UserProfile;
+}): Promise<{ ok: boolean; message: string; request?: SquadRequestRecord }> {
+  const { squad, targetPlayer, currentUser } = input;
+  if (squad.leaderId !== currentUser.id) {
+    return {
+      ok: false,
+      message: 'Solo el dueño de la escuadra puede invitar jugadores.',
+    };
+  }
+  if (targetPlayer.id === currentUser.id) {
+    return {
+      ok: false,
+      message: 'Ya eres el dueño de esta escuadra.',
+    };
+  }
+  if (squad.members.some((m) => m.userId === targetPlayer.id)) {
+    return {
+      ok: false,
+      message: `${targetPlayer.gamerTag} ya pertenece a esta escuadra.`,
+    };
+  }
+  const maxSlots = Math.min(MAX_SQUAD_MEMBERS, squad.maxMembers || MAX_SQUAD_MEMBERS);
+  if (squad.members.length >= maxSlots) {
+    return {
+      ok: false,
+      message: `La escuadra ya está completa (${maxSlots}/${maxSlots}).`,
+    };
+  }
+
+  try {
+    const existingRes = await supabase
+      .from('squad_requests')
+      .select('id')
+      .eq('squad_id', squad.id)
+      .eq('user_id', targetPlayer.id)
+      .eq('request_type', 'invitacion')
+      .eq('status', 'pendiente')
+      .limit(1);
+    if (!existingRes.error && Array.isArray(existingRes.data) && existingRes.data.length > 0) {
+      return {
+        ok: true,
+        message: `${targetPlayer.gamerTag} ya tiene una invitación pendiente a ${squad.name}.`,
+      };
+    }
+  } catch {
+    // ignore duplicate check error
+  }
+
+  const payloadCandidates: Record<string, unknown>[] = [
+    {
+      squad_id: squad.id,
+      user_id: targetPlayer.id,
+      leader_user_id: currentUser.id,
+      request_type: 'invitacion',
+      status: 'pendiente',
+    },
+    {
+      squad_id: squad.id,
+      user_id: targetPlayer.id,
+      request_type: 'invitacion',
+      status: 'pendiente',
+    },
+  ];
+
+  let insertedRow: SupabaseSquadRequestRow | null = null;
+  let lastError: { code?: string; message?: string } | null = null;
+
+  for (const payload of payloadCandidates) {
+    const res = await supabase
+      .from('squad_requests')
+      .insert(payload)
+      .select('*')
+      .maybeSingle();
+    if (!res.error) {
+      insertedRow = (res.data as SupabaseSquadRequestRow) ?? null;
+      lastError = null;
+      break;
+    }
+    lastError = res.error;
+    if (!isMissingColumnError(res.error)) {
+      break;
+    }
+  }
+
+  if (lastError) {
+    return {
+      ok: false,
+      message:
+        lastError.message || 'No se pudo enviar la invitación al jugador.',
+    };
+  }
+
+  sendNotificationToRecipientsInSupabase({
+    recipientIds: [targetPlayer.id],
+    senderId: currentUser.id,
+    type: 'squad_invite',
+    title: `${currentUser.gamerTag} te invitó a ${squad.name}`,
+    message: `Tienes una invitación pendiente para unirte a la escuadra "${squad.name}" (${squad.mode || squad.specialty}).`,
+    squadId: squad.id,
+  }).catch(() => {});
+
+  return {
+    ok: true,
+    message: `Invitación enviada a ${targetPlayer.gamerTag}.`,
+    request: {
+      id: String(insertedRow?.id || `sqinv-${Date.now()}`),
+      squadId: squad.id,
+      userId: targetPlayer.id,
+      leaderUserId: currentUser.id,
+      requestType: 'invitacion',
+      status: 'pendiente',
+      createdAt: insertedRow?.created_at ?? new Date().toISOString(),
+      createdAtLabel: 'Ahora mismo',
+      userProfile: targetPlayer,
+    },
+  };
+}
+
+export async function respondToSquadRequestInSupabase(input: {
+  request: SquadRequestRecord;
+  squad: TacticalSquad;
+  decision: 'aceptada' | 'rechazada';
+  currentUser: UserProfile;
+}): Promise<{ ok: boolean; message: string }> {
+  const { request, squad, decision, currentUser } = input;
+  const isLeader = squad.leaderId === currentUser.id;
+  const isTargetUser = request.userId === currentUser.id;
+
+  if (request.requestType === 'solicitud' && !isLeader) {
+    return {
+      ok: false,
+      message: 'Solo el dueño de la escuadra puede aprobar o rechazar solicitudes.',
+    };
+  }
+  if (request.requestType === 'invitacion' && !isTargetUser && !isLeader) {
+    return {
+      ok: false,
+      message: 'No tienes permiso para responder esta invitación.',
+    };
+  }
+
+  if (decision === 'aceptada') {
+    const maxSlots = Math.min(MAX_SQUAD_MEMBERS, squad.maxMembers || MAX_SQUAD_MEMBERS);
+    let alreadyMember =
+      squad.leaderId === request.userId ||
+      squad.members.some((m) => m.userId === request.userId);
+    let liveCount = squad.members.length;
+
+    try {
+      const liveRes = await supabase
+        .from('squad_members')
+        .select('id, user_id, member_id')
+        .eq('squad_id', squad.id);
+      if (!liveRes.error && Array.isArray(liveRes.data)) {
+        const liveIds = new Set<string>();
+        for (const r of liveRes.data as {
+          user_id?: string | null;
+          member_id?: string | null;
+        }[]) {
+          const uid = String(r.user_id || r.member_id || '').trim();
+          if (uid) liveIds.add(uid);
+        }
+        if (squad.leaderId) liveIds.add(squad.leaderId);
+        alreadyMember = liveIds.has(request.userId);
+        liveCount = liveIds.size;
+      }
+    } catch {
+      // fallback to local snapshot
+    }
+
+    if (!alreadyMember && liveCount >= maxSlots) {
+      return {
+        ok: false,
+        message: `La escuadra "${squad.name}" ya alcanzó su límite de ${maxSlots}/${maxSlots} jugadores.`,
+      };
+    }
+
+    if (!alreadyMember) {
+      const memberPayloads: Record<string, unknown>[] = [
+        {
+          squad_id: squad.id,
+          user_id: request.userId,
+          role: 'member',
+          mic_on: false,
+          audio_on: true,
+          cam_on: false,
+        },
+        { squad_id: squad.id, user_id: request.userId, role: 'member' },
+        { squad_id: squad.id, member_id: request.userId, role: 'member' },
+      ];
+
+      let inserted = false;
+      let insertErr: { code?: string; message?: string } | null = null;
+      for (const payload of memberPayloads) {
+        const res = await supabase.from('squad_members').insert(payload);
+        if (!res.error) {
+          inserted = true;
+          break;
+        }
+        insertErr = res.error;
+        if (!isMissingColumnError(res.error)) {
+          break;
+        }
+      }
+
+      if (!inserted) {
+        return {
+          ok: false,
+          message:
+            insertErr?.message ||
+            'No se pudo agregar al jugador a la escuadra.',
+        };
+      }
+    }
+  }
+
+  if (isSupabaseUuid(request.id)) {
+    await supabase
+      .from('squad_requests')
+      .update({ status: decision, updated_at: new Date().toISOString() })
+      .eq('id', request.id);
+  }
+
+  if (decision === 'aceptada') {
+    if (request.requestType === 'solicitud' && request.userId !== currentUser.id) {
+      sendNotificationToRecipientsInSupabase({
+        recipientIds: [request.userId],
+        senderId: currentUser.id,
+        type: 'squad_invite',
+        title: `¡Solicitud aceptada en ${squad.name}!`,
+        message: `${currentUser.gamerTag} aceptó tu ingreso a la escuadra "${squad.name}".`,
+        squadId: squad.id,
+      }).catch(() => {});
+    } else if (
+      request.requestType === 'invitacion' &&
+      squad.leaderId &&
+      squad.leaderId !== currentUser.id
+    ) {
+      sendNotificationToRecipientsInSupabase({
+        recipientIds: [squad.leaderId],
+        senderId: currentUser.id,
+        type: 'squad_invite',
+        title: `${currentUser.gamerTag} aceptó tu invitación`,
+        message: `${currentUser.gamerTag} se unió a tu escuadra "${squad.name}".`,
+        squadId: squad.id,
+      }).catch(() => {});
+    }
+  }
+
+  return {
+    ok: true,
+    message:
+      decision === 'aceptada'
+        ? request.requestType === 'invitacion'
+          ? `Te uniste a "${squad.name}".`
+          : `Jugador aceptado en "${squad.name}".`
+        : request.requestType === 'invitacion'
+        ? `Invitación de "${squad.name}" rechazada.`
+        : 'Solicitud rechazada.',
+  };
+}
+
+export function subscribeToSquadRequests(
+  currentUserId: string,
+  onChange: () => void
+): () => void {
+  if (!isSupabaseUuid(currentUserId)) return () => {};
+  const channel = supabase
+    .channel(`codlink-squad-requests-${currentUserId}`)
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'squad_requests' },
+      () => onChange()
+    )
+    .subscribe();
+
+  return () => {
+    supabase.removeChannel(channel);
+  };
+}
+
 

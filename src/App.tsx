@@ -173,19 +173,24 @@ import {
 } from './services/systemNotificationsService';
 import {
   checkUsersBlockedForCall,
+  createSquadJoinRequestInSupabase,
   createTacticalSquadInSupabase,
   dissolveTacticalSquadInSupabase,
   fetchAllTacticalSquads,
   fetchMyTacticalSquads,
   fetchNotificationsFromSupabase,
+  fetchSquadRequestsForUser,
   inviteFriendToSquadInSupabase,
   joinTacticalSquadInSupabase,
   mapSupabaseNotificationRow,
   markAllNotificationsReadInSupabase,
   markNotificationReadInSupabase,
   removeSquadMemberInSupabase,
+  respondToSquadRequestInSupabase,
   sendNotificationToRecipientsInSupabase,
+  sendSquadInvitationInSupabase,
   subscribeToNotificationsTable,
+  subscribeToSquadRequests,
   subscribeToTacticalSquads,
 } from './services/tacticalSquadService';
 import {
@@ -228,6 +233,8 @@ import {
   ReactionType,
   ShareChannel,
   SquadInviteMeta,
+  SquadJoinMode,
+  SquadRequestRecord,
   TacticalSquad,
   UserGiftRecord,
   UserProfile,
@@ -343,6 +350,7 @@ export default function App() {
   >({});
   const [tacticalSquads, setTacticalSquads] = useState<TacticalSquad[]>([]);
   const [allTacticalSquads, setAllTacticalSquads] = useState<TacticalSquad[]>([]);
+  const [squadRequests, setSquadRequests] = useState<SquadRequestRecord[]>([]);
   const [selectedSquadChannelId, setSelectedSquadChannelId] = useState<
     string | null
   >(null);
@@ -452,6 +460,9 @@ export default function App() {
 
   const tacticalSquadsRef = useRef<TacticalSquad[]>(tacticalSquads);
   tacticalSquadsRef.current = tacticalSquads;
+
+  const allTacticalSquadsRef = useRef<TacticalSquad[]>(allTacticalSquads);
+  allTacticalSquadsRef.current = allTacticalSquads;
 
   const mutuallyBlockedIdsRef = useRef<string[]>([]);
   mutuallyBlockedIdsRef.current = Array.from(
@@ -863,6 +874,7 @@ export default function App() {
     let unsubscribeDirectMessages = () => {};
     let unsubscribeSquadMessages = () => {};
     let unsubscribeTacticalSquads = () => {};
+    let unsubscribeSquadRequests = () => {};
     let unsubscribeDbNotifications = () => {};
     let unsubscribePurchaseRequests = () => {};
     let unsubscribeWallet = () => {};
@@ -1168,6 +1180,24 @@ export default function App() {
       }
     };
 
+    const refreshSquadRequestsFromDb = async (
+      uid: string,
+      playersMap: Record<string, OtherPlayerProfile>,
+      squadsList: TacticalSquad[]
+    ) => {
+      const leaderSquadIds = squadsList
+        .filter((s) => s.leaderId === uid)
+        .map((s) => s.id);
+      const reqList = await fetchSquadRequestsForUser(
+        uid,
+        playersMap,
+        leaderSquadIds
+      );
+      if (active) {
+        setSquadRequests(reqList);
+      }
+    };
+
     const refreshTacticalSquadsFromDb = async (
       uid: string,
       playersMap: Record<string, OtherPlayerProfile>
@@ -1176,10 +1206,12 @@ export default function App() {
         fetchMyTacticalSquads(uid, playersMap),
         fetchAllTacticalSquads(uid, playersMap),
       ]);
+      const resolvedAll = allList.length > 0 ? allList : myList;
       if (active) {
         setTacticalSquads(myList);
-        setAllTacticalSquads(allList.length > 0 ? allList : myList);
+        setAllTacticalSquads(resolvedAll);
       }
+      await refreshSquadRequestsFromDb(uid, playersMap, resolvedAll);
     };
 
     const refreshChatReactionsFromDb = async (uid: string) => {
@@ -1779,6 +1811,17 @@ export default function App() {
             refreshTacticalSquadsFromDb(
               supabaseUserId,
               playersByIdRef.current
+            ).catch(() => {});
+          }
+        );
+
+        unsubscribeSquadRequests = subscribeToSquadRequests(
+          supabaseUserId,
+          () => {
+            refreshSquadRequestsFromDb(
+              supabaseUserId,
+              playersByIdRef.current,
+              allTacticalSquadsRef.current
             ).catch(() => {});
           }
         );
@@ -2403,6 +2446,10 @@ export default function App() {
           profileRef.current
         ).catch(() => {});
         refreshChatReactionsFromDb(supabaseUserId).catch(() => {});
+        refreshTacticalSquadsFromDb(
+          supabaseUserId,
+          playersByIdRef.current
+        ).catch(() => {});
       }
     };
 
@@ -2437,6 +2484,7 @@ export default function App() {
       unsubscribeDirectMessages();
       unsubscribeSquadMessages();
       unsubscribeTacticalSquads();
+      unsubscribeSquadRequests();
       unsubscribeDbNotifications();
       unsubscribePurchaseRequests();
       unsubscribeWallet();
@@ -4743,14 +4791,25 @@ export default function App() {
       fetchMyTacticalSquads(profile.id, socialSnapshot.playersById),
       fetchAllTacticalSquads(profile.id, socialSnapshot.playersById),
     ]);
+    const resolvedAll = allList.length > 0 ? allList : myList;
     setTacticalSquads(myList);
-    setAllTacticalSquads(allList.length > 0 ? allList : myList);
+    setAllTacticalSquads(resolvedAll);
+    const leaderSquadIds = resolvedAll
+      .filter((s) => s.leaderId === profile.id)
+      .map((s) => s.id);
+    const reqList = await fetchSquadRequestsForUser(
+      profile.id,
+      socialSnapshot.playersById,
+      leaderSquadIds
+    );
+    setSquadRequests(reqList);
   };
 
   const handleCreateTacticalSquad = async (input: {
     name: string;
     mode: string;
     maxMembers: number;
+    joinMode?: SquadJoinMode;
     specialty: string;
     description?: string;
   }): Promise<boolean> => {
@@ -4761,6 +4820,7 @@ export default function App() {
       name: input.name,
       mode: input.mode,
       maxMembers: input.maxMembers,
+      joinMode: input.joinMode,
       specialty: input.specialty,
       description: input.description,
       currentUser: profile,
@@ -4811,6 +4871,23 @@ export default function App() {
     return res;
   };
 
+  const handleRequestJoinSquad = async (
+    squad: TacticalSquad
+  ): Promise<{ ok: boolean; message: string }> => {
+    if (!profile) {
+      return { ok: false, message: 'Sesión no disponible.' };
+    }
+    const res = await createSquadJoinRequestInSupabase({
+      squad,
+      currentUser: profile,
+    });
+    if (res.ok) {
+      await refreshSquadListsForCurrentUser();
+      showXpFeedback(res.message);
+    }
+    return { ok: res.ok, message: res.message };
+  };
+
   const handleInviteFriendToSquad = async (
     squad: TacticalSquad,
     friend: OtherPlayerProfile
@@ -4826,6 +4903,49 @@ export default function App() {
     if (res.ok) {
       await refreshSquadListsForCurrentUser();
       showXpFeedback(res.message);
+    }
+    return res;
+  };
+
+  const handleInvitePlayerToSquad = async (
+    squad: TacticalSquad,
+    targetPlayer: OtherPlayerProfile
+  ): Promise<{ ok: boolean; message: string }> => {
+    if (!profile) {
+      return { ok: false, message: 'Sesión no disponible.' };
+    }
+    const res = await sendSquadInvitationInSupabase({
+      squad,
+      targetPlayer,
+      currentUser: profile,
+    });
+    if (res.ok) {
+      await refreshSquadListsForCurrentUser();
+      showXpFeedback(res.message);
+    }
+    return { ok: res.ok, message: res.message };
+  };
+
+  const handleRespondSquadRequest = async (
+    request: SquadRequestRecord,
+    squad: TacticalSquad,
+    decision: 'aceptada' | 'rechazada'
+  ): Promise<{ ok: boolean; message: string }> => {
+    if (!profile) {
+      return { ok: false, message: 'Sesión no disponible.' };
+    }
+    const res = await respondToSquadRequestInSupabase({
+      request,
+      squad,
+      decision,
+      currentUser: profile,
+    });
+    if (res.ok) {
+      await refreshSquadListsForCurrentUser();
+      if (decision === 'aceptada' && request.userId === profile.id) {
+        setSelectedSquadChannelId(squad.id);
+      }
+      showXpFeedback(res.message, decision === 'aceptada');
     }
     return res;
   };
@@ -5628,6 +5748,7 @@ export default function App() {
                     privateChats={privateChats}
                     tacticalSquads={tacticalSquads}
                     allTacticalSquads={allTacticalSquads}
+                    squadRequests={squadRequests}
                     selectedChannelId={selectedSquadChannelId}
                     onSelectChannelId={setSelectedSquadChannelId}
                     onOpenCreateSquad={() => {
@@ -5635,7 +5756,10 @@ export default function App() {
                       setCreateSquadOpen(true);
                     }}
                     onJoinSquad={handleJoinTacticalSquad}
+                    onRequestJoinSquad={handleRequestJoinSquad}
                     onInviteFriendToSquad={handleInviteFriendToSquad}
+                    onInvitePlayerToSquad={handleInvitePlayerToSquad}
+                    onRespondSquadRequest={handleRespondSquadRequest}
                     onRemoveSquadMember={handleRemoveSquadMember}
                     onDissolveSquad={handleDissolveSquad}
                     blockedIds={mutuallyBlockedIds}
