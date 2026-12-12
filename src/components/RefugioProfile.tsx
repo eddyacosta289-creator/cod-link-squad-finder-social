@@ -2404,7 +2404,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           <div className="flex items-center gap-2">
             <ShieldAlert className="w-4 h-4 text-[#FCA5A5]" aria-hidden="true" />
             <h2 className="font-display text-xl font-bold tracking-wide text-[#F1F3F5]">
-              Operadores Bloqueados
+              Usuarios bloqueados
             </h2>
             <span className="px-2 py-0.5 rounded-lg bg-[#1E1316] border border-[#4A2227] text-xs font-mono-tabular font-semibold text-[#FCA5A5]">
               {myBlockedIds.length}
@@ -2417,7 +2417,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
 
         {myBlockedIds.length === 0 ? (
           <p className="text-xs text-[#8B93A1]">
-            No tienes operadores bloqueados. Si bloqueas o reportas a un usuario desde el chat o su perfil, sus mensajes y publicaciones quedarán ocultos aquí.
+            No tienes usuarios bloqueados. Si bloqueas o reportas a un usuario desde el chat o su perfil, sus mensajes y publicaciones quedarán ocultos aquí.
           </p>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

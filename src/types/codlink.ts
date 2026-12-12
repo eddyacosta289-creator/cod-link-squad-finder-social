@@ -327,6 +327,7 @@ export interface TacticalSquadMember {
 export interface TacticalSquad {
   id: string;
   name: string;
+  mode?: string;
   specialty: string;
   description?: string;
   leaderId: string;

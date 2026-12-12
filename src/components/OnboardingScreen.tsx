@@ -335,13 +335,6 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
     setError('');
     setOauthNotice('');
 
-    if (!googleConfigured) {
-      setOauthNotice(
-        'El acceso directo con Google requiere activar el proveedor Google en Authentication > Providers de Supabase. Mientras tanto puedes entrar o crear cuenta con tu correo y contraseña.'
-      );
-      return;
-    }
-
     setGoogleLoading(true);
     try {
       await signInWithGoogleOAuth();

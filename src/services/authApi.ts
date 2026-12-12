@@ -158,17 +158,7 @@ function buildUserProfileFromSupabase(
     .trim()
     .toLowerCase();
 
-  const rawCandidateTag = String(
-    row?.username ||
-      row?.gamer_tag ||
-      meta.username ||
-      meta.gamer_tag ||
-      ''
-  ).trim();
-
-  const isFounder =
-    cleanEmail === FOUNDER_EMAIL &&
-    (rawCandidateTag === '' || rawCandidateTag === FOUNDER_GAMER_TAG);
+  const isFounder = cleanEmail === FOUNDER_EMAIL;
 
   let rawTag = String(
     row?.username ||
@@ -452,8 +442,7 @@ export async function registerWithEmailPassword(input: {
   avatarUrl: string;
 }): Promise<RegisterAccountResult> {
   const cleanEmail = input.email.trim().toLowerCase();
-  const isFounder =
-    isFounderEmail(cleanEmail) && input.gamerTag.trim() === FOUNDER_GAMER_TAG;
+  const isFounder = isFounderEmail(cleanEmail);
   const cleanTag = isFounder ? FOUNDER_GAMER_TAG : input.gamerTag.trim();
   const cleanUid = isFounder ? FOUNDER_COD_UID : input.codUid.trim();
   const normalizedGender = normalizePlayerGender(input.gender);

@@ -159,11 +159,7 @@ export function isVipActive(
 
 export function normalizeUserProfile(raw: UserProfile): UserProfile {
   const cleanEmail = raw.email?.trim().toLowerCase();
-  const cleanTagInput = (raw.gamerTag ?? '').trim();
-  const isFounder = Boolean(
-    cleanEmail === FOUNDER_EMAIL &&
-      (cleanTagInput === '' || cleanTagInput === FOUNDER_GAMER_TAG)
-  );
+  const isFounder = Boolean(cleanEmail === FOUNDER_EMAIL);
   const rawPrivacy = raw.privacy ?? DEFAULT_PRIVACY;
   const completedTaskIds = Array.isArray(raw.completedTaskIds)
     ? [...raw.completedTaskIds]

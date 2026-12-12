@@ -231,6 +231,8 @@ export interface SupabaseSquadMessageRow {
 export interface SupabaseSquadRow {
   id: string;
   name: string;
+  mode?: string | null;
+  game_mode?: string | null;
   specialty?: string | null;
   tactical_role?: string | null;
   role?: string | null;

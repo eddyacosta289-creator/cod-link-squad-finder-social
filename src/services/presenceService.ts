@@ -669,15 +669,23 @@ export async function blockUserInSupabase(
     (reason ?? '').trim().slice(0, 200) || 'Comportamiento tóxico o reporte';
 
   try {
-    const upsertRes = await supabase.from('blocked_users').upsert(
-      {
-        blocker_id: currentUserId,
-        blocked_id: targetUserId,
-        reason: cleanReason,
-      },
-      { onConflict: 'blocker_id,blocked_id' }
-    );
-    if (upsertRes.error) {
+    const existingBlock = await supabase
+      .from('blocked_users')
+      .select('id')
+      .eq('blocker_id', currentUserId)
+      .eq('blocked_id', targetUserId)
+      .maybeSingle();
+
+    if (existingBlock.data && (existingBlock.data as { id?: string }).id) {
+      await supabase
+        .from('blocked_users')
+        .update({ reason: cleanReason })
+        .eq('id', (existingBlock.data as { id: string }).id)
+        .then(
+          () => {},
+          () => {}
+        );
+    } else {
       const insRes = await supabase.from('blocked_users').insert({
         blocker_id: currentUserId,
         blocked_id: targetUserId,
@@ -688,6 +696,15 @@ export async function blockUserInSupabase(
           blocker_id: currentUserId,
           blocked_id: targetUserId,
         });
+      } else if (insRes.error) {
+        await supabase.from('blocked_users').upsert(
+          {
+            blocker_id: currentUserId,
+            blocked_id: targetUserId,
+            reason: cleanReason,
+          },
+          { onConflict: 'blocker_id,blocked_id' }
+        );
       }
     }
   } catch {

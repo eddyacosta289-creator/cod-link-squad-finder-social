@@ -1,6 +1,10 @@
 import React, { useState } from 'react';
-import { Crown, Shield, X } from 'lucide-react';
-import { TACTICAL_SQUAD_SPECIALTIES } from '../services/tacticalSquadService';
+import { Crown, Shield, Users, X } from 'lucide-react';
+import {
+  MAX_SQUAD_MEMBERS,
+  TACTICAL_SQUAD_MODES,
+  TACTICAL_SQUAD_SPECIALTIES,
+} from '../services/tacticalSquadService';
 
 interface CreateSquadModalProps {
   open: boolean;
@@ -8,11 +12,20 @@ interface CreateSquadModalProps {
   errorMessage?: string;
   onCreate: (input: {
     name: string;
+    mode: string;
+    maxMembers: number;
     specialty: string;
     description?: string;
   }) => Promise<boolean>;
   onClose: () => void;
 }
+
+const SLOT_OPTIONS: { value: number; label: string; hint: string }[] = [
+  { value: 2, label: '2 cupos', hint: 'Dúo' },
+  { value: 3, label: '3 cupos', hint: 'Trío' },
+  { value: 4, label: '4 cupos', hint: 'Escuadra' },
+  { value: 5, label: '5 cupos', hint: 'Completa' },
+];
 
 export const CreateSquadModal: React.FC<CreateSquadModalProps> = ({
   open,
@@ -22,6 +35,8 @@ export const CreateSquadModal: React.FC<CreateSquadModalProps> = ({
   onClose,
 }) => {
   const [name, setName] = useState('');
+  const [mode, setMode] = useState<string>(TACTICAL_SQUAD_MODES[0]);
+  const [maxMembers, setMaxMembers] = useState<number>(MAX_SQUAD_MEMBERS);
   const [specialty, setSpecialty] = useState<string>(
     TACTICAL_SQUAD_SPECIALTIES[0]
   );
@@ -49,11 +64,15 @@ export const CreateSquadModal: React.FC<CreateSquadModalProps> = ({
 
     const ok = await onCreate({
       name: cleanName,
+      mode,
+      maxMembers,
       specialty: resolvedSpecialty,
       description: description.trim() || undefined,
     });
     if (ok) {
       setName('');
+      setMode(TACTICAL_SQUAD_MODES[0]);
+      setMaxMembers(MAX_SQUAD_MEMBERS);
       setCustomSpecialty('');
       setDescription('');
       onClose();
@@ -72,7 +91,7 @@ export const CreateSquadModal: React.FC<CreateSquadModalProps> = ({
           <div>
             <div className="flex items-center gap-2 text-xs font-semibold text-[#E2A43B]">
               <Shield className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Escuadras Tácticas · Máx. 5 operadores</span>
+              <span>Escuadras Tácticas · Hasta {maxMembers} operadores</span>
             </div>
             <h2
               id="create-squad-modal-title"
@@ -81,7 +100,7 @@ export const CreateSquadModal: React.FC<CreateSquadModalProps> = ({
               Crear Escuadra
             </h2>
             <p className="mt-0.5 text-xs text-[#9CA3AF]">
-              Quedarás como Líder (1/5) y podrás reclutar hasta 4 amigos para chatear en tiempo real.
+              Quedarás como Líder (1/{maxMembers}) y otros jugadores podrán unirse si hay cupos disponibles.
             </p>
           </div>
           <button
@@ -115,6 +134,68 @@ export const CreateSquadModal: React.FC<CreateSquadModalProps> = ({
               required
               className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#0B0D10] border border-[#252B36] text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
             />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label className="block text-xs font-semibold text-[#D1D5DB] mb-1.5">
+                Modo de juego
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {TACTICAL_SQUAD_MODES.map((m) => {
+                  const selected = mode === m;
+                  const modeColor =
+                    m === 'BR'
+                      ? 'border-emerald-400/70 bg-emerald-500/15 text-emerald-200'
+                      : m === 'MJ'
+                      ? 'border-sky-400/70 bg-sky-500/15 text-sky-200'
+                      : 'border-[#E2A43B] bg-[#252B36] text-[#FBBF24]';
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setMode(m)}
+                      className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                        selected
+                          ? modeColor
+                          : 'bg-[#0F1216] border-[#252B36] text-[#9CA3AF] hover:text-[#F1F3F5]'
+                      }`}
+                    >
+                      {m}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-[#D1D5DB] mb-1.5">
+                Cantidad de cupos
+              </label>
+              <div className="grid grid-cols-2 gap-1.5">
+                {SLOT_OPTIONS.map((opt) => {
+                  const selected = maxMembers === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setMaxMembers(opt.value)}
+                      className={`min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-semibold border flex items-center justify-between gap-1 transition-colors cursor-pointer ${
+                        selected
+                          ? 'bg-[#252B36] border-[#E2A43B] text-[#FBBF24]'
+                          : 'bg-[#0F1216] border-[#252B36] text-[#9CA3AF] hover:text-[#F1F3F5]'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1">
+                        <Users className="w-3 h-3" aria-hidden="true" />
+                        {opt.label}
+                      </span>
+                      <span className="text-[10px] opacity-80">{opt.hint}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
 
           <div>
@@ -183,7 +264,7 @@ export const CreateSquadModal: React.FC<CreateSquadModalProps> = ({
             <Crown className="w-4 h-4 text-[#FBBF24] shrink-0" />
             <span>
               Tu cuenta quedará registrada automáticamente como{' '}
-              <strong className="text-[#FBBF24]">Líder</strong> (1 / 5 operadores).
+              <strong className="text-[#FBBF24]">Líder</strong> (1 / {maxMembers} cupos · Modo {mode}).
             </span>
           </div>
 

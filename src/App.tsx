@@ -156,9 +156,11 @@ import {
 import {
   createTacticalSquadInSupabase,
   dissolveTacticalSquadInSupabase,
+  fetchAllTacticalSquads,
   fetchMyTacticalSquads,
   fetchNotificationsFromSupabase,
   inviteFriendToSquadInSupabase,
+  joinTacticalSquadInSupabase,
   mapSupabaseNotificationRow,
   markAllNotificationsReadInSupabase,
   markNotificationReadInSupabase,
@@ -303,6 +305,7 @@ export default function App() {
     Record<string, ChatMessageReactionSummary>
   >({});
   const [tacticalSquads, setTacticalSquads] = useState<TacticalSquad[]>([]);
+  const [allTacticalSquads, setAllTacticalSquads] = useState<TacticalSquad[]>([]);
   const [selectedSquadChannelId, setSelectedSquadChannelId] = useState<
     string | null
   >(null);
@@ -408,6 +411,14 @@ export default function App() {
 
   const tacticalSquadsRef = useRef<TacticalSquad[]>(tacticalSquads);
   tacticalSquadsRef.current = tacticalSquads;
+
+  const mutuallyBlockedIdsRef = useRef<string[]>([]);
+  mutuallyBlockedIdsRef.current = Array.from(
+    new Set([
+      ...(profile?.blockedIds ?? []),
+      ...socialSnapshot.mutuallyBlockedIds,
+    ])
+  );
 
   const activeNavRef = useRef<NavDestination>(activeNav);
   activeNavRef.current = activeNav;
@@ -586,6 +597,7 @@ export default function App() {
     const openPeerId = privateChatTargetRef.current?.id;
 
     for (const [peerId, msgs] of Object.entries(dmMap)) {
+      if (mutuallyBlockedIdsRef.current.includes(peerId)) continue;
       const incoming = msgs.filter((m) => m.senderId !== currentUserId);
       if (incoming.length === 0) continue;
       const recentIncoming = incoming.filter((m) => {
@@ -779,6 +791,7 @@ export default function App() {
     ) => {
       if (!active || !supabaseUserId) return;
       if (!row.sender_id || row.sender_id === supabaseUserId) return;
+      if (mutuallyBlockedIdsRef.current.includes(row.sender_id)) return;
       if (row.receiver_id && row.receiver_id !== supabaseUserId) return;
       const logId = row.id?.trim();
       if (!logId) return;
@@ -1026,9 +1039,13 @@ export default function App() {
       uid: string,
       playersMap: Record<string, OtherPlayerProfile>
     ) => {
-      const list = await fetchMyTacticalSquads(uid, playersMap);
+      const [myList, allList] = await Promise.all([
+        fetchMyTacticalSquads(uid, playersMap),
+        fetchAllTacticalSquads(uid, playersMap),
+      ]);
       if (active) {
-        setTacticalSquads(list);
+        setTacticalSquads(myList);
+        setAllTacticalSquads(allList.length > 0 ? allList : myList);
       }
     };
 
@@ -1513,7 +1530,8 @@ export default function App() {
             if (
               insertedRow &&
               insertedRow.sender_id &&
-              insertedRow.sender_id !== supabaseUserId
+              insertedRow.sender_id !== supabaseUserId &&
+              !mutuallyBlockedIdsRef.current.includes(insertedRow.sender_id)
             ) {
               const squadId = String(
                 insertedRow.squad_id || insertedRow.channel_id || ''
@@ -1609,6 +1627,7 @@ export default function App() {
             );
             if (!mapped) return;
             if (mapped.actorId === supabaseUserId) return;
+            if (mutuallyBlockedIdsRef.current.includes(mapped.actorId)) return;
 
             const targetSq = mapped.targetSquadId || mapped.targetChannelId;
             const isViewingSquadChat =
@@ -1999,6 +2018,13 @@ export default function App() {
               playersByIdRef.current
             );
             if (!mapped) return;
+            if (
+              mutuallyBlockedIdsRef.current.includes(mapped.peerId) ||
+              (incomingRow.sender_id &&
+                mutuallyBlockedIdsRef.current.includes(incomingRow.sender_id))
+            ) {
+              return;
+            }
 
             if (dmEvent.eventType === 'UPDATE') {
               setPrivateChats((prev) => {
@@ -4271,8 +4297,20 @@ export default function App() {
     }
   };
 
+  const refreshSquadListsForCurrentUser = async () => {
+    if (!profile) return;
+    const [myList, allList] = await Promise.all([
+      fetchMyTacticalSquads(profile.id, socialSnapshot.playersById),
+      fetchAllTacticalSquads(profile.id, socialSnapshot.playersById),
+    ]);
+    setTacticalSquads(myList);
+    setAllTacticalSquads(allList.length > 0 ? allList : myList);
+  };
+
   const handleCreateTacticalSquad = async (input: {
     name: string;
+    mode: string;
+    maxMembers: number;
     specialty: string;
     description?: string;
   }): Promise<boolean> => {
@@ -4281,6 +4319,8 @@ export default function App() {
     setCreateSquadError('');
     const res = await createTacticalSquadInSupabase({
       name: input.name,
+      mode: input.mode,
+      maxMembers: input.maxMembers,
       specialty: input.specialty,
       description: input.description,
       currentUser: profile,
@@ -4299,11 +4339,36 @@ export default function App() {
       created,
       ...prev.filter((s) => s.id !== created.id),
     ]);
+    setAllTacticalSquads((prev) => [
+      created,
+      ...prev.filter((s) => s.id !== created.id),
+    ]);
     setSelectedSquadChannelId(created.id);
     setVisitedPlayer(null);
     setActiveNav('escuadra');
-    showXpFeedback(`Escuadra "${created.name}" creada (1/5 · Líder).`, true);
+    showXpFeedback(
+      `Escuadra "${created.name}" creada (1/${created.maxMembers} · ${created.mode || 'BR'}).`,
+      true
+    );
     return true;
+  };
+
+  const handleJoinTacticalSquad = async (
+    squad: TacticalSquad
+  ): Promise<{ ok: boolean; message: string }> => {
+    if (!profile) {
+      return { ok: false, message: 'Sesión no disponible.' };
+    }
+    const res = await joinTacticalSquadInSupabase({
+      squad,
+      currentUser: profile,
+    });
+    if (res.ok) {
+      await refreshSquadListsForCurrentUser();
+      setSelectedSquadChannelId(squad.id);
+      showXpFeedback(res.message, true);
+    }
+    return res;
   };
 
   const handleInviteFriendToSquad = async (
@@ -4319,11 +4384,7 @@ export default function App() {
       currentUser: profile,
     });
     if (res.ok) {
-      const updated = await fetchMyTacticalSquads(
-        profile.id,
-        socialSnapshot.playersById
-      );
-      setTacticalSquads(updated);
+      await refreshSquadListsForCurrentUser();
       showXpFeedback(res.message);
     }
     return res;
@@ -4342,11 +4403,7 @@ export default function App() {
       currentUserId: profile.id,
     });
     if (res.ok) {
-      const updated = await fetchMyTacticalSquads(
-        profile.id,
-        socialSnapshot.playersById
-      );
-      setTacticalSquads(updated);
+      await refreshSquadListsForCurrentUser();
       showXpFeedback(res.message);
     }
     return res;
@@ -4364,6 +4421,7 @@ export default function App() {
     });
     if (res.ok) {
       setTacticalSquads((prev) => prev.filter((s) => s.id !== squad.id));
+      setAllTacticalSquads((prev) => prev.filter((s) => s.id !== squad.id));
       if (selectedSquadChannelId === squad.id) {
         setSelectedSquadChannelId(null);
       }
@@ -4565,6 +4623,7 @@ export default function App() {
     setSocialLoaded(false);
     setVisitedFriendsList([]);
     setTacticalSquads([]);
+    setAllTacticalSquads([]);
     setSelectedSquadChannelId(null);
     setProfile(null);
     setPosts([]);
@@ -5029,16 +5088,26 @@ export default function App() {
                     squadMessages={squadChats}
                     privateChats={privateChats}
                     tacticalSquads={tacticalSquads}
+                    allTacticalSquads={allTacticalSquads}
                     selectedChannelId={selectedSquadChannelId}
                     onSelectChannelId={setSelectedSquadChannelId}
                     onOpenCreateSquad={() => {
                       setCreateSquadError('');
                       setCreateSquadOpen(true);
                     }}
+                    onJoinSquad={handleJoinTacticalSquad}
                     onInviteFriendToSquad={handleInviteFriendToSquad}
                     onRemoveSquadMember={handleRemoveSquadMember}
                     onDissolveSquad={handleDissolveSquad}
                     blockedIds={mutuallyBlockedIds}
+                    blockedByMeIds={Array.from(
+                      new Set([
+                        ...(profile.blockedIds ?? []),
+                        ...socialSnapshot.blockedByMeIds,
+                      ])
+                    )}
+                    blockedReasonsById={socialSnapshot.blockedReasonsById}
+                    onUnblockPlayer={handleUnblockPlayer}
                     extraPlayersById={socialSnapshot.playersById}
                     incomingPendingPlayers={incomingPendingPlayers}
                     onAcceptFriendRequest={handleAcceptFriendRequest}
