@@ -160,6 +160,7 @@ import {
   fetchNotificationsFromSupabase,
   inviteFriendToSquadInSupabase,
   mapSupabaseNotificationRow,
+  markAllNotificationsReadInSupabase,
   markNotificationReadInSupabase,
   removeSquadMemberInSupabase,
   sendNotificationToRecipientsInSupabase,
@@ -939,6 +940,7 @@ export default function App() {
 
       if (fromRealtime && row.sender_id !== supabaseUserId) {
         const msg = describeIncomingGiftLog(row, senderName);
+        const giftLabel = giftItem?.name || row.gift_name || 'un regalo';
         showXpFeedback(msg, rankedUp);
         const notifId = `notif-gift-${logId}`;
         setNotifications((prev) => {
@@ -954,7 +956,7 @@ export default function App() {
             actorGender: senderGender,
             actorIsFounder: senderIsFounder,
             actorFounderFrameStyle: senderFounderFrameStyle,
-            title: `${senderName} te envió un regalo`,
+            title: `${senderName} te envió ${giftLabel}`,
             preview: msg,
             createdAtLabel: 'Ahora mismo',
             read: readNotifIdsRef.current.has(notifId),
@@ -1305,6 +1307,69 @@ export default function App() {
                     }
                   : current
               );
+              const cutoffMs = Date.now() - 72 * 60 * 60 * 1000;
+              const recentRows = summary.receivedRawLogs
+                .filter((row) => {
+                  if (!row.id || !row.sender_id || row.sender_id === uid) {
+                    return false;
+                  }
+                  if (!row.created_at) return false;
+                  const ts = Date.parse(row.created_at);
+                  return Number.isFinite(ts) && ts >= cutoffMs;
+                })
+                .slice(0, 12);
+              if (recentRows.length > 0) {
+                setNotifications((prev) => {
+                  const next = [...prev];
+                  for (const row of recentRows) {
+                    const logId = String(row.id);
+                    const notifId = `notif-gift-${logId}`;
+                    if (next.some((n) => n.id === notifId)) continue;
+                    const senderId = String(row.sender_id || '');
+                    const sender = snap.playersById[senderId];
+                    const senderName =
+                      sender?.gamerTag || nameById[senderId] || 'Operador';
+                    const giftObj = getGiftById(row.gift_id);
+                    const giftLabel =
+                      giftObj?.name || row.gift_name || 'un regalo';
+                    const alreadyRepresented = next.some(
+                      (n) =>
+                        n.subtype === 'gift' &&
+                        n.actorId === senderId &&
+                        (n.title.includes(giftLabel) ||
+                          n.preview.includes(giftLabel))
+                    );
+                    if (alreadyRepresented) continue;
+                    const msg = describeIncomingGiftLog(row, senderName);
+                    next.push({
+                      id: notifId,
+                      category: 'actividad',
+                      subtype: 'gift',
+                      actorId: senderId,
+                      actorName: senderName,
+                      actorAvatar:
+                        sender?.avatarUrl || MEDIA_ASSETS.avatarGhost,
+                      actorIsVip: sender
+                        ? isVipActive(
+                            sender.isVip,
+                            sender.vipExpiresAt,
+                            sender.isFounder
+                          )
+                        : false,
+                      actorVipExpiresAt: sender?.vipExpiresAt ?? null,
+                      actorGender: sender?.gender ?? null,
+                      actorIsFounder: Boolean(sender?.isFounder),
+                      actorFounderFrameStyle:
+                        sender?.founderFrameStyle ?? null,
+                      title: `${senderName} te envió ${giftLabel}`,
+                      preview: msg,
+                      createdAtLabel: 'Reciente',
+                      read: readNotifIdsRef.current.has(notifId),
+                    });
+                  }
+                  return next;
+                });
+              }
             })
           : Promise.resolve(),
       ]);
@@ -3803,7 +3868,7 @@ export default function App() {
         recipientIds: [target.id],
         senderId: profile.id,
         type: 'gift',
-        title: `${profile.gamerTag} te envió un regalo`,
+        title: `${profile.gamerTag} te envió ${gift.name}`,
         message: `Recibiste "${gift.name}" de ${profile.gamerTag}.`,
       }).catch(() => {});
     }
@@ -4192,6 +4257,17 @@ export default function App() {
     );
     if (profile) {
       persistNotifAsRead(profile.id, allIds);
+      markAllNotificationsReadInSupabase(profile.id).catch(() => {});
+      const peersWithUnreadDms = Object.entries(privateChats)
+        .filter(([, thread]) =>
+          thread.some(
+            (m) => !m.isOptimistic && m.senderId !== profile.id && !m.readAt
+          )
+        )
+        .map(([peerId]) => peerId);
+      for (const peerId of peersWithUnreadDms) {
+        handleMarkDirectMessagesAsRead(peerId).catch(() => {});
+      }
     }
   };
 
@@ -4303,11 +4379,47 @@ export default function App() {
   };
 
   const handleMarkNotificationRead = (notifId: string) => {
+    const targetNotif = notifications.find((n) => n.id === notifId);
     setNotifications((prev) =>
       prev.map((n) => (n.id === notifId ? { ...n, read: true } : n))
     );
     if (profile) {
       persistNotifAsRead(profile.id, [notifId]);
+      if (targetNotif?.subtype === 'private_message' && targetNotif.actorId) {
+        if (notifId.startsWith('notif-dm-')) {
+          const dmMsgId = notifId.slice('notif-dm-'.length);
+          const resolvedIso = new Date().toISOString();
+          const peerThread = privateChats[targetNotif.actorId] ?? [];
+          const hasRemainingUnread = peerThread.some(
+            (m) =>
+              !m.isOptimistic &&
+              m.senderId !== profile.id &&
+              !m.readAt &&
+              m.id !== dmMsgId
+          );
+          setPrivateChats((prev) => {
+            const list = prev[targetNotif.actorId];
+            if (!list) return prev;
+            let changed = false;
+            const nextList = list.map((m) => {
+              if (m.id === dmMsgId && !m.readAt) {
+                changed = true;
+                return { ...m, readAt: resolvedIso };
+              }
+              return m;
+            });
+            return changed ? { ...prev, [targetNotif.actorId]: nextList } : prev;
+          });
+          if (!hasRemainingUnread) {
+            markDirectMessagesAsReadInSupabase(
+              targetNotif.actorId,
+              profile.id
+            ).catch(() => {});
+          }
+        } else {
+          handleMarkDirectMessagesAsRead(targetNotif.actorId).catch(() => {});
+        }
+      }
     }
     markNotificationReadInSupabase(notifId).catch(() => {});
   };
@@ -4324,6 +4436,8 @@ export default function App() {
       ).catch(() => {});
     }
 
+    persistNotifAsRead(profile.id, [notif.id]);
+    markNotificationReadInSupabase(notif.id).catch(() => {});
     setNotifications((prev) =>
       prev.map((n) =>
         n.id === notif.id
@@ -4337,6 +4451,10 @@ export default function App() {
     if (notif.subtype === 'friend_request') {
       handleRemoveFriend(notif.actorId).catch(() => {});
     }
+    if (profile) {
+      persistNotifAsRead(profile.id, [notif.id]);
+    }
+    markNotificationReadInSupabase(notif.id).catch(() => {});
     setNotifications((prev) =>
       prev.map((n) =>
         n.id === notif.id
@@ -4353,9 +4471,39 @@ export default function App() {
     const target = socialSnapshot.playersById[notif.actorId];
     if (target) {
       safeOpenPrivateChat(target);
-    } else {
-      handleNavigate('escuadra');
+      return;
     }
+    if (notif.actorId && isSupabaseUuid(notif.actorId)) {
+      const fallbackPlayer: OtherPlayerProfile = {
+        id: notif.actorId,
+        gamerTag: notif.actorName || 'Operador',
+        codUid: '',
+        role: 'Rusher',
+        statusText: 'Operador en COD LINK',
+        avatarUrl: notif.actorAvatar || MEDIA_ASSETS.avatarGhost,
+        equippedRankId: 'rank-1',
+        unlockedRankIds: ['rank-1'],
+        xp: 0,
+        isOnline: false,
+        isVip: Boolean(notif.actorIsVip),
+        vipExpiresAt: notif.actorVipExpiresAt ?? null,
+        gender: notif.actorGender ?? null,
+        isFounder: Boolean(notif.actorIsFounder),
+        founderFrameStyle: notif.actorFounderFrameStyle ?? null,
+        friendsList: [],
+        receivedGifts: [],
+        privacy: {
+          badges: 'todos',
+          rank: 'todos',
+          friends: 'todos',
+          wall: 'todos',
+          gifts: 'todos',
+        },
+      };
+      safeOpenPrivateChat(fallbackPlayer);
+      return;
+    }
+    handleNavigate('escuadra');
   };
 
   const handleOpenSquadFromNotif = (notif: NotificationItem) => {
@@ -5293,6 +5441,7 @@ export default function App() {
           notifications={visibleNotifications}
           unreadMessagesCount={unreadPrivateMessagesCount}
           pendingRequestsCount={pendingFriendRequestsCount}
+          receivedGifts={profile.receivedGifts}
           systemNotificationPermission={notifPermission}
           onRequestSystemNotifications={() => {
             handleRequestSystemNotifications().catch(() => {});

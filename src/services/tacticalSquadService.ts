@@ -932,6 +932,37 @@ export async function markNotificationReadInSupabase(
   }
 }
 
+export async function markAllNotificationsReadInSupabase(
+  currentUserId: string
+): Promise<void> {
+  if (!isSupabaseUuid(currentUserId)) return;
+  try {
+    const res1 = await supabase
+      .from('notifications')
+      .update({ read: true })
+      .eq('user_id', currentUserId);
+    if (res1.error && isMissingColumnError(res1.error)) {
+      await supabase
+        .from('notifications')
+        .update({ is_read: true })
+        .eq('user_id', currentUserId);
+    }
+
+    const res2 = await supabase
+      .from('notifications')
+      .update({ read: true })
+      .eq('recipient_id', currentUserId);
+    if (res2.error && isMissingColumnError(res2.error)) {
+      await supabase
+        .from('notifications')
+        .update({ is_read: true })
+        .eq('recipient_id', currentUserId);
+    }
+  } catch {
+    // ignore
+  }
+}
+
 export function subscribeToTacticalSquads(
   currentUserId: string,
   onChange: () => void

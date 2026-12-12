@@ -18,6 +18,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { getGiftById } from '../data/gifts';
 import {
   SystemNotificationPermission,
   TacticalAudioState,
@@ -27,13 +28,18 @@ import {
   setSoundAlertsEnabled,
   subscribeToAudioState,
 } from '../services/systemNotificationsService';
-import { NotificationCategory, NotificationItem } from '../types/codlink';
+import {
+  NotificationCategory,
+  NotificationItem,
+  UserGiftRecord,
+} from '../types/codlink';
 import { OperatorAvatar } from './OperatorAvatar';
 
 interface NotificationsModalProps {
   notifications: NotificationItem[];
   unreadMessagesCount?: number;
   pendingRequestsCount?: number;
+  receivedGifts?: UserGiftRecord[];
   systemNotificationPermission?: SystemNotificationPermission;
   onRequestSystemNotifications?: () => void;
   onMarkAllRead: () => void;
@@ -50,18 +56,20 @@ interface NotificationsModalProps {
 }
 
 const CATEGORY_TABS: {
-  id: Exclude<NotificationCategory, 'todas'>;
+  id: NotificationCategory;
   label: string;
 }[] = [
+  { id: 'todas', label: 'Todas' },
   { id: 'mensajes', label: 'Mensajes' },
   { id: 'solicitudes', label: 'Solicitudes' },
-  { id: 'actividad', label: 'Actividad y Regalos' },
+  { id: 'actividad', label: 'Regalos / Actividad' },
 ];
 
 export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   notifications,
   unreadMessagesCount = 0,
   pendingRequestsCount = 0,
+  receivedGifts = [],
   systemNotificationPermission,
   onRequestSystemNotifications,
   onMarkAllRead,
@@ -121,22 +129,42 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   const unreadMessagesNotifs = notifications.filter(
     (n) => n.category === 'mensajes' && !n.read
   ).length;
-  const pendingSolicitudesNotifs = notifications.filter(
-    (n) =>
-      n.category === 'solicitudes' &&
-      (!n.read || n.requestStatus === 'pending')
-  ).length;
+  const pendingSolicitudesNotifs = notifications.filter((n) => {
+    if (n.category !== 'solicitudes') return false;
+    if (n.subtype === 'friend_request' || n.subtype === 'squad_invite') {
+      return (
+        n.requestStatus === 'pending' || (!n.requestStatus && !n.read)
+      );
+    }
+    return !n.read;
+  }).length;
   const unreadActivityNotifs = notifications.filter(
     (n) => n.category === 'actividad' && !n.read
   ).length;
 
-  const liveCounts: Record<Exclude<NotificationCategory, 'todas'>, number> = {
-    mensajes: Math.max(unreadMessagesCount, unreadMessagesNotifs),
-    solicitudes: Math.max(pendingRequestsCount, pendingSolicitudesNotifs),
-    actividad: unreadActivityNotifs,
+  const mensajesBadgeCount = Math.max(unreadMessagesCount, unreadMessagesNotifs);
+  const solicitudesBadgeCount = Math.max(
+    pendingRequestsCount,
+    pendingSolicitudesNotifs
+  );
+  const actividadBadgeCount = unreadActivityNotifs;
+  const totalUnreadBadgeCount =
+    mensajesBadgeCount + solicitudesBadgeCount + actividadBadgeCount;
+
+  const tabCounts: Record<NotificationCategory, number> = {
+    todas: totalUnreadBadgeCount,
+    mensajes: mensajesBadgeCount,
+    solicitudes: solicitudesBadgeCount,
+    actividad: actividadBadgeCount,
   };
 
-  const unreadTotal = notifications.filter((n) => !n.read).length;
+  const unreadNotifRows = notifications.filter((n) => !n.read).length;
+  const canMarkAllRead = unreadNotifRows > 0 || mensajesBadgeCount > 0;
+
+  const totalReceivedGifts = receivedGifts.reduce(
+    (sum, g) => sum + Math.max(1, g.count),
+    0
+  );
 
   const filtered =
     activeTab === 'todas'
@@ -212,7 +240,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
         return (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-semibold text-[#FBBF24]">
             <Gift className="w-3 h-3" aria-hidden="true" />
-            Regalo
+            Regalo recibido
           </span>
         );
       case 'coins':
@@ -252,38 +280,38 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="notifications-modal-title"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4 max-w-full overflow-x-hidden"
     >
       <div className="w-full max-w-full sm:max-w-2xl bg-[#14171C] border-t sm:border border-[#282E3A] rounded-t-3xl sm:rounded-2xl max-h-[92dvh] flex flex-col overflow-hidden">
         <div className="p-4 sm:p-6 pb-3.5 border-b border-[#222731] max-w-full overflow-x-hidden">
           <div className="w-10 h-1 bg-[#2E3543] rounded-full mx-auto mb-3 sm:hidden" />
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#E2A43B]">
-                <Bell className="w-3.5 h-3.5" aria-hidden="true" />
+          <div className="flex items-start justify-between gap-2 sm:gap-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#E2A43B]">
+                <Bell className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>Centro de Notificaciones</span>
-                {unreadTotal > 0 && (
-                  <span className="px-2 py-0.5 rounded-full bg-red-500/20 border border-red-500/45 text-[10px] font-bold text-red-300">
-                    {unreadTotal} sin leer
+                {totalUnreadBadgeCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-[#EF4444] text-white text-[10px] font-bold font-mono-tabular shadow-[0_0_8px_rgba(239,68,68,0.55)]">
+                    {totalUnreadBadgeCount > 99 ? '99+' : totalUnreadBadgeCount} sin leer
                   </span>
                 )}
               </div>
               <h2
                 id="notifications-modal-title"
-                className="mt-1 font-display text-2xl font-bold text-[#F1F3F5]"
+                className="mt-1 font-display text-xl sm:text-2xl font-bold text-[#F1F3F5] break-words"
               >
                 Alertas, mensajes y solicitudes
               </h2>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              {unreadTotal > 0 && (
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              {canMarkAllRead && (
                 <button
                   type="button"
                   onClick={onMarkAllRead}
-                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#1A2029] hover:bg-[#232B37] border border-[#2C3442] text-xs font-semibold text-[#E2A43B] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  className="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#1A2029] hover:bg-[#232B37] border border-[#2C3442] text-xs font-semibold text-[#E2A43B] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
-                  <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                  <CheckCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span className="hidden sm:inline">Marcar todas como leídas</span>
                   <span className="sm:hidden">Leer todo</span>
                 </button>
@@ -300,14 +328,14 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
           </div>
 
           {/* Control discreto de sonido táctico y alertas en móvil */}
-          <div className="mt-3 px-3 py-2 rounded-xl bg-[#0F1216] border border-[#222731] flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs text-[#9CA3AF] min-w-0">
+          <div className="mt-3 px-3 py-2 rounded-xl bg-[#0F1216] border border-[#222731] flex flex-wrap items-center justify-between gap-2 max-w-full">
+            <div className="flex items-center gap-2 text-xs text-[#9CA3AF] min-w-0 flex-1">
               {soundEnabled && audioState === 'running' ? (
                 <Volume2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
               ) : (
                 <VolumeX className="w-3.5 h-3.5 text-[#E2A43B] shrink-0" aria-hidden="true" />
               )}
-              <span className="truncate">
+              <span className="break-words min-w-0">
                 {audioHint
                   ? audioHint
                   : !soundEnabled
@@ -318,7 +346,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
               </span>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -344,8 +372,8 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
 
           {systemNotificationPermission === 'default' &&
             onRequestSystemNotifications && (
-              <div className="mt-2.5 p-2.5 rounded-xl bg-[#1A160E] border border-[#E2A43B]/45 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs text-[#FDE68A]">
+              <div className="mt-2.5 p-2.5 rounded-xl bg-[#1A160E] border border-[#E2A43B]/45 flex flex-wrap items-center justify-between gap-2 max-w-full">
+                <span className="text-xs text-[#FDE68A] min-w-0">
                   Recibe alertas en la barra superior de tu teléfono aunque no estés mirando el chat.
                 </span>
                 <button
@@ -358,60 +386,76 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
               </div>
             )}
 
-          <div className="mt-4 grid grid-cols-3 gap-1 w-full p-1 rounded-xl bg-[#0D1014] border border-[#222731]">
+          {/* Pestañas restauradas (Todas, Mensajes, Solicitudes, Regalos / Actividad) con badge rojo sin desbordamiento */}
+          <div className="mt-4 grid grid-cols-2 sm:flex sm:flex-wrap items-stretch gap-1.5 w-full max-w-full p-1.5 rounded-xl bg-[#0D1014] border border-[#222731]">
             {CATEGORY_TABS.map((tab) => {
-              const count = liveCounts[tab.id];
+              const count = tabCounts[tab.id];
               const active = activeTab === tab.id;
-              const badgeStyle =
-                count > 0
-                  ? tab.id === 'solicitudes'
-                    ? 'bg-[#FACC15] text-[#0B0D10] font-bold'
-                    : 'bg-[#EF4444] text-white font-bold'
-                  : 'bg-[#171C24] text-[#6B7280] border border-[#262C38] font-semibold';
               return (
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() =>
-                    setActiveTab((prev) => (prev === tab.id ? 'todas' : tab.id))
-                  }
-                  className={`w-full min-w-0 min-h-[42px] px-1 sm:px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer flex items-center justify-center gap-1 flex-wrap text-center leading-tight transition-colors ${
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`min-w-0 min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer inline-flex items-center justify-center gap-1.5 sm:flex-1 text-center leading-tight transition-colors ${
                     active
                       ? 'bg-[#1F242D] text-[#E2A43B] ring-1 ring-[#E2A43B]/45'
-                      : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
+                      : 'text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#151921]'
                   }`}
                 >
                   <span className="break-words">{tab.label}</span>
-                  <span
-                    className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-mono-tabular inline-flex items-center justify-center leading-none shrink-0 ${badgeStyle}`}
-                  >
-                    {count > 99 ? '99+' : count}
-                  </span>
+                  {count > 0 && (
+                    <span
+                      aria-label={`${count} pendientes en ${tab.label}`}
+                      className="min-w-[18px] h-[18px] px-1.5 rounded-full bg-[#EF4444] text-white text-[10px] font-bold font-mono-tabular inline-flex items-center justify-center leading-none shrink-0 shadow-[0_0_8px_rgba(239,68,68,0.65)]"
+                    >
+                      {count > 99 ? '99+' : count}
+                    </span>
+                  )}
                 </button>
               );
             })}
           </div>
-
-          {activeTab !== 'todas' && (
-            <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-[#9CA3AF]">
-              <span>
-                Mostrando:{' '}
-                <strong className="text-[#E2A43B]">
-                  {CATEGORY_TABS.find((t) => t.id === activeTab)?.label}
-                </strong>
-              </span>
-              <button
-                type="button"
-                onClick={() => setActiveTab('todas')}
-                className="text-[#60A5FA] hover:underline font-semibold cursor-pointer"
-              >
-                Ver todas ({notifications.length})
-              </button>
-            </div>
-          )}
         </div>
 
-        <div className="p-4 sm:p-6 overflow-y-auto space-y-3 flex-1">
+        <div className="p-4 sm:p-6 overflow-y-auto overflow-x-hidden space-y-3 flex-1 max-w-full">
+          {activeTab === 'actividad' && totalReceivedGifts > 0 && (
+            <div className="p-3.5 rounded-2xl bg-[#161B23] border border-[#E2A43B]/40 max-w-full overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-[#FBBF24]">
+                  <Gift className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>Regalos recibidos en tu perfil</span>
+                </div>
+                <span className="px-2 py-0.5 rounded-full bg-[#EF4444] text-white text-[10px] font-bold font-mono-tabular">
+                  {totalReceivedGifts} {totalReceivedGifts === 1 ? 'regalo' : 'regalos'}
+                </span>
+              </div>
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                {receivedGifts.map((rec, idx) => {
+                  const giftInfo = getGiftById(rec.giftId);
+                  const giftLabel = giftInfo?.name || rec.giftId;
+                  return (
+                    <span
+                      key={`${rec.giftId}-${rec.fromOrToTag}-${idx}`}
+                      className="inline-flex flex-wrap items-center gap-1 px-2.5 py-1 rounded-xl bg-[#0F1319] border border-[#2A313E] text-[11px] text-[#E5E7EB] max-w-full"
+                    >
+                      <span className="font-bold text-[#FBBF24] break-words">
+                        {giftLabel}
+                      </span>
+                      {rec.count > 1 && (
+                        <span className="px-1.5 py-0.2 rounded-full bg-[#EF4444] text-white text-[10px] font-bold font-mono-tabular">
+                          x{rec.count}
+                        </span>
+                      )}
+                      <span className="text-[#9CA3AF] break-words">
+                        · de <strong className="text-[#F1F3F5]">{rec.fromOrToTag}</strong>
+                      </span>
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {filtered.length === 0 ? (
             <div className="py-12 px-4 text-center rounded-2xl bg-[#101318] border border-[#222731]">
               <Bell className="w-8 h-8 text-[#6B7280] mx-auto mb-2" />
@@ -419,7 +463,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                 Sin notificaciones en esta sección
               </p>
               <p className="mt-1 text-xs text-[#9CA3AF]">
-                Cuando recibas mensajes, solicitudes de escuadra o regalos aparecerán aquí.
+                Cuando recibas mensajes, solicitudes de amistad o regalos aparecerán aquí.
               </p>
             </div>
           ) : (
@@ -427,6 +471,12 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
               const isRequest =
                 notif.subtype === 'friend_request' ||
                 notif.subtype === 'squad_invite';
+              const isPendingRequest =
+                isRequest &&
+                (notif.requestStatus === 'pending' ||
+                  (!notif.requestStatus && !notif.read));
+              const showRedItemBadge = isRequest ? isPendingRequest : !notif.read;
+
               return (
                 <div
                   key={notif.id}
@@ -435,13 +485,13 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                       onMarkRead(notif.id);
                     }
                   }}
-                  className={`p-4 rounded-2xl border transition-colors ${
-                    notif.read
+                  className={`p-3.5 sm:p-4 rounded-2xl border transition-colors max-w-full overflow-hidden ${
+                    !showRedItemBadge
                       ? 'bg-[#101318] border-[#212630]'
-                      : 'bg-[#161B23] border-[#E2A43B]/45 shadow-[0_0_16px_rgba(226,164,59,0.08)]'
+                      : 'bg-[#161B23] border-[#EF4444]/45 shadow-[0_0_16px_rgba(239,68,68,0.1)]'
                   }`}
                 >
-                  <div className="flex items-start gap-3">
+                  <div className="flex items-start gap-3 min-w-0">
                     <OperatorAvatar
                       src={notif.actorAvatar}
                       alt={notif.actorName}
@@ -454,13 +504,15 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                     />
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <div className="flex items-center gap-2 flex-wrap">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           {renderSubtypeBadge(notif)}
-                          {!notif.read && (
+                          {showRedItemBadge && (
                             <span
-                              className="w-2 h-2 rounded-full bg-[#E2A43B] inline-block"
                               title="Sin leer"
-                            />
+                              className="min-w-[18px] h-[18px] px-1.5 rounded-full bg-[#EF4444] text-white text-[10px] font-bold font-mono-tabular inline-flex items-center justify-center leading-none shadow-[0_0_6px_rgba(239,68,68,0.75)]"
+                            >
+                              1
+                            </span>
                           )}
                         </div>
                         <span className="text-[11px] text-[#8B93A1]">
@@ -468,12 +520,22 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                         </span>
                       </div>
 
-                      <p className="mt-1.5 text-sm font-semibold text-[#F1F3F5]">
+                      <p className="mt-1.5 text-sm font-semibold text-[#F1F3F5] break-words">
                         {notif.title}
                       </p>
-                      <p className="mt-0.5 text-xs text-[#B4BCC8] leading-relaxed">
-                        {notif.preview}
-                      </p>
+                      {(notif.subtype === 'friend_request' ||
+                        notif.subtype === 'squad_invite' ||
+                        notif.subtype === 'gift' ||
+                        notif.subtype === 'vip_gift') && (
+                        <p className="mt-0.5 text-[11px] font-medium text-[#E2A43B] break-words">
+                          Enviado por: <span className="font-bold text-[#FDE68A]">{notif.actorName}</span>
+                        </p>
+                      )}
+                      {notif.preview && (
+                        <p className="mt-0.5 text-xs text-[#B4BCC8] leading-relaxed break-words">
+                          {notif.preview}
+                        </p>
+                      )}
 
                       <div className="mt-3 flex flex-wrap items-center gap-2">
                         {notif.subtype === 'private_message' && (
@@ -485,7 +547,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                             }}
                             className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                           >
-                            <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                            <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                             <span>Abrir chat y responder</span>
                           </button>
                         )}
@@ -499,7 +561,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                             }}
                             className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                           >
-                            <Users className="w-3.5 h-3.5" aria-hidden="true" />
+                            <Users className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                             <span>Ir al chat de escuadra</span>
                           </button>
                         )}
@@ -509,7 +571,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                             {notif.requestStatus === 'accepted' ? (
                               <>
                                 <span className="min-h-[34px] px-3 py-1 rounded-xl bg-[#16271F] border border-emerald-500/40 text-xs font-semibold text-[#6EE7B7] inline-flex items-center gap-1.5">
-                                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                                   <span>
                                     {notif.subtype === 'friend_request'
                                       ? 'Amistad aceptada'
@@ -528,7 +590,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                                       className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                                     >
                                       <Users
-                                        className="w-3.5 h-3.5"
+                                        className="w-3.5 h-3.5 shrink-0"
                                         aria-hidden="true"
                                       />
                                       <span>Ir al chat de escuadra</span>
@@ -537,7 +599,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                               </>
                             ) : notif.requestStatus === 'rejected' ? (
                               <span className="min-h-[34px] px-3 py-1 rounded-xl bg-[#1D1F25] border border-[#2F3542] text-xs font-medium text-[#9CA3AF] inline-flex items-center gap-1.5">
-                                <X className="w-3.5 h-3.5" aria-hidden="true" />
+                                <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                                 <span>Solicitud rechazada</span>
                               </span>
                             ) : (
@@ -550,7 +612,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                                   }}
                                   className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                                 >
-                                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                                   <span>Aceptar</span>
                                 </button>
                                 <button
@@ -561,7 +623,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                                   }}
                                   className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#1C212A] hover:bg-[#282F3C] border border-[#323947] text-xs font-semibold text-[#D1D5DB] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                                 >
-                                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                                   <span>Rechazar</span>
                                 </button>
                               </>
@@ -580,7 +642,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                             }}
                             className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#1A2029] hover:bg-[#232B37] border border-[#2C3442] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                           >
-                            <Flame className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+                            <Flame className="w-3.5 h-3.5 text-[#E2A43B] shrink-0" aria-hidden="true" />
                             <span>Ver en el feed</span>
                           </button>
                         )}
@@ -598,7 +660,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                             }}
                             className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                           >
-                            <Receipt className="w-3.5 h-3.5" aria-hidden="true" />
+                            <Receipt className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                             <span>Revisar comprobante en Panel Fundador</span>
                           </button>
                         )}
@@ -616,7 +678,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                             }}
                             className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#1A2029] hover:bg-[#232B37] border border-[#2C3442] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                           >
-                            <Coins className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+                            <Coins className="w-3.5 h-3.5 text-[#E2A43B] shrink-0" aria-hidden="true" />
                             <span>Ver estado en mi Monedero</span>
                           </button>
                         )}
@@ -649,9 +711,9 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                             {notif.subtype === 'vip_paid' ||
                             notif.subtype === 'vip_gift' ||
                             notif.subtype === 'vip_payment_report' ? (
-                              <Crown className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+                              <Crown className="w-3.5 h-3.5 text-[#E2A43B] shrink-0" aria-hidden="true" />
                             ) : (
-                              <Gift className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+                              <Gift className="w-3.5 h-3.5 text-[#E2A43B] shrink-0" aria-hidden="true" />
                             )}
                             <span>
                               {notif.subtype === 'vip_payment_report'
