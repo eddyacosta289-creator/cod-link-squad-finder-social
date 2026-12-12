@@ -43,6 +43,7 @@ export interface SupabaseProfileRow {
   is_vip?: boolean | null;
   vip_expires_at?: string | null;
   is_founder?: boolean | null;
+  is_verified_creator?: boolean | null;
   founder_frame_style?: string | null;
   gender?: string | null;
   profile_completed?: boolean | null;
@@ -312,4 +313,24 @@ export interface SupabaseFounderTopGiftRow {
   total_sent?: number | string | null;
   founder_free_count?: number | string | null;
   total_coins_moved?: number | string | null;
+}
+
+export interface SupabaseCreatorVideoRow {
+  id: string;
+  creator_id?: string | null;
+  user_id?: string | null;
+  author_id?: string | null;
+  creator_username?: string | null;
+  creator_name?: string | null;
+  title?: string | null;
+  description?: string | null;
+  video_url?: string | null;
+  url?: string | null;
+  source_type?: string | null;
+  video_source?: string | null;
+  thumbnail_url?: string | null;
+  supports_count?: number | string | null;
+  likes_count?: number | string | null;
+  created_at?: string | null;
+  profiles?: SupabaseProfileRow | SupabaseProfileRow[] | null;
 }

@@ -28,6 +28,7 @@ const BASE_NAV_ITEMS: { id: NavDestination; label: string }[] = [
   { id: 'feed', label: 'Inicio' },
   { id: 'armeria', label: 'Armería' },
   { id: 'escuadra', label: 'Escuadra' },
+  { id: 'creadores', label: 'Zona Creadores' },
   { id: 'anuncios', label: 'Anuncios' },
   { id: 'refugio', label: 'Refugio' },
 ];
@@ -81,7 +82,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         {/* Zone 2: Desktop Single-Line Navigation */}
         <nav
           aria-label="Navegación principal"
-          className="hidden lg:flex items-center gap-5 text-sm font-medium"
+          className="hidden lg:flex items-center gap-3.5 xl:gap-5 text-[13px] xl:text-sm font-medium"
         >
           {navItems.map((item) => {
             const isActive = activeNav === item.id;

@@ -22,6 +22,7 @@ import {
   UserCheck,
   UserPlus,
   Users,
+  Video,
   X,
 } from 'lucide-react';
 import { MEDIA_ASSETS } from '../data/assetRegistry';
@@ -61,6 +62,7 @@ import {
 } from './PostInteractionsBar';
 import { RankEmblem } from './RankEmblem';
 import { TacticalGiftsCollapsible } from './TacticalGiftsCollapsible';
+import { VerifiedCreatorBadge } from './VerifiedCreatorBadge';
 
 interface FeedViewProps {
   profile: UserProfile;
@@ -395,6 +397,17 @@ export const FeedView: React.FC<FeedViewProps> = ({
 
           <button
             type="button"
+            onClick={() => onNavigate('creadores')}
+            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#0F2136] via-[#13283C] to-[#231D0F] hover:brightness-110 border border-[#38BDF8]/55 flex items-center gap-2 shrink-0 transition-all cursor-pointer"
+          >
+            <Video className="w-4 h-4 text-[#38BDF8]" aria-hidden="true" />
+            <span className="text-xs font-bold text-[#E0F2FE] whitespace-nowrap">
+              Zona Creadores
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => onNavigate('anuncios')}
             className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#151920] hover:bg-[#1B2029] border border-[#F97316]/40 flex items-center gap-2.5 shrink-0 transition-colors cursor-pointer"
           >
@@ -490,6 +503,9 @@ export const FeedView: React.FC<FeedViewProps> = ({
                         <Award className="w-3 h-3" aria-hidden="true" />
                         {FOUNDER_BADGE_LABEL}
                       </span>
+                    )}
+                    {profile.isVerifiedCreator && (
+                      <VerifiedCreatorBadge size="xs" />
                     )}
                   </div>
                   <p className="text-xs text-[#8B93A1]">
@@ -981,6 +997,11 @@ export const FeedView: React.FC<FeedViewProps> = ({
           const displayFounderFrame = isOwnPost
             ? profile.founderFrameStyle
             : otherPlayer?.founderFrameStyle ?? post.authorFounderFrameStyle;
+          const displayVerifiedCreator = isOwnPost
+            ? Boolean(profile.isVerifiedCreator)
+            : Boolean(
+                otherPlayer?.isVerifiedCreator ?? post.authorIsVerifiedCreator
+              );
           const friendshipStatus: FriendshipStatus = otherPlayer
             ? getFriendshipStatus(otherPlayer.id)
             : 'none';
@@ -1081,6 +1102,9 @@ export const FeedView: React.FC<FeedViewProps> = ({
                             <Award className="w-3 h-3" aria-hidden="true" />
                             {FOUNDER_BADGE_LABEL}
                           </span>
+                        )}
+                        {displayVerifiedCreator && (
+                          <VerifiedCreatorBadge size="xs" />
                         )}
                         {displayVip && (
                           <span className="text-xs font-semibold text-[#E2A43B]">

@@ -132,6 +132,7 @@ export function mapSupabaseRowToOtherPlayer(
     isVip: activeVip,
     vipExpiresAt,
     isFounder,
+    isVerifiedCreator: Boolean(row.is_verified_creator),
     founderFrameStyle: isFounder
       ? normalizeFounderFrameStyle(row.founder_frame_style)
       : null,

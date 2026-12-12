@@ -144,6 +144,9 @@ export function mapSquadMessageRow(
       senderVipExpiresAt,
       senderGender,
       senderIsFounder,
+      senderIsVerifiedCreator: isMine
+        ? Boolean(currentUser.isVerifiedCreator)
+        : Boolean(senderPlayer?.isVerifiedCreator),
       senderFounderFrameStyle: senderIsFounder
         ? normalizeFounderFrameStyle(
             isMine

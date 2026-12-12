@@ -11,6 +11,7 @@ import {
   Megaphone,
   Shield,
   Users,
+  Video,
   X,
 } from 'lucide-react';
 import { AnnouncementsView } from './components/AnnouncementsView';
@@ -19,6 +20,7 @@ import { BottomNav } from './components/BottomNav';
 import { CodLinkLogo } from './components/CodLinkLogo';
 import { ConnectedPlayersModal } from './components/ConnectedPlayersModal';
 import { CreateSquadModal } from './components/CreateSquadModal';
+import { CreatorZoneView } from './components/CreatorZoneView';
 import { EconomyModal, EconomyModalFocus } from './components/EconomyModal';
 import { EscuadraView } from './components/EscuadraView';
 import { FeedView } from './components/FeedView';
@@ -37,6 +39,7 @@ import { RankEmblem } from './components/RankEmblem';
 import { RefugioProfile } from './components/RefugioProfile';
 import { SendGiftModal } from './components/SendGiftModal';
 import { TopBar } from './components/TopBar';
+import { VerifiedCreatorBadge } from './components/VerifiedCreatorBadge';
 import { VisitedProfileView } from './components/VisitedProfileView';
 import { MEDIA_ASSETS } from './data/assetRegistry';
 import { getGiftById } from './data/gifts';
@@ -71,6 +74,13 @@ import {
   subscribeToChatMessageReactions,
   toggleChatMessageReactionInSupabase,
 } from './services/chatReactionsService';
+import {
+  createCreatorVideoInSupabase,
+  deleteCreatorVideoInSupabase,
+  fetchCreatorVideosFromSupabase,
+  subscribeToCreatorVideos,
+  toggleCreatorVideoSupportInSupabase,
+} from './services/creatorService';
 import {
   deleteDirectMessageInSupabase,
   fetchDirectMessagesForUser,
@@ -188,6 +198,8 @@ import {
   ChatMessageReactionSummary,
   ChatReactionType,
   CoinTransferRecord,
+  CreatorVideoRecord,
+  CreatorVideoSourceType,
   FeedPost,
   FriendshipStatus,
   GiftItem,
@@ -217,6 +229,7 @@ const DESKTOP_NAV: {
   { id: 'feed', label: 'Feed Social', icon: Home },
   { id: 'armeria', label: 'Armería Meta', icon: Crosshair },
   { id: 'escuadra', label: 'Escuadra', icon: Users },
+  { id: 'creadores', label: 'Zona Creadores', icon: Video },
   { id: 'anuncios', label: 'Anuncios', icon: Megaphone },
   { id: 'refugio', label: 'Mi Refugio', icon: Shield },
 ];
@@ -292,6 +305,10 @@ export default function App() {
     Record<string, PostInteractionSnapshot>
   >({});
   const [loadouts, setLoadouts] = useState<ArmeriaLoadout[]>([]);
+  const [creatorVideos, setCreatorVideos] = useState<CreatorVideoRecord[]>([]);
+  const [creatorVideosLoading, setCreatorVideosLoading] =
+    useState<boolean>(false);
+  const [creatorVideosError, setCreatorVideosError] = useState<string>('');
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [visitedReceivedGifts, setVisitedReceivedGifts] = useState<
     UserGiftRecord[]
@@ -762,6 +779,7 @@ export default function App() {
     let unsubscribeGiftLogs = () => {};
     let unsubscribeFeed = () => {};
     let unsubscribeArmory = () => {};
+    let unsubscribeCreatorVideos = () => {};
     let unsubscribeDirectMessages = () => {};
     let unsubscribeSquadMessages = () => {};
     let unsubscribeTacticalSquads = () => {};
@@ -1025,6 +1043,23 @@ export default function App() {
       }
     };
 
+    const refreshCreatorVideosFromDb = async (
+      playersMap: Record<string, OtherPlayerProfile>,
+      uid: string,
+      showSpinner = false
+    ) => {
+      if (showSpinner && active) setCreatorVideosLoading(true);
+      const res = await fetchCreatorVideosFromSupabase(playersMap, uid);
+      if (!active) return;
+      if (res.ok) {
+        setCreatorVideos(res.videos);
+        setCreatorVideosError('');
+      } else if (res.errorMessage) {
+        setCreatorVideosError(res.errorMessage);
+      }
+      if (showSpinner) setCreatorVideosLoading(false);
+    };
+
     const refreshSquadFromDb = async (
       currentUser: UserProfile,
       playersMap: Record<string, OtherPlayerProfile>
@@ -1085,7 +1120,7 @@ export default function App() {
           supabase
             .from('profiles')
             .select(
-              'link_coins, is_vip, vip_expires_at, xp, rank_level, equipped_rank_id'
+              'link_coins, is_vip, vip_expires_at, xp, rank_level, equipped_rank_id, is_verified_creator'
             )
             .eq('id', uid)
             .maybeSingle(),
@@ -1106,6 +1141,7 @@ export default function App() {
             xp?: number | null;
             rank_level?: number | null;
             equipped_rank_id?: string | null;
+            is_verified_creator?: boolean | null;
           };
           setProfile((current) => {
             if (!current || current.id !== uid) return current;
@@ -1135,6 +1171,10 @@ export default function App() {
                 : nextCoins,
               isVip: nextIsVip,
               vipExpiresAt: nextVipExpiresAt,
+              isVerifiedCreator:
+                typeof typedRow.is_verified_creator === 'boolean'
+                  ? typedRow.is_verified_creator
+                  : current.isVerifiedCreator,
               xp: nextXp,
               rankLevel:
                 typeof typedRow.rank_level === 'number'
@@ -1281,6 +1321,7 @@ export default function App() {
       await Promise.all([
         refreshFeedFromDb(snap.playersById, uid),
         refreshArmoryFromDb(snap.playersById),
+        refreshCreatorVideosFromDb(snap.playersById, uid, initialSeed),
         latestUser
           ? fetchDirectMessagesForUser(latestUser, snap.playersById).then(
               (dmMap) => {
@@ -1443,6 +1484,17 @@ export default function App() {
         unsubscribeArmory = subscribeToArmoryChanges(supabaseUserId, () => {
           refreshArmoryFromDb(playersByIdRef.current).catch(() => {});
         });
+
+        unsubscribeCreatorVideos = subscribeToCreatorVideos(
+          supabaseUserId,
+          () => {
+            refreshCreatorVideosFromDb(
+              playersByIdRef.current,
+              supabaseUserId
+            ).catch(() => {});
+          },
+          'app'
+        );
 
         unsubscribeSquadMessages = subscribeToSquadMessages(
           supabaseUserId,
@@ -1956,6 +2008,10 @@ export default function App() {
                   current.isFounder
                 ),
                 vipExpiresAt: nextVipExpiresAt,
+                isVerifiedCreator:
+                  typeof ownRow.is_verified_creator === 'boolean'
+                    ? ownRow.is_verified_creator
+                    : current.isVerifiedCreator,
                 gender: nextGender,
                 profileCompleted: nextProfileCompleted,
                 founderFrameStyle: nextFounderFrameStyle,
@@ -2225,6 +2281,10 @@ export default function App() {
         refreshDbNotifications(supabaseUserId, playersByIdRef.current).catch(
           () => {}
         );
+        refreshCreatorVideosFromDb(
+          playersByIdRef.current,
+          supabaseUserId
+        ).catch(() => {});
         refreshChatReactionsFromDb(supabaseUserId).catch(() => {});
       }
     };
@@ -2255,6 +2315,7 @@ export default function App() {
       unsubscribeGiftLogs();
       unsubscribeFeed();
       unsubscribeArmory();
+      unsubscribeCreatorVideos();
       unsubscribeDirectMessages();
       unsubscribeSquadMessages();
       unsubscribeTacticalSquads();
@@ -4295,6 +4356,117 @@ export default function App() {
     return res;
   };
 
+  const refreshCreatorVideosNow = async () => {
+    setCreatorVideosLoading(true);
+    const res = await fetchCreatorVideosFromSupabase(
+      socialSnapshot.playersById,
+      profile?.id
+    );
+    if (res.ok) {
+      setCreatorVideos(res.videos);
+      setCreatorVideosError('');
+    } else if (res.errorMessage) {
+      setCreatorVideosError(res.errorMessage);
+    }
+    setCreatorVideosLoading(false);
+  };
+
+  const handleCreateCreatorVideo = async (input: {
+    title: string;
+    description: string;
+    sourceType: CreatorVideoSourceType;
+    videoFile?: File | null;
+    videoLink?: string;
+  }): Promise<{ ok: boolean; errorMessage?: string }> => {
+    if (!profile) {
+      return { ok: false, errorMessage: 'Debes iniciar sesión primero.' };
+    }
+    const res = await createCreatorVideoInSupabase({
+      profile,
+      title: input.title,
+      description: input.description,
+      sourceType: input.sourceType,
+      videoFile: input.videoFile,
+      videoLink: input.videoLink,
+    });
+    if (res.ok && res.video) {
+      setCreatorVideos((prev) =>
+        prev.some((v) => v.id === res.video!.id) ? prev : [res.video!, ...prev]
+      );
+      showXpFeedback('¡Video publicado en Zona Creadores!');
+      refreshCreatorVideosNow().catch(() => {});
+    }
+    return { ok: res.ok, errorMessage: res.errorMessage };
+  };
+
+  const handleToggleCreatorVideoSupport = async (
+    video: CreatorVideoRecord
+  ) => {
+    if (!profile) return;
+    const optimisticNext = !video.supportedByCurrentUser;
+    const optimisticCount = Math.max(
+      0,
+      video.supportsCount + (optimisticNext ? 1 : -1)
+    );
+    setCreatorVideos((prev) =>
+      prev.map((item) =>
+        item.id === video.id
+          ? {
+              ...item,
+              supportedByCurrentUser: optimisticNext,
+              supportsCount: optimisticCount,
+            }
+          : item
+      )
+    );
+    const res = await toggleCreatorVideoSupportInSupabase({
+      video,
+      currentUserId: profile.id,
+    });
+    setCreatorVideos((prev) =>
+      prev.map((item) =>
+        item.id === video.id
+          ? {
+              ...item,
+              supportedByCurrentUser: res.nextSupported,
+              supportsCount: res.nextCount,
+            }
+          : item
+      )
+    );
+  };
+
+  const handleDeleteCreatorVideo = async (
+    video: CreatorVideoRecord
+  ): Promise<{ ok: boolean; message: string }> => {
+    if (!profile) {
+      return { ok: false, message: 'Sesión no disponible.' };
+    }
+    const res = await deleteCreatorVideoInSupabase({
+      video,
+      currentUser: profile,
+    });
+    if (res.ok) {
+      setCreatorVideos((prev) => prev.filter((item) => item.id !== video.id));
+      showXpFeedback(res.message);
+    } else {
+      showXpFeedback(res.message);
+    }
+    return res;
+  };
+
+  const handleCreatorVerificationChanged = async () => {
+    await Promise.all([
+      refreshSupabaseSocialNow().catch(() => {}),
+      refreshCreatorVideosNow().catch(() => {}),
+      restoreSupabaseSession()
+        .then((freshProfile) => {
+          if (freshProfile) setProfile(freshProfile);
+        })
+        .catch(() => {}),
+    ]);
+  };
+
   const handleOpenNotifications = () => {
     unlockTacticalAudio().catch(() => {});
     setNotificationsOpen(true);
@@ -4912,6 +5084,11 @@ export default function App() {
                       {FOUNDER_BADGE_LABEL}
                     </span>
                   )}
+                  {profile.isVerifiedCreator && (
+                    <div className="mt-1">
+                      <VerifiedCreatorBadge size="xs" />
+                    </div>
+                  )}
                   <p className="mt-0.5 text-xs text-[#9CA3AF] truncate">
                     Rango {rankProgress.rankLevel} · {equippedRank.name}
                   </p>
@@ -5155,6 +5332,26 @@ export default function App() {
                   />
                 )}
 
+                {activeNav === 'creadores' && (
+                  <CreatorZoneView
+                    profile={profile}
+                    videos={creatorVideos}
+                    loading={creatorVideosLoading}
+                    errorMessage={creatorVideosError}
+                    extraPlayersById={socialSnapshot.playersById}
+                    blockedIds={mutuallyBlockedIds}
+                    onRefreshVideos={refreshCreatorVideosNow}
+                    onCreateVideo={handleCreateCreatorVideo}
+                    onToggleSupportVideo={handleToggleCreatorVideoSupport}
+                    onDeleteVideo={handleDeleteCreatorVideo}
+                    onVisitPlayer={safeVisitPlayer}
+                    onOpenPrivateChat={safeOpenPrivateChat}
+                    onOpenSendGift={(player) =>
+                      setSendGiftModalState({ recipient: player })
+                    }
+                  />
+                )}
+
                 {activeNav === 'refugio' && (
                   <RefugioProfile
                     profile={{
@@ -5253,6 +5450,9 @@ export default function App() {
                       isFounderAccount ? handleDeletePurchaseRequest : undefined
                     }
                     onRefreshPurchaseRequests={refreshPurchaseRequestsNow}
+                    onCreatorVerificationChanged={
+                      handleCreatorVerificationChanged
+                    }
                     onVisitPlayer={safeVisitPlayer}
                     onBackToFeed={() => handleNavigate('feed')}
                   />

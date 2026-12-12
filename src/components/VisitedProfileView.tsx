@@ -49,6 +49,7 @@ import {
   PostShareContext,
 } from './PostInteractionsBar';
 import { RankEmblem } from './RankEmblem';
+import { VerifiedCreatorBadge } from './VerifiedCreatorBadge';
 
 interface VisitedProfileViewProps {
   currentUser: UserProfile;
@@ -342,6 +343,9 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
                   <Award className="w-3 h-3" aria-hidden="true" />
                   {FOUNDER_BADGE_LABEL}
                 </span>
+              )}
+              {player.isVerifiedCreator && (
+                <VerifiedCreatorBadge size="sm" />
               )}
               {effectiveVip && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#E2A43B]/15 border border-[#E2A43B]/40 text-xs font-semibold text-[#FBBF24]">

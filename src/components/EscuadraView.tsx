@@ -45,6 +45,7 @@ import {
 } from './ChatMessageReactions';
 import { OperatorAvatar } from './OperatorAvatar';
 import { RankEmblem } from './RankEmblem';
+import { VerifiedCreatorBadge } from './VerifiedCreatorBadge';
 import {
   ChatImageBubble,
   ChatImageLightbox,
@@ -847,6 +848,10 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                                   memberIsFounder
                                 );
 
+                            const memberIsVerifiedCreator = isSelf
+                              ? Boolean(profile.isVerifiedCreator)
+                              : Boolean(memberPlayer?.isVerifiedCreator);
+
                             return (
                               <button
                                 key={`${squad.id}-${member.userId}`}
@@ -891,6 +896,9 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                                 <span className="text-[11px] font-semibold text-[#F1F3F5] truncate max-w-[100px]">
                                   {memberName}
                                 </span>
+                                {memberIsVerifiedCreator && (
+                                  <VerifiedCreatorBadge size="xs" compact />
+                                )}
                                 {memberIsLeader && (
                                   <Crown
                                     className="w-3 h-3 text-[#FBBF24] shrink-0"
@@ -1129,6 +1137,10 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                         ? CODLINK_ASSETS.genMujer
                         : null;
 
+                    const memberIsVerifiedCreator = isSelf
+                      ? Boolean(profile.isVerifiedCreator)
+                      : Boolean(memberPlayer?.isVerifiedCreator);
+
                     return (
                       <div
                         key={member.userId}
@@ -1167,7 +1179,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                             }
                             size="xs"
                           />
-                          <div className="flex items-center gap-1 min-w-0">
+                          <div className="flex items-center gap-1 min-w-0 flex-wrap">
                             {genderIcon && (
                               <img
                                 src={genderIcon}
@@ -1180,6 +1192,9 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                             <span className="text-xs font-semibold text-[#F1F3F5] truncate max-w-[110px]">
                               {memberName}
                             </span>
+                            {memberIsVerifiedCreator && (
+                              <VerifiedCreatorBadge size="xs" compact />
+                            )}
                             {memberIsLeader && (
                               <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[9px] font-bold text-[#FBBF24]">
                                 <Crown
@@ -1515,6 +1530,12 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                     activeTacticalSquad &&
                       msg.senderId === activeTacticalSquad.leaderId
                   );
+                  const senderIsVerifiedCreator = isMine
+                    ? Boolean(profile.isVerifiedCreator)
+                    : Boolean(
+                        targetPlayer?.isVerifiedCreator ??
+                          msg.senderIsVerifiedCreator
+                      );
                   const genderIcon =
                     senderGender === 'male'
                       ? CODLINK_ASSETS.genHombre
@@ -1618,6 +1639,9 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                                 />
                                 {FOUNDER_BADGE_LABEL}
                               </span>
+                            )}
+                            {senderIsVerifiedCreator && (
+                              <VerifiedCreatorBadge size="xs" />
                             )}
                             {senderIsVip && (
                               <span className="text-[11px] font-semibold text-[#E2A43B]">
@@ -1884,6 +1908,9 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                               <Award className="w-2.5 h-2.5" aria-hidden="true" />
                               {FOUNDER_BADGE_LABEL}
                             </span>
+                          )}
+                          {player.isVerifiedCreator && (
+                            <VerifiedCreatorBadge size="xs" />
                           )}
                           {isFriend && (
                             <span className="text-[11px] text-[#6EE7B7]">

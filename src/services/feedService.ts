@@ -97,6 +97,7 @@ function resolveAuthorInfo(
   authorVipExpiresAt: string | null;
   authorGender: PlayerGender | null;
   authorIsFounder: boolean;
+  authorIsVerifiedCreator: boolean;
   authorFounderFrameStyle: FounderFrameStyle | null;
 } {
   const fallbackPlayer = profilesMap[authorId];
@@ -151,6 +152,10 @@ function resolveAuthorInfo(
       )
     : null;
 
+  const authorIsVerifiedCreator = Boolean(
+    joinedProfile?.is_verified_creator ?? fallbackPlayer?.isVerifiedCreator
+  );
+
   return {
     authorName,
     authorAvatar,
@@ -159,6 +164,7 @@ function resolveAuthorInfo(
     authorVipExpiresAt,
     authorGender,
     authorIsFounder: isFounder,
+    authorIsVerifiedCreator,
     authorFounderFrameStyle,
   };
 }
@@ -225,6 +231,7 @@ function mapCommentRow(
     authorVipExpiresAt: author.authorVipExpiresAt,
     authorGender: author.authorGender,
     authorIsFounder: author.authorIsFounder,
+    authorIsVerifiedCreator: author.authorIsVerifiedCreator,
     authorFounderFrameStyle: author.authorFounderFrameStyle,
     text: String(row.content ?? row.text ?? '').trim(),
     createdAtLabel: formatRelativeTimeLabel(row.created_at),
@@ -389,6 +396,7 @@ function mapPostRow(
     authorVipExpiresAt: author.authorVipExpiresAt,
     authorGender: author.authorGender,
     authorIsFounder: author.authorIsFounder,
+    authorIsVerifiedCreator: author.authorIsVerifiedCreator,
     authorFounderFrameStyle: author.authorFounderFrameStyle,
     isPinned: Boolean(row.is_pinned),
     category: sanitizeCategory(row.category),
@@ -437,7 +445,7 @@ export async function fetchFeedPostsFromSupabase(
       supabase
         .from('posts')
         .select(
-          '*, profiles:author_id(id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, vip_expires_at, gender, is_founder), post_comments(*, profiles:author_id(id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, vip_expires_at, gender, is_founder))'
+          '*, profiles:author_id(id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, vip_expires_at, gender, is_founder, is_verified_creator), post_comments(*, profiles:author_id(id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, vip_expires_at, gender, is_founder, is_verified_creator))'
         )
         .order('created_at', { ascending: false })
         .limit(100),
@@ -488,7 +496,7 @@ export async function fetchFeedPostsFromSupabase(
     if (Object.keys(mergedProfilesMap).length === 0) {
       const profRes = await supabase
         .from('profiles')
-        .select('id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, vip_expires_at, gender, is_founder')
+        .select('*')
         .limit(200);
       if (!profRes.error && Array.isArray(profRes.data)) {
         for (const pr of profRes.data as SupabaseProfileRow[]) {
@@ -507,6 +515,7 @@ export async function fetchFeedPostsFromSupabase(
             isVip: info.authorIsVip,
             vipExpiresAt: info.authorVipExpiresAt,
             isFounder: info.authorIsFounder,
+            isVerifiedCreator: info.authorIsVerifiedCreator,
             founderFrameStyle: info.authorFounderFrameStyle,
             friendsList: [],
             receivedGifts: [],
@@ -665,6 +674,7 @@ export async function createPostInSupabase(input: {
     authorVipExpiresAt: input.profile.vipExpiresAt ?? null,
     authorGender: input.profile.gender ?? null,
     authorIsFounder: Boolean(input.profile.isFounder),
+    authorIsVerifiedCreator: Boolean(input.profile.isVerifiedCreator),
     authorFounderFrameStyle: input.profile.isFounder
       ? normalizeFounderFrameStyle(input.profile.founderFrameStyle)
       : null,
@@ -776,6 +786,7 @@ export async function createCommentInSupabase(input: {
     authorVipExpiresAt: input.profile.vipExpiresAt ?? null,
     authorGender: input.profile.gender ?? null,
     authorIsFounder: Boolean(input.profile.isFounder),
+    authorIsVerifiedCreator: Boolean(input.profile.isVerifiedCreator),
     authorFounderFrameStyle: input.profile.isFounder
       ? normalizeFounderFrameStyle(input.profile.founderFrameStyle)
       : null,

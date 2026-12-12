@@ -6,6 +6,7 @@ export type NavDestination =
   | 'feed'
   | 'armeria'
   | 'escuadra'
+  | 'creadores'
   | 'anuncios'
   | 'refugio'
   | 'founder';
@@ -112,6 +113,7 @@ export interface UserProfile {
   isVip: boolean;
   vipExpiresAt?: string | null;
   isFounder?: boolean;
+  isVerifiedCreator?: boolean;
   founderFrameStyle?: FounderFrameStyle | null;
   linkCoins: number;
   receivedGifts: UserGiftRecord[];
@@ -140,6 +142,7 @@ export interface OtherPlayerProfile {
   isVip: boolean;
   vipExpiresAt?: string | null;
   isFounder?: boolean;
+  isVerifiedCreator?: boolean;
   founderFrameStyle?: FounderFrameStyle | null;
   isOnline?: boolean;
   lastSeen?: string;
@@ -166,6 +169,7 @@ export interface FeedComment {
   authorVipExpiresAt?: string | null;
   authorGender?: PlayerGender | null;
   authorIsFounder?: boolean;
+  authorIsVerifiedCreator?: boolean;
   authorFounderFrameStyle?: FounderFrameStyle | null;
   text: string;
   createdAtLabel: string;
@@ -200,6 +204,7 @@ export interface FeedPost {
   authorVipExpiresAt?: string | null;
   authorGender?: PlayerGender | null;
   authorIsFounder?: boolean;
+  authorIsVerifiedCreator?: boolean;
   authorFounderFrameStyle?: FounderFrameStyle | null;
   isPinned?: boolean;
   category: PostCategory;
@@ -294,6 +299,7 @@ export interface ChatMessage {
   senderVipExpiresAt?: string | null;
   senderGender?: PlayerGender | null;
   senderIsFounder?: boolean;
+  senderIsVerifiedCreator?: boolean;
   senderFounderFrameStyle?: FounderFrameStyle | null;
   text: string;
   imageUrl?: string;
@@ -448,4 +454,46 @@ export interface FounderPanelMetrics {
   totalRegisteredUsers: number;
   vipSubscriptions: FounderVipSubscriptionRecord[];
   loadedAt: string;
+}
+
+export interface FounderCreatorAccountRecord {
+  id: string;
+  gamerTag: string;
+  email?: string | null;
+  codUid: string;
+  role: PlayerRole;
+  avatarUrl: string;
+  isVip: boolean;
+  vipExpiresAt?: string | null;
+  isFounder: boolean;
+  isVerifiedCreator: boolean;
+  founderFrameStyle?: FounderFrameStyle | null;
+  gender?: PlayerGender | null;
+  isOnline?: boolean;
+  createdAt?: string | null;
+}
+
+export type CreatorVideoSourceType = 'upload' | 'link';
+
+export interface CreatorVideoRecord {
+  id: string;
+  creatorId: string;
+  creatorName: string;
+  creatorAvatar: string;
+  creatorRankId: string;
+  creatorIsVip: boolean;
+  creatorVipExpiresAt?: string | null;
+  creatorGender?: PlayerGender | null;
+  creatorIsFounder: boolean;
+  creatorIsVerifiedCreator: boolean;
+  creatorFounderFrameStyle?: FounderFrameStyle | null;
+  title: string;
+  description: string;
+  videoUrl: string;
+  sourceType: CreatorVideoSourceType;
+  thumbnailUrl?: string;
+  supportsCount: number;
+  supportedByCurrentUser: boolean;
+  createdAt?: string | null;
+  createdAtLabel: string;
 }

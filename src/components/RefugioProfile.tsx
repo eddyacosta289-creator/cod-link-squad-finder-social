@@ -75,6 +75,7 @@ import {
   PostShareContext,
 } from './PostInteractionsBar';
 import { RankEmblem } from './RankEmblem';
+import { VerifiedCreatorBadge } from './VerifiedCreatorBadge';
 
 interface RefugioProfileProps {
   profile: UserProfile;
@@ -538,6 +539,9 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                     <Award className="w-3.5 h-3.5" aria-hidden="true" />
                     {FOUNDER_BADGE_LABEL}
                   </span>
+                )}
+                {profile.isVerifiedCreator && (
+                  <VerifiedCreatorBadge size="sm" />
                 )}
                 {effectiveVip && (
                   <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#FBBF24]">

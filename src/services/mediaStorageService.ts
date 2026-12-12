@@ -20,6 +20,15 @@ const AUDIO_MIME_EXT: Record<string, string> = {
   'audio/aac': 'aac',
 };
 
+const MAX_CREATOR_VIDEO_BYTES = 50 * 1024 * 1024; // 50 MB
+
+const VIDEO_MIME_EXT: Record<string, string> = {
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/quicktime': 'mov',
+  'video/ogg': 'ogv',
+};
+
 function normalizeMime(rawType: string | undefined | null): string {
   return (rawType ?? '').split(';')[0].trim().toLowerCase();
 }
@@ -181,6 +190,44 @@ export async function uploadVoiceNoteMedia(blob: Blob): Promise<string> {
   return uploadToCodlinkBucket({
     path,
     file: blob,
+    contentType: mime,
+    upsert: false,
+  });
+}
+
+export function validateCreatorVideoFile(file: File): {
+  mime: string;
+  ext: string;
+} {
+  const mime = normalizeMime(file.type);
+  let ext = VIDEO_MIME_EXT[mime];
+  if (!ext) {
+    const fileExt = file.name.split('.').pop()?.trim().toLowerCase() ?? '';
+    if (fileExt === 'mp4' || fileExt === 'webm' || fileExt === 'mov' || fileExt === 'ogv') {
+      ext = fileExt;
+    }
+  }
+  if (!ext) {
+    throw new Error(
+      'Formato de video no permitido. Usa MP4, WEBM, MOV u OGV.'
+    );
+  }
+  if (file.size <= 0 || file.size > MAX_CREATOR_VIDEO_BYTES) {
+    throw new Error('El video debe pesar máximo 50 MB.');
+  }
+  return {
+    mime: mime || (ext === 'mov' ? 'video/quicktime' : `video/${ext}`),
+    ext,
+  };
+}
+
+export async function uploadCreatorVideoMedia(file: File): Promise<string> {
+  const authUid = await requireAuthenticatedUserId();
+  const { mime, ext } = validateCreatorVideoFile(file);
+  const path = `creator-videos/${authUid}/${Date.now()}-${randomSuffix()}.${ext}`;
+  return uploadToCodlinkBucket({
+    path,
+    file,
     contentType: mime,
     upsert: false,
   });

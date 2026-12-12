@@ -325,6 +325,9 @@ function buildUserProfileFromSupabase(
         rankProgress.currentRank.id
     ),
     isFounder,
+    isVerifiedCreator: Boolean(
+      row?.is_verified_creator ?? fallbackProfile?.isVerifiedCreator
+    ),
     founderFrameStyle: resolvedFounderFrame,
     isVip: activeVip,
     vipExpiresAt,

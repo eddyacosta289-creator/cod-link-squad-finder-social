@@ -5,6 +5,7 @@ import {
   Megaphone,
   Shield,
   Users,
+  Video,
 } from 'lucide-react';
 import { NavDestination } from '../types/codlink';
 import { CodLinkLogo } from './CodLinkLogo';
@@ -27,6 +28,12 @@ const MOBILE_TABS: {
   { id: 'feed', label: 'Inicio' },
   { id: 'armeria', label: 'Armería', icon: Crosshair },
   { id: 'escuadra', label: 'Escuadra', icon: Users },
+  {
+    id: 'creadores',
+    label: 'Creadores',
+    ariaLabel: 'Zona Creadores',
+    icon: Video,
+  },
   { id: 'anuncios', label: 'Anuncios', icon: Megaphone },
   { id: 'refugio', label: 'Refugio', icon: Shield },
 ];
@@ -65,8 +72,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     >
       <div
         className={`grid ${
-          isFounder ? 'grid-cols-6' : 'grid-cols-5'
-        } h-[58px] items-center max-w-lg mx-auto px-1`}
+          isFounder ? 'grid-cols-7' : 'grid-cols-6'
+        } h-[58px] items-center max-w-lg mx-auto px-0.5`}
       >
         {tabs.map((tab) => {
           const Icon = tab.icon;
@@ -113,7 +120,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                   </span>
                 )}
               </span>
-              <span className="text-[11px] font-medium tracking-tight whitespace-nowrap">
+              <span className="text-[10px] font-medium tracking-tight whitespace-nowrap">
                 {tab.label}
               </span>
             </button>

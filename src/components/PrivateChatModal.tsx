@@ -42,6 +42,7 @@ import {
 } from './ChatMessageReactions';
 import { OperatorAvatar } from './OperatorAvatar';
 import { RankEmblem } from './RankEmblem';
+import { VerifiedCreatorBadge } from './VerifiedCreatorBadge';
 import {
   ChatImageBubble,
   ChatImageLightbox,
@@ -326,6 +327,9 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                       <Award className="w-2.5 h-2.5" aria-hidden="true" />
                       {FOUNDER_BADGE_LABEL}
                     </span>
+                  )}
+                  {targetPlayer.isVerifiedCreator && (
+                    <VerifiedCreatorBadge size="xs" />
                   )}
                 </div>
                 <p className="text-[11px] text-[#9CA3AF] truncate flex items-center gap-1">

@@ -10,13 +10,19 @@ import {
   Lock,
   Receipt,
   RefreshCw,
+  Search,
   Sparkles,
   Trash2,
   Trophy,
   Users,
+  Video,
   XCircle,
 } from 'lucide-react';
 import { ALL_GIFTS_CATALOG } from '../data/gifts';
+import {
+  fetchAllProfilesForFounderCreatorManager,
+  setUserVerifiedCreatorStatusAsFounder,
+} from '../services/creatorService';
 import { fetchFounderPanelMetrics } from '../services/founderPanelService';
 import {
   fetchFounderPurchaseRequestsSnapshot,
@@ -28,6 +34,7 @@ import {
   isStrictFounderAccount,
 } from '../services/sessionService';
 import {
+  FounderCreatorAccountRecord,
   FounderPanelMetrics,
   OtherPlayerProfile,
   PurchaseRequestRecord,
@@ -35,6 +42,7 @@ import {
 } from '../types/codlink';
 import { GiftArtwork } from './GiftArtwork';
 import { OperatorAvatar } from './OperatorAvatar';
+import { VerifiedCreatorBadge } from './VerifiedCreatorBadge';
 import { ChatImageLightbox } from './VoiceChatControls';
 
 interface FounderPanelViewProps {
@@ -54,6 +62,7 @@ interface FounderPanelViewProps {
     req: PurchaseRequestRecord
   ) => Promise<{ ok: boolean; message: string }>;
   onRefreshPurchaseRequests?: () => Promise<void>;
+  onCreatorVerificationChanged?: () => Promise<void> | void;
   onVisitPlayer?: (player: OtherPlayerProfile) => void;
   onBackToFeed?: () => void;
 }
@@ -67,6 +76,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
   onCancelPurchaseRequest,
   onDeletePurchaseRequest,
   onRefreshPurchaseRequests,
+  onCreatorVerificationChanged,
   onVisitPlayer,
   onBackToFeed,
 }) => {
@@ -94,6 +104,21 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
   );
   const [refreshingPurchases, setRefreshingPurchases] = useState(false);
   const [purchasesErrorMsg, setPurchasesErrorMsg] = useState('');
+  const [creatorAccounts, setCreatorAccounts] = useState<
+    FounderCreatorAccountRecord[]
+  >([]);
+  const [loadingCreators, setLoadingCreators] = useState(false);
+  const [creatorsErrorMsg, setCreatorsErrorMsg] = useState('');
+  const [creatorSearch, setCreatorSearch] = useState('');
+  const [creatorFilter, setCreatorFilter] = useState<
+    'todos' | 'verificados' | 'sin_verificar'
+  >('todos');
+  const [creatorBusyUserId, setCreatorBusyUserId] = useState<string | null>(
+    null
+  );
+  const [creatorActionMsgById, setCreatorActionMsgById] = useState<
+    Record<string, { ok: boolean; message: string }>
+  >({});
 
   useEffect(() => {
     setDirectRequests((prev) =>
@@ -137,6 +162,24 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
     [isStrictFounder, profile, onRefreshPurchaseRequests]
   );
 
+  const refreshCreatorAccounts = useCallback(async () => {
+    if (!isStrictFounder) return;
+    setLoadingCreators(true);
+    setCreatorsErrorMsg('');
+    try {
+      const res = await fetchAllProfilesForFounderCreatorManager(profile);
+      if (!res.ok) {
+        setCreatorsErrorMsg(
+          res.errorMessage || 'No se pudo cargar la lista de usuarios.'
+        );
+      } else {
+        setCreatorAccounts(res.users);
+      }
+    } finally {
+      setLoadingCreators(false);
+    }
+  }, [isStrictFounder, profile]);
+
   const loadMetrics = useCallback(async () => {
     if (!isStrictFounder) {
       setLoading(false);
@@ -148,6 +191,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
       const [res] = await Promise.all([
         fetchFounderPanelMetrics(profile),
         refreshPurchaseRequestsDirect(true),
+        refreshCreatorAccounts(),
       ]);
       if (!res.ok || !res.metrics) {
         setErrorMsg(
@@ -159,7 +203,12 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [isStrictFounder, profile, refreshPurchaseRequestsDirect]);
+  }, [
+    isStrictFounder,
+    profile,
+    refreshPurchaseRequestsDirect,
+    refreshCreatorAccounts,
+  ]);
 
   useEffect(() => {
     loadMetrics();
@@ -229,6 +278,39 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
       }
     } finally {
       setPurchaseBusyId(null);
+    }
+  };
+
+  const handleToggleVerifiedCreator = async (
+    account: FounderCreatorAccountRecord
+  ) => {
+    if (!isStrictFounder || creatorBusyUserId) return;
+    const nextVerified = !account.isVerifiedCreator;
+    setCreatorBusyUserId(account.id);
+    try {
+      const res = await setUserVerifiedCreatorStatusAsFounder({
+        targetUserId: account.id,
+        isVerified: nextVerified,
+        currentUser: profile,
+      });
+      setCreatorActionMsgById((prev) => ({
+        ...prev,
+        [account.id]: res,
+      }));
+      if (res.ok) {
+        setCreatorAccounts((prev) =>
+          prev.map((item) =>
+            item.id === account.id
+              ? { ...item, isVerifiedCreator: nextVerified }
+              : item
+          )
+        );
+        if (onCreatorVerificationChanged) {
+          await onCreatorVerificationChanged();
+        }
+      }
+    } finally {
+      setCreatorBusyUserId(null);
     }
   };
 
@@ -669,6 +751,239 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
         imageUrl={expandedReceiptUrl}
         onClose={() => setExpandedReceiptUrl(null)}
       />
+
+      {/* Gestión de Creadores Verificados (Solo Director Fundador Eddyboom28) */}
+      {isStrictFounder && (
+        <section className="bg-[#14171C] border border-[#38BDF8]/40 rounded-2xl p-5 sm:p-6 space-y-4">
+          {(() => {
+            const verifiedCount = creatorAccounts.filter(
+              (u) => u.isVerifiedCreator
+            ).length;
+            const q = creatorSearch.trim().toLowerCase();
+            const filteredUsers = creatorAccounts.filter((u) => {
+              if (creatorFilter === 'verificados' && !u.isVerifiedCreator) {
+                return false;
+              }
+              if (creatorFilter === 'sin_verificar' && u.isVerifiedCreator) {
+                return false;
+              }
+              if (!q) return true;
+              return (
+                u.gamerTag.toLowerCase().includes(q) ||
+                (u.email ?? '').toLowerCase().includes(q) ||
+                u.codUid.toLowerCase().includes(q)
+              );
+            });
+
+            return (
+              <>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-xl font-bold text-[#F1F3F5] flex items-center gap-2 flex-wrap">
+                      <Video className="w-5 h-5 text-[#38BDF8]" aria-hidden="true" />
+                      <span>Gestión de Creadores Verificados</span>
+                      <span className="px-2 py-0.5 rounded-full text-xs font-mono-tabular font-bold bg-[#0F233A] border border-[#38BDF8]/50 text-[#7DD3FC]">
+                        {verifiedCount}
+                      </span>
+                    </h2>
+                    <p className="mt-0.5 text-xs text-[#9CA3AF]">
+                      Activa o retira la insignia oficial{' '}
+                      <span className="text-[#BAE6FD]">Creador Verificado</span>{' '}
+                      (<span className="text-[#E5E7EB]">is_verified_creator</span>) y el permiso de subir videos en Zona Creadores.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={loadingCreators}
+                    onClick={() => refreshCreatorAccounts()}
+                    className="min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border border-[#38BDF8]/45 bg-[#121D2A] hover:bg-[#182738] text-[#BAE6FD] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55 transition-colors"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 text-[#38BDF8] ${
+                        loadingCreators ? 'animate-spin' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {loadingCreators ? 'Actualizando...' : 'Actualizar lista'}
+                    </span>
+                  </button>
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="relative flex-1">
+                    <Search
+                      className="w-4 h-4 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                      aria-hidden="true"
+                    />
+                    <input
+                      type="text"
+                      value={creatorSearch}
+                      onChange={(e) => setCreatorSearch(e.target.value)}
+                      placeholder="Buscar usuario por Gamer Tag, correo o ID..."
+                      className="w-full min-h-[38px] pl-9 pr-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#252B36] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setCreatorFilter('todos')}
+                      className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                        creatorFilter === 'todos'
+                          ? 'bg-[#1F252F] border-[#38BDF8]/60 text-[#F1F3F5]'
+                          : 'bg-[#0E1116] border-[#252B36] text-[#9CA3AF] hover:text-[#F1F3F5]'
+                      }`}
+                    >
+                      Todos ({creatorAccounts.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCreatorFilter('verificados')}
+                      className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                        creatorFilter === 'verificados'
+                          ? 'bg-[#0F233A] border-[#38BDF8]/70 text-[#BAE6FD]'
+                          : 'bg-[#0E1116] border-[#252B36] text-[#9CA3AF] hover:text-[#F1F3F5]'
+                      }`}
+                    >
+                      Verificados ({verifiedCount})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCreatorFilter('sin_verificar')}
+                      className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                        creatorFilter === 'sin_verificar'
+                          ? 'bg-[#1F252F] border-[#E2A43B]/60 text-[#FDE68A]'
+                          : 'bg-[#0E1116] border-[#252B36] text-[#9CA3AF] hover:text-[#F1F3F5]'
+                      }`}
+                    >
+                      Sin verificar ({creatorAccounts.length - verifiedCount})
+                    </button>
+                  </div>
+                </div>
+
+                {creatorsErrorMsg && (
+                  <div
+                    role="alert"
+                    className="p-3 rounded-xl bg-[#2C1618] border border-[#5B2228] text-xs text-[#FCA5A5]"
+                  >
+                    {creatorsErrorMsg}
+                  </div>
+                )}
+
+                {loadingCreators && creatorAccounts.length === 0 ? (
+                  <div className="py-6 text-center text-xs text-[#9CA3AF]">
+                    Cargando usuarios registrados...
+                  </div>
+                ) : filteredUsers.length === 0 ? (
+                  <div className="p-4 rounded-xl bg-[#0E1116] border border-[#222731] text-xs text-[#9CA3AF]">
+                    No hay usuarios que coincidan con la búsqueda actual.
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
+                    {filteredUsers.map((account) => {
+                      const cachedPlayer = extraPlayersById[account.id];
+                      const isBusy = creatorBusyUserId === account.id;
+                      const actionMsg = creatorActionMsgById[account.id];
+                      return (
+                        <div
+                          key={account.id}
+                          className={`p-3 rounded-xl bg-[#0E1116] border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                            account.isVerifiedCreator
+                              ? 'border-[#38BDF8]/45'
+                              : 'border-[#222731]'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <OperatorAvatar
+                              src={account.avatarUrl}
+                              alt={account.gamerTag}
+                              isVip={account.isVip}
+                              vipExpiresAt={account.vipExpiresAt}
+                              isFounder={account.isFounder}
+                              founderFrameStyle={account.founderFrameStyle}
+                              gender={account.gender}
+                              size="sm"
+                            />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                {cachedPlayer && onVisitPlayer ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onVisitPlayer(cachedPlayer)}
+                                    className="text-xs sm:text-sm font-bold text-[#F1F3F5] hover:text-[#E2A43B] truncate cursor-pointer text-left"
+                                  >
+                                    {account.gamerTag}
+                                  </button>
+                                ) : (
+                                  <span className="text-xs sm:text-sm font-bold text-[#F1F3F5] truncate">
+                                    {account.gamerTag}
+                                  </span>
+                                )}
+                                {account.isVerifiedCreator && (
+                                  <VerifiedCreatorBadge size="xs" />
+                                )}
+                                {account.isFounder && (
+                                  <span className="px-1.5 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
+                                    Fundador
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-[#8B93A1] truncate">
+                                {account.role}
+                                {account.codUid ? ` · ID: ${account.codUid}` : ''}
+                                {account.email ? ` · ${account.email}` : ''}
+                              </p>
+                              {actionMsg && (
+                                <p
+                                  role="status"
+                                  className={`mt-1 text-[11px] font-medium ${
+                                    actionMsg.ok
+                                      ? 'text-[#6EE7B7]'
+                                      : 'text-[#FCA5A5]'
+                                  }`}
+                                >
+                                  {actionMsg.message}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={Boolean(creatorBusyUserId)}
+                            onClick={() => handleToggleVerifiedCreator(account)}
+                            className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 transition-colors ${
+                              account.isVerifiedCreator
+                                ? 'bg-[#2C1618] hover:bg-[#3D1D20] border border-[#EF4444]/50 text-[#FCA5A5]'
+                                : 'bg-gradient-to-r from-[#0284C7] to-[#2563EB] hover:brightness-110 border border-[#38BDF8]/60 text-white shadow-[0_0_12px_rgba(56,189,248,0.25)]'
+                            }`}
+                          >
+                            {isBusy ? (
+                              <span>Guardando...</span>
+                            ) : account.isVerifiedCreator ? (
+                              <>
+                                <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>Quitar Verificación</span>
+                              </>
+                            ) : (
+                              <>
+                                <Video className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>Activar Creador Verificado</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            );
+          })()}
+        </section>
+      )}
 
       {/* Ranking de regalos más enviados (vista founder_top_gifts) */}
       <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6 space-y-4">

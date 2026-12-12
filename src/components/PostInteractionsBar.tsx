@@ -30,6 +30,7 @@ import {
 } from '../types/codlink';
 import { OperatorAvatar } from './OperatorAvatar';
 import { RankEmblem } from './RankEmblem';
+import { VerifiedCreatorBadge } from './VerifiedCreatorBadge';
 
 export interface PostShareContext {
   postId: string;
@@ -444,6 +445,12 @@ export const PostInteractionsBar: React.FC<PostInteractionsBarProps> = ({
                   ? profile.founderFrameStyle
                   : commentPlayer?.founderFrameStyle ??
                     comment.authorFounderFrameStyle;
+                const cIsVerifiedCreator = isOwnComment
+                  ? Boolean(profile.isVerifiedCreator)
+                  : Boolean(
+                      commentPlayer?.isVerifiedCreator ??
+                        comment.authorIsVerifiedCreator
+                    );
                 return (
                   <div key={comment.id} className="flex items-start gap-2.5">
                     <OperatorAvatar
@@ -468,6 +475,9 @@ export const PostInteractionsBar: React.FC<PostInteractionsBarProps> = ({
                             <Award className="w-2.5 h-2.5" aria-hidden="true" />
                             {FOUNDER_BADGE_LABEL}
                           </span>
+                        )}
+                        {cIsVerifiedCreator && (
+                          <VerifiedCreatorBadge size="xs" />
                         )}
                         <span className="text-[#6B7280]">·</span>
                         <span className="text-[#6B7280]">
