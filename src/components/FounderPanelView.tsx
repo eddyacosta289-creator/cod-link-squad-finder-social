@@ -11,6 +11,7 @@ import {
   Receipt,
   RefreshCw,
   Sparkles,
+  Trash2,
   Trophy,
   Users,
   XCircle,
@@ -49,6 +50,9 @@ interface FounderPanelViewProps {
   onCancelPurchaseRequest?: (
     req: PurchaseRequestRecord
   ) => Promise<{ ok: boolean; message: string }>;
+  onDeletePurchaseRequest?: (
+    req: PurchaseRequestRecord
+  ) => Promise<{ ok: boolean; message: string }>;
   onRefreshPurchaseRequests?: () => Promise<void>;
   onVisitPlayer?: (player: OtherPlayerProfile) => void;
   onBackToFeed?: () => void;
@@ -61,6 +65,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
   onApprovePurchaseRequest,
   onMarkPurchasePending,
   onCancelPurchaseRequest,
+  onDeletePurchaseRequest,
   onRefreshPurchaseRequests,
   onVisitPlayer,
   onBackToFeed,
@@ -76,12 +81,14 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
     null
   );
   const [purchaseBusyId, setPurchaseBusyId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [purchaseActionMsgById, setPurchaseActionMsgById] = useState<
     Record<string, { ok: boolean; message: string }>
   >({});
   const [directRequests, setDirectRequests] = useState<PurchaseRequestRecord[]>(
     purchaseRequests
   );
+  const [hasDirectSnapshot, setHasDirectSnapshot] = useState(false);
   const [directPendingCount, setDirectPendingCount] = useState<number>(() =>
     purchaseRequests.filter((r) => r.status === 'pendiente').length
   );
@@ -90,12 +97,14 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
 
   useEffect(() => {
     setDirectRequests((prev) =>
-      purchaseRequests.length > 0 || prev.length === 0 ? purchaseRequests : prev
+      hasDirectSnapshot || purchaseRequests.length > 0 || prev.length === 0
+        ? purchaseRequests
+        : prev
     );
     setDirectPendingCount(
       purchaseRequests.filter((r) => r.status === 'pendiente').length
     );
-  }, [purchaseRequests]);
+  }, [purchaseRequests, hasDirectSnapshot]);
 
   const refreshPurchaseRequestsDirect = useCallback(
     async (notifyParent = true) => {
@@ -111,6 +120,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
         ]);
         setDirectRequests(snapshot.requests);
         setDirectPendingCount(snapshot.pendingCount);
+        setHasDirectSnapshot(true);
         if (snapshot.errorMessage) {
           setPurchasesErrorMsg(snapshot.errorMessage);
         }
@@ -190,6 +200,33 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
         [req.id]: res,
       }));
       await refreshPurchaseRequestsDirect(false);
+    } finally {
+      setPurchaseBusyId(null);
+    }
+  };
+
+  const handleDeleteRequest = async (req: PurchaseRequestRecord) => {
+    if (!isStrictFounder || !onDeletePurchaseRequest || purchaseBusyId) return;
+    setPurchaseBusyId(`${req.id}-delete`);
+    try {
+      const res = await onDeletePurchaseRequest(req);
+      if (res.ok) {
+        setConfirmDeleteId(null);
+        setHasDirectSnapshot(true);
+        setDirectRequests((prev) => {
+          const next = prev.filter((item) => item.id !== req.id);
+          setDirectPendingCount(
+            next.filter((item) => item.status === 'pendiente').length
+          );
+          return next;
+        });
+        await refreshPurchaseRequestsDirect(false);
+      } else {
+        setPurchaseActionMsgById((prev) => ({
+          ...prev,
+          [req.id]: res,
+        }));
+      }
     } finally {
       setPurchaseBusyId(null);
     }
@@ -337,15 +374,17 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
       {/* Solicitudes de Compra con Comprobante (Solo Director Fundador) */}
       <section className="bg-[#14171C] border border-[#E2A43B]/35 rounded-2xl p-5 sm:p-6 space-y-4">
         {(() => {
-          const activeList =
-            directRequests.length > 0 ? directRequests : purchaseRequests;
+          const activeList = hasDirectSnapshot
+            ? directRequests
+            : directRequests.length > 0
+            ? directRequests
+            : purchaseRequests;
           const pendingList = activeList.filter(
             (r) => r.status === 'pendiente'
           );
-          const pendingRequestsCount = Math.max(
-            directPendingCount,
-            pendingList.length
-          );
+          const pendingRequestsCount = hasDirectSnapshot
+            ? pendingList.length
+            : Math.max(directPendingCount, pendingList.length);
           const visibleRequests =
             purchaseFilter === 'pendientes' ? pendingList : activeList;
 
@@ -563,6 +602,44 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                               <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
                               <span>Cancelar</span>
                             </button>
+
+                            {isStrictFounder &&
+                              onDeletePurchaseRequest &&
+                              (confirmDeleteId === req.id ? (
+                                <div className="inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#231214] border border-[#EF4444]/50">
+                                  <span className="text-[11px] font-medium text-[#FECACA]">
+                                    ¿Eliminar este registro de solicitud?
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(purchaseBusyId)}
+                                    onClick={() => handleDeleteRequest(req)}
+                                    className="min-h-[28px] px-2.5 py-0.5 rounded-md bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer transition-colors"
+                                  >
+                                    {purchaseBusyId === `${req.id}-delete`
+                                      ? 'Eliminando...'
+                                      : 'Confirmar'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(purchaseBusyId)}
+                                    onClick={() => setConfirmDeleteId(null)}
+                                    className="min-h-[28px] px-2 py-0.5 rounded-md bg-[#181C23] hover:bg-[#232934] border border-[#2E3542] text-[#D1D5DB] text-[11px] font-medium cursor-pointer transition-colors"
+                                  >
+                                    No
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={Boolean(purchaseBusyId)}
+                                  onClick={() => setConfirmDeleteId(req.id)}
+                                  className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#1A1113] hover:bg-[#2C1618] disabled:opacity-45 border border-[#EF4444]/35 text-[#F87171] hover:text-[#FCA5A5] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>Eliminar</span>
+                                </button>
+                              ))}
                           </div>
 
                           {feedback && (

@@ -742,3 +742,37 @@ export async function cancelPurchaseRequestAsFounder(
     message: `Solicitud de ${request.gamerTag} cancelada sin acreditar monedas ni VIP.`,
   };
 }
+
+export async function deletePurchaseRequestAsFounder(
+  request: PurchaseRequestRecord,
+  currentUser?: UserProfile | null
+): Promise<{ ok: boolean; message: string }> {
+  const founderCheck = await verifyCurrentSessionIsStrictFounder(currentUser);
+  if (!founderCheck.ok) {
+    return {
+      ok: false,
+      message:
+        founderCheck.errorMessage ||
+        'Acción disponible exclusivamente para el Director Fundador.',
+    };
+  }
+
+  const res = await supabase
+    .from('purchase_requests')
+    .delete()
+    .eq('id', request.id);
+
+  if (res.error) {
+    return {
+      ok: false,
+      message:
+        res.error.message ||
+        'No se pudo eliminar el registro de solicitud en Supabase.',
+    };
+  }
+
+  return {
+    ok: true,
+    message: `Registro de solicitud de ${request.gamerTag} eliminado.`,
+  };
+}

@@ -117,6 +117,7 @@ import {
   approvePurchaseRequestAsFounder,
   cancelPurchaseRequestAsFounder,
   createPurchaseRequestInSupabase,
+  deletePurchaseRequestAsFounder,
   fetchFounderPurchaseRequestsSnapshot,
   fetchOwnPurchaseRequests,
   markPurchaseRequestPendingAsFounder,
@@ -4268,6 +4269,32 @@ export default function App() {
     return res;
   };
 
+  const handleDeletePurchaseRequest = async (
+    req: PurchaseRequestRecord
+  ): Promise<{ ok: boolean; message: string }> => {
+    if (!isFounderAccount) {
+      return {
+        ok: false,
+        message: 'Acción disponible exclusivamente para el Director Fundador.',
+      };
+    }
+    const res = await deletePurchaseRequestAsFounder(req, profile);
+    if (res.ok) {
+      setPurchaseRequests((prev) => {
+        const next = prev.filter((r) => r.id !== req.id);
+        setFounderPendingPurchaseCount(
+          next.filter((r) => r.status === 'pendiente').length
+        );
+        return next;
+      });
+      await refreshPurchaseRequestsNow();
+      showXpFeedback(res.message);
+    } else {
+      showXpFeedback(res.message);
+    }
+    return res;
+  };
+
   const handleOpenNotifications = () => {
     unlockTacticalAudio().catch(() => {});
     setNotificationsOpen(true);
@@ -5222,6 +5249,9 @@ export default function App() {
                     onApprovePurchaseRequest={handleApprovePurchaseRequest}
                     onMarkPurchasePending={handleMarkPurchasePending}
                     onCancelPurchaseRequest={handleCancelPurchaseRequest}
+                    onDeletePurchaseRequest={
+                      isFounderAccount ? handleDeletePurchaseRequest : undefined
+                    }
                     onRefreshPurchaseRequests={refreshPurchaseRequestsNow}
                     onVisitPlayer={safeVisitPlayer}
                     onBackToFeed={() => handleNavigate('feed')}

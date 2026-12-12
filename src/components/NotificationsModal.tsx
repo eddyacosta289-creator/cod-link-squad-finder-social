@@ -327,42 +327,43 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
             </div>
           </div>
 
-          {/* Control discreto de sonido táctico y alertas en móvil */}
-          <div className="mt-3 px-3 py-2 rounded-xl bg-[#0F1216] border border-[#222731] flex flex-wrap items-center justify-between gap-2 max-w-full">
+          {/* Barra compacta de sonido táctico en una sola fila horizontal */}
+          <div className="mt-3 px-3 py-2 rounded-xl bg-[#0F1216] border border-[#222731] flex items-center justify-between gap-2 w-full">
             <div className="flex items-center gap-2 text-xs text-[#9CA3AF] min-w-0 flex-1">
               {soundEnabled && audioState === 'running' ? (
                 <Volume2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
               ) : (
                 <VolumeX className="w-3.5 h-3.5 text-[#E2A43B] shrink-0" aria-hidden="true" />
               )}
-              <span className="break-words min-w-0">
+              <span className="truncate whitespace-nowrap">
                 {audioHint
                   ? audioHint
                   : !soundEnabled
-                  ? 'Sonido de alertas silenciado.'
+                  ? 'Alertas silenciadas'
                   : audioState === 'running'
-                  ? 'Sonido táctico y alertas activos.'
-                  : 'Activa el sonido por si tu navegador móvil pausó el audio.'}
+                  ? 'Sonido táctico activo'
+                  : 'Sonido en pausa'}
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => {
                   handleActivateSoundAndAlerts().catch(() => {});
                 }}
-                className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#1A2029] hover:bg-[#232B37] border border-[#E2A43B]/45 text-[11px] font-semibold text-[#FDE68A] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#1A2029] hover:bg-[#232B37] border border-[#E2A43B]/45 text-[11px] font-semibold text-[#FDE68A] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
               >
-                <Volume2 className="w-3 h-3 text-[#E2A43B]" aria-hidden="true" />
-                <span>Activar sonido / alertas</span>
+                <Volume2 className="w-3 h-3 text-[#E2A43B] shrink-0" aria-hidden="true" />
+                <span className="sm:hidden">Activar audio</span>
+                <span className="hidden sm:inline">Activar sonido / alertas</span>
               </button>
 
               {soundEnabled && audioState === 'running' && (
                 <button
                   type="button"
                   onClick={handleToggleMuteSound}
-                  className="min-h-[30px] px-2 py-1 rounded-lg bg-[#14171C] hover:bg-[#1C212A] border border-[#2B313C] text-[11px] font-medium text-[#9CA3AF] hover:text-[#F1F3F5] cursor-pointer transition-colors"
+                  className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#14171C] hover:bg-[#1C212A] border border-[#2B313C] text-[11px] font-medium text-[#9CA3AF] hover:text-[#F1F3F5] whitespace-nowrap cursor-pointer transition-colors"
                 >
                   Silenciar
                 </button>
@@ -387,7 +388,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
             )}
 
           {/* Pestañas restauradas (Todas, Mensajes, Solicitudes, Regalos / Actividad) con badge rojo sin desbordamiento */}
-          <div className="mt-4 grid grid-cols-2 sm:flex sm:flex-wrap items-stretch gap-1.5 w-full max-w-full p-1.5 rounded-xl bg-[#0D1014] border border-[#222731]">
+          <div className="mt-2.5 grid grid-cols-2 sm:flex sm:flex-wrap items-stretch gap-1.5 w-full max-w-full p-1.5 rounded-xl bg-[#0D1014] border border-[#222731]">
             {CATEGORY_TABS.map((tab) => {
               const count = tabCounts[tab.id];
               const active = activeTab === tab.id;
