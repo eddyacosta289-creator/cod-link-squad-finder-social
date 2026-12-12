@@ -32,6 +32,8 @@ import { OperatorAvatar } from './OperatorAvatar';
 
 interface NotificationsModalProps {
   notifications: NotificationItem[];
+  unreadMessagesCount?: number;
+  pendingRequestsCount?: number;
   systemNotificationPermission?: SystemNotificationPermission;
   onRequestSystemNotifications?: () => void;
   onMarkAllRead: () => void;
@@ -47,8 +49,10 @@ interface NotificationsModalProps {
   onClose: () => void;
 }
 
-const TABS: { id: NotificationCategory; label: string }[] = [
-  { id: 'todas', label: 'Todas' },
+const CATEGORY_TABS: {
+  id: Exclude<NotificationCategory, 'todas'>;
+  label: string;
+}[] = [
   { id: 'mensajes', label: 'Mensajes' },
   { id: 'solicitudes', label: 'Solicitudes' },
   { id: 'actividad', label: 'Actividad y Regalos' },
@@ -56,6 +60,8 @@ const TABS: { id: NotificationCategory; label: string }[] = [
 
 export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   notifications,
+  unreadMessagesCount = 0,
+  pendingRequestsCount = 0,
   systemNotificationPermission,
   onRequestSystemNotifications,
   onMarkAllRead,
@@ -112,17 +118,30 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
     }
   };
 
+  const unreadMessagesNotifs = notifications.filter(
+    (n) => n.category === 'mensajes' && !n.read
+  ).length;
+  const pendingSolicitudesNotifs = notifications.filter(
+    (n) =>
+      n.category === 'solicitudes' &&
+      (!n.read || n.requestStatus === 'pending')
+  ).length;
+  const unreadActivityNotifs = notifications.filter(
+    (n) => n.category === 'actividad' && !n.read
+  ).length;
+
+  const liveCounts: Record<Exclude<NotificationCategory, 'todas'>, number> = {
+    mensajes: Math.max(unreadMessagesCount, unreadMessagesNotifs),
+    solicitudes: Math.max(pendingRequestsCount, pendingSolicitudesNotifs),
+    actividad: unreadActivityNotifs,
+  };
+
   const unreadTotal = notifications.filter((n) => !n.read).length;
 
   const filtered =
     activeTab === 'todas'
       ? notifications
       : notifications.filter((n) => n.category === activeTab);
-
-  const countUnreadByCategory = (cat: NotificationCategory) => {
-    if (cat === 'todas') return unreadTotal;
-    return notifications.filter((n) => n.category === cat && !n.read).length;
-  };
 
   const renderSubtypeBadge = (notif: NotificationItem) => {
     switch (notif.subtype) {
@@ -235,8 +254,8 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
       aria-labelledby="notifications-modal-title"
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4"
     >
-      <div className="w-full sm:max-w-2xl bg-[#14171C] border-t sm:border border-[#282E3A] rounded-t-3xl sm:rounded-2xl max-h-[92dvh] flex flex-col overflow-hidden">
-        <div className="p-5 sm:p-6 pb-3.5 border-b border-[#222731]">
+      <div className="w-full max-w-full sm:max-w-2xl bg-[#14171C] border-t sm:border border-[#282E3A] rounded-t-3xl sm:rounded-2xl max-h-[92dvh] flex flex-col overflow-hidden">
+        <div className="p-4 sm:p-6 pb-3.5 border-b border-[#222731] max-w-full overflow-x-hidden">
           <div className="w-10 h-1 bg-[#2E3543] rounded-full mx-auto mb-3 sm:hidden" />
           <div className="flex items-start justify-between gap-3">
             <div>
@@ -339,37 +358,57 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
               </div>
             )}
 
-          <div className="mt-4 flex items-center gap-1.5 p-1 rounded-xl bg-[#0D1014] border border-[#222731] overflow-x-auto no-scrollbar">
-            {TABS.map((tab) => {
-              const count = countUnreadByCategory(tab.id);
+          <div className="mt-4 grid grid-cols-3 gap-1 w-full p-1 rounded-xl bg-[#0D1014] border border-[#222731]">
+            {CATEGORY_TABS.map((tab) => {
+              const count = liveCounts[tab.id];
               const active = activeTab === tab.id;
+              const badgeStyle =
+                count > 0
+                  ? tab.id === 'solicitudes'
+                    ? 'bg-[#FACC15] text-[#0B0D10] font-bold'
+                    : 'bg-[#EF4444] text-white font-bold'
+                  : 'bg-[#171C24] text-[#6B7280] border border-[#262C38] font-semibold';
               return (
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 transition-colors ${
+                  onClick={() =>
+                    setActiveTab((prev) => (prev === tab.id ? 'todas' : tab.id))
+                  }
+                  className={`w-full min-w-0 min-h-[42px] px-1 sm:px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer flex items-center justify-center gap-1 flex-wrap text-center leading-tight transition-colors ${
                     active
-                      ? 'bg-[#1F242D] text-[#E2A43B]'
+                      ? 'bg-[#1F242D] text-[#E2A43B] ring-1 ring-[#E2A43B]/45'
                       : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
                   }`}
                 >
-                  <span>{tab.label}</span>
-                  {count > 0 && (
-                    <span
-                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-tabular leading-none ${
-                        active
-                          ? 'bg-[#E2A43B] text-[#0B0D10] font-bold'
-                          : 'bg-red-500/20 text-red-300 border border-red-500/40'
-                      }`}
-                    >
-                      {count}
-                    </span>
-                  )}
+                  <span className="break-words">{tab.label}</span>
+                  <span
+                    className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-mono-tabular inline-flex items-center justify-center leading-none shrink-0 ${badgeStyle}`}
+                  >
+                    {count > 99 ? '99+' : count}
+                  </span>
                 </button>
               );
             })}
           </div>
+
+          {activeTab !== 'todas' && (
+            <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-[#9CA3AF]">
+              <span>
+                Mostrando:{' '}
+                <strong className="text-[#E2A43B]">
+                  {CATEGORY_TABS.find((t) => t.id === activeTab)?.label}
+                </strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveTab('todas')}
+                className="text-[#60A5FA] hover:underline font-semibold cursor-pointer"
+              >
+                Ver todas ({notifications.length})
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="p-4 sm:p-6 overflow-y-auto space-y-3 flex-1">

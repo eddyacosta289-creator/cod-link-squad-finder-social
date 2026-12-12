@@ -168,6 +168,7 @@ import {
 } from './services/tacticalSquadService';
 import {
   activatePaidVipViaRpc,
+  fetchActiveVipSubscriptionForUser,
   fetchWalletTransactions,
   grantFounderVipViaRpc,
   mapWalletTransactionRow,
@@ -1057,6 +1058,87 @@ export default function App() {
       });
     };
 
+    const refreshOwnWalletAndProfileFromDb = async (uid: string) => {
+      if (!uid || !active) return;
+      try {
+        const [{ data: freshRow }, vipSub, txs] = await Promise.all([
+          supabase
+            .from('profiles')
+            .select(
+              'link_coins, is_vip, vip_expires_at, xp, rank_level, equipped_rank_id'
+            )
+            .eq('id', uid)
+            .maybeSingle(),
+          fetchActiveVipSubscriptionForUser(uid),
+          fetchWalletTransactions(uid, playersByIdRef.current),
+        ]);
+        if (!active) return;
+
+        if (Array.isArray(txs)) {
+          setWalletTransactions(txs);
+        }
+
+        if (freshRow) {
+          const typedRow = freshRow as {
+            link_coins?: number | null;
+            is_vip?: boolean | null;
+            vip_expires_at?: string | null;
+            xp?: number | null;
+            rank_level?: number | null;
+            equipped_rank_id?: string | null;
+          };
+          setProfile((current) => {
+            if (!current || current.id !== uid) return current;
+            const nextCoins =
+              typeof typedRow.link_coins === 'number' &&
+              Number.isFinite(typedRow.link_coins)
+                ? Math.max(0, Math.floor(typedRow.link_coins))
+                : current.linkCoins;
+            const nextVipExpiresAt =
+              vipSub?.expiresAt ??
+              (typedRow.vip_expires_at !== undefined
+                ? typedRow.vip_expires_at
+                : current.vipExpiresAt);
+            const nextIsVip = isVipActive(
+              Boolean(vipSub?.isVip || typedRow.is_vip || current.isVip),
+              nextVipExpiresAt,
+              current.isFounder
+            );
+            const nextXp =
+              typeof typedRow.xp === 'number' && Number.isFinite(typedRow.xp)
+                ? Math.max(current.xp ?? 0, Math.floor(typedRow.xp))
+                : current.xp;
+            return normalizeUserProfile({
+              ...current,
+              linkCoins: current.isFounder
+                ? Math.max(nextCoins, 50000)
+                : nextCoins,
+              isVip: nextIsVip,
+              vipExpiresAt: nextVipExpiresAt,
+              xp: nextXp,
+              rankLevel:
+                typeof typedRow.rank_level === 'number'
+                  ? typedRow.rank_level
+                  : current.rankLevel,
+              equippedRankId:
+                typedRow.equipped_rank_id || current.equippedRankId,
+            });
+          });
+          return;
+        }
+
+        const updated = await restoreSupabaseSession();
+        if (active && updated) {
+          setProfile(updated);
+        }
+      } catch {
+        const updated = await restoreSupabaseSession().catch(() => null);
+        if (active && updated) {
+          setProfile(updated);
+        }
+      }
+    };
+
     const refreshPurchaseRequestsFromDb = async (
       uid: string,
       currentUser: UserProfile | null,
@@ -1077,9 +1159,11 @@ export default function App() {
       for (const req of list) {
         if (req.userId === uid) {
           const prevStatus = purchaseStatusMapRef.current.get(req.id);
-          if (!initialSeed && prevStatus === 'pendiente') {
+          if (!initialSeed && prevStatus !== req.status) {
             if (req.status === 'aprobado') shouldRefreshProfile = true;
-            if (req.status === 'cancelado') hasCancelledTransition = true;
+            if (prevStatus === 'pendiente' && req.status === 'cancelado') {
+              hasCancelledTransition = true;
+            }
           }
           purchaseStatusMapRef.current.set(req.id, req.status);
         }
@@ -1090,12 +1174,8 @@ export default function App() {
       }
 
       if (shouldRefreshProfile) {
-        const updated = await restoreSupabaseSession();
-        if (active && updated) {
-          setProfile(updated);
-          fetchWalletTransactions(uid, playersByIdRef.current)
-            .then((txs) => active && setWalletTransactions(txs))
-            .catch(() => {});
+        await refreshOwnWalletAndProfileFromDb(uid);
+        if (active) {
           showXpFeedback(
             '¡Tu compra fue aprobada! Saldo o membresía VIP actualizado.',
             true
@@ -1502,6 +1582,15 @@ export default function App() {
               ).catch(() => {});
             }
 
+            if (
+              mapped.subtype === 'coins' ||
+              mapped.subtype === 'vip_paid' ||
+              mapped.subtype === 'vip_gift' ||
+              mapped.subtype === 'gift'
+            ) {
+              refreshOwnWalletAndProfileFromDb(supabaseUserId).catch(() => {});
+            }
+
             setNotifications((prev) => {
               if (prev.some((n) => n.id === mapped.id)) return prev;
               const isDuplicateLiveAlert = prev.some((n) => {
@@ -1584,7 +1673,16 @@ export default function App() {
         unsubscribePurchaseRequests = subscribeToPurchaseRequests(
           supabaseUserId,
           isStrictFounderAccount(currentProf),
-          () => {
+          (change) => {
+            const newStatus = String(change?.newRow?.status ?? '')
+              .trim()
+              .toLowerCase();
+            if (
+              (newStatus === 'aprobado' || newStatus === 'approved') &&
+              String(change?.newRow?.user_id ?? '') === supabaseUserId
+            ) {
+              refreshOwnWalletAndProfileFromDb(supabaseUserId).catch(() => {});
+            }
             refreshPurchaseRequestsFromDb(
               supabaseUserId,
               profileRef.current,
@@ -1640,6 +1738,7 @@ export default function App() {
               playersByIdRef.current,
               false
             ).catch(() => {});
+            refreshOwnWalletAndProfileFromDb(supabaseUserId).catch(() => {});
           },
           (ownRow) => {
             if (!active) return;
@@ -2030,6 +2129,7 @@ export default function App() {
         refreshWalletFromDb(supabaseUserId, playersByIdRef.current, false).catch(
           () => {}
         );
+        refreshOwnWalletAndProfileFromDb(supabaseUserId).catch(() => {});
         refreshDbNotifications(supabaseUserId, playersByIdRef.current).catch(
           () => {}
         );
@@ -4080,20 +4180,6 @@ export default function App() {
   const handleOpenNotifications = () => {
     unlockTacticalAudio().catch(() => {});
     setNotificationsOpen(true);
-    if (!profile) return;
-    const newlyReadIds: string[] = [];
-    setNotifications((prev) =>
-      prev.map((n) => {
-        const isPendingFriendRequest =
-          n.subtype === 'friend_request' && n.requestStatus === 'pending';
-        if (!n.read && !isPendingFriendRequest) {
-          newlyReadIds.push(n.id);
-          return { ...n, read: true };
-        }
-        return n;
-      })
-    );
-    persistNotifAsRead(profile.id, newlyReadIds);
   };
 
   const handleMarkAllNotificationsRead = () => {
@@ -5205,6 +5291,8 @@ export default function App() {
       {notificationsOpen && (
         <NotificationsModal
           notifications={visibleNotifications}
+          unreadMessagesCount={unreadPrivateMessagesCount}
+          pendingRequestsCount={pendingFriendRequestsCount}
           systemNotificationPermission={notifPermission}
           onRequestSystemNotifications={() => {
             handleRequestSystemNotifications().catch(() => {});

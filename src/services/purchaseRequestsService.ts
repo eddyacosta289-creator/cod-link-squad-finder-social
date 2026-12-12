@@ -388,7 +388,10 @@ export async function fetchAllPurchaseRequestsForFounder(
 export function subscribeToPurchaseRequests(
   currentUserId: string,
   isStrictFounder: boolean,
-  onChange: () => void,
+  onChange: (change?: {
+    eventType?: string;
+    newRow?: SupabasePurchaseRequestRow;
+  }) => void,
   channelSuffix = 'main'
 ): () => void {
   if (!isSupabaseUuid(currentUserId)) return () => {};
@@ -408,8 +411,11 @@ export function subscribeToPurchaseRequests(
 
   const channel = supabase
     .channel(`codlink-purchase-requests-${channelSuffix}-${currentUserId}`)
-    .on('postgres_changes', filterConfig, () => {
-      onChange();
+    .on('postgres_changes', filterConfig, (payload) => {
+      onChange({
+        eventType: payload.eventType,
+        newRow: payload.new as SupabasePurchaseRequestRow | undefined,
+      });
     })
     .subscribe((status) => {
       if (status === 'SUBSCRIBED') {
