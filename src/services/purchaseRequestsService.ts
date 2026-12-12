@@ -82,7 +82,7 @@ function isMissingColumnError(
 export function mapPurchaseRequestRow(
   row: SupabasePurchaseRequestRow
 ): PurchaseRequestRecord | null {
-  if (!row?.id || !row.user_id) return null;
+  if (!row?.id) return null;
   const reqType =
     String(row.request_type ?? '').toLowerCase() === 'vip'
       ? 'vip'
@@ -93,7 +93,7 @@ export function mapPurchaseRequestRow(
 
   return {
     id: String(row.id),
-    userId: String(row.user_id),
+    userId: String(row.user_id ?? '').trim(),
     username: String(row.username || row.gamer_tag || 'Operador').trim(),
     gamerTag: String(row.gamer_tag || row.username || 'Operador').trim(),
     gameId: String(row.game_id || '').trim(),
@@ -287,33 +287,108 @@ export async function fetchOwnPurchaseRequests(
   }
 }
 
+export interface FounderPurchaseRequestsSnapshot {
+  requests: PurchaseRequestRecord[];
+  pendingCount: number;
+  errorMessage?: string;
+}
+
+export async function fetchFounderPurchaseRequestsSnapshot(
+  currentUser: UserProfile | null
+): Promise<FounderPurchaseRequestsSnapshot> {
+  if (!isStrictFounderAccount(currentUser)) {
+    return { requests: [], pendingCount: 0 };
+  }
+  const check = await verifyCurrentSessionIsStrictFounder();
+  if (!check.ok) {
+    return {
+      requests: [],
+      pendingCount: 0,
+      errorMessage: check.errorMessage,
+    };
+  }
+
+  try {
+    const [pendingRes, recentRes] = await Promise.all([
+      supabase
+        .from('purchase_requests')
+        .select('*', { count: 'exact' })
+        .eq('status', 'pendiente')
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('purchase_requests')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(150),
+    ]);
+
+    const firstErr = pendingRes.error || recentRes.error;
+    const byId = new Map<string, PurchaseRequestRecord>();
+
+    const ingestRows = (rows: unknown) => {
+      if (!Array.isArray(rows)) return;
+      for (const rawRow of rows) {
+        const mapped = mapPurchaseRequestRow(
+          rawRow as SupabasePurchaseRequestRow
+        );
+        if (mapped && !byId.has(mapped.id)) {
+          byId.set(mapped.id, mapped);
+        }
+      }
+    };
+
+    ingestRows(pendingRes.data);
+    ingestRows(recentRes.data);
+
+    const requests = Array.from(byId.values()).sort((a, b) => {
+      const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
+    });
+
+    const mappedPendingCount = requests.filter(
+      (r) => r.status === 'pendiente'
+    ).length;
+    const directPendingCount =
+      typeof pendingRes.count === 'number'
+        ? pendingRes.count
+        : Array.isArray(pendingRes.data)
+        ? pendingRes.data.length
+        : 0;
+
+    return {
+      requests,
+      pendingCount: Math.max(directPendingCount, mappedPendingCount),
+      errorMessage:
+        firstErr && requests.length === 0
+          ? firstErr.message ||
+            'No se pudieron consultar las solicitudes en purchase_requests.'
+          : undefined,
+    };
+  } catch (err) {
+    return {
+      requests: [],
+      pendingCount: 0,
+      errorMessage:
+        err instanceof Error
+          ? err.message
+          : 'Error al consultar purchase_requests.',
+    };
+  }
+}
+
 export async function fetchAllPurchaseRequestsForFounder(
   currentUser: UserProfile | null
 ): Promise<PurchaseRequestRecord[]> {
-  if (!isStrictFounderAccount(currentUser)) return [];
-  const check = await verifyCurrentSessionIsStrictFounder();
-  if (!check.ok) return [];
-
-  try {
-    const { data, error } = await supabase
-      .from('purchase_requests')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .limit(120);
-
-    if (error || !Array.isArray(data)) return [];
-    return (data as SupabasePurchaseRequestRow[])
-      .map(mapPurchaseRequestRow)
-      .filter((r): r is PurchaseRequestRecord => Boolean(r));
-  } catch {
-    return [];
-  }
+  const snapshot = await fetchFounderPurchaseRequestsSnapshot(currentUser);
+  return snapshot.requests;
 }
 
 export function subscribeToPurchaseRequests(
   currentUserId: string,
   isStrictFounder: boolean,
-  onChange: () => void
+  onChange: () => void,
+  channelSuffix = 'main'
 ): () => void {
   if (!isSupabaseUuid(currentUserId)) return () => {};
 
@@ -331,11 +406,15 @@ export function subscribeToPurchaseRequests(
       };
 
   const channel = supabase
-    .channel(`codlink-purchase-requests-${currentUserId}`)
+    .channel(`codlink-purchase-requests-${channelSuffix}-${currentUserId}`)
     .on('postgres_changes', filterConfig, () => {
       onChange();
     })
-    .subscribe();
+    .subscribe((status) => {
+      if (status === 'SUBSCRIBED') {
+        onChange();
+      }
+    });
 
   return () => {
     supabase.removeChannel(channel);

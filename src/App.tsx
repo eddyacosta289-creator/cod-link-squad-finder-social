@@ -117,7 +117,7 @@ import {
   approvePurchaseRequestAsFounder,
   cancelPurchaseRequestAsFounder,
   createPurchaseRequestInSupabase,
-  fetchAllPurchaseRequestsForFounder,
+  fetchFounderPurchaseRequestsSnapshot,
   fetchOwnPurchaseRequests,
   markPurchaseRequestPendingAsFounder,
   subscribeToPurchaseRequests,
@@ -310,6 +310,8 @@ export default function App() {
   const [purchaseRequests, setPurchaseRequests] = useState<
     PurchaseRequestRecord[]
   >([]);
+  const [founderPendingPurchaseCount, setFounderPendingPurchaseCount] =
+    useState<number>(0);
   const [walletTransactions, setWalletTransactions] = useState<
     WalletTransactionRecord[]
   >([]);
@@ -1060,11 +1062,16 @@ export default function App() {
       currentUser: UserProfile | null,
       initialSeed = false
     ) => {
-      const list = isStrictFounderAccount(currentUser)
-        ? await fetchAllPurchaseRequestsForFounder(currentUser)
-        : await fetchOwnPurchaseRequests(uid);
+      const founderUser = isStrictFounderAccount(currentUser);
+      const snapshot = founderUser
+        ? await fetchFounderPurchaseRequestsSnapshot(currentUser)
+        : {
+            requests: await fetchOwnPurchaseRequests(uid),
+            pendingCount: 0,
+          };
       if (!active) return;
 
+      const list = snapshot.requests;
       let shouldRefreshProfile = false;
       let hasCancelledTransition = false;
       for (const req of list) {
@@ -1078,6 +1085,9 @@ export default function App() {
         }
       }
       setPurchaseRequests(list);
+      if (founderUser) {
+        setFounderPendingPurchaseCount(snapshot.pendingCount);
+      }
 
       if (shouldRefreshProfile) {
         const updated = await restoreSupabaseSession();
@@ -1580,7 +1590,8 @@ export default function App() {
               profileRef.current,
               false
             ).catch(() => {});
-          }
+          },
+          'app'
         );
 
         unsubscribeWallet = subscribeToWalletChanges(
@@ -3970,15 +3981,23 @@ export default function App() {
   const refreshPurchaseRequestsNow = async () => {
     const currentUser = profileRef.current;
     if (!currentUser) return;
-    const list = isStrictFounderAccount(currentUser)
-      ? await fetchAllPurchaseRequestsForFounder(currentUser)
-      : await fetchOwnPurchaseRequests(currentUser.id);
+    const founderUser = isStrictFounderAccount(currentUser);
+    const snapshot = founderUser
+      ? await fetchFounderPurchaseRequestsSnapshot(currentUser)
+      : {
+          requests: await fetchOwnPurchaseRequests(currentUser.id),
+          pendingCount: 0,
+        };
+    const list = snapshot.requests;
     for (const req of list) {
       if (req.userId === currentUser.id) {
         purchaseStatusMapRef.current.set(req.id, req.status);
       }
     }
     setPurchaseRequests(list);
+    if (founderUser) {
+      setFounderPendingPurchaseCount(snapshot.pendingCount);
+    }
   };
 
   const handleSubmitPurchaseRequest = async (input: {
@@ -4321,6 +4340,7 @@ export default function App() {
     setSquadChats({});
     setChatMessageReactions({});
     setPurchaseRequests([]);
+    setFounderPendingPurchaseCount(0);
     setWalletTransactions([]);
     setVisitedReceivedGifts([]);
     setCoinTransfers([]);
@@ -4481,7 +4501,10 @@ export default function App() {
   );
   const pendingFriendRequestsCount = incomingPendingPlayers.length;
   const pendingPurchaseRequestsCount = isFounderAccount
-    ? purchaseRequests.filter((r) => r.status === 'pendiente').length
+    ? Math.max(
+        founderPendingPurchaseCount,
+        purchaseRequests.filter((r) => r.status === 'pendiente').length
+      )
     : 0;
 
   return (

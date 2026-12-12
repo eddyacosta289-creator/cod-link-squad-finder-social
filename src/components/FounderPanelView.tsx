@@ -18,6 +18,10 @@ import {
 import { ALL_GIFTS_CATALOG } from '../data/gifts';
 import { fetchFounderPanelMetrics } from '../services/founderPanelService';
 import {
+  fetchFounderPurchaseRequestsSnapshot,
+  subscribeToPurchaseRequests,
+} from '../services/purchaseRequestsService';
+import {
   FOUNDER_EMAIL,
   FOUNDER_GAMER_TAG,
   isStrictFounderAccount,
@@ -75,6 +79,47 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
   const [purchaseActionMsgById, setPurchaseActionMsgById] = useState<
     Record<string, { ok: boolean; message: string }>
   >({});
+  const [directRequests, setDirectRequests] = useState<PurchaseRequestRecord[]>(
+    purchaseRequests
+  );
+  const [directPendingCount, setDirectPendingCount] = useState<number>(() =>
+    purchaseRequests.filter((r) => r.status === 'pendiente').length
+  );
+  const [refreshingPurchases, setRefreshingPurchases] = useState(false);
+  const [purchasesErrorMsg, setPurchasesErrorMsg] = useState('');
+
+  useEffect(() => {
+    setDirectRequests((prev) =>
+      purchaseRequests.length > 0 || prev.length === 0 ? purchaseRequests : prev
+    );
+    setDirectPendingCount(
+      purchaseRequests.filter((r) => r.status === 'pendiente').length
+    );
+  }, [purchaseRequests]);
+
+  const refreshPurchaseRequestsDirect = useCallback(
+    async (notifyParent = true) => {
+      if (!isStrictFounder) return;
+      setRefreshingPurchases(true);
+      setPurchasesErrorMsg('');
+      try {
+        const [snapshot] = await Promise.all([
+          fetchFounderPurchaseRequestsSnapshot(profile),
+          notifyParent && onRefreshPurchaseRequests
+            ? onRefreshPurchaseRequests()
+            : Promise.resolve(),
+        ]);
+        setDirectRequests(snapshot.requests);
+        setDirectPendingCount(snapshot.pendingCount);
+        if (snapshot.errorMessage) {
+          setPurchasesErrorMsg(snapshot.errorMessage);
+        }
+      } finally {
+        setRefreshingPurchases(false);
+      }
+    },
+    [isStrictFounder, profile, onRefreshPurchaseRequests]
+  );
 
   const loadMetrics = useCallback(async () => {
     if (!isStrictFounder) {
@@ -86,7 +131,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
     try {
       const [res] = await Promise.all([
         fetchFounderPanelMetrics(profile),
-        onRefreshPurchaseRequests ? onRefreshPurchaseRequests() : Promise.resolve(),
+        refreshPurchaseRequestsDirect(true),
       ]);
       if (!res.ok || !res.metrics) {
         setErrorMsg(
@@ -98,11 +143,26 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [isStrictFounder, profile, onRefreshPurchaseRequests]);
+  }, [isStrictFounder, profile, refreshPurchaseRequestsDirect]);
 
   useEffect(() => {
     loadMetrics();
   }, [loadMetrics]);
+
+  useEffect(() => {
+    if (!isStrictFounder || !profile.id) return;
+    const unsubscribe = subscribeToPurchaseRequests(
+      profile.id,
+      true,
+      () => {
+        refreshPurchaseRequestsDirect(false).catch(() => {});
+      },
+      'founder-panel'
+    );
+    return () => {
+      unsubscribe();
+    };
+  }, [isStrictFounder, profile.id, refreshPurchaseRequestsDirect]);
 
   const handlePurchaseAction = async (
     req: PurchaseRequestRecord,
@@ -123,6 +183,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
         ...prev,
         [req.id]: res,
       }));
+      await refreshPurchaseRequestsDirect(false);
     } finally {
       setPurchaseBusyId(null);
     }
@@ -270,33 +331,59 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
       {/* Solicitudes de Compra con Comprobante (Solo Director Fundador) */}
       <section className="bg-[#14171C] border border-[#E2A43B]/35 rounded-2xl p-5 sm:p-6 space-y-4">
         {(() => {
-          const pendingRequestsCount = purchaseRequests.filter(
+          const activeList =
+            directRequests.length > 0 ? directRequests : purchaseRequests;
+          const pendingList = activeList.filter(
             (r) => r.status === 'pendiente'
-          ).length;
+          );
+          const pendingRequestsCount = Math.max(
+            directPendingCount,
+            pendingList.length
+          );
           const visibleRequests =
-            purchaseFilter === 'pendientes'
-              ? purchaseRequests.filter((r) => r.status === 'pendiente')
-              : purchaseRequests;
+            purchaseFilter === 'pendientes' ? pendingList : activeList;
 
           return (
             <>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <h2 className="font-display text-xl font-bold text-[#F1F3F5] flex items-center gap-2">
+                  <h2 className="font-display text-xl font-bold text-[#F1F3F5] flex items-center gap-2 flex-wrap">
                     <Receipt className="w-5 h-5 text-[#FACC15]" aria-hidden="true" />
                     <span>Solicitudes de Compra con Comprobante</span>
-                    {pendingRequestsCount > 0 && (
-                      <span className="px-2 py-0.5 rounded-full bg-[#EF4444] text-white text-xs font-mono-tabular font-bold">
-                        {pendingRequestsCount}
-                      </span>
-                    )}
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-xs font-mono-tabular font-bold ${
+                        pendingRequestsCount > 0
+                          ? 'bg-[#EF4444] text-white'
+                          : 'bg-[#1D232D] border border-[#2C3442] text-[#9CA3AF]'
+                      }`}
+                    >
+                      {pendingRequestsCount}
+                    </span>
                   </h2>
                   <p className="mt-0.5 text-xs text-[#9CA3AF]">
-                    Revisa las capturas enviadas por los jugadores y aprueba para acreditar Link Coins o activar VIP al instante.
+                    Consulta directa en tiempo real a{' '}
+                    <span className="text-[#E5E7EB]">purchase_requests</span>{' '}
+                    para revisar comprobantes y acreditar Link Coins o VIP al instante.
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={refreshingPurchases}
+                    onClick={() => refreshPurchaseRequestsDirect(true)}
+                    className="min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border border-[#E2A43B]/45 bg-[#1D232D] hover:bg-[#262E3B] text-[#FDE68A] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55 transition-colors"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 text-[#FACC15] ${
+                        refreshingPurchases ? 'animate-spin' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {refreshingPurchases ? 'Actualizando...' : 'Actualizar'}
+                    </span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setPurchaseFilter('pendientes')}
@@ -317,14 +404,25 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                         : 'bg-[#0E1116] border-[#252B36] text-[#9CA3AF] hover:text-[#F1F3F5]'
                     }`}
                   >
-                    Todas ({purchaseRequests.length})
+                    Todas ({activeList.length})
                   </button>
                 </div>
               </div>
 
+              {purchasesErrorMsg && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-xl bg-[#2C1618] border border-[#5B2228] text-xs text-[#FCA5A5]"
+                >
+                  {purchasesErrorMsg}
+                </div>
+              )}
+
               {visibleRequests.length === 0 ? (
                 <div className="p-4 rounded-xl bg-[#0E1116] border border-[#222731] text-xs text-[#9CA3AF]">
-                  {purchaseFilter === 'pendientes'
+                  {refreshingPurchases
+                    ? 'Consultando solicitudes en purchase_requests...'
+                    : purchaseFilter === 'pendientes'
                     ? 'No hay solicitudes pendientes por aprobar en este momento.'
                     : 'Todavía no hay solicitudes registradas en purchase_requests.'}
                 </div>
