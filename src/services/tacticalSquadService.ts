@@ -174,6 +174,9 @@ async function hydrateSquadRows(
       squadId: String(m.squad_id),
       userId: uid,
       role: m.role === 'leader' ? 'leader' : 'member',
+      micOn: Boolean(m.mic_on ?? false),
+      audioOn: m.audio_on !== false,
+      camOn: Boolean(m.cam_on ?? false),
       joinedAt: m.joined_at ?? m.created_at ?? null,
       profile: enrichedMap[uid],
     });
@@ -189,6 +192,9 @@ async function hydrateSquadRows(
         squadId: row.id,
         userId: leaderId,
         role: 'leader',
+        micOn: false,
+        audioOn: true,
+        camOn: false,
         joinedAt: row.created_at ?? null,
         profile: enrichedMap[leaderId],
       });
@@ -211,7 +217,10 @@ async function hydrateSquadRows(
       description: row.description ?? undefined,
       leaderId:
         leaderId || members.find((m) => m.role === 'leader')?.userId || '',
-      maxMembers: Math.max(safeMax, members.length > 5 ? members.length : safeMax),
+      maxMembers: Math.min(
+        MAX_SQUAD_MEMBERS,
+        Math.max(safeMax, Math.min(MAX_SQUAD_MEMBERS, members.length))
+      ),
       createdAt: row.created_at ?? null,
       members,
     };
@@ -475,6 +484,14 @@ export async function createTacticalSquadInSupabase(input: {
   // Registrar automáticamente al creador como leader en squad_members
   let memberRowId = `leader-${createdSquadRow.id}`;
   const memberPayloads: Record<string, unknown>[] = [
+    {
+      squad_id: createdSquadRow.id,
+      user_id: authUid,
+      role: 'leader',
+      mic_on: false,
+      audio_on: true,
+      cam_on: false,
+    },
     { squad_id: createdSquadRow.id, user_id: authUid, role: 'leader' },
     { squad_id: createdSquadRow.id, member_id: authUid, role: 'leader' },
   ];
@@ -539,6 +556,9 @@ export async function createTacticalSquadInSupabase(input: {
           squadId: String(createdSquadRow.id),
           userId: authUid,
           role: 'leader',
+          micOn: false,
+          audioOn: true,
+          camOn: false,
           joinedAt: new Date().toISOString(),
           profile: creatorAsOther,
         },
@@ -615,6 +635,14 @@ export async function joinTacticalSquadInSupabase(input: {
   }
 
   const memberPayloads: Record<string, unknown>[] = [
+    {
+      squad_id: squad.id,
+      user_id: authUid,
+      role: 'member',
+      mic_on: false,
+      audio_on: true,
+      cam_on: false,
+    },
     { squad_id: squad.id, user_id: authUid, role: 'member' },
     { squad_id: squad.id, member_id: authUid, role: 'member' },
   ];
@@ -880,6 +908,14 @@ export async function inviteFriendToSquadInSupabase(input: {
   }
 
   const memberPayloads: Record<string, unknown>[] = [
+    {
+      squad_id: squad.id,
+      user_id: friend.id,
+      role: 'member',
+      mic_on: false,
+      audio_on: true,
+      cam_on: false,
+    },
     { squad_id: squad.id, user_id: friend.id, role: 'member' },
     { squad_id: squad.id, member_id: friend.id, role: 'member' },
   ];
@@ -1325,3 +1361,74 @@ export function subscribeToNotificationsTable(
     supabase.removeChannel(channel);
   };
 }
+
+export async function updateSquadMemberMediaStateInSupabase(input: {
+  squadId: string;
+  userId: string;
+  micOn?: boolean;
+  audioOn?: boolean;
+  camOn?: boolean;
+}): Promise<void> {
+  if (!input.squadId || !isSupabaseUuid(input.userId)) return;
+
+  const updatePayload: Record<string, boolean> = {};
+  if (typeof input.micOn === 'boolean') updatePayload.mic_on = input.micOn;
+  if (typeof input.audioOn === 'boolean') updatePayload.audio_on = input.audioOn;
+  if (typeof input.camOn === 'boolean') updatePayload.cam_on = input.camOn;
+  if (Object.keys(updatePayload).length === 0) return;
+
+  try {
+    const res1 = await supabase
+      .from('squad_members')
+      .update(updatePayload)
+      .eq('squad_id', input.squadId)
+      .eq('user_id', input.userId);
+
+    if (res1.error && isMissingColumnError(res1.error)) {
+      await supabase
+        .from('squad_members')
+        .update(updatePayload)
+        .eq('squad_id', input.squadId)
+        .eq('member_id', input.userId);
+    }
+  } catch {
+    // ignore if columns aren't created yet; RTC broadcast keeps live UI in sync
+  }
+}
+
+export async function checkUsersBlockedForCall(
+  currentUserId: string,
+  peerId: string
+): Promise<boolean> {
+  if (!isSupabaseUuid(currentUserId) || !isSupabaseUuid(peerId)) return false;
+  try {
+    const [blockedRes, friendRes] = await Promise.all([
+      supabase
+        .from('blocked_users')
+        .select('blocker_id, blocked_id')
+        .or(
+          `and(blocker_id.eq.${currentUserId},blocked_id.eq.${peerId}),and(blocker_id.eq.${peerId},blocked_id.eq.${currentUserId})`
+        )
+        .limit(1),
+      supabase
+        .from('friendships')
+        .select('status')
+        .or(
+          `and(requester_id.eq.${currentUserId},addressee_id.eq.${peerId}),and(requester_id.eq.${peerId},addressee_id.eq.${currentUserId})`
+        )
+        .eq('status', 'blocked')
+        .limit(1),
+    ]);
+
+    if (!blockedRes.error && Array.isArray(blockedRes.data) && blockedRes.data.length > 0) {
+      return true;
+    }
+    if (!friendRes.error && Array.isArray(friendRes.data) && friendRes.data.length > 0) {
+      return true;
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
+

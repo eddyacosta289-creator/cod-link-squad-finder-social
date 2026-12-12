@@ -13,7 +13,6 @@ import {
   ShieldAlert,
   Trash2,
   Unlock,
-  UserMinus,
   UserPlus,
   Users,
   X,
@@ -45,6 +44,7 @@ import {
 } from './ChatMessageReactions';
 import { OperatorAvatar } from './OperatorAvatar';
 import { RankEmblem } from './RankEmblem';
+import { SquadVoiceVideoRoom } from './SquadVoiceVideoRoom';
 import { VerifiedCreatorBadge } from './VerifiedCreatorBadge';
 import {
   ChatImageBubble,
@@ -366,7 +366,15 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
   const isLeaderOfActiveSquad = Boolean(
     activeTacticalSquad && activeTacticalSquad.leaderId === profile.id
   );
-  const activeSquadMaxMembers = activeTacticalSquad?.maxMembers || 5;
+  const isMemberOfActiveSquad = Boolean(
+    activeTacticalSquad &&
+      (activeTacticalSquad.leaderId === profile.id ||
+        activeTacticalSquad.members.some((m) => m.userId === profile.id))
+  );
+  const activeSquadMaxMembers = Math.min(
+    5,
+    Math.max(2, activeTacticalSquad?.maxMembers || 5)
+  );
   const activeSquadIsFull = Boolean(
     activeTacticalSquad &&
       activeTacticalSquad.members.length >= activeSquadMaxMembers
@@ -1085,7 +1093,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                           </button>
                         )}
                       </>
-                    ) : (
+                    ) : isMemberOfActiveSquad ? (
                       <button
                         type="button"
                         disabled={squadBusyAction === `remove-${profile.id}`}
@@ -1097,139 +1105,23 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                         <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Salir de la escuadra</span>
                       </button>
-                    )}
+                    ) : null}
                   </div>
                 </div>
 
-                {/* Roster actual de integrantes */}
-                <div className="flex flex-wrap items-center gap-2">
-                  {activeTacticalSquad.members.map((member) => {
-                    const isSelf = member.userId === profile.id;
-                    const memberIsLeader =
-                      member.userId === activeTacticalSquad.leaderId;
-                    const memberPlayer = isSelf
-                      ? undefined
-                      : member.profile ?? extraPlayersById[member.userId];
-                    const memberName = isSelf
-                      ? profile.gamerTag
-                      : memberPlayer?.gamerTag || 'Operador';
-                    const memberGender = isSelf
-                      ? profile.gender
-                      : memberPlayer?.gender;
-                    const memberIsFounder = isSelf
-                      ? isFounderEmail(profile.email) || Boolean(profile.isFounder)
-                      : Boolean(memberPlayer?.isFounder);
-                    const memberIsVip = isSelf
-                      ? isVipActive(
-                          profile.isVip,
-                          profile.vipExpiresAt,
-                          memberIsFounder
-                        )
-                      : isVipActive(
-                          memberPlayer?.isVip,
-                          memberPlayer?.vipExpiresAt,
-                          memberIsFounder
-                        );
-                    const genderIcon =
-                      memberGender === 'male'
-                        ? CODLINK_ASSETS.genHombre
-                        : memberGender === 'female'
-                        ? CODLINK_ASSETS.genMujer
-                        : null;
-
-                    const memberIsVerifiedCreator = isSelf
-                      ? Boolean(profile.isVerifiedCreator)
-                      : Boolean(memberPlayer?.isVerifiedCreator);
-
-                    return (
-                      <div
-                        key={member.userId}
-                        className="px-2.5 py-1.5 rounded-xl bg-[#0D1014] border border-[#232934] flex items-center gap-2"
-                      >
-                        <button
-                          type="button"
-                          disabled={!memberPlayer}
-                          onClick={() =>
-                            memberPlayer && onVisitPlayer(memberPlayer)
-                          }
-                          className={`flex items-center gap-2 min-w-0 ${
-                            memberPlayer ? 'cursor-pointer' : 'cursor-default'
-                          }`}
-                        >
-                          <OperatorAvatar
-                            src={
-                              isSelf
-                                ? profile.avatarUrl
-                                : memberPlayer?.avatarUrl ||
-                                  CODLINK_ASSETS.monedaCalavera
-                            }
-                            alt={memberName}
-                            isVip={memberIsVip}
-                            vipExpiresAt={
-                              isSelf
-                                ? profile.vipExpiresAt
-                                : memberPlayer?.vipExpiresAt
-                            }
-                            gender={memberGender}
-                            isFounder={memberIsFounder}
-                            founderFrameStyle={
-                              isSelf
-                                ? profile.founderFrameStyle
-                                : memberPlayer?.founderFrameStyle
-                            }
-                            size="xs"
-                          />
-                          <div className="flex items-center gap-1 min-w-0 flex-wrap">
-                            {genderIcon && (
-                              <img
-                                src={genderIcon}
-                                alt=""
-                                aria-hidden="true"
-                                referrerPolicy="no-referrer"
-                                className="w-4 h-3 rounded object-cover shrink-0"
-                              />
-                            )}
-                            <span className="text-xs font-semibold text-[#F1F3F5] truncate max-w-[110px]">
-                              {memberName}
-                            </span>
-                            {memberIsVerifiedCreator && (
-                              <VerifiedCreatorBadge size="xs" compact />
-                            )}
-                            {memberIsLeader && (
-                              <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[9px] font-bold text-[#FBBF24]">
-                                <Crown
-                                  className="w-2.5 h-2.5"
-                                  aria-hidden="true"
-                                />
-                                Líder
-                              </span>
-                            )}
-                          </div>
-                        </button>
-
-                        {isLeaderOfActiveSquad && !memberIsLeader && (
-                          <button
-                            type="button"
-                            disabled={
-                              squadBusyAction === `remove-${member.userId}`
-                            }
-                            onClick={() =>
-                              handleRemoveMember(
-                                activeTacticalSquad,
-                                member.userId
-                              )
-                            }
-                            title={`Expulsar a ${memberName}`}
-                            aria-label={`Expulsar a ${memberName}`}
-                            className="p-1 rounded-md text-[#FCA5A5] hover:bg-[#2A1B1E] cursor-pointer"
-                          >
-                            <UserMinus className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
+                {/* Recuadro táctico de 5 espacios con Voz, Audio y Cámara WebRTC */}
+                <SquadVoiceVideoRoom
+                  squad={activeTacticalSquad}
+                  currentUser={profile}
+                  extraPlayersById={extraPlayersById}
+                  isMemberOfSquad={isMemberOfActiveSquad}
+                  isLeaderOfSquad={isLeaderOfActiveSquad}
+                  busyRemoveAction={squadBusyAction}
+                  onVisitPlayer={onVisitPlayer}
+                  onRemoveMember={
+                    onRemoveSquadMember ? handleRemoveMember : undefined
+                  }
+                />
 
                 {/* Panel del Líder para invitar hasta 4 amigos */}
                 {isLeaderOfActiveSquad &&

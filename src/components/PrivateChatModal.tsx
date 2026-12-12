@@ -9,14 +9,17 @@ import {
   Gift,
   Lock,
   MessageCircle,
+  Phone,
   Share2,
   ShieldAlert,
   Trash2,
   User,
+  Video,
   X,
   XCircle,
 } from 'lucide-react';
 import { getRankById } from '../data/ranks';
+import { supabase } from '../lib/supabase';
 import { extractPurchaseRequestFromMessageText } from '../services/purchaseRequestsService';
 import {
   FOUNDER_BADGE_LABEL,
@@ -25,12 +28,28 @@ import {
   isStrictFounderAccount,
   isVipActive,
 } from '../services/sessionService';
+import { checkUsersBlockedForCall } from '../services/tacticalSquadService';
+import {
+  attachTrackToPeerTransceiver,
+  ensureSendRecvTransceivers,
+  formatRtcMediaError,
+  getPrivateCallRoomChannelName,
+  PrivateCallInboxPayload,
+  requestLocalAudioTrack,
+  requestLocalVideoTrack,
+  RTC_CONFIGURATION,
+  RtcSignalEnvelope,
+  sendPrivateCallInboxSignal,
+  startVoiceActivityMonitor,
+} from '../services/webrtcService';
 import {
   ChatMessage,
   ChatMessageReactionSummary,
   ChatReactionType,
   FriendshipStatus,
+  IncomingPrivateCall,
   OtherPlayerProfile,
+  PrivateCallMode,
   PurchaseRequestRecord,
   UserProfile,
   VoiceNoteMeta,
@@ -41,6 +60,7 @@ import {
   ChatReactionTriggerButton,
 } from './ChatMessageReactions';
 import { OperatorAvatar } from './OperatorAvatar';
+import { PrivateCallPanel, PrivateCallStatus } from './PrivateCallPanel';
 import { RankEmblem } from './RankEmblem';
 import { VerifiedCreatorBadge } from './VerifiedCreatorBadge';
 import {
@@ -81,6 +101,10 @@ interface PrivateChatModalProps {
     player: OtherPlayerProfile,
     reason: string
   ) => Promise<void> | void;
+  blockedIds?: string[];
+  incomingCall?: IncomingPrivateCall | null;
+  autoAcceptCall?: IncomingPrivateCall | null;
+  onClearIncomingCall?: (callId?: string) => void;
   onVisitProfile: () => void;
   onOpenSendGift: () => void;
   onMarkMessagesAsRead?: (peerId: string) => void;
@@ -114,6 +138,10 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
   onToggleMessageReaction,
   onDeleteMessage,
   onBlockAndReport,
+  blockedIds = [],
+  incomingCall = null,
+  autoAcceptCall = null,
+  onClearIncomingCall,
   onVisitProfile,
   onOpenSendGift,
   onMarkMessagesAsRead,
@@ -139,6 +167,41 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
     Record<string, { ok: boolean; message: string }>
   >({});
 
+  // Estado de Llamada de Voz y Videollamada WebRTC 1 a 1
+  const [callStatus, setCallStatus] = useState<PrivateCallStatus>('idle');
+  const [callMode, setCallMode] = useState<PrivateCallMode>('voice');
+  const [callCollapsed, setCallCollapsed] = useState(false);
+  const [callElapsedSec, setCallElapsedSec] = useState(0);
+  const [micOn, setMicOn] = useState(false);
+  const [audioOn, setAudioOn] = useState(true);
+  const [camOn, setCamOn] = useState(false);
+  const [remoteMicOn, setRemoteMicOn] = useState(false);
+  const [remoteCamOn, setRemoteCamOn] = useState(false);
+  const [localSpeaking, setLocalSpeaking] = useState(false);
+  const [remoteSpeaking, setRemoteSpeaking] = useState(false);
+  const [mediaBusy, setMediaBusy] = useState<'mic' | 'cam' | null>(null);
+  const [callError, setCallError] = useState('');
+  const [callNotice, setCallNotice] = useState('');
+  const [localVideoStream, setLocalVideoStream] = useState<MediaStream | null>(
+    null
+  );
+  const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
+
+  const activeCallIdRef = useRef<string | null>(null);
+  const callStatusRef = useRef<PrivateCallStatus>('idle');
+  callStatusRef.current = callStatus;
+  const callModeRef = useRef<PrivateCallMode>('voice');
+  callModeRef.current = callMode;
+  const localAudioTrackRef = useRef<MediaStreamTrack | null>(null);
+  const localVideoTrackRef = useRef<MediaStreamTrack | null>(null);
+  const localVoiceCleanupRef = useRef<(() => void) | null>(null);
+  const remoteVoiceCleanupRef = useRef<(() => void) | null>(null);
+  const peerConnRef = useRef<RTCPeerConnection | null>(null);
+  const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
+  const makingOfferRef = useRef(false);
+  const roomChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const handledAutoAcceptIdRef = useRef<string | null>(null);
+
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const targetRank = getRankById(targetPlayer.equippedRankId);
   const strictCurrentIsFounder = isStrictFounderAccount(currentUser);
@@ -162,6 +225,665 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
     targetPlayer.vipExpiresAt,
     targetIsFounder
   );
+  const isPeerBlocked =
+    blockedIds.includes(targetPlayer.id) ||
+    (currentUser.blockedIds ?? []).includes(targetPlayer.id);
+  const isPeerBlockedRef = useRef(isPeerBlocked);
+  isPeerBlockedRef.current = isPeerBlocked;
+
+  const showTemporaryNotice = (msg: string) => {
+    setCallNotice(msg);
+    window.setTimeout(() => {
+      setCallNotice((prev) => (prev === msg ? '' : prev));
+    }, 3800);
+  };
+
+  const cleanupCallResources = (resetStatus = true) => {
+    if (localVoiceCleanupRef.current) {
+      localVoiceCleanupRef.current();
+      localVoiceCleanupRef.current = null;
+    }
+    if (remoteVoiceCleanupRef.current) {
+      remoteVoiceCleanupRef.current();
+      remoteVoiceCleanupRef.current = null;
+    }
+    if (localAudioTrackRef.current) {
+      localAudioTrackRef.current.stop();
+      localAudioTrackRef.current = null;
+    }
+    if (localVideoTrackRef.current) {
+      localVideoTrackRef.current.stop();
+      localVideoTrackRef.current = null;
+    }
+    if (peerConnRef.current) {
+      try {
+        peerConnRef.current.ontrack = null;
+        peerConnRef.current.onicecandidate = null;
+        peerConnRef.current.onconnectionstatechange = null;
+        peerConnRef.current.oniceconnectionstatechange = null;
+        peerConnRef.current.close();
+      } catch {
+        // ignore
+      }
+      peerConnRef.current = null;
+    }
+    pendingIceRef.current = [];
+    makingOfferRef.current = false;
+    setLocalVideoStream(null);
+    setRemoteStream(null);
+    setMicOn(false);
+    setCamOn(false);
+    setAudioOn(true);
+    setRemoteMicOn(false);
+    setRemoteCamOn(false);
+    setLocalSpeaking(false);
+    setRemoteSpeaking(false);
+    setCallElapsedSec(0);
+    setCallCollapsed(false);
+    if (resetStatus) {
+      activeCallIdRef.current = null;
+      setCallStatus('idle');
+    }
+  };
+
+  const getOrCreateCallPeerConnection = (): RTCPeerConnection => {
+    if (peerConnRef.current && peerConnRef.current.signalingState !== 'closed') {
+      return peerConnRef.current;
+    }
+
+    const pc = new RTCPeerConnection(RTC_CONFIGURATION);
+    peerConnRef.current = pc;
+    const remoteMedia = new MediaStream();
+
+    ensureSendRecvTransceivers(
+      pc,
+      localAudioTrackRef.current,
+      localVideoTrackRef.current
+    );
+
+    pc.ontrack = (event) => {
+      const track = event.track;
+      if (!track) return;
+      const oldSame = remoteMedia
+        .getTracks()
+        .filter((t) => t.kind === track.kind && t.id !== track.id);
+      for (const oldT of oldSame) {
+        remoteMedia.removeTrack(oldT);
+      }
+      if (!remoteMedia.getTracks().some((t) => t.id === track.id)) {
+        remoteMedia.addTrack(track);
+      }
+      setRemoteStream(new MediaStream(remoteMedia.getTracks()));
+
+      if (track.kind === 'audio') {
+        if (remoteVoiceCleanupRef.current) {
+          remoteVoiceCleanupRef.current();
+        }
+        remoteVoiceCleanupRef.current = startVoiceActivityMonitor(
+          new MediaStream([track]),
+          (speaking) => setRemoteSpeaking(speaking)
+        );
+      }
+
+      track.onended = () => {
+        setRemoteStream(
+          new MediaStream(
+            remoteMedia.getTracks().filter((t) => t.readyState !== 'ended')
+          )
+        );
+      };
+    };
+
+    pc.onicecandidate = (event) => {
+      if (!event.candidate || !roomChannelRef.current) return;
+      const env: RtcSignalEnvelope = {
+        from: currentUser.id,
+        to: targetPlayer.id,
+        callId: activeCallIdRef.current ?? undefined,
+        kind: 'ice',
+        candidate: event.candidate.toJSON(),
+      };
+      roomChannelRef.current
+        .send({
+          type: 'broadcast',
+          event: 'dm-rtc-signal',
+          payload: env,
+        })
+        .catch(() => {});
+    };
+
+    const handleState = () => {
+      if (
+        pc.connectionState === 'connected' ||
+        pc.iceConnectionState === 'connected' ||
+        pc.iceConnectionState === 'completed'
+      ) {
+        setCallStatus('active');
+      } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        cleanupCallResources(true);
+      }
+    };
+
+    pc.onconnectionstatechange = handleState;
+    pc.oniceconnectionstatechange = handleState;
+    return pc;
+  };
+
+  const sendOfferForPrivateCall = async () => {
+    if (!roomChannelRef.current || isPeerBlockedRef.current) return;
+    const pc = getOrCreateCallPeerConnection();
+    if (makingOfferRef.current || pc.signalingState !== 'stable') return;
+    try {
+      makingOfferRef.current = true;
+      ensureSendRecvTransceivers(
+        pc,
+        localAudioTrackRef.current,
+        localVideoTrackRef.current
+      );
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      if (!pc.localDescription) return;
+      const env: RtcSignalEnvelope = {
+        from: currentUser.id,
+        to: targetPlayer.id,
+        callId: activeCallIdRef.current ?? undefined,
+        kind: 'offer',
+        sdp: pc.localDescription.toJSON(),
+      };
+      await roomChannelRef.current.send({
+        type: 'broadcast',
+        event: 'dm-rtc-signal',
+        payload: env,
+      });
+    } catch {
+      // ignore transient negotiation error
+    } finally {
+      makingOfferRef.current = false;
+    }
+  };
+
+  const broadcastCallMediaState = (state: {
+    micOn: boolean;
+    audioOn: boolean;
+    camOn: boolean;
+  }) => {
+    if (!roomChannelRef.current) return;
+    roomChannelRef.current
+      .send({
+        type: 'broadcast',
+        event: 'dm-media-state',
+        payload: {
+          userId: currentUser.id,
+          ...state,
+        },
+      })
+      .catch(() => {});
+  };
+
+  const broadcastCallControl = (
+    type: PrivateCallInboxPayload['type'],
+    callId: string,
+    mode: PrivateCallMode
+  ) => {
+    const payload: PrivateCallInboxPayload = {
+      type,
+      callId,
+      callerId: currentUser.id,
+      callerName: currentUser.gamerTag,
+      callerAvatar: currentUser.avatarUrl,
+      calleeId: targetPlayer.id,
+      mode,
+      createdAt: new Date().toISOString(),
+    };
+    roomChannelRef.current
+      ?.send({
+        type: 'broadcast',
+        event: 'dm-call-control',
+        payload,
+      })
+      .catch(() => {});
+    sendPrivateCallInboxSignal(targetPlayer.id, payload).catch(() => {});
+  };
+
+  useEffect(() => {
+    if (callStatus !== 'active') return;
+    const timer = window.setInterval(() => {
+      setCallElapsedSec((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [callStatus]);
+
+  useEffect(() => {
+    if (isPeerBlocked && callStatus !== 'idle') {
+      const cid = activeCallIdRef.current;
+      if (cid) broadcastCallControl('call-end', cid, callMode);
+      cleanupCallResources(true);
+    }
+  }, [isPeerBlocked]);
+
+  useEffect(() => {
+    if (
+      incomingCall &&
+      incomingCall.callerId === targetPlayer.id &&
+      !isPeerBlocked &&
+      callStatus === 'idle'
+    ) {
+      activeCallIdRef.current = incomingCall.callId;
+      setCallMode(incomingCall.mode);
+      setCallError('');
+      setCallCollapsed(false);
+      setCallStatus('incoming');
+    }
+  }, [incomingCall, targetPlayer.id, isPeerBlocked, callStatus]);
+
+  useEffect(() => {
+    if (
+      autoAcceptCall &&
+      autoAcceptCall.callerId === targetPlayer.id &&
+      handledAutoAcceptIdRef.current !== autoAcceptCall.callId
+    ) {
+      handledAutoAcceptIdRef.current = autoAcceptCall.callId;
+      void handleAcceptIncomingCall(autoAcceptCall);
+    }
+  }, [autoAcceptCall, targetPlayer.id]);
+
+  // Suscripción al canal 1 a 1 dm-rtc-${pair} mientras el modal está abierto
+  useEffect(() => {
+    if (isPeerBlocked || !currentUser.id || !targetPlayer.id) return;
+
+    const channel = supabase.channel(
+      getPrivateCallRoomChannelName(currentUser.id, targetPlayer.id),
+      {
+        config: { broadcast: { self: false } },
+      }
+    );
+    roomChannelRef.current = channel;
+
+    channel
+      .on('broadcast', { event: 'dm-call-control' }, async ({ payload }) => {
+        if (!payload || typeof payload !== 'object') return;
+        const msg = payload as PrivateCallInboxPayload;
+        if (msg.callerId !== targetPlayer.id) return;
+        if (isPeerBlockedRef.current) return;
+
+        if (msg.type === 'call-invite') {
+          if (callStatusRef.current === 'idle') {
+            activeCallIdRef.current = msg.callId;
+            setCallMode(msg.mode);
+            setCallError('');
+            setCallCollapsed(false);
+            setCallStatus('incoming');
+          }
+        } else if (msg.type === 'call-accept') {
+          if (
+            activeCallIdRef.current === msg.callId &&
+            (callStatusRef.current === 'outgoing' ||
+              callStatusRef.current === 'connecting')
+          ) {
+            setCallStatus('connecting');
+            setRemoteMicOn(true);
+            setRemoteCamOn(msg.mode === 'video');
+            broadcastCallMediaState({
+              micOn: Boolean(localAudioTrackRef.current),
+              audioOn: true,
+              camOn: Boolean(localVideoTrackRef.current),
+            });
+            await sendOfferForPrivateCall();
+          }
+        } else if (msg.type === 'call-reject') {
+          if (activeCallIdRef.current === msg.callId) {
+            cleanupCallResources(true);
+            showTemporaryNotice(`${targetPlayer.gamerTag} rechazó la llamada.`);
+          }
+        } else if (msg.type === 'call-cancel' || msg.type === 'call-end') {
+          if (
+            !activeCallIdRef.current ||
+            activeCallIdRef.current === msg.callId
+          ) {
+            onClearIncomingCall?.(msg.callId);
+            cleanupCallResources(true);
+            showTemporaryNotice('Llamada finalizada.');
+          }
+        }
+      })
+      .on('broadcast', { event: 'dm-media-state' }, ({ payload }) => {
+        if (!payload || typeof payload !== 'object') return;
+        const data = payload as {
+          userId?: string;
+          micOn?: boolean;
+          camOn?: boolean;
+        };
+        if (data.userId !== targetPlayer.id) return;
+        setRemoteMicOn(Boolean(data.micOn));
+        setRemoteCamOn(Boolean(data.camOn));
+        if (!data.micOn) setRemoteSpeaking(false);
+      })
+      .on('broadcast', { event: 'dm-rtc-signal' }, async ({ payload }) => {
+        if (!payload || typeof payload !== 'object' || isPeerBlockedRef.current) {
+          return;
+        }
+        const env = payload as RtcSignalEnvelope;
+        if (env.from !== targetPlayer.id) return;
+        if (env.to && env.to !== currentUser.id) return;
+
+        const pc = getOrCreateCallPeerConnection();
+        try {
+          if (env.kind === 'offer' && env.sdp) {
+            const isPolite = currentUser.id > targetPlayer.id;
+            const collision =
+              makingOfferRef.current || pc.signalingState !== 'stable';
+            if (collision && !isPolite) return;
+            if (collision && isPolite) {
+              await Promise.all([
+                pc.setLocalDescription({ type: 'rollback' }).catch(() => {}),
+                pc.setRemoteDescription(new RTCSessionDescription(env.sdp)),
+              ]);
+            } else {
+              await pc.setRemoteDescription(new RTCSessionDescription(env.sdp));
+            }
+            ensureSendRecvTransceivers(
+              pc,
+              localAudioTrackRef.current,
+              localVideoTrackRef.current
+            );
+            const queued = pendingIceRef.current;
+            pendingIceRef.current = [];
+            for (const c of queued) {
+              await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+            }
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+            if (pc.localDescription && roomChannelRef.current) {
+              const reply: RtcSignalEnvelope = {
+                from: currentUser.id,
+                to: targetPlayer.id,
+                callId: activeCallIdRef.current ?? undefined,
+                kind: 'answer',
+                sdp: pc.localDescription.toJSON(),
+              };
+              await roomChannelRef.current.send({
+                type: 'broadcast',
+                event: 'dm-rtc-signal',
+                payload: reply,
+              });
+            }
+            setCallStatus('active');
+          } else if (env.kind === 'answer' && env.sdp) {
+            if (pc.signalingState === 'have-local-offer') {
+              await pc.setRemoteDescription(new RTCSessionDescription(env.sdp));
+              const queued = pendingIceRef.current;
+              pendingIceRef.current = [];
+              for (const c of queued) {
+                await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+              }
+              setCallStatus('active');
+            }
+          } else if (env.kind === 'ice' && env.candidate) {
+            if (pc.remoteDescription && pc.remoteDescription.type) {
+              await pc
+                .addIceCandidate(new RTCIceCandidate(env.candidate))
+                .catch(() => {});
+            } else {
+              pendingIceRef.current.push(env.candidate);
+            }
+          }
+        } catch {
+          // ignore transient RTC state error
+        }
+      })
+      .subscribe();
+
+    return () => {
+      if (activeCallIdRef.current && callStatusRef.current !== 'idle') {
+        const cid = activeCallIdRef.current;
+        const payload: PrivateCallInboxPayload = {
+          type:
+            callStatusRef.current === 'outgoing' ? 'call-cancel' : 'call-end',
+          callId: cid,
+          callerId: currentUser.id,
+          callerName: currentUser.gamerTag,
+          callerAvatar: currentUser.avatarUrl,
+          calleeId: targetPlayer.id,
+          mode: callModeRef.current,
+          createdAt: new Date().toISOString(),
+        };
+        sendPrivateCallInboxSignal(targetPlayer.id, payload).catch(() => {});
+      }
+      cleanupCallResources(true);
+      roomChannelRef.current = null;
+      supabase.removeChannel(channel);
+    };
+  }, [currentUser.id, targetPlayer.id, isPeerBlocked]);
+
+  const handleStartPrivateCall = async (mode: PrivateCallMode) => {
+    setCallError('');
+    setCallNotice('');
+    if (isPeerBlocked) {
+      showTemporaryNotice(
+        'No es posible llamar a un usuario bloqueado.'
+      );
+      return;
+    }
+    const blockedInDb = await checkUsersBlockedForCall(
+      currentUser.id,
+      targetPlayer.id
+    );
+    if (blockedInDb) {
+      showTemporaryNotice(
+        'Llamada bloqueada: existe un bloqueo activo en blocked_users.'
+      );
+      return;
+    }
+
+    if (callStatus !== 'idle') {
+      setCallCollapsed(false);
+      return;
+    }
+
+    const newCallId = `call-${Date.now()}-${Math.random()
+      .toString(36)
+      .slice(2, 7)}`;
+    activeCallIdRef.current = newCallId;
+    setCallMode(mode);
+    setCallCollapsed(false);
+    setCallStatus('outgoing');
+
+    try {
+      const aTrack = await requestLocalAudioTrack();
+      localAudioTrackRef.current = aTrack;
+      setMicOn(true);
+      if (localVoiceCleanupRef.current) localVoiceCleanupRef.current();
+      localVoiceCleanupRef.current = startVoiceActivityMonitor(
+        new MediaStream([aTrack]),
+        (sp) => setLocalSpeaking(sp)
+      );
+    } catch (err) {
+      setCallError(formatRtcMediaError(err, 'audio'));
+    }
+
+    if (mode === 'video') {
+      try {
+        const vTrack = await requestLocalVideoTrack();
+        localVideoTrackRef.current = vTrack;
+        setLocalVideoStream(new MediaStream([vTrack]));
+        setCamOn(true);
+      } catch (err) {
+        setCallError(formatRtcMediaError(err, 'video'));
+      }
+    }
+
+    getOrCreateCallPeerConnection();
+    broadcastCallMediaState({
+      micOn: Boolean(localAudioTrackRef.current),
+      audioOn: true,
+      camOn: Boolean(localVideoTrackRef.current),
+    });
+    broadcastCallControl('call-invite', newCallId, mode);
+  };
+
+  async function handleAcceptIncomingCall(overrideCall?: IncomingPrivateCall) {
+    const callId = overrideCall?.callId || activeCallIdRef.current;
+    const mode = overrideCall?.mode || callMode;
+    if (!callId) return;
+
+    setCallError('');
+    setCallNotice('');
+    const blockedInDb = await checkUsersBlockedForCall(
+      currentUser.id,
+      targetPlayer.id
+    );
+    if (blockedInDb || isPeerBlockedRef.current) {
+      broadcastCallControl('call-reject', callId, mode);
+      onClearIncomingCall?.(callId);
+      cleanupCallResources(true);
+      showTemporaryNotice('No se puede responder: usuario bloqueado.');
+      return;
+    }
+
+    activeCallIdRef.current = callId;
+    setCallMode(mode);
+    setCallCollapsed(false);
+    setCallStatus('connecting');
+    setRemoteMicOn(true);
+    setRemoteCamOn(mode === 'video');
+    onClearIncomingCall?.(callId);
+
+    try {
+      const aTrack = await requestLocalAudioTrack();
+      localAudioTrackRef.current = aTrack;
+      setMicOn(true);
+      if (localVoiceCleanupRef.current) localVoiceCleanupRef.current();
+      localVoiceCleanupRef.current = startVoiceActivityMonitor(
+        new MediaStream([aTrack]),
+        (sp) => setLocalSpeaking(sp)
+      );
+    } catch (err) {
+      setCallError(formatRtcMediaError(err, 'audio'));
+    }
+
+    if (mode === 'video') {
+      try {
+        const vTrack = await requestLocalVideoTrack();
+        localVideoTrackRef.current = vTrack;
+        setLocalVideoStream(new MediaStream([vTrack]));
+        setCamOn(true);
+      } catch (err) {
+        setCallError(formatRtcMediaError(err, 'video'));
+      }
+    }
+
+    getOrCreateCallPeerConnection();
+    broadcastCallMediaState({
+      micOn: Boolean(localAudioTrackRef.current),
+      audioOn: true,
+      camOn: Boolean(localVideoTrackRef.current),
+    });
+    broadcastCallControl('call-accept', callId, mode);
+  }
+
+  const handleRejectIncomingCall = () => {
+    const cid = activeCallIdRef.current;
+    if (cid) {
+      broadcastCallControl('call-reject', cid, callMode);
+      onClearIncomingCall?.(cid);
+    }
+    cleanupCallResources(true);
+  };
+
+  const handleHangupPrivateCall = () => {
+    const cid = activeCallIdRef.current;
+    if (cid) {
+      broadcastCallControl(
+        callStatus === 'outgoing' ? 'call-cancel' : 'call-end',
+        cid,
+        callMode
+      );
+      onClearIncomingCall?.(cid);
+    }
+    cleanupCallResources(true);
+  };
+
+  const handleToggleCallMic = async () => {
+    if (mediaBusy === 'mic') return;
+    setCallError('');
+    if (micOn) {
+      if (localVoiceCleanupRef.current) {
+        localVoiceCleanupRef.current();
+        localVoiceCleanupRef.current = null;
+      }
+      if (localAudioTrackRef.current) {
+        localAudioTrackRef.current.stop();
+        localAudioTrackRef.current = null;
+      }
+      if (peerConnRef.current) {
+        attachTrackToPeerTransceiver(peerConnRef.current, 'audio', null);
+      }
+      setMicOn(false);
+      setLocalSpeaking(false);
+      broadcastCallMediaState({ micOn: false, audioOn, camOn });
+      return;
+    }
+
+    setMediaBusy('mic');
+    try {
+      const track = await requestLocalAudioTrack();
+      localAudioTrackRef.current = track;
+      if (peerConnRef.current) {
+        attachTrackToPeerTransceiver(peerConnRef.current, 'audio', track);
+      }
+      if (localVoiceCleanupRef.current) localVoiceCleanupRef.current();
+      localVoiceCleanupRef.current = startVoiceActivityMonitor(
+        new MediaStream([track]),
+        (sp) => setLocalSpeaking(sp)
+      );
+      setMicOn(true);
+      broadcastCallMediaState({ micOn: true, audioOn, camOn });
+    } catch (err) {
+      setCallError(formatRtcMediaError(err, 'audio'));
+    } finally {
+      setMediaBusy(null);
+    }
+  };
+
+  const handleToggleCallAudio = () => {
+    const nextAudio = !audioOn;
+    setAudioOn(nextAudio);
+    broadcastCallMediaState({ micOn, audioOn: nextAudio, camOn });
+  };
+
+  const handleToggleCallCam = async () => {
+    if (mediaBusy === 'cam') return;
+    setCallError('');
+    if (camOn) {
+      if (localVideoTrackRef.current) {
+        localVideoTrackRef.current.stop();
+        localVideoTrackRef.current = null;
+      }
+      setLocalVideoStream(null);
+      if (peerConnRef.current) {
+        attachTrackToPeerTransceiver(peerConnRef.current, 'video', null);
+      }
+      setCamOn(false);
+      broadcastCallMediaState({ micOn, audioOn, camOn: false });
+      return;
+    }
+
+    setMediaBusy('cam');
+    try {
+      const track = await requestLocalVideoTrack();
+      localVideoTrackRef.current = track;
+      setLocalVideoStream(new MediaStream([track]));
+      if (peerConnRef.current) {
+        attachTrackToPeerTransceiver(peerConnRef.current, 'video', track);
+      }
+      setCamOn(true);
+      broadcastCallMediaState({ micOn, audioOn, camOn: true });
+    } catch (err) {
+      setCallError(formatRtcMediaError(err, 'video'));
+    } finally {
+      setMediaBusy(null);
+    }
+  };
 
   useEffect(() => {
     setDraft(initialDraft);
@@ -343,6 +1065,36 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
             </button>
 
             <div className="flex items-center gap-1 shrink-0">
+              {!isPeerBlocked && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleStartPrivateCall('voice')}
+                    aria-label={`Llamada de voz con ${targetPlayer.gamerTag}`}
+                    title="Llamada de voz"
+                    className={`min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl border cursor-pointer transition-colors ${
+                      callStatus !== 'idle' && callMode === 'voice'
+                        ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
+                        : 'bg-[#141A22] border-[#26303E] text-emerald-400 hover:bg-[#1B2430]'
+                    }`}
+                  >
+                    <Phone className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleStartPrivateCall('video')}
+                    aria-label={`Videollamada con ${targetPlayer.gamerTag}`}
+                    title="Videollamada"
+                    className={`min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl border cursor-pointer transition-colors ${
+                      callStatus !== 'idle' && callMode === 'video'
+                        ? 'bg-sky-500/20 border-sky-400/60 text-sky-300'
+                        : 'bg-[#141A22] border-[#26303E] text-sky-400 hover:bg-[#1B2430]'
+                    }`}
+                  >
+                    <Video className="w-4 h-4" />
+                  </button>
+                </>
+              )}
               {!targetIsFounder && onBlockAndReport && (
                 <button
                   type="button"
@@ -387,6 +1139,45 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
               </button>
             </div>
           </div>
+
+          {callNotice && (
+            <div className="px-4 py-1.5 bg-[#151A22] border-b border-[#262E3D] text-[11px] font-medium text-[#E2A43B]">
+              {callNotice}
+            </div>
+          )}
+
+          <PrivateCallPanel
+            status={callStatus}
+            mode={callMode}
+            targetPlayer={targetPlayer}
+            currentUser={currentUser}
+            elapsedSec={callElapsedSec}
+            collapsed={callCollapsed}
+            onToggleCollapse={() => setCallCollapsed((c) => !c)}
+            micOn={micOn}
+            audioOn={audioOn}
+            camOn={camOn}
+            remoteMicOn={remoteMicOn}
+            remoteCamOn={remoteCamOn}
+            localSpeaking={localSpeaking}
+            remoteSpeaking={remoteSpeaking}
+            localVideoStream={localVideoStream}
+            remoteStream={remoteStream}
+            mediaBusy={mediaBusy}
+            errorMessage={callError}
+            onAcceptIncoming={() => {
+              void handleAcceptIncomingCall();
+            }}
+            onRejectIncoming={handleRejectIncomingCall}
+            onToggleMic={() => {
+              void handleToggleCallMic();
+            }}
+            onToggleAudio={handleToggleCallAudio}
+            onToggleCam={() => {
+              void handleToggleCallCam();
+            }}
+            onHangup={handleHangupPrivateCall}
+          />
 
           {blockPanelOpen && !targetIsFounder && onBlockAndReport && (
             <div className="px-4 py-3 border-b border-[#4A2227] bg-[#1A1113] space-y-2.5">

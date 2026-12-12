@@ -251,6 +251,9 @@ export interface SupabaseSquadMemberRow {
   user_id?: string | null;
   member_id?: string | null;
   role?: string | null;
+  mic_on?: boolean | null;
+  audio_on?: boolean | null;
+  cam_on?: boolean | null;
   joined_at?: string | null;
   created_at?: string | null;
 }

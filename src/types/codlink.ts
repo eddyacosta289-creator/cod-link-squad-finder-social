@@ -326,8 +326,22 @@ export interface TacticalSquadMember {
   squadId: string;
   userId: string;
   role: TacticalSquadMemberRole;
+  micOn?: boolean;
+  audioOn?: boolean;
+  camOn?: boolean;
   joinedAt?: string | null;
   profile?: OtherPlayerProfile;
+}
+
+export type PrivateCallMode = 'voice' | 'video';
+
+export interface IncomingPrivateCall {
+  callId: string;
+  callerId: string;
+  callerName: string;
+  callerAvatar: string;
+  mode: PrivateCallMode;
+  createdAt: string;
 }
 
 export interface TacticalSquad {

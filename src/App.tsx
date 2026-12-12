@@ -9,6 +9,8 @@ import {
   Gift,
   Home,
   Megaphone,
+  Phone,
+  PhoneOff,
   Shield,
   Users,
   Video,
@@ -170,6 +172,7 @@ import {
   unlockTacticalAudio,
 } from './services/systemNotificationsService';
 import {
+  checkUsersBlockedForCall,
   createTacticalSquadInSupabase,
   dissolveTacticalSquadInSupabase,
   fetchAllTacticalSquads,
@@ -196,6 +199,10 @@ import {
   subscribeToWalletChanges,
 } from './services/walletService';
 import {
+  sendPrivateCallInboxSignal,
+  subscribeToPrivateCallInbox,
+} from './services/webrtcService';
+import {
   AnnouncementCategory,
   AnnouncementItem,
   ArmeriaLoadout,
@@ -210,6 +217,7 @@ import {
   FeedPost,
   FriendshipStatus,
   GiftItem,
+  IncomingPrivateCall,
   NavDestination,
   NotificationItem,
   OtherPlayerProfile,
@@ -363,6 +371,10 @@ export default function App() {
     useState<OtherPlayerProfile | null>(null);
   const [privateChatInitialDraft, setPrivateChatInitialDraft] =
     useState<string>('');
+  const [incomingPrivateCall, setIncomingPrivateCall] =
+    useState<IncomingPrivateCall | null>(null);
+  const [autoAcceptPrivateCall, setAutoAcceptPrivateCall] =
+    useState<IncomingPrivateCall | null>(null);
   const [sendGiftModalState, setSendGiftModalState] = useState<{
     recipient: OtherPlayerProfile | null;
     giftId?: string;
@@ -451,6 +463,62 @@ export default function App() {
 
   const activeNavRef = useRef<NavDestination>(activeNav);
   activeNavRef.current = activeNav;
+
+  // Escucha global de llamadas entrantes 1 a 1 (WebRTC + Supabase Realtime)
+  useEffect(() => {
+    const uid = profile?.id;
+    if (!uid) return;
+
+    const unsubscribe = subscribeToPrivateCallInbox(uid, (payload) => {
+      if (payload.calleeId !== uid || payload.callerId === uid) return;
+
+      if (payload.type === 'call-invite') {
+        if (mutuallyBlockedIdsRef.current.includes(payload.callerId)) {
+          sendPrivateCallInboxSignal(payload.callerId, {
+            ...payload,
+            type: 'call-reject',
+            callerId: uid,
+            calleeId: payload.callerId,
+          }).catch(() => {});
+          return;
+        }
+        checkUsersBlockedForCall(uid, payload.callerId)
+          .then((isBlocked) => {
+            if (isBlocked) {
+              sendPrivateCallInboxSignal(payload.callerId, {
+                ...payload,
+                type: 'call-reject',
+                callerId: uid,
+                calleeId: payload.callerId,
+              }).catch(() => {});
+              return;
+            }
+            playTacticalMessageChime().catch(() => {});
+            setIncomingPrivateCall({
+              callId: payload.callId,
+              callerId: payload.callerId,
+              callerName: payload.callerName,
+              callerAvatar: payload.callerAvatar,
+              mode: payload.mode,
+              createdAt: payload.createdAt,
+            });
+          })
+          .catch(() => {});
+      } else if (
+        payload.type === 'call-cancel' ||
+        payload.type === 'call-end' ||
+        payload.type === 'call-reject'
+      ) {
+        setIncomingPrivateCall((prev) =>
+          prev && prev.callId === payload.callId ? null : prev
+        );
+      }
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, [profile?.id]);
 
   const selectedSquadChannelIdRef = useRef<string | null>(
     selectedSquadChannelId
@@ -5193,6 +5261,100 @@ export default function App() {
       />
 
       <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 pt-5 pb-24 lg:pb-10 overflow-x-hidden">
+        {incomingPrivateCall &&
+          privateChatTarget?.id !== incomingPrivateCall.callerId && (
+            <div className="mb-4 px-3.5 py-2.5 rounded-2xl bg-[#101C16] border border-emerald-400/55 shadow-[0_0_20px_rgba(16,185,129,0.2)] flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <OperatorAvatar
+                  src={
+                    incomingPrivateCall.callerAvatar ||
+                    MEDIA_ASSETS.avatarGhost
+                  }
+                  alt={incomingPrivateCall.callerName}
+                  isVip={false}
+                  size="sm"
+                />
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-bold text-[#F1F3F5] truncate">
+                    {incomingPrivateCall.callerName}
+                  </p>
+                  <p className="text-[11px] text-emerald-300 flex items-center gap-1">
+                    {incomingPrivateCall.mode === 'video' ? (
+                      <Video className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <Phone className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>
+                      {incomingPrivateCall.mode === 'video'
+                        ? 'Videollamada entrante en chat privado...'
+                        : 'Llamada de voz entrante en chat privado...'}
+                    </span>
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const caller =
+                      socialSnapshot.playersById[incomingPrivateCall.callerId] ?? {
+                        id: incomingPrivateCall.callerId,
+                        gamerTag: incomingPrivateCall.callerName,
+                        codUid: '',
+                        role: 'Flex',
+                        statusText: '',
+                        avatarUrl:
+                          incomingPrivateCall.callerAvatar ||
+                          MEDIA_ASSETS.avatarGhost,
+                        equippedRankId: RANKS_CATALOG[0].id,
+                        unlockedRankIds: [RANKS_CATALOG[0].id],
+                        isVip: false,
+                        friendsList: [],
+                        receivedGifts: [],
+                        privacy: {
+                          showOnlineStatus: true,
+                          allowFriendRequests: true,
+                          allowPrivateMessages: true,
+                        },
+                      };
+                    setAutoAcceptPrivateCall(incomingPrivateCall);
+                    setPrivateChatTarget(caller);
+                    setIncomingPrivateCall(null);
+                  }}
+                  className="min-h-[34px] px-3 py-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#051B0E] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {incomingPrivateCall.mode === 'video' ? (
+                    <Video className="w-3.5 h-3.5" />
+                  ) : (
+                    <Phone className="w-3.5 h-3.5" />
+                  )}
+                  <span>Responder</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    sendPrivateCallInboxSignal(incomingPrivateCall.callerId, {
+                      type: 'call-reject',
+                      callId: incomingPrivateCall.callId,
+                      callerId: profile.id,
+                      callerName: profile.gamerTag,
+                      callerAvatar: profile.avatarUrl,
+                      calleeId: incomingPrivateCall.callerId,
+                      mode: incomingPrivateCall.mode,
+                      createdAt: new Date().toISOString(),
+                    }).catch(() => {});
+                    setIncomingPrivateCall(null);
+                  }}
+                  className="min-h-[34px] px-3 py-1 rounded-xl bg-[#2A171B] hover:bg-[#3A1E24] border border-[#6E2730] text-[#FCA5A5] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <PhoneOff className="w-3.5 h-3.5" />
+                  <span>Rechazar</span>
+                </button>
+              </div>
+            </div>
+          )}
+
         {notifPermission === 'default' && !notifBannerDismissed && (
           <div className="mb-4 px-3.5 py-2.5 rounded-2xl bg-[#15181F] border border-[#E2A43B]/45 flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -5885,6 +6047,25 @@ export default function App() {
           onBlockAndReport={(player, reason) =>
             handleBlockPlayer(player.id, reason)
           }
+          blockedIds={mutuallyBlockedIds}
+          incomingCall={
+            incomingPrivateCall?.callerId === privateChatTarget.id
+              ? incomingPrivateCall
+              : null
+          }
+          autoAcceptCall={
+            autoAcceptPrivateCall?.callerId === privateChatTarget.id
+              ? autoAcceptPrivateCall
+              : null
+          }
+          onClearIncomingCall={(callId) => {
+            setIncomingPrivateCall((prev) =>
+              prev && (!callId || prev.callId === callId) ? null : prev
+            );
+            setAutoAcceptPrivateCall((prev) =>
+              prev && (!callId || prev.callId === callId) ? null : prev
+            );
+          }}
           onVisitProfile={() => {
             const target = privateChatTarget;
             setPrivateChatInitialDraft('');
@@ -5902,6 +6083,7 @@ export default function App() {
           }}
           onClose={() => {
             setPrivateChatInitialDraft('');
+            setAutoAcceptPrivateCall(null);
             setPrivateChatTarget(null);
           }}
         />

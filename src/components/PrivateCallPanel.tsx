@@ -1,0 +1,474 @@
+import React, { useEffect, useRef } from 'react';
+import {
+  Award,
+  Camera,
+  CameraOff,
+  ChevronDown,
+  ChevronUp,
+  Headphones,
+  HeadphoneOff,
+  Mic,
+  MicOff,
+  Phone,
+  PhoneIncoming,
+  PhoneOff,
+  Video,
+} from 'lucide-react';
+import {
+  FOUNDER_BADGE_LABEL,
+  isFounderGamerTag,
+  isVipActive,
+} from '../services/sessionService';
+import {
+  OtherPlayerProfile,
+  PrivateCallMode,
+  UserProfile,
+} from '../types/codlink';
+import { OperatorAvatar } from './OperatorAvatar';
+import { VerifiedCreatorBadge } from './VerifiedCreatorBadge';
+
+export type PrivateCallStatus =
+  | 'idle'
+  | 'outgoing'
+  | 'incoming'
+  | 'connecting'
+  | 'active';
+
+interface PrivateCallPanelProps {
+  status: PrivateCallStatus;
+  mode: PrivateCallMode;
+  targetPlayer: OtherPlayerProfile;
+  currentUser: UserProfile;
+  elapsedSec: number;
+  collapsed: boolean;
+  onToggleCollapse: () => void;
+  micOn: boolean;
+  audioOn: boolean;
+  camOn: boolean;
+  remoteMicOn: boolean;
+  remoteCamOn: boolean;
+  localSpeaking: boolean;
+  remoteSpeaking: boolean;
+  localVideoStream: MediaStream | null;
+  remoteStream: MediaStream | null;
+  mediaBusy: 'mic' | 'cam' | null;
+  errorMessage?: string;
+  onAcceptIncoming: () => void;
+  onRejectIncoming: () => void;
+  onToggleMic: () => void;
+  onToggleAudio: () => void;
+  onToggleCam: () => void;
+  onHangup: () => void;
+}
+
+function formatCallDuration(totalSec: number): string {
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+const CallVideoSurface: React.FC<{
+  stream: MediaStream | null;
+  mirror?: boolean;
+}> = ({ stream, mirror = false }) => {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return;
+    el.srcObject = stream;
+    if (stream) {
+      el.play().catch(() => {});
+    }
+    return () => {
+      if (el.srcObject === stream) {
+        el.srcObject = null;
+      }
+    };
+  }, [stream]);
+
+  return (
+    <video
+      ref={videoRef}
+      autoPlay
+      playsInline
+      muted
+      className={`w-full h-full object-cover ${mirror ? '-scale-x-100' : ''}`}
+    />
+  );
+};
+
+const CallRemoteAudio: React.FC<{
+  stream: MediaStream | null;
+  muted: boolean;
+}> = ({ stream, muted }) => {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el) return;
+    el.srcObject = stream;
+    el.muted = muted;
+    if (stream && !muted) {
+      el.play().catch(() => {});
+    }
+    return () => {
+      if (el.srcObject === stream) {
+        el.srcObject = null;
+      }
+    };
+  }, [stream, muted]);
+
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el) return;
+    el.muted = muted;
+    if (!muted && stream) {
+      el.play().catch(() => {});
+    }
+  }, [muted, stream]);
+
+  return <audio ref={audioRef} autoPlay playsInline className="hidden" />;
+};
+
+export const PrivateCallPanel: React.FC<PrivateCallPanelProps> = ({
+  status,
+  mode,
+  targetPlayer,
+  elapsedSec,
+  collapsed,
+  onToggleCollapse,
+  micOn,
+  audioOn,
+  camOn,
+  remoteMicOn,
+  remoteCamOn,
+  localSpeaking,
+  remoteSpeaking,
+  localVideoStream,
+  remoteStream,
+  mediaBusy,
+  errorMessage = '',
+  onAcceptIncoming,
+  onRejectIncoming,
+  onToggleMic,
+  onToggleAudio,
+  onToggleCam,
+  onHangup,
+}) => {
+  if (status === 'idle') return null;
+
+  const targetIsFounder = Boolean(
+    targetPlayer.isFounder || isFounderGamerTag(targetPlayer.gamerTag)
+  );
+  const targetIsVip = isVipActive(
+    targetPlayer.isVip,
+    targetPlayer.vipExpiresAt,
+    targetIsFounder
+  );
+
+  const hasRemoteLiveVideo = Boolean(
+    remoteCamOn &&
+      remoteStream &&
+      remoteStream.getVideoTracks().some((t) => t.readyState === 'live')
+  );
+  const hasLocalLiveVideo = Boolean(
+    camOn &&
+      localVideoStream &&
+      localVideoStream.getVideoTracks().some((t) => t.readyState === 'live')
+  );
+
+  const statusText =
+    status === 'incoming'
+      ? mode === 'video'
+        ? 'Videollamada entrante...'
+        : 'Llamada de voz entrante...'
+      : status === 'outgoing'
+      ? `Llamando a ${targetPlayer.gamerTag}...`
+      : status === 'connecting'
+      ? 'Conectando WebRTC...'
+      : `En ${mode === 'video' ? 'videollamada' : 'llamada'} · ${formatCallDuration(
+          elapsedSec
+        )}`;
+
+  return (
+    <div className="border-b border-[#252D3A] bg-[#0D1117]">
+      {/* Audio remoto siempre montado mientras la llamada esté activa o conectando */}
+      <CallRemoteAudio stream={remoteStream} muted={!audioOn} />
+
+      {/* Barra superior compacta del recuadro desplegable */}
+      <div className="px-4 py-2 flex items-center justify-between gap-2 bg-[#11161F]">
+        <div className="flex items-center gap-2 min-w-0">
+          {status === 'incoming' ? (
+            <PhoneIncoming className="w-4 h-4 text-emerald-400 animate-bounce shrink-0" />
+          ) : mode === 'video' ? (
+            <Video className="w-4 h-4 text-sky-400 shrink-0" />
+          ) : (
+            <Phone className="w-4 h-4 text-emerald-400 shrink-0" />
+          )}
+          <span className="text-xs font-semibold text-[#F1F3F5] truncate">
+            {statusText}
+          </span>
+          {status === 'active' && remoteSpeaking && remoteMicOn && (
+            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-[10px] font-bold text-emerald-300 animate-pulse shrink-0">
+              Hablando
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            aria-label={collapsed ? 'Expandir panel de llamada' : 'Contraer panel de llamada'}
+            className="min-h-[30px] px-2 py-1 rounded-lg bg-[#1A202B] hover:bg-[#232B39] border border-[#2C3545] text-[11px] font-medium text-[#D1D5DB] inline-flex items-center gap-1 cursor-pointer"
+          >
+            <span>{collapsed ? 'Mostrar' : 'Ocultar'}</span>
+            {collapsed ? (
+              <ChevronDown className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronUp className="w-3.5 h-3.5" />
+            )}
+          </button>
+
+          {status !== 'incoming' && (
+            <button
+              type="button"
+              onClick={onHangup}
+              aria-label="Colgar llamada"
+              className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <PhoneOff className="w-3.5 h-3.5" />
+              <span>Colgar</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Cuerpo desplegable con video/avatar y controles independientes */}
+      {!collapsed && (
+        <div className="px-4 py-3 space-y-2.5">
+          {status === 'incoming' ? (
+            <div className="p-3 rounded-xl bg-[#131922] border border-emerald-500/35 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <OperatorAvatar
+                  src={targetPlayer.avatarUrl}
+                  alt={targetPlayer.gamerTag}
+                  isVip={targetIsVip}
+                  vipExpiresAt={targetPlayer.vipExpiresAt}
+                  gender={targetPlayer.gender}
+                  isFounder={targetIsFounder}
+                  founderFrameStyle={targetPlayer.founderFrameStyle}
+                  size="sm"
+                />
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-[#F1F3F5] truncate">
+                    {targetPlayer.gamerTag}
+                  </p>
+                  <p className="text-[11px] text-emerald-300">
+                    {mode === 'video'
+                      ? 'Te invita a una videollamada 1 a 1'
+                      : 'Te invita a una llamada de voz 1 a 1'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={onAcceptIncoming}
+                  className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#051B0E] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {mode === 'video' ? (
+                    <Video className="w-3.5 h-3.5" />
+                  ) : (
+                    <Phone className="w-3.5 h-3.5" />
+                  )}
+                  <span>Responder</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onRejectIncoming}
+                  className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#2A171B] hover:bg-[#3A1E24] border border-[#6E2730] text-xs font-bold text-[#FCA5A5] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <PhoneOff className="w-3.5 h-3.5" />
+                  <span>Rechazar</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* Área de video en vivo o avatar */}
+              <div
+                className={`relative rounded-xl border overflow-hidden transition-all ${
+                  remoteSpeaking && remoteMicOn
+                    ? 'border-emerald-400 shadow-[0_0_16px_rgba(34,197,94,0.4)]'
+                    : 'border-[#252D3A]'
+                } ${
+                  hasRemoteLiveVideo || hasLocalLiveVideo
+                    ? 'h-48 sm:h-56 bg-black'
+                    : 'py-3 px-3.5 bg-[#121720]'
+                }`}
+              >
+                {hasRemoteLiveVideo ? (
+                  <CallVideoSurface stream={remoteStream} />
+                ) : (
+                  <div className="h-full flex items-center justify-center gap-3">
+                    <div
+                      className={`rounded-2xl p-1 transition-all ${
+                        remoteSpeaking && remoteMicOn
+                          ? 'ring-2 ring-emerald-400 shadow-[0_0_14px_rgba(34,197,94,0.55)] animate-pulse'
+                          : ''
+                      }`}
+                    >
+                      <OperatorAvatar
+                        src={targetPlayer.avatarUrl}
+                        alt={targetPlayer.gamerTag}
+                        isVip={targetIsVip}
+                        vipExpiresAt={targetPlayer.vipExpiresAt}
+                        gender={targetPlayer.gender}
+                        isFounder={targetIsFounder}
+                        founderFrameStyle={targetPlayer.founderFrameStyle}
+                        size="md"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-xs font-bold text-[#F1F3F5] truncate">
+                          {targetPlayer.gamerTag}
+                        </span>
+                        {targetIsFounder && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[9px] font-bold text-[#FBBF24]">
+                            <Award className="w-2.5 h-2.5" />
+                            {FOUNDER_BADGE_LABEL}
+                          </span>
+                        )}
+                        {targetPlayer.isVerifiedCreator && (
+                          <VerifiedCreatorBadge size="xs" compact />
+                        )}
+                      </div>
+                      <p className="text-[11px] text-[#9CA3AF]">
+                        {status === 'outgoing'
+                          ? 'Esperando que responda...'
+                          : remoteSpeaking && remoteMicOn
+                          ? 'Hablando ahora'
+                          : remoteMicOn
+                          ? 'Micrófono activo'
+                          : 'Cámara y micrófono en espera'}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {/* Mini vista de cámara propia */}
+                {hasLocalLiveVideo && (
+                  <div
+                    className={`absolute bottom-2 right-2 w-24 h-16 rounded-lg overflow-hidden border bg-black shadow-lg ${
+                      localSpeaking && micOn
+                        ? 'border-emerald-400'
+                        : 'border-[#334155]'
+                    }`}
+                  >
+                    <CallVideoSurface stream={localVideoStream} mirror />
+                  </div>
+                )}
+
+                {!hasLocalLiveVideo && localSpeaking && micOn && (
+                  <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/50 text-[10px] font-bold text-emerald-300 animate-pulse">
+                    Tu voz activa
+                  </span>
+                )}
+              </div>
+
+              {errorMessage && (
+                <p
+                  role="alert"
+                  className="text-[11px] px-3 py-1.5 rounded-lg bg-[#2C1618] border border-[#5B2228] text-[#FCA5A5]"
+                >
+                  {errorMessage}
+                </p>
+              )}
+
+              {/* Controles independientes de Micrófono, Audio, Cámara y Colgar */}
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  disabled={mediaBusy === 'mic'}
+                  onClick={onToggleMic}
+                  className={`min-h-[34px] px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    micOn
+                      ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300 hover:bg-emerald-500/30'
+                      : 'bg-[#171C25] border-[#2A3241] text-[#D1D5DB] hover:border-[#3A4558]'
+                  }`}
+                >
+                  {micOn ? (
+                    <Mic className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <MicOff className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  <span>
+                    {mediaBusy === 'mic'
+                      ? 'Conectando...'
+                      : micOn
+                      ? 'Micrófono ON'
+                      : 'Micrófono'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onToggleAudio}
+                  className={`min-h-[34px] px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    audioOn
+                      ? 'bg-[#E2A43B]/15 border-[#E2A43B]/50 text-[#FBBF24] hover:bg-[#E2A43B]/25'
+                      : 'bg-[#261619] border-[#5B2228] text-[#FCA5A5] hover:bg-[#341D21]'
+                  }`}
+                >
+                  {audioOn ? (
+                    <Headphones className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <HeadphoneOff className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  <span>{audioOn ? 'Audio ON' : 'Audio OFF'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={mediaBusy === 'cam'}
+                  onClick={onToggleCam}
+                  className={`min-h-[34px] px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    camOn
+                      ? 'bg-sky-500/20 border-sky-400/60 text-sky-300 hover:bg-sky-500/30'
+                      : 'bg-[#171C25] border-[#2A3241] text-[#D1D5DB] hover:border-[#3A4558]'
+                  }`}
+                >
+                  {camOn ? (
+                    <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <CameraOff className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  <span>
+                    {mediaBusy === 'cam'
+                      ? 'Abriendo...'
+                      : camOn
+                      ? 'Cámara ON'
+                      : 'Cámara'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onHangup}
+                  className="min-h-[34px] px-3.5 py-1.5 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <PhoneOff className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Colgar</span>
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
