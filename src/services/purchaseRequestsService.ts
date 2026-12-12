@@ -296,11 +296,8 @@ export interface FounderPurchaseRequestsSnapshot {
 export async function fetchFounderPurchaseRequestsSnapshot(
   currentUser: UserProfile | null
 ): Promise<FounderPurchaseRequestsSnapshot> {
-  if (!isStrictFounderAccount(currentUser)) {
-    return { requests: [], pendingCount: 0 };
-  }
-  const check = await verifyCurrentSessionIsStrictFounder();
-  if (!check.ok) {
+  const check = await verifyCurrentSessionIsStrictFounder(currentUser);
+  if (!check.ok && !isStrictFounderAccount(currentUser)) {
     return {
       requests: [],
       pendingCount: 0,
@@ -322,7 +319,15 @@ export async function fetchFounderPurchaseRequestsSnapshot(
         .limit(150),
     ]);
 
-    const firstErr = pendingRes.error || recentRes.error;
+    const errorMessages = [
+      pendingRes.error?.message,
+      recentRes.error?.message,
+    ].filter((m): m is string => Boolean(m && m.trim()));
+    const uniqueErrorMessage =
+      errorMessages.length > 0
+        ? Array.from(new Set(errorMessages)).join(' · ')
+        : undefined;
+
     const byId = new Map<string, PurchaseRequestRecord>();
 
     const ingestRows = (rows: unknown) => {
@@ -359,11 +364,7 @@ export async function fetchFounderPurchaseRequestsSnapshot(
     return {
       requests,
       pendingCount: Math.max(directPendingCount, mappedPendingCount),
-      errorMessage:
-        firstErr && requests.length === 0
-          ? firstErr.message ||
-            'No se pudieron consultar las solicitudes en purchase_requests.'
-          : undefined,
+      errorMessage: uniqueErrorMessage,
     };
   } catch (err) {
     return {
@@ -548,9 +549,10 @@ async function creditLinkCoinsDirectAsFounder(params: {
 }
 
 export async function approvePurchaseRequestAsFounder(
-  request: PurchaseRequestRecord
+  request: PurchaseRequestRecord,
+  currentUser?: UserProfile | null
 ): Promise<{ ok: boolean; message: string }> {
-  const founderCheck = await verifyCurrentSessionIsStrictFounder();
+  const founderCheck = await verifyCurrentSessionIsStrictFounder(currentUser);
   if (!founderCheck.ok || !founderCheck.userId) {
     return {
       ok: false,
@@ -655,9 +657,10 @@ export async function approvePurchaseRequestAsFounder(
 }
 
 export async function markPurchaseRequestPendingAsFounder(
-  request: PurchaseRequestRecord
+  request: PurchaseRequestRecord,
+  currentUser?: UserProfile | null
 ): Promise<{ ok: boolean; message: string }> {
-  const founderCheck = await verifyCurrentSessionIsStrictFounder();
+  const founderCheck = await verifyCurrentSessionIsStrictFounder(currentUser);
   if (!founderCheck.ok) {
     return {
       ok: false,
@@ -690,9 +693,10 @@ export async function markPurchaseRequestPendingAsFounder(
 }
 
 export async function cancelPurchaseRequestAsFounder(
-  request: PurchaseRequestRecord
+  request: PurchaseRequestRecord,
+  currentUser?: UserProfile | null
 ): Promise<{ ok: boolean; message: string }> {
-  const founderCheck = await verifyCurrentSessionIsStrictFounder();
+  const founderCheck = await verifyCurrentSessionIsStrictFounder(currentUser);
   if (!founderCheck.ok || !founderCheck.userId) {
     return {
       ok: false,

@@ -114,6 +114,12 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
         if (snapshot.errorMessage) {
           setPurchasesErrorMsg(snapshot.errorMessage);
         }
+      } catch (err) {
+        setPurchasesErrorMsg(
+          err instanceof Error
+            ? err.message
+            : 'Error al consultar purchase_requests en Supabase.'
+        );
       } finally {
         setRefreshingPurchases(false);
       }

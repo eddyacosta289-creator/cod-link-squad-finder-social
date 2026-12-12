@@ -4035,7 +4035,7 @@ export default function App() {
   const handleApprovePurchaseRequest = async (
     req: PurchaseRequestRecord
   ): Promise<{ ok: boolean; message: string }> => {
-    const res = await approvePurchaseRequestAsFounder(req);
+    const res = await approvePurchaseRequestAsFounder(req, profile);
     if (res.ok) {
       await refreshPurchaseRequestsNow();
       refreshSupabaseSocialNow().catch(() => {});
@@ -4054,7 +4054,7 @@ export default function App() {
   const handleMarkPurchasePending = async (
     req: PurchaseRequestRecord
   ): Promise<{ ok: boolean; message: string }> => {
-    const res = await markPurchaseRequestPendingAsFounder(req);
+    const res = await markPurchaseRequestPendingAsFounder(req, profile);
     if (res.ok) {
       await refreshPurchaseRequestsNow();
       showXpFeedback(res.message);
@@ -4067,7 +4067,7 @@ export default function App() {
   const handleCancelPurchaseRequest = async (
     req: PurchaseRequestRecord
   ): Promise<{ ok: boolean; message: string }> => {
-    const res = await cancelPurchaseRequestAsFounder(req);
+    const res = await cancelPurchaseRequestAsFounder(req, profile);
     if (res.ok) {
       await refreshPurchaseRequestsNow();
       showXpFeedback(res.message);

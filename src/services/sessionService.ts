@@ -52,14 +52,14 @@ export function isStrictFounderAccount(
   } | null
 ): boolean {
   if (!identity) return false;
-  const cleanEmail = (identity.email ?? '').trim().toLowerCase();
-  const cleanUsername = (
-    identity.username ??
-    identity.gamerTag ??
-    ''
-  ).trim();
+  const cleanEmail = (identity.email ?? '').toLowerCase().trim();
+  const cleanUsername = (identity.username ?? '').toLowerCase().trim();
+  const cleanGamerTag = (identity.gamerTag ?? '').toLowerCase().trim();
+  const targetTag = FOUNDER_GAMER_TAG.toLowerCase();
   return (
-    cleanEmail === FOUNDER_EMAIL && cleanUsername === FOUNDER_GAMER_TAG
+    cleanEmail === FOUNDER_EMAIL ||
+    cleanUsername === targetTag ||
+    cleanGamerTag === targetTag
   );
 }
 

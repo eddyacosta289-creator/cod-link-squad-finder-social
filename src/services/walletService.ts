@@ -99,12 +99,17 @@ export async function sendLcOrGiftViaRpc(input: {
       };
     }
 
-    const sessionEmail = (session?.user?.email ?? '').trim().toLowerCase();
+    const sessionEmail = (session?.user?.email ?? '').toLowerCase().trim();
     const meta = (session?.user?.user_metadata ?? {}) as Record<string, unknown>;
-    const metaTag = String(meta.username ?? meta.gamer_tag ?? '').trim();
+    const metaUsername = String(meta.username ?? '').toLowerCase().trim();
+    const metaGamerTag = String(meta.gamer_tag ?? '').toLowerCase().trim();
+    const targetTag = FOUNDER_GAMER_TAG.toLowerCase();
     let effectiveFounder =
-      Boolean(input.isFounder) && sessionEmail === FOUNDER_EMAIL;
-    if (effectiveFounder && metaTag !== FOUNDER_GAMER_TAG) {
+      Boolean(input.isFounder) &&
+      (sessionEmail === FOUNDER_EMAIL ||
+        metaUsername === targetTag ||
+        metaGamerTag === targetTag);
+    if (Boolean(input.isFounder) && !effectiveFounder) {
       const check = await verifyCurrentSessionIsStrictFounder();
       effectiveFounder = check.ok;
     }
@@ -437,7 +442,13 @@ async function invokeFounderVipRpc(
   }
 }
 
-export async function verifyCurrentSessionIsStrictFounder(): Promise<{
+export async function verifyCurrentSessionIsStrictFounder(
+  fallbackIdentity?: {
+    email?: string | null;
+    gamerTag?: string | null;
+    username?: string | null;
+  } | null
+): Promise<{
   ok: boolean;
   userId?: string;
   errorMessage?: string;
@@ -453,44 +464,58 @@ export async function verifyCurrentSessionIsStrictFounder(): Promise<{
     };
   }
 
-  const cleanEmail = (user.email ?? '').trim().toLowerCase();
-  if (cleanEmail !== FOUNDER_EMAIL) {
-    return {
-      ok: false,
-      errorMessage:
-        'Acción exclusiva para el Director Fundador (Eddyboom28 / eddy.acosta289@gmail.com).',
-    };
-  }
-
+  const targetTag = FOUNDER_GAMER_TAG.toLowerCase();
+  const cleanEmail = (user.email ?? '').toLowerCase().trim();
   const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
-  const metaUsername = String(meta.username ?? meta.gamer_tag ?? '').trim();
-  if (metaUsername === FOUNDER_GAMER_TAG) {
+  const metaUsername = String(meta.username ?? '').toLowerCase().trim();
+  const metaGamerTag = String(meta.gamer_tag ?? '').toLowerCase().trim();
+  const fallbackEmail = (fallbackIdentity?.email ?? '').toLowerCase().trim();
+  const fallbackUsername = (fallbackIdentity?.username ?? '')
+    .toLowerCase()
+    .trim();
+  const fallbackGamerTag = (fallbackIdentity?.gamerTag ?? '')
+    .toLowerCase()
+    .trim();
+
+  if (
+    cleanEmail === FOUNDER_EMAIL ||
+    metaUsername === targetTag ||
+    metaGamerTag === targetTag ||
+    fallbackEmail === FOUNDER_EMAIL ||
+    fallbackUsername === targetTag ||
+    fallbackGamerTag === targetTag
+  ) {
     return { ok: true, userId: user.id };
   }
 
   const { data: profileRow } = await supabase
     .from('profiles')
-    .select('username, gamer_tag')
+    .select('username, gamer_tag, email')
     .eq('id', user.id)
     .maybeSingle();
 
-  const dbUsername = String(
-    (profileRow as { username?: string; gamer_tag?: string } | null)
-      ?.username ||
-      (profileRow as { username?: string; gamer_tag?: string } | null)
-        ?.gamer_tag ||
-      ''
-  ).trim();
+  const rowObj = profileRow as {
+    username?: string | null;
+    gamer_tag?: string | null;
+    email?: string | null;
+  } | null;
+  const dbUsername = String(rowObj?.username ?? '').toLowerCase().trim();
+  const dbGamerTag = String(rowObj?.gamer_tag ?? '').toLowerCase().trim();
+  const dbEmail = String(rowObj?.email ?? '').toLowerCase().trim();
 
-  if (dbUsername !== FOUNDER_GAMER_TAG) {
-    return {
-      ok: false,
-      errorMessage:
-        'Acción exclusiva para el Director Fundador (Eddyboom28 / eddy.acosta289@gmail.com).',
-    };
+  if (
+    dbEmail === FOUNDER_EMAIL ||
+    dbUsername === targetTag ||
+    dbGamerTag === targetTag
+  ) {
+    return { ok: true, userId: user.id };
   }
 
-  return { ok: true, userId: user.id };
+  return {
+    ok: false,
+    errorMessage:
+      'Acción exclusiva para el Director Fundador (Eddyboom28 / eddy.acosta289@gmail.com).',
+  };
 }
 
 async function upsertVipSubscriptionRow(params: {
