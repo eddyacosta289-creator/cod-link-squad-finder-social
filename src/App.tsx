@@ -75,11 +75,16 @@ import {
   toggleChatMessageReactionInSupabase,
 } from './services/chatReactionsService';
 import {
+  createCreatorEventProposalInSupabase,
   createCreatorVideoInSupabase,
+  deleteCreatorEventAsFounder,
   deleteCreatorVideoInSupabase,
+  fetchCreatorEventsFromSupabase,
   fetchCreatorVideosFromSupabase,
+  subscribeToCreatorEvents,
   subscribeToCreatorVideos,
   toggleCreatorVideoSupportInSupabase,
+  updateCreatorEventStatusAsFounder,
 } from './services/creatorService';
 import {
   deleteDirectMessageInSupabase,
@@ -198,6 +203,8 @@ import {
   ChatMessageReactionSummary,
   ChatReactionType,
   CoinTransferRecord,
+  CreatorEventRecord,
+  CreatorEventType,
   CreatorVideoRecord,
   CreatorVideoSourceType,
   FeedPost,
@@ -309,6 +316,10 @@ export default function App() {
   const [creatorVideosLoading, setCreatorVideosLoading] =
     useState<boolean>(false);
   const [creatorVideosError, setCreatorVideosError] = useState<string>('');
+  const [creatorEvents, setCreatorEvents] = useState<CreatorEventRecord[]>([]);
+  const [creatorEventsLoading, setCreatorEventsLoading] =
+    useState<boolean>(false);
+  const [creatorEventsError, setCreatorEventsError] = useState<string>('');
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [visitedReceivedGifts, setVisitedReceivedGifts] = useState<
     UserGiftRecord[]
@@ -780,6 +791,7 @@ export default function App() {
     let unsubscribeFeed = () => {};
     let unsubscribeArmory = () => {};
     let unsubscribeCreatorVideos = () => {};
+    let unsubscribeCreatorEvents = () => {};
     let unsubscribeDirectMessages = () => {};
     let unsubscribeSquadMessages = () => {};
     let unsubscribeTacticalSquads = () => {};
@@ -1060,6 +1072,23 @@ export default function App() {
       if (showSpinner) setCreatorVideosLoading(false);
     };
 
+    const refreshCreatorEventsFromDb = async (
+      playersMap: Record<string, OtherPlayerProfile>,
+      currentUser: UserProfile | null,
+      showSpinner = false
+    ) => {
+      if (showSpinner && active) setCreatorEventsLoading(true);
+      const res = await fetchCreatorEventsFromSupabase(playersMap, currentUser);
+      if (!active) return;
+      if (res.ok) {
+        setCreatorEvents(res.events);
+        setCreatorEventsError('');
+      } else if (res.errorMessage) {
+        setCreatorEventsError(res.errorMessage);
+      }
+      if (showSpinner) setCreatorEventsLoading(false);
+    };
+
     const refreshSquadFromDb = async (
       currentUser: UserProfile,
       playersMap: Record<string, OtherPlayerProfile>
@@ -1322,6 +1351,11 @@ export default function App() {
         refreshFeedFromDb(snap.playersById, uid),
         refreshArmoryFromDb(snap.playersById),
         refreshCreatorVideosFromDb(snap.playersById, uid, initialSeed),
+        refreshCreatorEventsFromDb(
+          snap.playersById,
+          latestUser ?? null,
+          initialSeed
+        ),
         latestUser
           ? fetchDirectMessagesForUser(latestUser, snap.playersById).then(
               (dmMap) => {
@@ -1491,6 +1525,17 @@ export default function App() {
             refreshCreatorVideosFromDb(
               playersByIdRef.current,
               supabaseUserId
+            ).catch(() => {});
+          },
+          'app'
+        );
+
+        unsubscribeCreatorEvents = subscribeToCreatorEvents(
+          supabaseUserId,
+          () => {
+            refreshCreatorEventsFromDb(
+              playersByIdRef.current,
+              profileRef.current
             ).catch(() => {});
           },
           'app'
@@ -2285,6 +2330,10 @@ export default function App() {
           playersByIdRef.current,
           supabaseUserId
         ).catch(() => {});
+        refreshCreatorEventsFromDb(
+          playersByIdRef.current,
+          profileRef.current
+        ).catch(() => {});
         refreshChatReactionsFromDb(supabaseUserId).catch(() => {});
       }
     };
@@ -2316,6 +2365,7 @@ export default function App() {
       unsubscribeFeed();
       unsubscribeArmory();
       unsubscribeCreatorVideos();
+      unsubscribeCreatorEvents();
       unsubscribeDirectMessages();
       unsubscribeSquadMessages();
       unsubscribeTacticalSquads();
@@ -4455,10 +4505,133 @@ export default function App() {
     return res;
   };
 
+  const refreshCreatorEventsNow = async () => {
+    setCreatorEventsLoading(true);
+    const res = await fetchCreatorEventsFromSupabase(
+      socialSnapshot.playersById,
+      profile
+    );
+    if (res.ok) {
+      setCreatorEvents(res.events);
+      setCreatorEventsError('');
+    } else if (res.errorMessage) {
+      setCreatorEventsError(res.errorMessage);
+    }
+    setCreatorEventsLoading(false);
+  };
+
+  const handleCreateCreatorEvent = async (input: {
+    eventType: CreatorEventType;
+    title: string;
+    description: string;
+    prizeOrRules: string;
+    eventDate: string;
+  }): Promise<{ ok: boolean; errorMessage?: string }> => {
+    if (!profile) {
+      return { ok: false, errorMessage: 'Debes iniciar sesión primero.' };
+    }
+    const res = await createCreatorEventProposalInSupabase({
+      profile,
+      eventType: input.eventType,
+      title: input.title,
+      description: input.description,
+      prizeOrRules: input.prizeOrRules,
+      eventDate: input.eventDate,
+    });
+    if (res.ok && res.event) {
+      setCreatorEvents((prev) =>
+        prev.some((e) => e.id === res.event!.id) ? prev : [res.event!, ...prev]
+      );
+      showXpFeedback(
+        '¡Propuesta enviada! Pendiente de aprobación del Fundador.'
+      );
+      refreshCreatorEventsNow().catch(() => {});
+    }
+    return { ok: res.ok, errorMessage: res.errorMessage };
+  };
+
+  const handleApproveCreatorEvent = async (
+    ev: CreatorEventRecord
+  ): Promise<{ ok: boolean; message: string }> => {
+    const res = await updateCreatorEventStatusAsFounder({
+      event: ev,
+      nextStatus: 'aprobado',
+      currentUser: profile,
+    });
+    if (res.ok) {
+      setCreatorEvents((prev) =>
+        prev.map((item) =>
+          item.id === ev.id ? { ...item, status: 'aprobado' } : item
+        )
+      );
+      await refreshCreatorEventsNow();
+      if (profile && ev.creatorId && ev.creatorId !== profile.id) {
+        sendNotificationToRecipientsInSupabase({
+          recipientIds: [ev.creatorId],
+          senderId: profile.id,
+          type: 'purchase_status',
+          title: 'Propuesta aprobada en Zona Creadores',
+          message: `Tu ${
+            ev.eventType === 'sorteo' ? 'sorteo' : 'evento de escuadra'
+          } "${ev.title}" fue aprobado por Eddyboom28.`,
+        }).catch(() => {});
+      }
+    }
+    showXpFeedback(res.message);
+    return res;
+  };
+
+  const handleRejectCreatorEvent = async (
+    ev: CreatorEventRecord
+  ): Promise<{ ok: boolean; message: string }> => {
+    const res = await updateCreatorEventStatusAsFounder({
+      event: ev,
+      nextStatus: 'rechazado',
+      currentUser: profile,
+    });
+    if (res.ok) {
+      setCreatorEvents((prev) =>
+        prev.map((item) =>
+          item.id === ev.id ? { ...item, status: 'rechazado' } : item
+        )
+      );
+      await refreshCreatorEventsNow();
+      if (profile && ev.creatorId && ev.creatorId !== profile.id) {
+        sendNotificationToRecipientsInSupabase({
+          recipientIds: [ev.creatorId],
+          senderId: profile.id,
+          type: 'purchase_status',
+          title: 'Propuesta revisada en Zona Creadores',
+          message: `Tu ${
+            ev.eventType === 'sorteo' ? 'sorteo' : 'evento de escuadra'
+          } "${ev.title}" fue marcado como rechazado.`,
+        }).catch(() => {});
+      }
+    }
+    showXpFeedback(res.message);
+    return res;
+  };
+
+  const handleDeleteCreatorEvent = async (
+    ev: CreatorEventRecord
+  ): Promise<{ ok: boolean; message: string }> => {
+    const res = await deleteCreatorEventAsFounder({
+      event: ev,
+      currentUser: profile,
+    });
+    if (res.ok) {
+      setCreatorEvents((prev) => prev.filter((item) => item.id !== ev.id));
+      await refreshCreatorEventsNow();
+    }
+    showXpFeedback(res.message);
+    return res;
+  };
+
   const handleCreatorVerificationChanged = async () => {
     await Promise.all([
       refreshSupabaseSocialNow().catch(() => {}),
       refreshCreatorVideosNow().catch(() => {}),
+      refreshCreatorEventsNow().catch(() => {}),
       restoreSupabaseSession()
         .then((freshProfile) => {
           if (freshProfile) setProfile(freshProfile);
@@ -5336,12 +5509,19 @@ export default function App() {
                   <CreatorZoneView
                     profile={profile}
                     videos={creatorVideos}
+                    events={creatorEvents}
                     loading={creatorVideosLoading}
+                    eventsLoading={creatorEventsLoading}
                     errorMessage={creatorVideosError}
+                    eventsErrorMessage={creatorEventsError}
                     extraPlayersById={socialSnapshot.playersById}
                     blockedIds={mutuallyBlockedIds}
-                    onRefreshVideos={refreshCreatorVideosNow}
+                    onRefreshVideos={() => {
+                      refreshCreatorVideosNow().catch(() => {});
+                      refreshCreatorEventsNow().catch(() => {});
+                    }}
                     onCreateVideo={handleCreateCreatorVideo}
+                    onCreateEvent={handleCreateCreatorEvent}
                     onToggleSupportVideo={handleToggleCreatorVideoSupport}
                     onDeleteVideo={handleDeleteCreatorVideo}
                     onVisitPlayer={safeVisitPlayer}
@@ -5443,6 +5623,7 @@ export default function App() {
                     profile={profile}
                     extraPlayersById={socialSnapshot.playersById}
                     purchaseRequests={purchaseRequests}
+                    creatorEvents={creatorEvents}
                     onApprovePurchaseRequest={handleApprovePurchaseRequest}
                     onMarkPurchasePending={handleMarkPurchasePending}
                     onCancelPurchaseRequest={handleCancelPurchaseRequest}
@@ -5450,6 +5631,10 @@ export default function App() {
                       isFounderAccount ? handleDeletePurchaseRequest : undefined
                     }
                     onRefreshPurchaseRequests={refreshPurchaseRequestsNow}
+                    onApproveCreatorEvent={handleApproveCreatorEvent}
+                    onRejectCreatorEvent={handleRejectCreatorEvent}
+                    onDeleteCreatorEvent={handleDeleteCreatorEvent}
+                    onRefreshCreatorEvents={refreshCreatorEventsNow}
                     onCreatorVerificationChanged={
                       handleCreatorVerificationChanged
                     }

@@ -497,3 +497,31 @@ export interface CreatorVideoRecord {
   createdAt?: string | null;
   createdAtLabel: string;
 }
+
+export type CreatorEventType = 'sorteo' | 'evento_escuadra';
+
+export type CreatorEventStatus = 'pendiente' | 'aprobado' | 'rechazado';
+
+export interface CreatorEventRecord {
+  id: string;
+  creatorId: string;
+  creatorName: string;
+  creatorAvatar: string;
+  creatorRankId: string;
+  creatorIsVip: boolean;
+  creatorVipExpiresAt?: string | null;
+  creatorGender?: PlayerGender | null;
+  creatorIsFounder: boolean;
+  creatorIsVerifiedCreator: boolean;
+  creatorFounderFrameStyle?: FounderFrameStyle | null;
+  eventType: CreatorEventType;
+  title: string;
+  description: string;
+  prizeOrRules: string;
+  eventDate: string;
+  eventDateLabel: string;
+  status: CreatorEventStatus;
+  createdAt?: string | null;
+  createdAtLabel: string;
+}
+

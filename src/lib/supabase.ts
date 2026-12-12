@@ -334,3 +334,29 @@ export interface SupabaseCreatorVideoRow {
   created_at?: string | null;
   profiles?: SupabaseProfileRow | SupabaseProfileRow[] | null;
 }
+
+export interface SupabaseCreatorEventRow {
+  id: string;
+  creator_id?: string | null;
+  user_id?: string | null;
+  author_id?: string | null;
+  creator_username?: string | null;
+  creator_name?: string | null;
+  event_type?: string | null;
+  type?: string | null;
+  title?: string | null;
+  description?: string | null;
+  prize_rules?: string | null;
+  prize_or_rules?: string | null;
+  rules?: string | null;
+  prize?: string | null;
+  event_date?: string | null;
+  scheduled_at?: string | null;
+  status?: string | null;
+  reviewed_by?: string | null;
+  reviewed_at?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  profiles?: SupabaseProfileRow | SupabaseProfileRow[] | null;
+}
+

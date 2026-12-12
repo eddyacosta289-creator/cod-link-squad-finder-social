@@ -2,9 +2,11 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Award,
   BarChart3,
+  CalendarClock,
   Check,
   Clock,
   Coins,
+  Crosshair,
   Crown,
   Gift,
   Lock,
@@ -20,8 +22,12 @@ import {
 } from 'lucide-react';
 import { ALL_GIFTS_CATALOG } from '../data/gifts';
 import {
+  deleteCreatorEventAsFounder,
   fetchAllProfilesForFounderCreatorManager,
+  fetchCreatorEventsFromSupabase,
   setUserVerifiedCreatorStatusAsFounder,
+  subscribeToCreatorEvents,
+  updateCreatorEventStatusAsFounder,
 } from '../services/creatorService';
 import { fetchFounderPanelMetrics } from '../services/founderPanelService';
 import {
@@ -34,6 +40,7 @@ import {
   isStrictFounderAccount,
 } from '../services/sessionService';
 import {
+  CreatorEventRecord,
   FounderCreatorAccountRecord,
   FounderPanelMetrics,
   OtherPlayerProfile,
@@ -49,6 +56,7 @@ interface FounderPanelViewProps {
   profile: UserProfile;
   extraPlayersById?: Record<string, OtherPlayerProfile>;
   purchaseRequests?: PurchaseRequestRecord[];
+  creatorEvents?: CreatorEventRecord[];
   onApprovePurchaseRequest?: (
     req: PurchaseRequestRecord
   ) => Promise<{ ok: boolean; message: string }>;
@@ -62,6 +70,16 @@ interface FounderPanelViewProps {
     req: PurchaseRequestRecord
   ) => Promise<{ ok: boolean; message: string }>;
   onRefreshPurchaseRequests?: () => Promise<void>;
+  onApproveCreatorEvent?: (
+    ev: CreatorEventRecord
+  ) => Promise<{ ok: boolean; message: string }>;
+  onRejectCreatorEvent?: (
+    ev: CreatorEventRecord
+  ) => Promise<{ ok: boolean; message: string }>;
+  onDeleteCreatorEvent?: (
+    ev: CreatorEventRecord
+  ) => Promise<{ ok: boolean; message: string }>;
+  onRefreshCreatorEvents?: () => Promise<void>;
   onCreatorVerificationChanged?: () => Promise<void> | void;
   onVisitPlayer?: (player: OtherPlayerProfile) => void;
   onBackToFeed?: () => void;
@@ -71,11 +89,16 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
   profile,
   extraPlayersById = {},
   purchaseRequests = [],
+  creatorEvents = [],
   onApprovePurchaseRequest,
   onMarkPurchasePending,
   onCancelPurchaseRequest,
   onDeletePurchaseRequest,
   onRefreshPurchaseRequests,
+  onApproveCreatorEvent,
+  onRejectCreatorEvent,
+  onDeleteCreatorEvent,
+  onRefreshCreatorEvents,
   onCreatorVerificationChanged,
   onVisitPlayer,
   onBackToFeed,
@@ -119,6 +142,30 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
   const [creatorActionMsgById, setCreatorActionMsgById] = useState<
     Record<string, { ok: boolean; message: string }>
   >({});
+
+  const [directEvents, setDirectEvents] =
+    useState<CreatorEventRecord[]>(creatorEvents);
+  const [hasDirectEventsSnapshot, setHasDirectEventsSnapshot] = useState(false);
+  const [refreshingEvents, setRefreshingEvents] = useState(false);
+  const [eventsErrorMsg, setEventsErrorMsg] = useState('');
+  const [eventFilter, setEventFilter] = useState<'pendientes' | 'todas'>(
+    'pendientes'
+  );
+  const [eventBusyId, setEventBusyId] = useState<string | null>(null);
+  const [confirmDeleteEventId, setConfirmDeleteEventId] = useState<
+    string | null
+  >(null);
+  const [eventActionMsgById, setEventActionMsgById] = useState<
+    Record<string, { ok: boolean; message: string }>
+  >({});
+
+  useEffect(() => {
+    setDirectEvents((prev) =>
+      hasDirectEventsSnapshot || creatorEvents.length > 0 || prev.length === 0
+        ? creatorEvents
+        : prev
+    );
+  }, [creatorEvents, hasDirectEventsSnapshot]);
 
   useEffect(() => {
     setDirectRequests((prev) =>
@@ -180,6 +227,34 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
     }
   }, [isStrictFounder, profile]);
 
+  const refreshCreatorEventsDirect = useCallback(
+    async (notifyParent = true) => {
+      if (!isStrictFounder) return;
+      setRefreshingEvents(true);
+      setEventsErrorMsg('');
+      try {
+        const [res] = await Promise.all([
+          fetchCreatorEventsFromSupabase(extraPlayersById, profile),
+          notifyParent && onRefreshCreatorEvents
+            ? onRefreshCreatorEvents()
+            : Promise.resolve(),
+        ]);
+        if (!res.ok) {
+          setEventsErrorMsg(
+            res.errorMessage ||
+              'No se pudieron consultar los sorteos y eventos en Supabase.'
+          );
+        } else {
+          setDirectEvents(res.events);
+          setHasDirectEventsSnapshot(true);
+        }
+      } finally {
+        setRefreshingEvents(false);
+      }
+    },
+    [isStrictFounder, extraPlayersById, profile, onRefreshCreatorEvents]
+  );
+
   const loadMetrics = useCallback(async () => {
     if (!isStrictFounder) {
       setLoading(false);
@@ -192,6 +267,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
         fetchFounderPanelMetrics(profile),
         refreshPurchaseRequestsDirect(true),
         refreshCreatorAccounts(),
+        refreshCreatorEventsDirect(true),
       ]);
       if (!res.ok || !res.metrics) {
         setErrorMsg(
@@ -208,6 +284,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
     profile,
     refreshPurchaseRequestsDirect,
     refreshCreatorAccounts,
+    refreshCreatorEventsDirect,
   ]);
 
   useEffect(() => {
@@ -216,7 +293,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
 
   useEffect(() => {
     if (!isStrictFounder || !profile.id) return;
-    const unsubscribe = subscribeToPurchaseRequests(
+    const unsubscribePurchases = subscribeToPurchaseRequests(
       profile.id,
       true,
       () => {
@@ -224,10 +301,23 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
       },
       'founder-panel'
     );
+    const unsubscribeEvents = subscribeToCreatorEvents(
+      profile.id,
+      () => {
+        refreshCreatorEventsDirect(false).catch(() => {});
+      },
+      'founder-panel'
+    );
     return () => {
-      unsubscribe();
+      unsubscribePurchases();
+      unsubscribeEvents();
     };
-  }, [isStrictFounder, profile.id, refreshPurchaseRequestsDirect]);
+  }, [
+    isStrictFounder,
+    profile.id,
+    refreshPurchaseRequestsDirect,
+    refreshCreatorEventsDirect,
+  ]);
 
   const handlePurchaseAction = async (
     req: PurchaseRequestRecord,
@@ -311,6 +401,66 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
       }
     } finally {
       setCreatorBusyUserId(null);
+    }
+  };
+
+  const handleCreatorEventAction = async (
+    ev: CreatorEventRecord,
+    action: 'approve' | 'reject'
+  ) => {
+    if (!isStrictFounder || eventBusyId) return;
+    setEventBusyId(`${ev.id}-${action}`);
+    try {
+      const handler =
+        action === 'approve' ? onApproveCreatorEvent : onRejectCreatorEvent;
+      const res = handler
+        ? await handler(ev)
+        : await updateCreatorEventStatusAsFounder({
+            event: ev,
+            nextStatus: action === 'approve' ? 'aprobado' : 'rechazado',
+            currentUser: profile,
+          });
+      setEventActionMsgById((prev) => ({
+        ...prev,
+        [ev.id]: res,
+      }));
+      if (res.ok) {
+        const nextStatus = action === 'approve' ? 'aprobado' : 'rechazado';
+        setDirectEvents((prev) =>
+          prev.map((item) =>
+            item.id === ev.id ? { ...item, status: nextStatus } : item
+          )
+        );
+        await refreshCreatorEventsDirect(true);
+      }
+    } finally {
+      setEventBusyId(null);
+    }
+  };
+
+  const handleDeleteCreatorEventRow = async (ev: CreatorEventRecord) => {
+    if (!isStrictFounder || eventBusyId) return;
+    setEventBusyId(`${ev.id}-delete`);
+    try {
+      const res = onDeleteCreatorEvent
+        ? await onDeleteCreatorEvent(ev)
+        : await deleteCreatorEventAsFounder({
+            event: ev,
+            currentUser: profile,
+          });
+      if (res.ok) {
+        setConfirmDeleteEventId(null);
+        setHasDirectEventsSnapshot(true);
+        setDirectEvents((prev) => prev.filter((item) => item.id !== ev.id));
+        await refreshCreatorEventsDirect(true);
+      } else {
+        setEventActionMsgById((prev) => ({
+          ...prev,
+          [ev.id]: res,
+        }));
+      }
+    } finally {
+      setEventBusyId(null);
     }
   };
 
@@ -974,6 +1124,312 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                               </>
                             )}
                           </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            );
+          })()}
+        </section>
+      )}
+
+      {/* Bandeja de Sorteos y Eventos por Aprobar (Solo Director Fundador Eddyboom28) */}
+      {isStrictFounder && (
+        <section className="bg-[#14171C] border border-[#E2A43B]/40 rounded-2xl p-5 sm:p-6 space-y-4">
+          {(() => {
+            const activeEvents = hasDirectEventsSnapshot
+              ? directEvents
+              : directEvents.length > 0
+              ? directEvents
+              : creatorEvents;
+            const pendingEvents = activeEvents.filter(
+              (ev) => ev.status === 'pendiente'
+            );
+            const visibleEvents =
+              eventFilter === 'pendientes' ? pendingEvents : activeEvents;
+
+            return (
+              <>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-xl font-bold text-[#F1F3F5] flex items-center gap-2 flex-wrap">
+                      <Trophy className="w-5 h-5 text-[#FACC15]" aria-hidden="true" />
+                      <span>Sorteos y Eventos por Aprobar</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-xs font-mono-tabular font-bold ${
+                          pendingEvents.length > 0
+                            ? 'bg-[#EF4444] text-white'
+                            : 'bg-[#1D232D] border border-[#2C3442] text-[#9CA3AF]'
+                        }`}
+                      >
+                        {pendingEvents.length}
+                      </span>
+                    </h2>
+                    <p className="mt-0.5 text-xs text-[#9CA3AF]">
+                      Revisa las propuestas de sorteos y eventos de escuadra enviadas por Creadores Verificados en{' '}
+                      <span className="text-[#E5E7EB]">creator_events</span> antes de hacerse públicas.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={refreshingEvents}
+                      onClick={() => refreshCreatorEventsDirect(true)}
+                      className="min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border border-[#E2A43B]/45 bg-[#1D232D] hover:bg-[#262E3B] text-[#FDE68A] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55 transition-colors"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 text-[#FACC15] ${
+                          refreshingEvents ? 'animate-spin' : ''
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span>
+                        {refreshingEvents ? 'Actualizando...' : 'Actualizar'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEventFilter('pendientes')}
+                      className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                        eventFilter === 'pendientes'
+                          ? 'bg-[#2B2212] border-[#FACC15]/60 text-[#FDE68A]'
+                          : 'bg-[#0E1116] border-[#252B36] text-[#9CA3AF] hover:text-[#F1F3F5]'
+                      }`}
+                    >
+                      Pendientes ({pendingEvents.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEventFilter('todas')}
+                      className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                        eventFilter === 'todas'
+                          ? 'bg-[#1F252F] border-[#38BDF8]/60 text-[#F1F3F5]'
+                          : 'bg-[#0E1116] border-[#252B36] text-[#9CA3AF] hover:text-[#F1F3F5]'
+                      }`}
+                    >
+                      Todas ({activeEvents.length})
+                    </button>
+                  </div>
+                </div>
+
+                {eventsErrorMsg && (
+                  <div
+                    role="alert"
+                    className="p-3 rounded-xl bg-[#2C1618] border border-[#5B2228] text-xs text-[#FCA5A5]"
+                  >
+                    {eventsErrorMsg}
+                  </div>
+                )}
+
+                {visibleEvents.length === 0 ? (
+                  <div className="p-4 rounded-xl bg-[#0E1116] border border-[#222731] text-xs text-[#9CA3AF]">
+                    {refreshingEvents
+                      ? 'Consultando propuestas en creator_events...'
+                      : eventFilter === 'pendientes'
+                      ? 'No hay sorteos ni eventos pendientes por aprobar.'
+                      : 'Todavía no hay propuestas registradas en creator_events.'}
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {visibleEvents.map((ev) => {
+                      const cachedCreator = extraPlayersById[ev.creatorId];
+                      const feedback = eventActionMsgById[ev.id];
+                      return (
+                        <div
+                          key={ev.id}
+                          className="p-4 rounded-xl bg-[#0E1116] border border-[#252B36] space-y-3"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <OperatorAvatar
+                                src={cachedCreator?.avatarUrl || ev.creatorAvatar}
+                                alt={cachedCreator?.gamerTag || ev.creatorName}
+                                isVip={ev.creatorIsVip}
+                                vipExpiresAt={ev.creatorVipExpiresAt}
+                                isFounder={ev.creatorIsFounder}
+                                founderFrameStyle={ev.creatorFounderFrameStyle}
+                                gender={ev.creatorGender}
+                                size="sm"
+                              />
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  {cachedCreator && onVisitPlayer ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => onVisitPlayer(cachedCreator)}
+                                      className="text-sm font-bold text-[#F1F3F5] hover:text-[#E2A43B] cursor-pointer"
+                                    >
+                                      {cachedCreator.gamerTag}
+                                    </button>
+                                  ) : (
+                                    <span className="text-sm font-bold text-[#F1F3F5]">
+                                      {ev.creatorName}
+                                    </span>
+                                  )}
+                                  {ev.creatorIsVerifiedCreator && (
+                                    <VerifiedCreatorBadge size="xs" />
+                                  )}
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                      ev.eventType === 'sorteo'
+                                        ? 'bg-[#2B2212] border-[#E2A43B]/45 text-[#FDE68A]'
+                                        : 'bg-[#0F233A] border-[#38BDF8]/45 text-[#BAE6FD]'
+                                    }`}
+                                  >
+                                    {ev.eventType === 'sorteo' ? (
+                                      <Gift className="w-3 h-3" aria-hidden="true" />
+                                    ) : (
+                                      <Crosshair className="w-3 h-3" aria-hidden="true" />
+                                    )}
+                                    <span>
+                                      {ev.eventType === 'sorteo'
+                                        ? 'Sorteo'
+                                        : 'Evento de Escuadra'}
+                                    </span>
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-[#8B93A1]">
+                                  Enviado {ev.createdAtLabel}
+                                </p>
+                              </div>
+                            </div>
+
+                            <span
+                              className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold border ${
+                                ev.status === 'aprobado'
+                                  ? 'bg-[#15291E] border-emerald-500/45 text-[#6EE7B7]'
+                                  : ev.status === 'rechazado'
+                                  ? 'bg-[#2B1618] border-[#7F2932] text-[#FCA5A5]'
+                                  : 'bg-[#2B2212] border-amber-500/45 text-[#FDE68A]'
+                              }`}
+                            >
+                              {ev.status === 'aprobado'
+                                ? 'Aprobado'
+                                : ev.status === 'rechazado'
+                                ? 'Rechazado'
+                                : 'Pendiente'}
+                            </span>
+                          </div>
+
+                          <div className="space-y-1">
+                            <h3 className="text-sm font-bold text-[#F1F3F5]">
+                              {ev.title}
+                            </h3>
+                            {ev.description && (
+                              <p className="text-xs text-[#D1D5DB] whitespace-pre-line">
+                                {ev.description}
+                              </p>
+                            )}
+                            <div className="pt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                              {ev.prizeOrRules && (
+                                <span className="text-[#FDE68A]">
+                                  <strong className="text-[#9CA3AF] font-medium">
+                                    Premio / Reglas:{' '}
+                                  </strong>
+                                  {ev.prizeOrRules}
+                                </span>
+                              )}
+                              <span className="inline-flex items-center gap-1 text-[#BAE6FD]">
+                                <CalendarClock
+                                  className="w-3.5 h-3.5 text-[#38BDF8]"
+                                  aria-hidden="true"
+                                />
+                                {ev.eventDateLabel}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <button
+                              type="button"
+                              disabled={
+                                Boolean(eventBusyId) || ev.status === 'aprobado'
+                              }
+                              onClick={() =>
+                                handleCreatorEventAction(ev, 'approve')
+                              }
+                              className="min-h-[34px] px-3 py-1 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-45 text-[#05120A] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                            >
+                              <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>
+                                {eventBusyId === `${ev.id}-approve`
+                                  ? 'Aprobando...'
+                                  : 'Aprobar'}
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={
+                                Boolean(eventBusyId) || ev.status === 'rechazado'
+                              }
+                              onClick={() =>
+                                handleCreatorEventAction(ev, 'reject')
+                              }
+                              className="min-h-[34px] px-3 py-1 rounded-lg bg-[#2B2212] hover:bg-[#3A2D16] disabled:opacity-45 border border-[#FACC15]/45 text-[#FDE68A] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                            >
+                              <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>
+                                {eventBusyId === `${ev.id}-reject`
+                                  ? 'Rechazando...'
+                                  : 'Rechazar'}
+                              </span>
+                            </button>
+
+                            {confirmDeleteEventId === ev.id ? (
+                              <div className="inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#231214] border border-[#EF4444]/50">
+                                <span className="text-[11px] font-medium text-[#FECACA]">
+                                  ¿Eliminar esta propuesta?
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={Boolean(eventBusyId)}
+                                  onClick={() =>
+                                    handleDeleteCreatorEventRow(ev)
+                                  }
+                                  className="min-h-[28px] px-2.5 py-0.5 rounded-md bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer transition-colors"
+                                >
+                                  {eventBusyId === `${ev.id}-delete`
+                                    ? 'Eliminando...'
+                                    : 'Confirmar'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={Boolean(eventBusyId)}
+                                  onClick={() => setConfirmDeleteEventId(null)}
+                                  className="min-h-[28px] px-2 py-0.5 rounded-md bg-[#181C23] hover:bg-[#232934] border border-[#2E3542] text-[#D1D5DB] text-[11px] font-medium cursor-pointer transition-colors"
+                                >
+                                  No
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={Boolean(eventBusyId)}
+                                onClick={() => setConfirmDeleteEventId(ev.id)}
+                                className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#1A1113] hover:bg-[#2C1618] disabled:opacity-45 border border-[#EF4444]/35 text-[#F87171] hover:text-[#FCA5A5] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>Eliminar</span>
+                              </button>
+                            )}
+                          </div>
+
+                          {feedback && (
+                            <p
+                              role="status"
+                              className={`text-xs px-2.5 py-1.5 rounded-lg border ${
+                                feedback.ok
+                                  ? 'bg-[#15291E] border-emerald-500/40 text-[#6EE7B7]'
+                                  : 'bg-[#2B1618] border-[#5B2228] text-[#FCA5A5]'
+                              }`}
+                            >
+                              {feedback.message}
+                            </p>
+                          )}
                         </div>
                       );
                     })}
