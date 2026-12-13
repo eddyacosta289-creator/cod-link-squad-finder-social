@@ -114,6 +114,9 @@ export interface UserProfile {
   vipExpiresAt?: string | null;
   isFounder?: boolean;
   isVerifiedCreator?: boolean;
+  creatorStatus?: CreatorApplicationStatus;
+  creatorBio?: string;
+  creatorRequestedAt?: string | null;
   founderFrameStyle?: FounderFrameStyle | null;
   linkCoins: number;
   receivedGifts: UserGiftRecord[];
@@ -143,6 +146,8 @@ export interface OtherPlayerProfile {
   vipExpiresAt?: string | null;
   isFounder?: boolean;
   isVerifiedCreator?: boolean;
+  creatorStatus?: CreatorApplicationStatus;
+  creatorBio?: string;
   founderFrameStyle?: FounderFrameStyle | null;
   isOnline?: boolean;
   lastSeen?: string;
@@ -436,7 +441,9 @@ export interface NotificationItem {
     | 'vip_gift'
     | 'vip_payment_report'
     | 'purchase_request'
-    | 'purchase_status';
+    | 'purchase_status'
+    | 'creator_request'
+    | 'creator_status';
   actorId: string;
   actorName: string;
   actorAvatar: string;
@@ -484,6 +491,13 @@ export interface FounderPanelMetrics {
   loadedAt: string;
 }
 
+export type CreatorApplicationStatus =
+  | 'none'
+  | 'pending'
+  | 'in_review'
+  | 'approved'
+  | 'rejected';
+
 export interface FounderCreatorAccountRecord {
   id: string;
   gamerTag: string;
@@ -495,6 +509,9 @@ export interface FounderCreatorAccountRecord {
   vipExpiresAt?: string | null;
   isFounder: boolean;
   isVerifiedCreator: boolean;
+  creatorStatus: CreatorApplicationStatus;
+  creatorBio?: string;
+  creatorRequestedAt?: string | null;
   founderFrameStyle?: FounderFrameStyle | null;
   gender?: PlayerGender | null;
   isOnline?: boolean;
@@ -526,9 +543,34 @@ export interface CreatorVideoRecord {
   createdAtLabel: string;
 }
 
-export type CreatorEventType = 'sorteo' | 'evento_escuadra';
+export type CreatorEventType =
+  | 'sorteo'
+  | 'torneo'
+  | 'evento_escuadra'
+  | 'dinamica';
 
-export type CreatorEventStatus = 'pendiente' | 'aprobado' | 'rechazado';
+export type CreatorEventStatus =
+  | 'pendiente'
+  | 'aprobado'
+  | 'cerrado'
+  | 'rechazado';
+
+export interface CreatorEventParticipantRecord {
+  id: string;
+  eventId: string;
+  userId: string;
+  gamerTag: string;
+  avatarUrl: string;
+  role: PlayerRole;
+  isVip: boolean;
+  vipExpiresAt?: string | null;
+  isFounder: boolean;
+  isVerifiedCreator: boolean;
+  founderFrameStyle?: FounderFrameStyle | null;
+  gender?: PlayerGender | null;
+  joinedAt?: string | null;
+  joinedAtLabel: string;
+}
 
 export interface CreatorEventRecord {
   id: string;
@@ -549,6 +591,11 @@ export interface CreatorEventRecord {
   eventDate: string;
   eventDateLabel: string;
   status: CreatorEventStatus;
+  isClosed: boolean;
+  maxParticipants?: number | null;
+  participantsCount: number;
+  isParticipating: boolean;
+  participants: CreatorEventParticipantRecord[];
   createdAt?: string | null;
   createdAtLabel: string;
 }

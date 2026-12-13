@@ -772,7 +772,9 @@ export async function sendNotificationToRecipientsInSupabase(input: {
     | 'vip_gift'
     | 'vip_payment_report'
     | 'purchase_request'
-    | 'purchase_status';
+    | 'purchase_status'
+    | 'creator_request'
+    | 'creator_status';
   title: string;
   message: string;
   squadId?: string;
@@ -795,7 +797,9 @@ export async function sendNotificationToRecipientsInSupabase(input: {
       ? 'coins'
       : input.type === 'vip_paid' || input.type === 'vip_gift'
       ? 'gift'
-      : input.type === 'share'
+      : input.type === 'creator_request'
+      ? 'friend_request'
+      : input.type === 'share' || input.type === 'creator_status'
       ? 'reaction'
       : input.type;
 
@@ -1178,6 +1182,12 @@ export function mapSupabaseNotificationRow(
     category = 'solicitudes';
   } else if (rawType === 'purchase_status') {
     subtype = 'purchase_status';
+    category = 'actividad';
+  } else if (rawType === 'creator_request') {
+    subtype = 'creator_request';
+    category = 'solicitudes';
+  } else if (rawType === 'creator_status') {
+    subtype = 'creator_status';
     category = 'actividad';
   } else if (rawType === 'gift' || rawType === 'coins') {
     subtype = rawType;

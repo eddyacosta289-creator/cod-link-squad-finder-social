@@ -12,6 +12,7 @@ import {
   Receipt,
   Share2,
   Shield,
+  Sparkles,
   UserPlus,
   Users,
   Volume2,
@@ -234,6 +235,20 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/40 text-[10px] font-semibold text-rose-300">
             <Receipt className="w-3 h-3" aria-hidden="true" />
             Estado de compra
+          </span>
+        );
+      case 'creator_request':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0F233A] border border-[#38BDF8]/50 text-[10px] font-semibold text-[#7DD3FC]">
+            <Sparkles className="w-3 h-3" aria-hidden="true" />
+            Solicitud de Creador
+          </span>
+        );
+      case 'creator_status':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0F233A] border border-[#38BDF8]/50 text-[10px] font-semibold text-[#7DD3FC]">
+            <Sparkles className="w-3 h-3" aria-hidden="true" />
+            Estado de Creador
           </span>
         );
       case 'gift':
@@ -681,6 +696,38 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                           >
                             <Coins className="w-3.5 h-3.5 text-[#E2A43B] shrink-0" aria-hidden="true" />
                             <span>Ver estado en mi Monedero</span>
+                          </button>
+                        )}
+
+                        {notif.subtype === 'creator_request' && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (onOpenFounderPanelFromNotif) {
+                                onOpenFounderPanelFromNotif(notif);
+                              } else {
+                                onOpenRefugioFromNotif(notif);
+                              }
+                            }}
+                            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#0F233A] hover:bg-[#173353] border border-[#38BDF8]/55 text-[#BAE6FD] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            <span>Revisar en Panel Fundador</span>
+                          </button>
+                        )}
+
+                        {notif.subtype === 'creator_status' && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenRefugioFromNotif(notif);
+                            }}
+                            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#0F233A] hover:bg-[#173353] border border-[#38BDF8]/55 text-[#BAE6FD] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            <span>Abrir mi Refugio</span>
                           </button>
                         )}
 

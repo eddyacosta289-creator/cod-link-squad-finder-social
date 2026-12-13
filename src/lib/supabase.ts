@@ -44,6 +44,9 @@ export interface SupabaseProfileRow {
   vip_expires_at?: string | null;
   is_founder?: boolean | null;
   is_verified_creator?: boolean | null;
+  creator_status?: string | null;
+  creator_requested_at?: string | null;
+  creator_bio?: string | null;
   founder_frame_style?: string | null;
   gender?: string | null;
   profile_completed?: boolean | null;
@@ -372,10 +375,24 @@ export interface SupabaseCreatorEventRow {
   event_date?: string | null;
   scheduled_at?: string | null;
   status?: string | null;
+  is_closed?: boolean | null;
+  max_participants?: number | null;
   reviewed_by?: string | null;
   reviewed_at?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
+  profiles?: SupabaseProfileRow | SupabaseProfileRow[] | null;
+}
+
+export interface SupabaseCreatorEventParticipantRow {
+  id: string;
+  event_id?: string | null;
+  creator_event_id?: string | null;
+  user_id?: string | null;
+  participant_id?: string | null;
+  username?: string | null;
+  gamer_tag?: string | null;
+  created_at?: string | null;
   profiles?: SupabaseProfileRow | SupabaseProfileRow[] | null;
 }
 

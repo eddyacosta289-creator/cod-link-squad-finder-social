@@ -1,12 +1,15 @@
 import { MEDIA_ASSETS } from '../data/assetRegistry';
 import { getRankByOrder } from '../data/ranks';
 import {
+  SupabaseCreatorEventParticipantRow,
   SupabaseCreatorEventRow,
   SupabaseCreatorVideoRow,
   SupabaseProfileRow,
   supabase,
 } from '../lib/supabase';
 import {
+  CreatorApplicationStatus,
+  CreatorEventParticipantRecord,
   CreatorEventRecord,
   CreatorEventStatus,
   CreatorEventType,
@@ -30,6 +33,7 @@ import {
   isFounderGamerTag,
   isStrictFounderAccount,
   isVipActive,
+  normalizeCreatorApplicationStatus,
   normalizeFounderFrameStyle,
   normalizePlayerGender,
 } from './sessionService';
@@ -362,6 +366,7 @@ function mapFounderCreatorAccountRows(
         : Boolean(row.is_founder) || isFounderGamerTag(rawTag);
       const gamerTag = isFounder ? FOUNDER_GAMER_TAG : rawTag;
       const vipExpiresAt = isFounder ? null : row.vip_expires_at ?? null;
+      const isVerifiedCreator = Boolean(row.is_verified_creator);
       return {
         id: String(row.id),
         gamerTag,
@@ -374,7 +379,16 @@ function mapFounderCreatorAccountRows(
         isVip: isVipActive(row.is_vip, vipExpiresAt, isFounder),
         vipExpiresAt,
         isFounder,
-        isVerifiedCreator: Boolean(row.is_verified_creator),
+        isVerifiedCreator,
+        creatorStatus: normalizeCreatorApplicationStatus(
+          row.creator_status,
+          isVerifiedCreator
+        ),
+        creatorBio:
+          typeof row.creator_bio === 'string' && row.creator_bio.trim()
+            ? row.creator_bio.trim()
+            : undefined,
+        creatorRequestedAt: row.creator_requested_at ?? null,
         founderFrameStyle: isFounder
           ? normalizeFounderFrameStyle(row.founder_frame_style)
           : null,
@@ -385,6 +399,9 @@ function mapFounderCreatorAccountRows(
     });
 
   mapped.sort((a, b) => {
+    const reqA = a.creatorRequestedAt ? Date.parse(a.creatorRequestedAt) : 0;
+    const reqB = b.creatorRequestedAt ? Date.parse(b.creatorRequestedAt) : 0;
+    if (reqA !== reqB) return reqB - reqA;
     if (a.isVerifiedCreator !== b.isVerifiedCreator) {
       return a.isVerifiedCreator ? -1 : 1;
     }
@@ -395,6 +412,346 @@ function mapFounderCreatorAccountRows(
   });
 
   return mapped;
+}
+
+export async function submitCreatorVerificationRequestInSupabase(
+  profile: UserProfile,
+  creatorBio: string
+): Promise<{
+  ok: boolean;
+  message: string;
+  creatorStatus?: CreatorApplicationStatus;
+  creatorBio?: string;
+  creatorRequestedAt?: string;
+}> {
+  if (isStrictFounderAccount(profile)) {
+    return {
+      ok: false,
+      message: 'El Director Fundador ya posee acceso total en COD LINK.',
+    };
+  }
+  if (profile.isVerifiedCreator) {
+    return {
+      ok: false,
+      message: 'Tu cuenta ya cuenta con la insignia de Creador Verificado.',
+    };
+  }
+  const cleanBio = creatorBio.trim();
+  if (cleanBio.length < 5) {
+    return {
+      ok: false,
+      message:
+        'Describe brevemente tu canal o red social (mínimo 5 caracteres) para enviar tu solicitud.',
+    };
+  }
+
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const authUid = session?.user?.id || profile.id;
+  if (!isSupabaseUuid(authUid)) {
+    return {
+      ok: false,
+      message: 'Inicia sesión con tu cuenta para enviar tu solicitud.',
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  const payloads: Record<string, unknown>[] = [
+    {
+      creator_status: 'pending',
+      creator_bio: cleanBio,
+      creator_requested_at: nowIso,
+      updated_at: nowIso,
+    },
+    {
+      creator_status: 'pending',
+      creator_bio: cleanBio,
+      creator_requested_at: nowIso,
+    },
+    {
+      creator_status: 'pending',
+      creator_bio: cleanBio,
+    },
+  ];
+
+  let lastError = 'No se pudo enviar tu solicitud de Creador de Contenido.';
+  for (const payload of payloads) {
+    const res = await supabase
+      .from('profiles')
+      .update(payload)
+      .eq('id', authUid)
+      .select('id, creator_status, creator_bio, creator_requested_at')
+      .maybeSingle();
+
+    if (!res.error && res.data) {
+      return {
+        ok: true,
+        message: 'Solicitud enviada - En revisión por el Fundador.',
+        creatorStatus: 'pending',
+        creatorBio: cleanBio,
+        creatorRequestedAt: nowIso,
+      };
+    }
+
+    if (res.error) {
+      lastError = res.error.message || lastError;
+      if (!isSchemaQueryError(res.error)) {
+        break;
+      }
+    }
+  }
+
+  return {
+    ok: false,
+    message: lastError,
+  };
+}
+
+export async function fetchPendingCreatorRequestsForFounder(
+  currentUser: UserProfile | null
+): Promise<{
+  ok: boolean;
+  requests: FounderCreatorAccountRecord[];
+  errorMessage?: string;
+}> {
+  if (!isStrictFounderAccount(currentUser)) {
+    return {
+      ok: false,
+      requests: [],
+      errorMessage:
+        'Solo el Director Fundador (Eddyboom28) puede revisar solicitudes de creador.',
+    };
+  }
+
+  try {
+    const res = await supabase
+      .from('profiles')
+      .select(
+        'id, email, username, gamer_tag, cod_uid, role, avatar_url, is_vip, vip_expires_at, is_founder, is_verified_creator, creator_status, creator_bio, creator_requested_at, founder_frame_style, gender, is_online, created_at'
+      )
+      .in('creator_status', ['pending', 'in_review'])
+      .order('creator_requested_at', { ascending: false })
+      .limit(100);
+
+    if (!res.error) {
+      const mapped = mapFounderCreatorAccountRows(
+        (res.data as SupabaseProfileRow[]) ?? []
+      ).filter(
+        (u) =>
+          !u.isFounder &&
+          (u.creatorStatus === 'pending' || u.creatorStatus === 'in_review')
+      );
+      return { ok: true, requests: mapped };
+    }
+
+    if (isSchemaQueryError(res.error)) {
+      const fallback = await supabase
+        .from('profiles')
+        .select('*')
+        .in('creator_status', ['pending', 'in_review'])
+        .limit(100);
+      if (fallback.error) {
+        return {
+          ok: false,
+          requests: [],
+          errorMessage:
+            fallback.error.message ||
+            'No se pudieron consultar las solicitudes de creador.',
+        };
+      }
+      const mapped = mapFounderCreatorAccountRows(
+        (fallback.data as SupabaseProfileRow[]) ?? []
+      ).filter(
+        (u) =>
+          !u.isFounder &&
+          (u.creatorStatus === 'pending' || u.creatorStatus === 'in_review')
+      );
+      return { ok: true, requests: mapped };
+    }
+
+    return {
+      ok: false,
+      requests: [],
+      errorMessage:
+        res.error.message ||
+        'No se pudieron consultar las solicitudes de creador.',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      requests: [],
+      errorMessage:
+        err instanceof Error
+          ? err.message
+          : 'Error de red al consultar solicitudes.',
+    };
+  }
+}
+
+export async function searchProfilesForCreatorBadgeAsFounder(params: {
+  query: string;
+  currentUser: UserProfile | null;
+}): Promise<{
+  ok: boolean;
+  users: FounderCreatorAccountRecord[];
+  errorMessage?: string;
+}> {
+  if (!isStrictFounderAccount(params.currentUser)) {
+    return {
+      ok: false,
+      users: [],
+      errorMessage:
+        'Solo el Director Fundador (Eddyboom28) puede buscar usuarios para asignar insignias.',
+    };
+  }
+
+  const clean = params.query.trim();
+  if (!clean) {
+    return { ok: true, users: [] };
+  }
+
+  const safeTerm = clean.replace(/[,()%_\\]/g, '').trim();
+  if (!safeTerm) {
+    return { ok: true, users: [] };
+  }
+  const pattern = `%${safeTerm}%`;
+
+  try {
+    const res = await supabase
+      .from('profiles')
+      .select(
+        'id, email, username, gamer_tag, cod_uid, role, avatar_url, is_vip, vip_expires_at, is_founder, is_verified_creator, creator_status, creator_bio, creator_requested_at, founder_frame_style, gender, is_online, created_at'
+      )
+      .or(
+        `username.ilike.${pattern},gamer_tag.ilike.${pattern},cod_uid.ilike.${pattern}`
+      )
+      .limit(25);
+
+    if (!res.error) {
+      return {
+        ok: true,
+        users: mapFounderCreatorAccountRows(
+          (res.data as SupabaseProfileRow[]) ?? []
+        ).filter((u) => !u.isFounder),
+      };
+    }
+
+    if (isSchemaQueryError(res.error)) {
+      const fallback = await supabase
+        .from('profiles')
+        .select('*')
+        .ilike('username', pattern)
+        .limit(25);
+      if (fallback.error) {
+        return {
+          ok: false,
+          users: [],
+          errorMessage:
+            fallback.error.message || 'No se pudo buscar ese nombre de usuario.',
+        };
+      }
+      return {
+        ok: true,
+        users: mapFounderCreatorAccountRows(
+          (fallback.data as SupabaseProfileRow[]) ?? []
+        ).filter((u) => !u.isFounder),
+      };
+    }
+
+    return {
+      ok: false,
+      users: [],
+      errorMessage:
+        res.error.message || 'No se pudo buscar ese nombre de usuario.',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      users: [],
+      errorMessage:
+        err instanceof Error ? err.message : 'Error de red al buscar usuarios.',
+    };
+  }
+}
+
+export async function reviewCreatorRequestAsFounder(params: {
+  targetUserId: string;
+  decision: 'approved' | 'in_review' | 'rejected';
+  currentUser: UserProfile | null;
+}): Promise<{ ok: boolean; message: string }> {
+  if (!isStrictFounderAccount(params.currentUser)) {
+    return {
+      ok: false,
+      message:
+        'Acción exclusiva para el Director Fundador (Eddyboom28 / eddy.acosta289@gmail.com).',
+    };
+  }
+  if (!isSupabaseUuid(params.targetUserId)) {
+    return { ok: false, message: 'ID de usuario inválido.' };
+  }
+
+  const nowIso = new Date().toISOString();
+  const payload: Record<string, unknown> =
+    params.decision === 'approved'
+      ? {
+          creator_status: 'approved',
+          is_verified_creator: true,
+          updated_at: nowIso,
+        }
+      : params.decision === 'in_review'
+      ? {
+          creator_status: 'in_review',
+          updated_at: nowIso,
+        }
+      : {
+          creator_status: 'rejected',
+          is_verified_creator: false,
+          updated_at: nowIso,
+        };
+
+  try {
+    const { data, error } = await supabase
+      .from('profiles')
+      .update(payload)
+      .eq('id', params.targetUserId)
+      .select('id, is_verified_creator, creator_status')
+      .maybeSingle();
+
+    if (error) {
+      return {
+        ok: false,
+        message:
+          error.message ||
+          'No se pudo actualizar la solicitud de creador en Supabase.',
+      };
+    }
+    if (!data) {
+      return {
+        ok: false,
+        message:
+          'No se encontró el usuario o las políticas RLS bloquearon la actualización.',
+      };
+    }
+
+    return {
+      ok: true,
+      message:
+        params.decision === 'approved'
+          ? 'Solicitud aprobada: insignia de Creador Verificado activada.'
+          : params.decision === 'in_review'
+          ? 'Solicitud marcada En revisión.'
+          : 'Solicitud rechazada.',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message:
+        err instanceof Error
+          ? err.message
+          : 'Error inesperado al revisar solicitud.',
+    };
+  }
 }
 
 export async function setUserVerifiedCreatorStatusAsFounder(params: {
@@ -416,19 +773,38 @@ export async function setUserVerifiedCreatorStatusAsFounder(params: {
     };
   }
 
+  const nowIso = new Date().toISOString();
   try {
-    const { data, error } = await supabase
+    const primaryRes = await supabase
       .from('profiles')
       .update({
         is_verified_creator: params.isVerified,
-        updated_at: new Date().toISOString(),
+        creator_status: params.isVerified ? 'approved' : 'none',
+        updated_at: nowIso,
       })
       .eq('id', params.targetUserId)
       .select('id, is_verified_creator')
       .maybeSingle();
 
-    if (error) {
-      if (isSchemaQueryError(error)) {
+    let finalData = primaryRes.data;
+    let finalError = primaryRes.error;
+
+    if (finalError && isSchemaQueryError(finalError)) {
+      const fallbackRes = await supabase
+        .from('profiles')
+        .update({
+          is_verified_creator: params.isVerified,
+          updated_at: nowIso,
+        })
+        .eq('id', params.targetUserId)
+        .select('id, is_verified_creator')
+        .maybeSingle();
+      finalData = fallbackRes.data;
+      finalError = fallbackRes.error;
+    }
+
+    if (finalError) {
+      if (isSchemaQueryError(finalError)) {
         return {
           ok: false,
           message:
@@ -438,12 +814,12 @@ export async function setUserVerifiedCreatorStatusAsFounder(params: {
       return {
         ok: false,
         message:
-          error.message ||
+          finalError.message ||
           'No se pudo actualizar el estado de Creador Verificado en Supabase.',
       };
     }
 
-    if (!data) {
+    if (!finalData) {
       return {
         ok: false,
         message:
@@ -906,6 +1282,12 @@ export function subscribeToCreatorVideos(
 
 function normalizeCreatorEventType(raw: string | null | undefined): CreatorEventType {
   const clean = String(raw ?? '').trim().toLowerCase();
+  if (clean === 'torneo' || clean === 'tournament') {
+    return 'torneo';
+  }
+  if (clean === 'dinamica' || clean === 'dinámica' || clean === 'dynamic') {
+    return 'dinamica';
+  }
   if (
     clean === 'evento_escuadra' ||
     clean === 'evento' ||
@@ -918,10 +1300,29 @@ function normalizeCreatorEventType(raw: string | null | undefined): CreatorEvent
 }
 
 function normalizeCreatorEventStatus(
-  raw: string | null | undefined
+  raw: string | null | undefined,
+  isClosedFlag?: boolean | null
 ): CreatorEventStatus {
+  if (isClosedFlag) return 'cerrado';
   const clean = String(raw ?? '').trim().toLowerCase();
-  if (clean === 'aprobado' || clean === 'approved') return 'aprobado';
+  if (
+    clean === 'aprobado' ||
+    clean === 'approved' ||
+    clean === 'publicado' ||
+    clean === 'published' ||
+    clean === 'activo' ||
+    clean === 'active'
+  ) {
+    return 'aprobado';
+  }
+  if (
+    clean === 'cerrado' ||
+    clean === 'closed' ||
+    clean === 'finalizado' ||
+    clean === 'ended'
+  ) {
+    return 'cerrado';
+  }
   if (clean === 'rechazado' || clean === 'rejected') return 'rechazado';
   return 'pendiente';
 }
@@ -942,9 +1343,116 @@ export function formatCreatorEventDateLabel(raw: string | null | undefined): str
   });
 }
 
+function mapCreatorEventParticipantRow(
+  row: SupabaseCreatorEventParticipantRow,
+  playersById: Record<string, OtherPlayerProfile>
+): CreatorEventParticipantRecord | null {
+  const id = String(row?.id ?? '').trim();
+  const eventId = String(row.event_id || row.creator_event_id || '').trim();
+  const userId = String(row.user_id || row.participant_id || '').trim();
+  if (!eventId || !userId) return null;
+
+  const joined = unwrapJoinedProfile(row.profiles);
+  const player = playersById[userId];
+  const rawName = String(
+    joined?.username ||
+      joined?.gamer_tag ||
+      row.gamer_tag ||
+      row.username ||
+      player?.gamerTag ||
+      joined?.email?.split('@')[0] ||
+      'Operador'
+  ).trim();
+
+  const isFounder = joined?.email
+    ? isFounderEmail(joined.email)
+    : Boolean(
+        joined?.is_founder ||
+          player?.isFounder ||
+          isFounderGamerTag(rawName)
+      );
+  const gamerTag = isFounder ? FOUNDER_GAMER_TAG : rawName;
+  const vipExpiresAt = isFounder
+    ? null
+    : joined?.vip_expires_at ?? player?.vipExpiresAt ?? null;
+
+  return {
+    id: id || `${eventId}-${userId}`,
+    eventId,
+    userId,
+    gamerTag,
+    avatarUrl:
+      sanitizeMediaUrl(joined?.avatar_url) ||
+      player?.avatarUrl ||
+      (isFounder ? MEDIA_ASSETS.avatarValkyrie : MEDIA_ASSETS.avatarGhost),
+    role: sanitizeRole(joined?.role ?? player?.role),
+    isVip: isVipActive(joined?.is_vip ?? player?.isVip, vipExpiresAt, isFounder),
+    vipExpiresAt,
+    isFounder,
+    isVerifiedCreator: Boolean(
+      joined?.is_verified_creator ?? player?.isVerifiedCreator
+    ),
+    founderFrameStyle: isFounder
+      ? normalizeFounderFrameStyle(
+          joined?.founder_frame_style ?? player?.founderFrameStyle
+        )
+      : null,
+    gender:
+      normalizePlayerGender(joined?.gender ?? player?.gender) ??
+      (isFounder ? 'male' : null),
+    joinedAt: row.created_at ?? null,
+    joinedAtLabel: formatRelativeTimeLabel(row.created_at),
+  };
+}
+
+async function fetchCreatorEventParticipantsMap(
+  playersById: Record<string, OtherPlayerProfile>
+): Promise<Map<string, CreatorEventParticipantRecord[]>> {
+  const map = new Map<string, CreatorEventParticipantRecord[]>();
+  try {
+    const joinedRes = await supabase
+      .from('creator_event_participants')
+      .select(
+        '*, profiles:user_id(id, email, username, gamer_tag, role, avatar_url, is_vip, vip_expires_at, gender, is_founder, is_verified_creator, founder_frame_style)'
+      )
+      .order('created_at', { ascending: true })
+      .limit(1000);
+
+    let rows: SupabaseCreatorEventParticipantRow[] = [];
+    if (!joinedRes.error && Array.isArray(joinedRes.data)) {
+      rows = joinedRes.data as SupabaseCreatorEventParticipantRow[];
+    } else {
+      const plainRes = await supabase
+        .from('creator_event_participants')
+        .select('*')
+        .limit(1000);
+      if (!plainRes.error && Array.isArray(plainRes.data)) {
+        rows = plainRes.data as SupabaseCreatorEventParticipantRow[];
+      }
+    }
+
+    const seenPair = new Set<string>();
+    for (const row of rows) {
+      const mapped = mapCreatorEventParticipantRow(row, playersById);
+      if (!mapped) continue;
+      const pairKey = `${mapped.eventId}:${mapped.userId}`;
+      if (seenPair.has(pairKey)) continue;
+      seenPair.add(pairKey);
+      const list = map.get(mapped.eventId) ?? [];
+      list.push(mapped);
+      map.set(mapped.eventId, list);
+    }
+  } catch {
+    // Graceful fallback if table hasn't been initialized yet
+  }
+  return map;
+}
+
 function mapCreatorEventRow(
   row: SupabaseCreatorEventRow,
-  playersById: Record<string, OtherPlayerProfile>
+  playersById: Record<string, OtherPlayerProfile>,
+  participantsByEventId?: Map<string, CreatorEventParticipantRecord[]>,
+  currentUserId?: string
 ): CreatorEventRecord | null {
   const id = String(row?.id ?? '').trim();
   const creatorId = String(
@@ -997,6 +1505,9 @@ function mapCreatorEventRow(
       ''
   ).trim();
   const eventDate = String(row.event_date || row.scheduled_at || '').trim();
+  const status = normalizeCreatorEventStatus(row.status, row.is_closed);
+  const isClosed = status === 'cerrado' || Boolean(row.is_closed);
+  const participants = participantsByEventId?.get(id) ?? [];
 
   return {
     id,
@@ -1018,7 +1529,7 @@ function mapCreatorEventRow(
       (isFounder ? 'male' : null),
     creatorIsFounder: isFounder,
     creatorIsVerifiedCreator: Boolean(
-      joined?.is_verified_creator ?? player?.isVerifiedCreator ?? true
+      joined?.is_verified_creator ?? player?.isVerifiedCreator ?? !isFounder
     ),
     creatorFounderFrameStyle: isFounder
       ? normalizeFounderFrameStyle(
@@ -1031,7 +1542,19 @@ function mapCreatorEventRow(
     prizeOrRules,
     eventDate,
     eventDateLabel: formatCreatorEventDateLabel(eventDate),
-    status: normalizeCreatorEventStatus(row.status),
+    status,
+    isClosed,
+    maxParticipants:
+      typeof row.max_participants === 'number' &&
+      Number.isFinite(row.max_participants) &&
+      row.max_participants > 0
+        ? Math.floor(row.max_participants)
+        : null,
+    participantsCount: participants.length,
+    isParticipating: Boolean(
+      currentUserId && participants.some((p) => p.userId === currentUserId)
+    ),
+    participants,
     createdAt: row.created_at ?? null,
     createdAtLabel: formatRelativeTimeLabel(row.created_at),
   };
@@ -1046,13 +1569,13 @@ export async function fetchCreatorEventsFromSupabase(
   errorMessage?: string;
 }> {
   const isFounder = isStrictFounderAccount(currentUser);
-  const canSeeOwnPending = Boolean(currentUser?.isVerifiedCreator) || isFounder;
+  const canManageOwn = Boolean(currentUser?.isVerifiedCreator) || isFounder;
 
   const filterVisible = (list: CreatorEventRecord[]): CreatorEventRecord[] => {
     if (isFounder) return list;
     return list.filter((ev) => {
-      if (ev.status === 'aprobado') return true;
-      if (canSeeOwnPending && currentUser && ev.creatorId === currentUser.id) {
+      if (ev.status === 'aprobado' || ev.status === 'cerrado') return true;
+      if (canManageOwn && currentUser && ev.creatorId === currentUser.id) {
         return true;
       }
       return false;
@@ -1060,17 +1583,22 @@ export async function fetchCreatorEventsFromSupabase(
   };
 
   try {
-    const joinedRes = await supabase
-      .from('creator_events')
-      .select(
-        '*, profiles:creator_id(id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, vip_expires_at, gender, is_founder, is_verified_creator)'
-      )
-      .order('created_at', { ascending: false })
-      .limit(120);
+    const [joinedRes, participantsMap] = await Promise.all([
+      supabase
+        .from('creator_events')
+        .select(
+          '*, profiles:creator_id(id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, vip_expires_at, gender, is_founder, is_verified_creator)'
+        )
+        .order('created_at', { ascending: false })
+        .limit(120),
+      fetchCreatorEventParticipantsMap(playersById),
+    ]);
 
     if (!joinedRes.error && Array.isArray(joinedRes.data)) {
       const mapped = (joinedRes.data as SupabaseCreatorEventRow[])
-        .map((row) => mapCreatorEventRow(row, playersById))
+        .map((row) =>
+          mapCreatorEventRow(row, playersById, participantsMap, currentUser?.id)
+        )
         .filter((ev): ev is CreatorEventRecord => Boolean(ev));
       return { ok: true, events: filterVisible(mapped) };
     }
@@ -1087,12 +1615,14 @@ export async function fetchCreatorEventsFromSupabase(
         events: [],
         errorMessage:
           plainRes.error.message ||
-          'No se pudieron cargar los sorteos y eventos de creator_events.',
+          'No se pudieron cargar los eventos de creator_events.',
       };
     }
 
     const mapped = ((plainRes.data as SupabaseCreatorEventRow[]) ?? [])
-      .map((row) => mapCreatorEventRow(row, playersById))
+      .map((row) =>
+        mapCreatorEventRow(row, playersById, participantsMap, currentUser?.id)
+      )
       .filter((ev): ev is CreatorEventRecord => Boolean(ev));
     return { ok: true, events: filterVisible(mapped) };
   } catch (err) {
@@ -1107,7 +1637,7 @@ export async function fetchCreatorEventsFromSupabase(
   }
 }
 
-export async function createCreatorEventProposalInSupabase(input: {
+export async function createAutonomousCreatorEventInSupabase(input: {
   profile: UserProfile;
   eventType: CreatorEventType;
   title: string;
@@ -1119,14 +1649,13 @@ export async function createCreatorEventProposalInSupabase(input: {
   event?: CreatorEventRecord;
   errorMessage?: string;
 }> {
-  const canPropose =
-    Boolean(input.profile.isVerifiedCreator) ||
-    isStrictFounderAccount(input.profile);
-  if (!canPropose) {
+  const isFounder = isStrictFounderAccount(input.profile);
+  const canPublish = Boolean(input.profile.isVerifiedCreator) || isFounder;
+  if (!canPublish) {
     return {
       ok: false,
       errorMessage:
-        'Solo los Creadores Verificados o el Director Fundador pueden proponer sorteos o eventos de escuadra.',
+        'Solo los Creadores Verificados o el Director Fundador pueden crear y publicar eventos.',
     };
   }
 
@@ -1144,19 +1673,19 @@ export async function createCreatorEventProposalInSupabase(input: {
   if (cleanDescription.length < 5) {
     return {
       ok: false,
-      errorMessage: 'Describe brevemente de qué trata el sorteo o evento.',
+      errorMessage: 'Describe brevemente de qué trata tu evento o dinámica.',
     };
   }
   if (cleanPrizeOrRules.length < 3) {
     return {
       ok: false,
-      errorMessage: 'Indica el premio y/o las reglas de participación.',
+      errorMessage: 'Indica el premio, cupos y/o reglas de participación.',
     };
   }
   if (!cleanEventDate) {
     return {
       ok: false,
-      errorMessage: 'Selecciona o escribe la fecha del sorteo o evento.',
+      errorMessage: 'Selecciona o escribe la fecha y hora del evento.',
     };
   }
 
@@ -1167,7 +1696,7 @@ export async function createCreatorEventProposalInSupabase(input: {
   if (!isSupabaseUuid(authUid)) {
     return {
       ok: false,
-      errorMessage: 'Inicia sesión para enviar la propuesta.',
+      errorMessage: 'Inicia sesión para publicar tu evento.',
     };
   }
 
@@ -1181,7 +1710,19 @@ export async function createCreatorEventProposalInSupabase(input: {
       description: cleanDescription,
       prize_rules: cleanPrizeOrRules,
       event_date: cleanEventDate,
-      status: 'pendiente',
+      status: 'aprobado',
+      is_closed: false,
+      created_at: nowIso,
+    },
+    {
+      creator_id: authUid,
+      creator_username: input.profile.gamerTag,
+      event_type: input.eventType,
+      title: cleanTitle,
+      description: cleanDescription,
+      prize_rules: cleanPrizeOrRules,
+      event_date: cleanEventDate,
+      status: 'aprobado',
       created_at: nowIso,
     },
     {
@@ -1191,16 +1732,7 @@ export async function createCreatorEventProposalInSupabase(input: {
       description: cleanDescription,
       prize_or_rules: cleanPrizeOrRules,
       event_date: cleanEventDate,
-      status: 'pendiente',
-    },
-    {
-      creator_id: authUid,
-      event_type: input.eventType,
-      title: cleanTitle,
-      description: cleanDescription,
-      prize_rules: cleanPrizeOrRules,
-      event_date: cleanEventDate,
-      status: 'pendiente',
+      status: 'aprobado',
     },
     {
       creator_id: authUid,
@@ -1209,7 +1741,7 @@ export async function createCreatorEventProposalInSupabase(input: {
       description: cleanDescription,
       rules: cleanPrizeOrRules,
       event_date: cleanEventDate,
-      status: 'pendiente',
+      status: 'aprobado',
     },
     {
       user_id: authUid,
@@ -1218,11 +1750,11 @@ export async function createCreatorEventProposalInSupabase(input: {
       description: cleanDescription,
       prize_rules: cleanPrizeOrRules,
       event_date: cleanEventDate,
-      status: 'pendiente',
+      status: 'aprobado',
     },
   ];
 
-  let lastError = 'No se pudo guardar la propuesta en creator_events.';
+  let lastError = 'No se pudo publicar el evento en creator_events.';
 
   for (const payload of candidates) {
     const res = await supabase
@@ -1234,7 +1766,9 @@ export async function createCreatorEventProposalInSupabase(input: {
     if (!res.error && res.data) {
       const mapped = mapCreatorEventRow(
         res.data as SupabaseCreatorEventRow,
-        {}
+        {},
+        undefined,
+        input.profile.id
       );
       if (mapped) {
         return {
@@ -1251,7 +1785,7 @@ export async function createCreatorEventProposalInSupabase(input: {
             ),
             creatorVipExpiresAt: input.profile.vipExpiresAt ?? null,
             creatorGender: input.profile.gender ?? null,
-            creatorIsFounder: Boolean(input.profile.isFounder),
+            creatorIsFounder: isFounder,
             creatorIsVerifiedCreator: Boolean(input.profile.isVerifiedCreator),
             creatorFounderFrameStyle: input.profile.founderFrameStyle ?? null,
             prizeOrRules: mapped.prizeOrRules || cleanPrizeOrRules,
@@ -1259,7 +1793,11 @@ export async function createCreatorEventProposalInSupabase(input: {
             eventDateLabel: formatCreatorEventDateLabel(
               mapped.eventDate || cleanEventDate
             ),
-            status: 'pendiente',
+            status: 'aprobado',
+            isClosed: false,
+            participantsCount: 0,
+            isParticipating: false,
+            participants: [],
           },
         };
       }
@@ -1279,9 +1817,158 @@ export async function createCreatorEventProposalInSupabase(input: {
   };
 }
 
+export const createCreatorEventProposalInSupabase =
+  createAutonomousCreatorEventInSupabase;
+
+export async function updateAutonomousCreatorEventInSupabase(input: {
+  profile: UserProfile;
+  event: CreatorEventRecord;
+  eventType: CreatorEventType;
+  title: string;
+  description: string;
+  prizeOrRules: string;
+  eventDate: string;
+}): Promise<{ ok: boolean; errorMessage?: string }> {
+  const isFounder = isStrictFounderAccount(input.profile);
+  const canEdit =
+    isFounder ||
+    (Boolean(input.profile.isVerifiedCreator) &&
+      input.event.creatorId === input.profile.id);
+
+  if (!canEdit) {
+    return {
+      ok: false,
+      errorMessage: 'No tienes permiso para editar este evento.',
+    };
+  }
+
+  const cleanTitle = input.title.trim();
+  const cleanDescription = input.description.trim();
+  const cleanPrizeOrRules = input.prizeOrRules.trim();
+  const cleanEventDate = input.eventDate.trim();
+
+  if (cleanTitle.length < 3 || cleanDescription.length < 5 || !cleanEventDate) {
+    return {
+      ok: false,
+      errorMessage: 'Completa título, descripción y fecha del evento.',
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  const payloads: Record<string, unknown>[] = [
+    {
+      event_type: input.eventType,
+      title: cleanTitle,
+      description: cleanDescription,
+      prize_rules: cleanPrizeOrRules,
+      event_date: cleanEventDate,
+      updated_at: nowIso,
+    },
+    {
+      event_type: input.eventType,
+      title: cleanTitle,
+      description: cleanDescription,
+      prize_or_rules: cleanPrizeOrRules,
+      event_date: cleanEventDate,
+    },
+    {
+      type: input.eventType,
+      title: cleanTitle,
+      description: cleanDescription,
+      rules: cleanPrizeOrRules,
+      event_date: cleanEventDate,
+    },
+  ];
+
+  let lastError = 'No se pudo actualizar el evento en creator_events.';
+  for (const payload of payloads) {
+    const res = await supabase
+      .from('creator_events')
+      .update(payload)
+      .eq('id', input.event.id)
+      .select('id')
+      .maybeSingle();
+
+    if (!res.error && res.data) {
+      return { ok: true };
+    }
+    if (res.error) {
+      lastError = res.error.message || lastError;
+      if (!isSchemaQueryError(res.error)) break;
+    }
+  }
+
+  return { ok: false, errorMessage: lastError };
+}
+
+export async function setCreatorEventClosedInSupabase(params: {
+  event: CreatorEventRecord;
+  close: boolean;
+  currentUser: UserProfile | null;
+}): Promise<{ ok: boolean; message: string }> {
+  if (!params.currentUser) {
+    return { ok: false, message: 'Sesión no disponible.' };
+  }
+  const isFounder = isStrictFounderAccount(params.currentUser);
+  const canToggle =
+    isFounder ||
+    (Boolean(params.currentUser.isVerifiedCreator) &&
+      params.event.creatorId === params.currentUser.id);
+
+  if (!canToggle) {
+    return {
+      ok: false,
+      message: 'Solo el creador del evento o el Director Fundador pueden cerrarlo.',
+    };
+  }
+
+  const nextStatus: CreatorEventStatus = params.close ? 'cerrado' : 'aprobado';
+  const nowIso = new Date().toISOString();
+  const payloads: Record<string, unknown>[] = [
+    {
+      status: nextStatus,
+      is_closed: params.close,
+      updated_at: nowIso,
+    },
+    {
+      status: nextStatus,
+      updated_at: nowIso,
+    },
+    {
+      status: nextStatus,
+    },
+  ];
+
+  let lastError = 'No se pudo actualizar el estado del evento.';
+  for (const payload of payloads) {
+    const res = await supabase
+      .from('creator_events')
+      .update(payload)
+      .eq('id', params.event.id)
+      .select('id, status')
+      .maybeSingle();
+
+    if (!res.error && res.data) {
+      return {
+        ok: true,
+        message: params.close
+          ? 'Evento cerrado para nuevas inscripciones.'
+          : 'Evento reabierto y activo en la comunidad.',
+      };
+    }
+
+    if (res.error) {
+      lastError = res.error.message || lastError;
+      if (!isSchemaQueryError(res.error)) break;
+    }
+  }
+
+  return { ok: false, message: lastError };
+}
+
 export async function updateCreatorEventStatusAsFounder(params: {
   event: CreatorEventRecord;
-  nextStatus: 'aprobado' | 'rechazado';
+  nextStatus: 'aprobado' | 'cerrado' | 'rechazado';
   currentUser: UserProfile | null;
 }): Promise<{ ok: boolean; message: string }> {
   if (!isStrictFounderAccount(params.currentUser)) {
@@ -1296,6 +1983,7 @@ export async function updateCreatorEventStatusAsFounder(params: {
   const payloads: Record<string, unknown>[] = [
     {
       status: params.nextStatus,
+      is_closed: params.nextStatus === 'cerrado',
       reviewed_by: params.currentUser?.id ?? null,
       reviewed_at: nowIso,
       updated_at: nowIso,
@@ -1324,8 +2012,10 @@ export async function updateCreatorEventStatusAsFounder(params: {
         ok: true,
         message:
           params.nextStatus === 'aprobado'
-            ? 'Propuesta aprobada y publicada en Zona Creadores.'
-            : 'Propuesta rechazada.',
+            ? 'Evento activo y publicado en la comunidad.'
+            : params.nextStatus === 'cerrado'
+            ? 'Evento marcado como cerrado.'
+            : 'Evento marcado como rechazado.',
       };
     }
 
@@ -1343,19 +2033,33 @@ export async function updateCreatorEventStatusAsFounder(params: {
   };
 }
 
-export async function deleteCreatorEventAsFounder(params: {
+export async function deleteCreatorEventInSupabase(params: {
   event: CreatorEventRecord;
   currentUser: UserProfile | null;
 }): Promise<{ ok: boolean; message: string }> {
-  if (!isStrictFounderAccount(params.currentUser)) {
+  if (!params.currentUser) {
+    return { ok: false, message: 'Sesión no disponible.' };
+  }
+  const isFounder = isStrictFounderAccount(params.currentUser);
+  const canDelete =
+    isFounder ||
+    (Boolean(params.currentUser.isVerifiedCreator) &&
+      params.event.creatorId === params.currentUser.id);
+
+  if (!canDelete) {
     return {
       ok: false,
       message:
-        'Acción exclusiva para el Director Fundador (Eddyboom28 / eddy.acosta289@gmail.com).',
+        'Solo el creador del evento o el Director Fundador pueden eliminarlo.',
     };
   }
 
   try {
+    await supabase
+      .from('creator_event_participants')
+      .delete()
+      .eq('event_id', params.event.id);
+
     const { error } = await supabase
       .from('creator_events')
       .delete()
@@ -1365,24 +2069,187 @@ export async function deleteCreatorEventAsFounder(params: {
       return {
         ok: false,
         message:
-          error.message ||
-          'No se pudo eliminar la propuesta en creator_events.',
+          error.message || 'No se pudo eliminar el evento en creator_events.',
       };
     }
 
     return {
       ok: true,
-      message: 'Propuesta eliminada correctamente.',
+      message: 'Evento eliminado correctamente.',
     };
   } catch (err) {
     return {
       ok: false,
       message:
-        err instanceof Error
-          ? err.message
-          : 'Error al eliminar la propuesta.',
+        err instanceof Error ? err.message : 'Error al eliminar el evento.',
     };
   }
+}
+
+export const deleteCreatorEventAsFounder = deleteCreatorEventInSupabase;
+
+export async function toggleJoinCreatorEventInSupabase(params: {
+  event: CreatorEventRecord;
+  currentUser: UserProfile | null;
+}): Promise<{
+  ok: boolean;
+  isParticipating: boolean;
+  message: string;
+}> {
+  if (!params.currentUser) {
+    return {
+      ok: false,
+      isParticipating: false,
+      message: 'Inicia sesión para inscribirte en este evento.',
+    };
+  }
+
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const authUid = session?.user?.id || params.currentUser.id;
+  if (!isSupabaseUuid(authUid)) {
+    return {
+      ok: false,
+      isParticipating: false,
+      message: 'Inicia sesión con tu cuenta para participar.',
+    };
+  }
+
+  // Check if user is already registered
+  let alreadyJoined = params.event.isParticipating;
+  try {
+    const checkRes = await supabase
+      .from('creator_event_participants')
+      .select('id')
+      .eq('event_id', params.event.id)
+      .eq('user_id', authUid)
+      .maybeSingle();
+    if (!checkRes.error && checkRes.data?.id) {
+      alreadyJoined = true;
+    } else if (checkRes.error && isSchemaQueryError(checkRes.error)) {
+      const altCheck = await supabase
+        .from('creator_event_participants')
+        .select('id')
+        .eq('event_id', params.event.id)
+        .eq('participant_id', authUid)
+        .maybeSingle();
+      if (!altCheck.error && altCheck.data?.id) {
+        alreadyJoined = true;
+      }
+    }
+  } catch {
+    // fallback to passed state
+  }
+
+  if (alreadyJoined) {
+    const delPrimary = await supabase
+      .from('creator_event_participants')
+      .delete()
+      .eq('event_id', params.event.id)
+      .eq('user_id', authUid);
+
+    if (delPrimary.error && isSchemaQueryError(delPrimary.error)) {
+      const delAlt = await supabase
+        .from('creator_event_participants')
+        .delete()
+        .eq('event_id', params.event.id)
+        .eq('participant_id', authUid);
+      if (delAlt.error) {
+        return {
+          ok: false,
+          isParticipating: true,
+          message:
+            delAlt.error.message ||
+            'No se pudo cancelar tu inscripción al evento.',
+        };
+      }
+    } else if (delPrimary.error) {
+      return {
+        ok: false,
+        isParticipating: true,
+        message:
+          delPrimary.error.message ||
+          'No se pudo cancelar tu inscripción al evento.',
+      };
+    }
+
+    return {
+      ok: true,
+      isParticipating: false,
+      message: 'Has salido del evento.',
+    };
+  }
+
+  if (params.event.isClosed || params.event.status !== 'aprobado') {
+    return {
+      ok: false,
+      isParticipating: false,
+      message: 'Este evento ya está cerrado para nuevas inscripciones.',
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  const insertPayloads: Record<string, unknown>[] = [
+    {
+      event_id: params.event.id,
+      user_id: authUid,
+      username: params.currentUser.gamerTag,
+      created_at: nowIso,
+    },
+    {
+      event_id: params.event.id,
+      user_id: authUid,
+      created_at: nowIso,
+    },
+    {
+      event_id: params.event.id,
+      user_id: authUid,
+    },
+    {
+      event_id: params.event.id,
+      participant_id: authUid,
+    },
+    {
+      creator_event_id: params.event.id,
+      user_id: authUid,
+    },
+  ];
+
+  let lastError = 'No se pudo completar tu inscripción en creator_event_participants.';
+  for (const payload of insertPayloads) {
+    const res = await supabase
+      .from('creator_event_participants')
+      .insert(payload)
+      .select('id')
+      .maybeSingle();
+
+    if (!res.error) {
+      return {
+        ok: true,
+        isParticipating: true,
+        message: '¡Inscripción confirmada en el evento!',
+      };
+    }
+
+    // Handle duplicate row constraint gracefully
+    if (res.error.code === '23505') {
+      return {
+        ok: true,
+        isParticipating: true,
+        message: 'Ya estás inscrito en este evento.',
+      };
+    }
+
+    lastError = res.error.message || lastError;
+    if (!isSchemaQueryError(res.error)) break;
+  }
+
+  return {
+    ok: false,
+    isParticipating: false,
+    message: lastError,
+  };
 }
 
 export function subscribeToCreatorEvents(
@@ -1399,6 +2266,17 @@ export function subscribeToCreatorEvents(
         event: '*',
         schema: 'public',
         table: 'creator_events',
+      },
+      () => {
+        onChange();
+      }
+    )
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'creator_event_participants',
       },
       () => {
         onChange();

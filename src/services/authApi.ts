@@ -31,6 +31,7 @@ import {
   loadCachedFounderFrameStyle,
   maskEmail,
   normalizeCodUidDigits,
+  normalizeCreatorApplicationStatus,
   normalizeFounderFrameStyle,
   normalizePhoneDigits,
   normalizePlayerGender,
@@ -328,6 +329,16 @@ function buildUserProfileFromSupabase(
     isVerifiedCreator: Boolean(
       row?.is_verified_creator ?? fallbackProfile?.isVerifiedCreator
     ),
+    creatorStatus: normalizeCreatorApplicationStatus(
+      row?.creator_status ?? fallbackProfile?.creatorStatus,
+      Boolean(row?.is_verified_creator ?? fallbackProfile?.isVerifiedCreator)
+    ),
+    creatorBio:
+      typeof row?.creator_bio === 'string' && row.creator_bio.trim()
+        ? row.creator_bio.trim()
+        : fallbackProfile?.creatorBio,
+    creatorRequestedAt:
+      row?.creator_requested_at ?? fallbackProfile?.creatorRequestedAt ?? null,
     founderFrameStyle: resolvedFounderFrame,
     isVip: activeVip,
     vipExpiresAt,

@@ -6,7 +6,6 @@ import {
   Check,
   Clock,
   Coins,
-  Crosshair,
   Crown,
   Gift,
   Lock,
@@ -23,13 +22,16 @@ import {
 import { ALL_GIFTS_CATALOG } from '../data/gifts';
 import {
   deleteCreatorEventAsFounder,
-  fetchAllProfilesForFounderCreatorManager,
   fetchCreatorEventsFromSupabase,
+  fetchPendingCreatorRequestsForFounder,
+  reviewCreatorRequestAsFounder,
+  searchProfilesForCreatorBadgeAsFounder,
   setUserVerifiedCreatorStatusAsFounder,
   subscribeToCreatorEvents,
   updateCreatorEventStatusAsFounder,
 } from '../services/creatorService';
 import { fetchFounderPanelMetrics } from '../services/founderPanelService';
+import { sendNotificationToRecipientsInSupabase } from '../services/tacticalSquadService';
 import {
   fetchFounderPurchaseRequestsSnapshot,
   subscribeToPurchaseRequests,
@@ -127,15 +129,25 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
   );
   const [refreshingPurchases, setRefreshingPurchases] = useState(false);
   const [purchasesErrorMsg, setPurchasesErrorMsg] = useState('');
-  const [creatorAccounts, setCreatorAccounts] = useState<
+  const [creatorRequests, setCreatorRequests] = useState<
     FounderCreatorAccountRecord[]
   >([]);
-  const [loadingCreators, setLoadingCreators] = useState(false);
-  const [creatorsErrorMsg, setCreatorsErrorMsg] = useState('');
-  const [creatorSearch, setCreatorSearch] = useState('');
-  const [creatorFilter, setCreatorFilter] = useState<
-    'todos' | 'verificados' | 'sin_verificar'
-  >('todos');
+  const [loadingCreatorRequests, setLoadingCreatorRequests] = useState(false);
+  const [creatorRequestsErrorMsg, setCreatorRequestsErrorMsg] = useState('');
+  const [creatorRequestBusyId, setCreatorRequestBusyId] = useState<string | null>(
+    null
+  );
+  const [creatorRequestFeedbackById, setCreatorRequestFeedbackById] = useState<
+    Record<string, { ok: boolean; message: string }>
+  >({});
+
+  const [manualSearchQuery, setManualSearchQuery] = useState('');
+  const [manualSearchResults, setManualSearchResults] = useState<
+    FounderCreatorAccountRecord[]
+  >([]);
+  const [searchingManualCreators, setSearchingManualCreators] = useState(false);
+  const [manualSearchError, setManualSearchError] = useState('');
+  const [manualSearchExecuted, setManualSearchExecuted] = useState(false);
   const [creatorBusyUserId, setCreatorBusyUserId] = useState<string | null>(
     null
   );
@@ -148,9 +160,9 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
   const [hasDirectEventsSnapshot, setHasDirectEventsSnapshot] = useState(false);
   const [refreshingEvents, setRefreshingEvents] = useState(false);
   const [eventsErrorMsg, setEventsErrorMsg] = useState('');
-  const [eventFilter, setEventFilter] = useState<'pendientes' | 'todas'>(
-    'pendientes'
-  );
+  const [eventFilter, setEventFilter] = useState<
+    'todas' | 'activos' | 'cerrados'
+  >('todas');
   const [eventBusyId, setEventBusyId] = useState<string | null>(null);
   const [confirmDeleteEventId, setConfirmDeleteEventId] = useState<
     string | null
@@ -209,21 +221,21 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
     [isStrictFounder, profile, onRefreshPurchaseRequests]
   );
 
-  const refreshCreatorAccounts = useCallback(async () => {
+  const refreshCreatorRequests = useCallback(async () => {
     if (!isStrictFounder) return;
-    setLoadingCreators(true);
-    setCreatorsErrorMsg('');
+    setLoadingCreatorRequests(true);
+    setCreatorRequestsErrorMsg('');
     try {
-      const res = await fetchAllProfilesForFounderCreatorManager(profile);
+      const res = await fetchPendingCreatorRequestsForFounder(profile);
       if (!res.ok) {
-        setCreatorsErrorMsg(
-          res.errorMessage || 'No se pudo cargar la lista de usuarios.'
+        setCreatorRequestsErrorMsg(
+          res.errorMessage || 'No se pudieron cargar las solicitudes de creador.'
         );
       } else {
-        setCreatorAccounts(res.users);
+        setCreatorRequests(res.requests);
       }
     } finally {
-      setLoadingCreators(false);
+      setLoadingCreatorRequests(false);
     }
   }, [isStrictFounder, profile]);
 
@@ -266,7 +278,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
       const [res] = await Promise.all([
         fetchFounderPanelMetrics(profile),
         refreshPurchaseRequestsDirect(true),
-        refreshCreatorAccounts(),
+        refreshCreatorRequests(),
         refreshCreatorEventsDirect(true),
       ]);
       if (!res.ok || !res.metrics) {
@@ -283,7 +295,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
     isStrictFounder,
     profile,
     refreshPurchaseRequestsDirect,
-    refreshCreatorAccounts,
+    refreshCreatorRequests,
     refreshCreatorEventsDirect,
   ]);
 
@@ -371,6 +383,91 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
     }
   };
 
+  const handleReviewCreatorRequest = async (
+    account: FounderCreatorAccountRecord,
+    decision: 'approved' | 'in_review' | 'rejected'
+  ) => {
+    if (!isStrictFounder || creatorRequestBusyId) return;
+    setCreatorRequestBusyId(`${account.id}-${decision}`);
+    try {
+      const res = await reviewCreatorRequestAsFounder({
+        targetUserId: account.id,
+        decision,
+        currentUser: profile,
+      });
+      setCreatorRequestFeedbackById((prev) => ({
+        ...prev,
+        [account.id]: res,
+      }));
+      if (res.ok) {
+        if (decision === 'in_review') {
+          setCreatorRequests((prev) =>
+            prev.map((item) =>
+              item.id === account.id
+                ? { ...item, creatorStatus: 'in_review' }
+                : item
+            )
+          );
+        } else {
+          setCreatorRequests((prev) =>
+            prev.filter((item) => item.id !== account.id)
+          );
+        }
+        if (decision === 'approved' || decision === 'rejected') {
+          sendNotificationToRecipientsInSupabase({
+            recipientIds: [account.id],
+            senderId: profile.id,
+            type: 'creator_status',
+            title:
+              decision === 'approved'
+                ? '¡Insignia de Creador Verificado aprobada!'
+                : 'Solicitud de Creador revisada',
+            message:
+              decision === 'approved'
+                ? 'Eddyboom28 aprobó tu solicitud. Ya tienes tu insignia y el Centro de Creador y Eventos activo en tu Refugio.'
+                : 'Tu solicitud de Creador de Contenido fue rechazada en esta revisión.',
+          }).catch(() => {});
+        }
+        if (onCreatorVerificationChanged) {
+          await onCreatorVerificationChanged();
+        }
+      }
+    } finally {
+      setCreatorRequestBusyId(null);
+    }
+  };
+
+  const handleManualCreatorSearch = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!isStrictFounder || searchingManualCreators) return;
+    const clean = manualSearchQuery.trim();
+    if (!clean) {
+      setManualSearchResults([]);
+      setManualSearchExecuted(false);
+      setManualSearchError('');
+      return;
+    }
+    setSearchingManualCreators(true);
+    setManualSearchError('');
+    try {
+      const res = await searchProfilesForCreatorBadgeAsFounder({
+        query: clean,
+        currentUser: profile,
+      });
+      setManualSearchExecuted(true);
+      if (!res.ok) {
+        setManualSearchError(
+          res.errorMessage || 'No se pudo buscar ese nombre de usuario.'
+        );
+        setManualSearchResults([]);
+      } else {
+        setManualSearchResults(res.users);
+      }
+    } finally {
+      setSearchingManualCreators(false);
+    }
+  };
+
   const handleToggleVerifiedCreator = async (
     account: FounderCreatorAccountRecord
   ) => {
@@ -388,12 +485,19 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
         [account.id]: res,
       }));
       if (res.ok) {
-        setCreatorAccounts((prev) =>
+        setManualSearchResults((prev) =>
           prev.map((item) =>
             item.id === account.id
-              ? { ...item, isVerifiedCreator: nextVerified }
+              ? {
+                  ...item,
+                  isVerifiedCreator: nextVerified,
+                  creatorStatus: nextVerified ? 'approved' : 'none',
+                }
               : item
           )
+        );
+        setCreatorRequests((prev) =>
+          prev.filter((item) => item.id !== account.id)
         );
         if (onCreatorVerificationChanged) {
           await onCreatorVerificationChanged();
@@ -406,18 +510,28 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
 
   const handleCreatorEventAction = async (
     ev: CreatorEventRecord,
-    action: 'approve' | 'reject'
+    action: 'approve' | 'close' | 'reject'
   ) => {
     if (!isStrictFounder || eventBusyId) return;
     setEventBusyId(`${ev.id}-${action}`);
     try {
+      const nextStatus =
+        action === 'approve'
+          ? 'aprobado'
+          : action === 'close'
+          ? 'cerrado'
+          : 'rechazado';
       const handler =
-        action === 'approve' ? onApproveCreatorEvent : onRejectCreatorEvent;
+        action === 'approve'
+          ? onApproveCreatorEvent
+          : action === 'reject'
+          ? onRejectCreatorEvent
+          : undefined;
       const res = handler
         ? await handler(ev)
         : await updateCreatorEventStatusAsFounder({
             event: ev,
-            nextStatus: action === 'approve' ? 'aprobado' : 'rechazado',
+            nextStatus,
             currentUser: profile,
           });
       setEventActionMsgById((prev) => ({
@@ -425,10 +539,15 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
         [ev.id]: res,
       }));
       if (res.ok) {
-        const nextStatus = action === 'approve' ? 'aprobado' : 'rechazado';
         setDirectEvents((prev) =>
           prev.map((item) =>
-            item.id === ev.id ? { ...item, status: nextStatus } : item
+            item.id === ev.id
+              ? {
+                  ...item,
+                  status: nextStatus,
+                  isClosed: nextStatus === 'cerrado',
+                }
+              : item
           )
         );
         await refreshCreatorEventsDirect(true);
@@ -902,240 +1021,371 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
         onClose={() => setExpandedReceiptUrl(null)}
       />
 
-      {/* Gestión de Creadores Verificados (Solo Director Fundador Eddyboom28) */}
+      {/* Solicitudes Activas de Creadores de Contenido (Solo Director Fundador Eddyboom28) */}
       {isStrictFounder && (
         <section className="bg-[#14171C] border border-[#38BDF8]/40 rounded-2xl p-5 sm:p-6 space-y-4">
-          {(() => {
-            const verifiedCount = creatorAccounts.filter(
-              (u) => u.isVerifiedCreator
-            ).length;
-            const q = creatorSearch.trim().toLowerCase();
-            const filteredUsers = creatorAccounts.filter((u) => {
-              if (creatorFilter === 'verificados' && !u.isVerifiedCreator) {
-                return false;
-              }
-              if (creatorFilter === 'sin_verificar' && u.isVerifiedCreator) {
-                return false;
-              }
-              if (!q) return true;
-              return (
-                u.gamerTag.toLowerCase().includes(q) ||
-                (u.email ?? '').toLowerCase().includes(q) ||
-                u.codUid.toLowerCase().includes(q)
-              );
-            });
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="font-display text-xl font-bold text-[#F1F3F5] flex items-center gap-2 flex-wrap">
+                <Video className="w-5 h-5 text-[#38BDF8]" aria-hidden="true" />
+                <span>Solicitudes de Creador de Contenido</span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-xs font-mono-tabular font-bold ${
+                    creatorRequests.length > 0
+                      ? 'bg-[#EF4444] text-white'
+                      : 'bg-[#0F233A] border border-[#38BDF8]/50 text-[#7DD3FC]'
+                  }`}
+                >
+                  {creatorRequests.length}
+                </span>
+              </h2>
+              <p className="mt-0.5 text-xs text-[#9CA3AF]">
+                Muestra únicamente las solicitudes activas (<span className="text-[#E5E7EB]">pending</span> o <span className="text-[#E5E7EB]">in_review</span>) enviadas por jugadores para obtener su insignia de Creador Verificado.
+              </p>
+            </div>
 
-            return (
-              <>
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <h2 className="font-display text-xl font-bold text-[#F1F3F5] flex items-center gap-2 flex-wrap">
-                      <Video className="w-5 h-5 text-[#38BDF8]" aria-hidden="true" />
-                      <span>Gestión de Creadores Verificados</span>
-                      <span className="px-2 py-0.5 rounded-full text-xs font-mono-tabular font-bold bg-[#0F233A] border border-[#38BDF8]/50 text-[#7DD3FC]">
-                        {verifiedCount}
-                      </span>
-                    </h2>
-                    <p className="mt-0.5 text-xs text-[#9CA3AF]">
-                      Activa o retira la insignia oficial{' '}
-                      <span className="text-[#BAE6FD]">Creador Verificado</span>{' '}
-                      (<span className="text-[#E5E7EB]">is_verified_creator</span>) y el permiso de subir videos en Zona Creadores.
-                    </p>
-                  </div>
+            <button
+              type="button"
+              disabled={loadingCreatorRequests}
+              onClick={() => refreshCreatorRequests()}
+              className="min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold border border-[#38BDF8]/45 bg-[#121D2A] hover:bg-[#182738] text-[#BAE6FD] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55 transition-colors"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 text-[#38BDF8] ${
+                  loadingCreatorRequests ? 'animate-spin' : ''
+                }`}
+                aria-hidden="true"
+              />
+              <span>
+                {loadingCreatorRequests ? 'Actualizando...' : 'Actualizar solicitudes'}
+              </span>
+            </button>
+          </div>
 
-                  <button
-                    type="button"
-                    disabled={loadingCreators}
-                    onClick={() => refreshCreatorAccounts()}
-                    className="min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border border-[#38BDF8]/45 bg-[#121D2A] hover:bg-[#182738] text-[#BAE6FD] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55 transition-colors"
+          {creatorRequestsErrorMsg && (
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-[#2C1618] border border-[#5B2228] text-xs text-[#FCA5A5]"
+            >
+              {creatorRequestsErrorMsg}
+            </div>
+          )}
+
+          {loadingCreatorRequests && creatorRequests.length === 0 ? (
+            <div className="py-6 text-center text-xs text-[#9CA3AF]">
+              Consultando solicitudes activas en Supabase...
+            </div>
+          ) : creatorRequests.length === 0 ? (
+            <div className="p-4 rounded-xl bg-[#0E1116] border border-[#222731] text-xs text-[#9CA3AF]">
+              No hay solicitudes de creador pendientes ni en revisión en este momento.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {creatorRequests.map((reqUser) => {
+                const cachedPlayer = extraPlayersById[reqUser.id];
+                const feedback = creatorRequestFeedbackById[reqUser.id];
+                const requestedAtLabel = reqUser.creatorRequestedAt
+                  ? new Date(reqUser.creatorRequestedAt).toLocaleString('es-ES', {
+                      day: '2-digit',
+                      month: 'short',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })
+                  : 'Reciente';
+                return (
+                  <article
+                    key={reqUser.id}
+                    className="p-4 rounded-xl bg-[#0E1116] border border-[#263142] space-y-3"
                   >
-                    <RefreshCw
-                      className={`w-3.5 h-3.5 text-[#38BDF8] ${
-                        loadingCreators ? 'animate-spin' : ''
-                      }`}
-                      aria-hidden="true"
-                    />
-                    <span>
-                      {loadingCreators ? 'Actualizando...' : 'Actualizar lista'}
-                    </span>
-                  </button>
-                </div>
-
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                  <div className="relative flex-1">
-                    <Search
-                      className="w-4 h-4 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                      aria-hidden="true"
-                    />
-                    <input
-                      type="text"
-                      value={creatorSearch}
-                      onChange={(e) => setCreatorSearch(e.target.value)}
-                      placeholder="Buscar usuario por Gamer Tag, correo o ID..."
-                      className="w-full min-h-[38px] pl-9 pr-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#252B36] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
-                    />
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setCreatorFilter('todos')}
-                      className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
-                        creatorFilter === 'todos'
-                          ? 'bg-[#1F252F] border-[#38BDF8]/60 text-[#F1F3F5]'
-                          : 'bg-[#0E1116] border-[#252B36] text-[#9CA3AF] hover:text-[#F1F3F5]'
-                      }`}
-                    >
-                      Todos ({creatorAccounts.length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCreatorFilter('verificados')}
-                      className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
-                        creatorFilter === 'verificados'
-                          ? 'bg-[#0F233A] border-[#38BDF8]/70 text-[#BAE6FD]'
-                          : 'bg-[#0E1116] border-[#252B36] text-[#9CA3AF] hover:text-[#F1F3F5]'
-                      }`}
-                    >
-                      Verificados ({verifiedCount})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCreatorFilter('sin_verificar')}
-                      className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
-                        creatorFilter === 'sin_verificar'
-                          ? 'bg-[#1F252F] border-[#E2A43B]/60 text-[#FDE68A]'
-                          : 'bg-[#0E1116] border-[#252B36] text-[#9CA3AF] hover:text-[#F1F3F5]'
-                      }`}
-                    >
-                      Sin verificar ({creatorAccounts.length - verifiedCount})
-                    </button>
-                  </div>
-                </div>
-
-                {creatorsErrorMsg && (
-                  <div
-                    role="alert"
-                    className="p-3 rounded-xl bg-[#2C1618] border border-[#5B2228] text-xs text-[#FCA5A5]"
-                  >
-                    {creatorsErrorMsg}
-                  </div>
-                )}
-
-                {loadingCreators && creatorAccounts.length === 0 ? (
-                  <div className="py-6 text-center text-xs text-[#9CA3AF]">
-                    Cargando usuarios registrados...
-                  </div>
-                ) : filteredUsers.length === 0 ? (
-                  <div className="p-4 rounded-xl bg-[#0E1116] border border-[#222731] text-xs text-[#9CA3AF]">
-                    No hay usuarios que coincidan con la búsqueda actual.
-                  </div>
-                ) : (
-                  <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
-                    {filteredUsers.map((account) => {
-                      const cachedPlayer = extraPlayersById[account.id];
-                      const isBusy = creatorBusyUserId === account.id;
-                      const actionMsg = creatorActionMsgById[account.id];
-                      return (
-                        <div
-                          key={account.id}
-                          className={`p-3 rounded-xl bg-[#0E1116] border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                            account.isVerifiedCreator
-                              ? 'border-[#38BDF8]/45'
-                              : 'border-[#222731]'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <OperatorAvatar
-                              src={account.avatarUrl}
-                              alt={account.gamerTag}
-                              isVip={account.isVip}
-                              vipExpiresAt={account.vipExpiresAt}
-                              isFounder={account.isFounder}
-                              founderFrameStyle={account.founderFrameStyle}
-                              gender={account.gender}
-                              size="sm"
-                            />
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                {cachedPlayer && onVisitPlayer ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => onVisitPlayer(cachedPlayer)}
-                                    className="text-xs sm:text-sm font-bold text-[#F1F3F5] hover:text-[#E2A43B] truncate cursor-pointer text-left"
-                                  >
-                                    {account.gamerTag}
-                                  </button>
-                                ) : (
-                                  <span className="text-xs sm:text-sm font-bold text-[#F1F3F5] truncate">
-                                    {account.gamerTag}
-                                  </span>
-                                )}
-                                {account.isVerifiedCreator && (
-                                  <VerifiedCreatorBadge size="xs" />
-                                )}
-                                {account.isFounder && (
-                                  <span className="px-1.5 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
-                                    Fundador
-                                  </span>
-                                )}
-                              </div>
-                              <p className="text-[11px] text-[#8B93A1] truncate">
-                                {account.role}
-                                {account.codUid ? ` · ID: ${account.codUid}` : ''}
-                                {account.email ? ` · ${account.email}` : ''}
-                              </p>
-                              {actionMsg && (
-                                <p
-                                  role="status"
-                                  className={`mt-1 text-[11px] font-medium ${
-                                    actionMsg.ok
-                                      ? 'text-[#6EE7B7]'
-                                      : 'text-[#FCA5A5]'
-                                  }`}
-                                >
-                                  {actionMsg.message}
-                                </p>
-                              )}
-                            </div>
-                          </div>
-
-                          <button
-                            type="button"
-                            disabled={Boolean(creatorBusyUserId)}
-                            onClick={() => handleToggleVerifiedCreator(account)}
-                            className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 transition-colors ${
-                              account.isVerifiedCreator
-                                ? 'bg-[#2C1618] hover:bg-[#3D1D20] border border-[#EF4444]/50 text-[#FCA5A5]'
-                                : 'bg-gradient-to-r from-[#0284C7] to-[#2563EB] hover:brightness-110 border border-[#38BDF8]/60 text-white shadow-[0_0_12px_rgba(56,189,248,0.25)]'
-                            }`}
-                          >
-                            {isBusy ? (
-                              <span>Guardando...</span>
-                            ) : account.isVerifiedCreator ? (
-                              <>
-                                <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                                <span>Quitar Verificación</span>
-                              </>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <OperatorAvatar
+                          src={cachedPlayer?.avatarUrl || reqUser.avatarUrl}
+                          alt={reqUser.gamerTag}
+                          isVip={reqUser.isVip}
+                          vipExpiresAt={reqUser.vipExpiresAt}
+                          isFounder={reqUser.isFounder}
+                          founderFrameStyle={reqUser.founderFrameStyle}
+                          gender={reqUser.gender}
+                          size="sm"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {cachedPlayer && onVisitPlayer ? (
+                              <button
+                                type="button"
+                                onClick={() => onVisitPlayer(cachedPlayer)}
+                                className="text-sm font-bold text-[#F1F3F5] hover:text-[#E2A43B] cursor-pointer text-left"
+                              >
+                                {reqUser.gamerTag}
+                              </button>
                             ) : (
-                              <>
-                                <Video className="w-3.5 h-3.5" aria-hidden="true" />
-                                <span>Activar Creador Verificado</span>
-                              </>
+                              <span className="text-sm font-bold text-[#F1F3F5]">
+                                {reqUser.gamerTag}
+                              </span>
                             )}
-                          </button>
+                          </div>
+                          <p className="text-[11px] text-[#8B93A1] truncate">
+                            {reqUser.role}
+                            {reqUser.codUid ? ` · ID: ${reqUser.codUid}` : ''}
+                            {` · Solicitado: ${requestedAtLabel}`}
+                          </p>
                         </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </>
-            );
-          })()}
+                      </div>
+
+                      <span
+                        className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold border ${
+                          reqUser.creatorStatus === 'in_review'
+                            ? 'bg-[#0F233A] border-[#38BDF8]/55 text-[#BAE6FD]'
+                            : 'bg-[#2B2212] border-amber-500/45 text-[#FDE68A]'
+                        }`}
+                      >
+                        {reqUser.creatorStatus === 'in_review'
+                          ? 'En revisión'
+                          : 'Pendiente'}
+                      </span>
+                    </div>
+
+                    <div className="p-3 rounded-lg bg-[#12161E] border border-[#222A38] text-xs text-[#E5E7EB]">
+                      <span className="font-semibold text-[#9CA3AF]">
+                        Canal / Red social:{' '}
+                      </span>
+                      {reqUser.creatorBio || 'Sin descripción adicional.'}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={Boolean(creatorRequestBusyId)}
+                        onClick={() =>
+                          handleReviewCreatorRequest(reqUser, 'approved')
+                        }
+                        className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-45 text-[#05120A] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          {creatorRequestBusyId === `${reqUser.id}-approved`
+                            ? 'Aprobando...'
+                            : 'Aprobar'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={
+                          Boolean(creatorRequestBusyId) ||
+                          reqUser.creatorStatus === 'in_review'
+                        }
+                        onClick={() =>
+                          handleReviewCreatorRequest(reqUser, 'in_review')
+                        }
+                        className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#12253A] hover:bg-[#18324E] disabled:opacity-45 border border-[#38BDF8]/50 text-[#BAE6FD] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          {creatorRequestBusyId === `${reqUser.id}-in_review`
+                            ? 'Guardando...'
+                            : 'En revisión'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={Boolean(creatorRequestBusyId)}
+                        onClick={() =>
+                          handleReviewCreatorRequest(reqUser, 'rejected')
+                        }
+                        className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#2C1618] hover:bg-[#3D1D20] disabled:opacity-45 border border-[#EF4444]/45 text-[#FCA5A5] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          {creatorRequestBusyId === `${reqUser.id}-rejected`
+                            ? 'Rechazando...'
+                            : 'Rechazar'}
+                        </span>
+                      </button>
+                    </div>
+
+                    {feedback && (
+                      <p
+                        role="status"
+                        className={`text-xs px-2.5 py-1.5 rounded-lg border ${
+                          feedback.ok
+                            ? 'bg-[#15291E] border-emerald-500/40 text-[#6EE7B7]'
+                            : 'bg-[#2B1618] border-[#5B2228] text-[#FCA5A5]'
+                        }`}
+                      >
+                        {feedback.message}
+                      </p>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </section>
       )}
 
-      {/* Bandeja de Sorteos y Eventos por Aprobar (Solo Director Fundador Eddyboom28) */}
+      {/* Buscador por Nombre de Usuario: Asignación Manual de Creador Verificado */}
+      {isStrictFounder && (
+        <section className="bg-[#14171C] border border-[#2B3444] rounded-2xl p-5 sm:p-6 space-y-4">
+          <div>
+            <h2 className="font-display text-xl font-bold text-[#F1F3F5] flex items-center gap-2">
+              <Search className="w-5 h-5 text-[#38BDF8]" aria-hidden="true" />
+              <span>Buscador por nombre de usuario · Insignia manual</span>
+            </h2>
+            <p className="mt-0.5 text-xs text-[#9CA3AF]">
+              Busca a un jugador específico por su Gamer Tag o ID de COD Mobile para asignarle o retirarle manualmente la insignia de Creador Verificado.
+            </p>
+          </div>
+
+          <form
+            onSubmit={handleManualCreatorSearch}
+            className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
+          >
+            <div className="relative flex-1">
+              <Search
+                className="w-4 h-4 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={manualSearchQuery}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setManualSearchQuery(val);
+                  if (!val.trim()) {
+                    setManualSearchResults([]);
+                    setManualSearchExecuted(false);
+                    setManualSearchError('');
+                  }
+                }}
+                placeholder="Buscar por nombre de usuario o ID..."
+                className="w-full min-h-[42px] pl-9 pr-3 py-2 rounded-xl bg-[#0B0D10] border border-[#252B36] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={searchingManualCreators || !manualSearchQuery.trim()}
+              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-45 text-white text-xs font-bold cursor-pointer transition-colors"
+            >
+              {searchingManualCreators ? 'Buscando...' : 'Buscar usuario'}
+            </button>
+          </form>
+
+          {manualSearchError && (
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-[#2C1618] border border-[#5B2228] text-xs text-[#FCA5A5]"
+            >
+              {manualSearchError}
+            </div>
+          )}
+
+          {!manualSearchExecuted ? (
+            <div className="p-4 rounded-xl bg-[#0E1116] border border-[#222731] text-xs text-[#8B93A1]">
+              Ingresa un nombre de usuario arriba para buscar cuentas específicas sin listar a toda la comunidad.
+            </div>
+          ) : manualSearchResults.length === 0 ? (
+            <div className="p-4 rounded-xl bg-[#0E1116] border border-[#222731] text-xs text-[#9CA3AF]">
+              No se encontraron jugadores con "{manualSearchQuery.trim()}".
+            </div>
+          ) : (
+            <div className="space-y-2 max-h-[360px] overflow-y-auto pr-1">
+              {manualSearchResults.map((account) => {
+                const cachedPlayer = extraPlayersById[account.id];
+                const isBusy = creatorBusyUserId === account.id;
+                const actionMsg = creatorActionMsgById[account.id];
+                return (
+                  <div
+                    key={account.id}
+                    className={`p-3 rounded-xl bg-[#0E1116] border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                      account.isVerifiedCreator
+                        ? 'border-[#38BDF8]/45'
+                        : 'border-[#222731]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <OperatorAvatar
+                        src={account.avatarUrl}
+                        alt={account.gamerTag}
+                        isVip={account.isVip}
+                        vipExpiresAt={account.vipExpiresAt}
+                        isFounder={account.isFounder}
+                        founderFrameStyle={account.founderFrameStyle}
+                        gender={account.gender}
+                        size="sm"
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {cachedPlayer && onVisitPlayer ? (
+                            <button
+                              type="button"
+                              onClick={() => onVisitPlayer(cachedPlayer)}
+                              className="text-xs sm:text-sm font-bold text-[#F1F3F5] hover:text-[#E2A43B] truncate cursor-pointer text-left"
+                            >
+                              {account.gamerTag}
+                            </button>
+                          ) : (
+                            <span className="text-xs sm:text-sm font-bold text-[#F1F3F5] truncate">
+                              {account.gamerTag}
+                            </span>
+                          )}
+                          {account.isVerifiedCreator && (
+                            <VerifiedCreatorBadge size="xs" />
+                          )}
+                        </div>
+                        <p className="text-[11px] text-[#8B93A1] truncate">
+                          {account.role}
+                          {account.codUid ? ` · ID: ${account.codUid}` : ''}
+                        </p>
+                        {actionMsg && (
+                          <p
+                            role="status"
+                            className={`mt-1 text-[11px] font-medium ${
+                              actionMsg.ok ? 'text-[#6EE7B7]' : 'text-[#FCA5A5]'
+                            }`}
+                          >
+                            {actionMsg.message}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={Boolean(creatorBusyUserId)}
+                      onClick={() => handleToggleVerifiedCreator(account)}
+                      className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 transition-colors ${
+                        account.isVerifiedCreator
+                          ? 'bg-[#2C1618] hover:bg-[#3D1D20] border border-[#EF4444]/50 text-[#FCA5A5]'
+                          : 'bg-gradient-to-r from-[#0284C7] to-[#2563EB] hover:brightness-110 border border-[#38BDF8]/60 text-white'
+                      }`}
+                    >
+                      {isBusy ? (
+                        <span>Guardando...</span>
+                      ) : account.isVerifiedCreator ? (
+                        <>
+                          <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Quitar Verificación</span>
+                        </>
+                      ) : (
+                        <>
+                          <Video className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Activar Creador Verificado</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Moderación de Eventos y Sorteos de la Comunidad (Solo Director Fundador Eddyboom28) */}
       {isStrictFounder && (
         <section className="bg-[#14171C] border border-[#E2A43B]/40 rounded-2xl p-5 sm:p-6 space-y-4">
           {(() => {
@@ -1144,11 +1394,18 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
               : directEvents.length > 0
               ? directEvents
               : creatorEvents;
-            const pendingEvents = activeEvents.filter(
-              (ev) => ev.status === 'pendiente'
+            const openEvents = activeEvents.filter(
+              (ev) => ev.status === 'aprobado' && !ev.isClosed
+            );
+            const closedEvents = activeEvents.filter(
+              (ev) => ev.status === 'cerrado' || ev.isClosed
             );
             const visibleEvents =
-              eventFilter === 'pendientes' ? pendingEvents : activeEvents;
+              eventFilter === 'activos'
+                ? openEvents
+                : eventFilter === 'cerrados'
+                ? closedEvents
+                : activeEvents;
 
             return (
               <>
@@ -1156,20 +1413,13 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                   <div>
                     <h2 className="font-display text-xl font-bold text-[#F1F3F5] flex items-center gap-2 flex-wrap">
                       <Trophy className="w-5 h-5 text-[#FACC15]" aria-hidden="true" />
-                      <span>Sorteos y Eventos por Aprobar</span>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-xs font-mono-tabular font-bold ${
-                          pendingEvents.length > 0
-                            ? 'bg-[#EF4444] text-white'
-                            : 'bg-[#1D232D] border border-[#2C3442] text-[#9CA3AF]'
-                        }`}
-                      >
-                        {pendingEvents.length}
+                      <span>Eventos y Sorteos Publicados</span>
+                      <span className="px-2 py-0.5 rounded-full text-xs font-mono-tabular font-bold bg-[#1D232D] border border-[#2C3442] text-[#FDE68A]">
+                        {activeEvents.length}
                       </span>
                     </h2>
                     <p className="mt-0.5 text-xs text-[#9CA3AF]">
-                      Revisa las propuestas de sorteos y eventos de escuadra enviadas por Creadores Verificados en{' '}
-                      <span className="text-[#E5E7EB]">creator_events</span> antes de hacerse públicas.
+                      Los Creadores Verificados publican de forma autónoma desde su Refugio. Desde aquí puedes supervisar inscritos, cerrar o eliminar cualquier evento.
                     </p>
                   </div>
 
@@ -1192,17 +1442,6 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setEventFilter('pendientes')}
-                      className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
-                        eventFilter === 'pendientes'
-                          ? 'bg-[#2B2212] border-[#FACC15]/60 text-[#FDE68A]'
-                          : 'bg-[#0E1116] border-[#252B36] text-[#9CA3AF] hover:text-[#F1F3F5]'
-                      }`}
-                    >
-                      Pendientes ({pendingEvents.length})
-                    </button>
-                    <button
-                      type="button"
                       onClick={() => setEventFilter('todas')}
                       className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
                         eventFilter === 'todas'
@@ -1210,7 +1449,29 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                           : 'bg-[#0E1116] border-[#252B36] text-[#9CA3AF] hover:text-[#F1F3F5]'
                       }`}
                     >
-                      Todas ({activeEvents.length})
+                      Todos ({activeEvents.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEventFilter('activos')}
+                      className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                        eventFilter === 'activos'
+                          ? 'bg-[#15291E] border-emerald-500/50 text-[#6EE7B7]'
+                          : 'bg-[#0E1116] border-[#252B36] text-[#9CA3AF] hover:text-[#F1F3F5]'
+                      }`}
+                    >
+                      Activos ({openEvents.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEventFilter('cerrados')}
+                      className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                        eventFilter === 'cerrados'
+                          ? 'bg-[#2B2212] border-[#FACC15]/60 text-[#FDE68A]'
+                          : 'bg-[#0E1116] border-[#252B36] text-[#9CA3AF] hover:text-[#F1F3F5]'
+                      }`}
+                    >
+                      Cerrados ({closedEvents.length})
                     </button>
                   </div>
                 </div>
@@ -1227,16 +1488,22 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                 {visibleEvents.length === 0 ? (
                   <div className="p-4 rounded-xl bg-[#0E1116] border border-[#222731] text-xs text-[#9CA3AF]">
                     {refreshingEvents
-                      ? 'Consultando propuestas en creator_events...'
-                      : eventFilter === 'pendientes'
-                      ? 'No hay sorteos ni eventos pendientes por aprobar.'
-                      : 'Todavía no hay propuestas registradas en creator_events.'}
+                      ? 'Consultando eventos en creator_events...'
+                      : 'No hay eventos en esta categoría todavía.'}
                   </div>
                 ) : (
                   <div className="space-y-3">
                     {visibleEvents.map((ev) => {
                       const cachedCreator = extraPlayersById[ev.creatorId];
                       const feedback = eventActionMsgById[ev.id];
+                      const typeLabel =
+                        ev.eventType === 'torneo'
+                          ? 'Torneo'
+                          : ev.eventType === 'dinamica'
+                          ? 'Dinámica'
+                          : ev.eventType === 'evento_escuadra'
+                          ? 'Escuadra de Evento'
+                          : 'Sorteo';
                       return (
                         <div
                           key={ev.id}
@@ -1272,42 +1539,29 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                                   {ev.creatorIsVerifiedCreator && (
                                     <VerifiedCreatorBadge size="xs" />
                                   )}
-                                  <span
-                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border ${
-                                      ev.eventType === 'sorteo'
-                                        ? 'bg-[#2B2212] border-[#E2A43B]/45 text-[#FDE68A]'
-                                        : 'bg-[#0F233A] border-[#38BDF8]/45 text-[#BAE6FD]'
-                                    }`}
-                                  >
-                                    {ev.eventType === 'sorteo' ? (
-                                      <Gift className="w-3 h-3" aria-hidden="true" />
-                                    ) : (
-                                      <Crosshair className="w-3 h-3" aria-hidden="true" />
-                                    )}
-                                    <span>
-                                      {ev.eventType === 'sorteo'
-                                        ? 'Sorteo'
-                                        : 'Evento de Escuadra'}
-                                    </span>
-                                  </span>
                                 </div>
                                 <p className="text-[11px] text-[#8B93A1]">
-                                  Enviado {ev.createdAtLabel}
+                                  {typeLabel} · {ev.createdAtLabel} ·{' '}
+                                  <span className="font-mono-tabular text-[#BAE6FD]">
+                                    {ev.participantsCount} inscritos
+                                  </span>
                                 </p>
                               </div>
                             </div>
 
                             <span
                               className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold border ${
-                                ev.status === 'aprobado'
+                                ev.status === 'aprobado' && !ev.isClosed
                                   ? 'bg-[#15291E] border-emerald-500/45 text-[#6EE7B7]'
-                                  : ev.status === 'rechazado'
-                                  ? 'bg-[#2B1618] border-[#7F2932] text-[#FCA5A5]'
-                                  : 'bg-[#2B2212] border-amber-500/45 text-[#FDE68A]'
+                                  : ev.isClosed || ev.status === 'cerrado'
+                                  ? 'bg-[#2B2212] border-amber-500/45 text-[#FDE68A]'
+                                  : 'bg-[#2B1618] border-[#7F2932] text-[#FCA5A5]'
                               }`}
                             >
-                              {ev.status === 'aprobado'
-                                ? 'Aprobado'
+                              {ev.isClosed || ev.status === 'cerrado'
+                                ? 'Cerrado'
+                                : ev.status === 'aprobado'
+                                ? 'Publicado'
                                 : ev.status === 'rechazado'
                                 ? 'Rechazado'
                                 : 'Pendiente'}
@@ -1343,46 +1597,46 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2 pt-1">
-                            <button
-                              type="button"
-                              disabled={
-                                Boolean(eventBusyId) || ev.status === 'aprobado'
-                              }
-                              onClick={() =>
-                                handleCreatorEventAction(ev, 'approve')
-                              }
-                              className="min-h-[34px] px-3 py-1 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-45 text-[#05120A] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                            >
-                              <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                              <span>
-                                {eventBusyId === `${ev.id}-approve`
-                                  ? 'Aprobando...'
-                                  : 'Aprobar'}
-                              </span>
-                            </button>
+                            {(ev.isClosed || ev.status !== 'aprobado') && (
+                              <button
+                                type="button"
+                                disabled={Boolean(eventBusyId)}
+                                onClick={() =>
+                                  handleCreatorEventAction(ev, 'approve')
+                                }
+                                className="min-h-[34px] px-3 py-1 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-45 text-[#05120A] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                              >
+                                <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>
+                                  {eventBusyId === `${ev.id}-approve`
+                                    ? 'Activando...'
+                                    : 'Activar / Reabrir'}
+                                </span>
+                              </button>
+                            )}
 
-                            <button
-                              type="button"
-                              disabled={
-                                Boolean(eventBusyId) || ev.status === 'rechazado'
-                              }
-                              onClick={() =>
-                                handleCreatorEventAction(ev, 'reject')
-                              }
-                              className="min-h-[34px] px-3 py-1 rounded-lg bg-[#2B2212] hover:bg-[#3A2D16] disabled:opacity-45 border border-[#FACC15]/45 text-[#FDE68A] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                            >
-                              <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                              <span>
-                                {eventBusyId === `${ev.id}-reject`
-                                  ? 'Rechazando...'
-                                  : 'Rechazar'}
-                              </span>
-                            </button>
+                            {!ev.isClosed && ev.status === 'aprobado' && (
+                              <button
+                                type="button"
+                                disabled={Boolean(eventBusyId)}
+                                onClick={() =>
+                                  handleCreatorEventAction(ev, 'close')
+                                }
+                                className="min-h-[34px] px-3 py-1 rounded-lg bg-[#2B2212] hover:bg-[#3A2D16] disabled:opacity-45 border border-[#FACC15]/45 text-[#FDE68A] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                              >
+                                <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>
+                                  {eventBusyId === `${ev.id}-close`
+                                    ? 'Cerrando...'
+                                    : 'Cerrar inscripciones'}
+                                </span>
+                              </button>
+                            )}
 
                             {confirmDeleteEventId === ev.id ? (
                               <div className="inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#231214] border border-[#EF4444]/50">
                                 <span className="text-[11px] font-medium text-[#FECACA]">
-                                  ¿Eliminar esta propuesta?
+                                  ¿Eliminar este evento?
                                 </span>
                                 <button
                                   type="button"

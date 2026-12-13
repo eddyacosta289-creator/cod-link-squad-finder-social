@@ -4,14 +4,17 @@ import {
   ArrowUpRight,
   Award,
   BarChart3,
+  CalendarClock,
   Camera,
   Check,
   CheckCircle2,
+  Clock,
   Coins,
   Copy,
   Crosshair,
   Crown,
   Edit3,
+  ExternalLink,
   Gift,
   History,
   Lock,
@@ -25,10 +28,13 @@ import {
   Shield,
   ShieldAlert,
   Sparkles,
+  Trash2,
   Trophy,
   Unlock,
   Users,
+  Video,
   Wallet,
+  X,
 } from 'lucide-react';
 import { CODLINK_ASSETS } from '../data/assetRegistry';
 import { GIFTS_CATALOG, VIP_GIFTS_CATALOG, getGiftById } from '../data/gifts';
@@ -54,6 +60,8 @@ import {
 } from '../services/sessionService';
 import {
   ArmeriaLoadout,
+  CreatorEventRecord,
+  CreatorEventType,
   FeedPost,
   FounderFrameStyle,
   OtherPlayerProfile,
@@ -123,6 +131,33 @@ interface RefugioProfileProps {
   blockedByMeIds?: string[];
   blockedReasonsById?: Record<string, string>;
   onUnblockPlayer?: (playerId: string) => void;
+  creatorEvents?: CreatorEventRecord[];
+  onSubmitCreatorRequest?: (
+    creatorBio: string
+  ) => Promise<{ ok: boolean; message: string }>;
+  onCreateAutonomousEvent?: (input: {
+    eventType: CreatorEventType;
+    title: string;
+    description: string;
+    prizeOrRules: string;
+    eventDate: string;
+  }) => Promise<{ ok: boolean; errorMessage?: string }>;
+  onUpdateAutonomousEvent?: (input: {
+    event: CreatorEventRecord;
+    eventType: CreatorEventType;
+    title: string;
+    description: string;
+    prizeOrRules: string;
+    eventDate: string;
+  }) => Promise<{ ok: boolean; errorMessage?: string }>;
+  onToggleCloseCreatorEvent?: (
+    ev: CreatorEventRecord,
+    close: boolean
+  ) => Promise<{ ok: boolean; message: string }>;
+  onDeleteCreatorEvent?: (
+    ev: CreatorEventRecord
+  ) => Promise<{ ok: boolean; message: string }>;
+  onOpenCreatorZone?: () => void;
   onResetSession: () => void;
 }
 
@@ -170,6 +205,13 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   blockedByMeIds,
   blockedReasonsById = {},
   onUnblockPlayer,
+  creatorEvents = [],
+  onSubmitCreatorRequest,
+  onCreateAutonomousEvent,
+  onUpdateAutonomousEvent,
+  onToggleCloseCreatorEvent,
+  onDeleteCreatorEvent,
+  onOpenCreatorZone,
   onResetSession,
 }) => {
   const [editingStatus, setEditingStatus] = useState(false);
@@ -201,6 +243,40 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     message: string;
   } | null>(null);
   const [vipShowcaseNotice, setVipShowcaseNotice] = useState('');
+
+  // Solicitud de Creador de Contenido (usuarios normales)
+  const [creatorReqFormOpen, setCreatorReqFormOpen] = useState(false);
+  const [creatorBioDraft, setCreatorBioDraft] = useState(
+    profile.creatorBio ?? ''
+  );
+  const [submittingCreatorReq, setSubmittingCreatorReq] = useState(false);
+  const [creatorReqFeedback, setCreatorReqFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+
+  // Centro Autónomo de Creador y Eventos (solo Creadores Verificados y Fundador)
+  const [eventCenterFormOpen, setEventCenterFormOpen] = useState(false);
+  const [editingEventId, setEditingEventId] = useState<string | null>(null);
+  const [eventTypeDraft, setEventTypeDraft] =
+    useState<CreatorEventType>('sorteo');
+  const [eventTitleDraft, setEventTitleDraft] = useState('');
+  const [eventDescDraft, setEventDescDraft] = useState('');
+  const [eventPrizeDraft, setEventPrizeDraft] = useState('');
+  const [eventDateDraft, setEventDateDraft] = useState('');
+  const [savingEvent, setSavingEvent] = useState(false);
+  const [eventFormFeedback, setEventFormFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+  const [eventActionBusyId, setEventActionBusyId] = useState<string | null>(
+    null
+  );
+  const [confirmDeleteEventId, setConfirmDeleteEventId] = useState<
+    string | null
+  >(null);
+  const [expandedParticipantsEventId, setExpandedParticipantsEventId] =
+    useState<string | null>(null);
 
   const equippedRank = getRankById(profile.equippedRankId);
   const rankProgress = calculateRankProgress(profile.xp ?? 0);
@@ -403,6 +479,197 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     setPhotoPickerOpen(false);
     setPhotoSavedHint(true);
     setTimeout(() => setPhotoSavedHint(false), 2500);
+  };
+
+  const canManageCreatorEvents = Boolean(profile.isVerifiedCreator) || isFounder;
+  const isCreatorRequestPending =
+    profile.creatorStatus === 'pending' || profile.creatorStatus === 'in_review';
+
+  const myManagedEvents = canManageCreatorEvents
+    ? creatorEvents.filter((ev) =>
+        isFounder ? true : ev.creatorId === profile.id
+      )
+    : [];
+
+  const resetEventForm = () => {
+    setEditingEventId(null);
+    setEventTypeDraft('sorteo');
+    setEventTitleDraft('');
+    setEventDescDraft('');
+    setEventPrizeDraft('');
+    setEventDateDraft('');
+  };
+
+  const handleOpenCreateEventForm = () => {
+    resetEventForm();
+    setEventFormFeedback(null);
+    setEventCenterFormOpen(true);
+  };
+
+  const handleStartEditEvent = (ev: CreatorEventRecord) => {
+    setEditingEventId(ev.id);
+    setEventTypeDraft(ev.eventType);
+    setEventTitleDraft(ev.title);
+    setEventDescDraft(ev.description);
+    setEventPrizeDraft(ev.prizeOrRules);
+    const parsed = Date.parse(ev.eventDate);
+    if (Number.isFinite(parsed) && ev.eventDate.includes('T')) {
+      setEventDateDraft(ev.eventDate.slice(0, 16));
+    } else if (Number.isFinite(parsed)) {
+      const dt = new Date(parsed);
+      const localIso = new Date(dt.getTime() - dt.getTimezoneOffset() * 60000)
+        .toISOString()
+        .slice(0, 16);
+      setEventDateDraft(localIso);
+    } else {
+      setEventDateDraft(ev.eventDate);
+    }
+    setEventFormFeedback(null);
+    setEventCenterFormOpen(true);
+  };
+
+  const handleSubmitCreatorRequestForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onSubmitCreatorRequest || submittingCreatorReq || canManageCreatorEvents) {
+      return;
+    }
+    setCreatorReqFeedback(null);
+    const cleanBio = creatorBioDraft.trim();
+    if (cleanBio.length < 5) {
+      setCreatorReqFeedback({
+        ok: false,
+        message: 'Escribe brevemente tu canal o red social (mínimo 5 caracteres).',
+      });
+      return;
+    }
+    setSubmittingCreatorReq(true);
+    try {
+      const res = await onSubmitCreatorRequest(cleanBio);
+      setCreatorReqFeedback(res);
+      if (res.ok) {
+        setCreatorReqFormOpen(false);
+      }
+    } finally {
+      setSubmittingCreatorReq(false);
+    }
+  };
+
+  const handleSaveAutonomousEvent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canManageCreatorEvents || savingEvent) return;
+    setEventFormFeedback(null);
+
+    if (eventTitleDraft.trim().length < 3) {
+      setEventFormFeedback({
+        ok: false,
+        message: 'Escribe un título de al menos 3 caracteres.',
+      });
+      return;
+    }
+    if (eventDescDraft.trim().length < 5) {
+      setEventFormFeedback({
+        ok: false,
+        message: 'Agrega una descripción clara de tu evento o dinámica.',
+      });
+      return;
+    }
+    if (eventPrizeDraft.trim().length < 3) {
+      setEventFormFeedback({
+        ok: false,
+        message: 'Indica el premio, cupos o reglas de participación.',
+      });
+      return;
+    }
+    if (!eventDateDraft.trim()) {
+      setEventFormFeedback({
+        ok: false,
+        message: 'Selecciona la fecha y hora del evento.',
+      });
+      return;
+    }
+
+    setSavingEvent(true);
+    try {
+      const targetEdit = editingEventId
+        ? myManagedEvents.find((ev) => ev.id === editingEventId)
+        : undefined;
+
+      if (targetEdit && onUpdateAutonomousEvent) {
+        const res = await onUpdateAutonomousEvent({
+          event: targetEdit,
+          eventType: eventTypeDraft,
+          title: eventTitleDraft.trim(),
+          description: eventDescDraft.trim(),
+          prizeOrRules: eventPrizeDraft.trim(),
+          eventDate: eventDateDraft.trim(),
+        });
+        if (!res.ok) {
+          setEventFormFeedback({
+            ok: false,
+            message: res.errorMessage || 'No se pudo actualizar el evento.',
+          });
+          return;
+        }
+        resetEventForm();
+        setEventCenterFormOpen(false);
+        setEventFormFeedback({
+          ok: true,
+          message: 'Evento actualizado y publicado en la comunidad.',
+        });
+      } else if (onCreateAutonomousEvent) {
+        const res = await onCreateAutonomousEvent({
+          eventType: eventTypeDraft,
+          title: eventTitleDraft.trim(),
+          description: eventDescDraft.trim(),
+          prizeOrRules: eventPrizeDraft.trim(),
+          eventDate: eventDateDraft.trim(),
+        });
+        if (!res.ok) {
+          setEventFormFeedback({
+            ok: false,
+            message: res.errorMessage || 'No se pudo publicar el evento.',
+          });
+          return;
+        }
+        resetEventForm();
+        setEventCenterFormOpen(false);
+        setEventFormFeedback({
+          ok: true,
+          message: '¡Evento publicado directamente en la comunidad!',
+        });
+      }
+    } finally {
+      setSavingEvent(false);
+    }
+  };
+
+  const handleToggleCloseEvent = async (ev: CreatorEventRecord) => {
+    if (!canManageCreatorEvents || !onToggleCloseCreatorEvent || eventActionBusyId) {
+      return;
+    }
+    setEventActionBusyId(`${ev.id}-close`);
+    try {
+      const res = await onToggleCloseCreatorEvent(ev, !ev.isClosed);
+      setEventFormFeedback(res);
+    } finally {
+      setEventActionBusyId(null);
+    }
+  };
+
+  const handleConfirmDeleteEvent = async (ev: CreatorEventRecord) => {
+    if (!canManageCreatorEvents || !onDeleteCreatorEvent || eventActionBusyId) {
+      return;
+    }
+    setEventActionBusyId(`${ev.id}-delete`);
+    try {
+      const res = await onDeleteCreatorEvent(ev);
+      setEventFormFeedback(res);
+      if (res.ok) {
+        setConfirmDeleteEventId(null);
+      }
+    } finally {
+      setEventActionBusyId(null);
+    }
   };
 
   const totalReceivedCount = profile.receivedGifts.reduce(
@@ -1315,6 +1582,567 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           </div>
         )}
       </section>
+
+      {/* SOLICITUD DE INSIGNIA DE CREADOR (SOLO USUARIOS NORMALES) */}
+      {!canManageCreatorEvents && (
+        <section className="bg-[#14171C] border border-[#38BDF8]/35 rounded-2xl p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <Video className="w-4 h-4 text-[#38BDF8]" aria-hidden="true" />
+                <h2 className="font-display text-xl font-bold tracking-wide text-[#F1F3F5]">
+                  Programa de Creadores de Contenido
+                </h2>
+              </div>
+              <p className="mt-1 text-xs sm:text-sm text-[#9CA3AF]">
+                Obtén la insignia oficial de Creador Verificado para subir clips en Zona Creadores y desbloquear tu Centro de Eventos en el Refugio.
+              </p>
+            </div>
+          </div>
+
+          {isCreatorRequestPending ? (
+            <div className="p-4 rounded-xl bg-[#1A160D] border border-[#E2A43B]/45 space-y-2">
+              <div className="flex items-center gap-2 text-sm font-bold text-[#FDE68A]">
+                <Clock className="w-4 h-4 text-[#FACC15] shrink-0" aria-hidden="true" />
+                <span>Solicitud enviada - En revisión por el Fundador</span>
+              </div>
+              <p className="text-xs text-[#D1D5DB]">
+                Tu solicitud está siendo revisada por{' '}
+                <strong className="text-[#F1F3F5]">{FOUNDER_GAMER_TAG}</strong>.
+                Recibirás una notificación cuando sea aprobada.
+              </p>
+              {profile.creatorBio && (
+                <p className="text-xs text-[#9CA3AF] pt-1 border-t border-[#E2A43B]/20">
+                  <strong className="text-[#E5E7EB]">Canal / Red social:</strong>{' '}
+                  {profile.creatorBio}
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {profile.creatorStatus === 'rejected' && (
+                <div className="p-3.5 rounded-xl bg-[#241417] border border-[#5B2228] text-xs text-[#FCA5A5]">
+                  Tu solicitud anterior no fue aprobada en esta ocasión. Puedes actualizar la información de tu canal o red social y volver a enviarla.
+                </div>
+              )}
+
+              {!creatorReqFormOpen ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCreatorReqFeedback(null);
+                    setCreatorBioDraft(profile.creatorBio ?? '');
+                    setCreatorReqFormOpen(true);
+                  }}
+                  className="min-h-[44px] px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#0284C7] to-[#2563EB] hover:brightness-110 border border-[#38BDF8]/60 text-xs sm:text-sm font-bold text-white inline-flex items-center gap-2 cursor-pointer transition-all"
+                >
+                  <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>Solicitar Insignia de Creador de Contenido</span>
+                </button>
+              ) : (
+                <form
+                  onSubmit={handleSubmitCreatorRequestForm}
+                  className="p-4 rounded-xl bg-[#0F1216] border border-[#252E3C] space-y-3"
+                >
+                  <div>
+                    <label
+                      htmlFor="creator-bio-input"
+                      className="block text-xs font-semibold text-[#E5E7EB] mb-1.5"
+                    >
+                      Tu canal o red social (YouTube, TikTok, Twitch, Kick, etc.) *
+                    </label>
+                    <textarea
+                      id="creator-bio-input"
+                      rows={3}
+                      maxLength={320}
+                      value={creatorBioDraft}
+                      onChange={(e) => setCreatorBioDraft(e.target.value)}
+                      placeholder="Ej. Canal de YouTube @MiCanalCODM (3.2k subs) · Subo clases, directos de Ranked y BR todos los días."
+                      className="w-full px-3 py-2.5 rounded-xl bg-[#090B0F] border border-[#2A3342] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
+                    />
+                  </div>
+
+                  {creatorReqFeedback && (
+                    <div
+                      role="status"
+                      className={`p-3 rounded-xl border text-xs ${
+                        creatorReqFeedback.ok
+                          ? 'bg-[#15291E] border-emerald-500/40 text-[#6EE7B7]'
+                          : 'bg-[#2C1618] border-[#5B2228] text-[#FCA5A5]'
+                      }`}
+                    >
+                      {creatorReqFeedback.message}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={submittingCreatorReq}
+                      onClick={() => setCreatorReqFormOpen(false)}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#1A1F28] hover:bg-[#232A36] text-xs font-semibold text-[#D1D5DB] cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={submittingCreatorReq}
+                      className="min-h-[40px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-55 text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>
+                        {submittingCreatorReq
+                          ? 'Enviando solicitud...'
+                          : 'Enviar solicitud'}
+                      </span>
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* CENTRO DE CREADOR Y EVENTOS AUTÓNOMO (SOLO CREADORES VERIFICADOS Y FUNDADOR) */}
+      {canManageCreatorEvents && (
+        <section
+          id="creator-events-center"
+          className="bg-gradient-to-br from-[#0F1B2B] via-[#14171C] to-[#1A150E] border border-[#38BDF8]/45 rounded-2xl p-5 sm:p-6 space-y-4"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <Trophy className="w-5 h-5 text-[#FACC15] shrink-0" aria-hidden="true" />
+                <h2 className="font-display text-xl sm:text-2xl font-bold tracking-wide text-[#F1F3F5]">
+                  Centro de Creador y Eventos
+                </h2>
+                {isFounder ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/50 text-[11px] font-bold text-[#FBBF24]">
+                    <Award className="w-3 h-3" aria-hidden="true" />
+                    {FOUNDER_BADGE_LABEL}
+                  </span>
+                ) : (
+                  <VerifiedCreatorBadge size="xs" />
+                )}
+              </div>
+              <p className="text-xs sm:text-sm text-[#9CA3AF]">
+                {isFounder
+                  ? 'Acceso total de Director Fundador: crea, edita, cierra y publica eventos, sorteos, torneos o dinámicas globales directamente.'
+                  : 'Panel autónomo de Creador Verificado: crea, edita, cierra y publica tus eventos, torneos, escuadras o dinámicas directamente sin aprobación previa.'}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {onOpenCreatorZone && (
+                <button
+                  type="button"
+                  onClick={onOpenCreatorZone}
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#161E2B] hover:bg-[#1E2838] border border-[#2D384B] text-xs font-semibold text-[#BAE6FD] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
+                  <span>Ver en Zona Creadores</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() =>
+                  eventCenterFormOpen
+                    ? setEventCenterFormOpen(false)
+                    : handleOpenCreateEventForm()
+                }
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                {eventCenterFormOpen ? (
+                  <>
+                    <X className="w-4 h-4" aria-hidden="true" />
+                    <span>Cerrar editor</span>
+                  </>
+                ) : (
+                  <>
+                    <Plus className="w-4 h-4" aria-hidden="true" />
+                    <span>Publicar Evento</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {eventFormFeedback && !eventCenterFormOpen && (
+            <div
+              role="status"
+              className={`p-3 rounded-xl border text-xs font-medium ${
+                eventFormFeedback.ok
+                  ? 'bg-[#15291E] border-emerald-500/40 text-[#6EE7B7]'
+                  : 'bg-[#2C1618] border-[#5B2228] text-[#FCA5A5]'
+              }`}
+            >
+              {eventFormFeedback.message}
+            </div>
+          )}
+
+          {eventCenterFormOpen && (
+            <form
+              onSubmit={handleSaveAutonomousEvent}
+              className="p-4 sm:p-5 rounded-2xl bg-[#0C1016] border border-[#38BDF8]/40 space-y-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-[#F1F3F5]">
+                  {editingEventId
+                    ? 'Editar evento publicado'
+                    : 'Crear y publicar nuevo evento o dinámica'}
+                </h3>
+                <span className="text-[11px] font-semibold text-[#6EE7B7]">
+                  Publicación directa inmediata
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {(
+                  [
+                    { id: 'sorteo', label: 'Sorteo' },
+                    { id: 'torneo', label: 'Torneo' },
+                    { id: 'evento_escuadra', label: 'Escuadra' },
+                    { id: 'dinamica', label: 'Dinámica' },
+                  ] as { id: CreatorEventType; label: string }[]
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setEventTypeDraft(opt.id)}
+                    className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer transition-colors ${
+                      eventTypeDraft === opt.id
+                        ? 'bg-[#211B10] border-[#E2A43B] text-[#FDE68A]'
+                        : 'bg-[#11161F] border-[#242C3A] text-[#9CA3AF] hover:text-[#F1F3F5]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <label
+                    htmlFor="refugio-event-title"
+                    className="block text-xs font-semibold text-[#D1D5DB] mb-1"
+                  >
+                    Título del evento *
+                  </label>
+                  <input
+                    id="refugio-event-title"
+                    type="text"
+                    maxLength={100}
+                    value={eventTitleDraft}
+                    onChange={(e) => setEventTitleDraft(e.target.value)}
+                    placeholder="Ej. Torneo Relámpago BR · Escuadras de 4"
+                    className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="refugio-event-desc"
+                    className="block text-xs font-semibold text-[#D1D5DB] mb-1"
+                  >
+                    Descripción y detalles *
+                  </label>
+                  <textarea
+                    id="refugio-event-desc"
+                    rows={3}
+                    maxLength={500}
+                    value={eventDescDraft}
+                    onChange={(e) => setEventDescDraft(e.target.value)}
+                    placeholder="Explica el formato, sala, región y cómo se organizarán los participantes..."
+                    className="w-full px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      htmlFor="refugio-event-prize"
+                      className="block text-xs font-semibold text-[#D1D5DB] mb-1"
+                    >
+                      Premio / Reglas / Cupos *
+                    </label>
+                    <input
+                      id="refugio-event-prize"
+                      type="text"
+                      maxLength={220}
+                      value={eventPrizeDraft}
+                      onChange={(e) => setEventPrizeDraft(e.target.value)}
+                      placeholder="Ej. 1,000 LC · Máximo 16 escuadras"
+                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="refugio-event-date"
+                      className="block text-xs font-semibold text-[#D1D5DB] mb-1"
+                    >
+                      Fecha y hora *
+                    </label>
+                    <input
+                      id="refugio-event-date"
+                      type="datetime-local"
+                      value={eventDateDraft}
+                      onChange={(e) => setEventDateDraft(e.target.value)}
+                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs sm:text-sm text-[#F1F3F5] focus:outline-none focus:border-[#E2A43B]"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {eventFormFeedback && (
+                <div
+                  role="alert"
+                  className={`p-3 rounded-xl border text-xs ${
+                    eventFormFeedback.ok
+                      ? 'bg-[#15291E] border-emerald-500/40 text-[#6EE7B7]'
+                      : 'bg-[#2C1618] border-[#5B2228] text-[#FCA5A5]'
+                  }`}
+                >
+                  {eventFormFeedback.message}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={savingEvent}
+                  onClick={() => {
+                    resetEventForm();
+                    setEventCenterFormOpen(false);
+                  }}
+                  className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#181C24] hover:bg-[#222834] text-xs font-semibold text-[#D1D5DB] cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEvent}
+                  className="min-h-[40px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-55 text-xs font-bold text-[#0B0D10] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>
+                    {savingEvent
+                      ? 'Guardando...'
+                      : editingEventId
+                      ? 'Guardar cambios'
+                      : 'Publicar evento ahora'}
+                  </span>
+                </button>
+              </div>
+            </form>
+          )}
+
+          {myManagedEvents.length === 0 ? (
+            <div className="p-4 rounded-xl bg-[#0F1216] border border-[#222731] text-xs text-[#9CA3AF]">
+              Aún no has publicado eventos desde tu Centro de Creador. Pulsa <strong className="text-[#FDE68A]">Publicar Evento</strong> para lanzar un torneo, sorteo, escuadra o dinámica en vivo.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {myManagedEvents.map((ev) => {
+                const typeLabel =
+                  ev.eventType === 'torneo'
+                    ? 'Torneo'
+                    : ev.eventType === 'dinamica'
+                    ? 'Dinámica'
+                    : ev.eventType === 'evento_escuadra'
+                    ? 'Escuadra de Evento'
+                    : 'Sorteo';
+                const participantsExpanded = expandedParticipantsEventId === ev.id;
+                return (
+                  <article
+                    key={ev.id}
+                    className="p-4 rounded-xl bg-[#0F1216] border border-[#252D3A] space-y-3"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0 space-y-1">
+                        <p className="text-[11px] font-medium text-[#9CA3AF]">
+                          <span className="text-[#E2A43B] font-semibold">
+                            {typeLabel}
+                          </span>
+                          {' · '}
+                          <span
+                            className={
+                              ev.isClosed
+                                ? 'text-[#FCA5A5] font-semibold'
+                                : 'text-[#6EE7B7] font-semibold'
+                            }
+                          >
+                            {ev.isClosed ? 'Cerrado' : 'Publicado'}
+                          </span>
+                          {isFounder && ev.creatorId !== profile.id && (
+                            <>
+                              {' · '}
+                              <span className="text-[#7DD3FC]">
+                                Por {ev.creatorName}
+                              </span>
+                            </>
+                          )}
+                        </p>
+                        <h3 className="text-sm sm:text-base font-bold text-[#F1F3F5]">
+                          {ev.title}
+                        </h3>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedParticipantsEventId((prev) =>
+                            prev === ev.id ? null : ev.id
+                          )
+                        }
+                        className="min-h-[36px] px-3 py-1 rounded-lg bg-[#161C25] hover:bg-[#1E2633] border border-[#2B3444] text-xs font-mono-tabular font-semibold text-[#BAE6FD] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                      >
+                        <Users className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
+                        <span className="tabular-nums">
+                          {ev.participantsCount}{' '}
+                          {ev.participantsCount === 1 ? 'inscrito' : 'inscritos'}
+                        </span>
+                      </button>
+                    </div>
+
+                    {ev.description && (
+                      <p className="text-xs text-[#D1D5DB] whitespace-pre-line">
+                        {ev.description}
+                      </p>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#9CA3AF]">
+                      {ev.prizeOrRules && (
+                        <span className="text-[#FDE68A]">
+                          <strong className="text-[#9CA3AF] font-medium">
+                            Premio / Reglas:{' '}
+                          </strong>
+                          {ev.prizeOrRules}
+                        </span>
+                      )}
+                      <span className="inline-flex items-center gap-1 text-[#BAE6FD]">
+                        <CalendarClock
+                          className="w-3.5 h-3.5 text-[#38BDF8]"
+                          aria-hidden="true"
+                        />
+                        {ev.eventDateLabel}
+                      </span>
+                    </div>
+
+                    {participantsExpanded && (
+                      <div className="p-3 rounded-xl bg-[#0B0D11] border border-[#202734] space-y-2">
+                        <p className="text-xs font-semibold text-[#E5E7EB]">
+                          Jugadores inscritos ({ev.participantsCount})
+                        </p>
+                        {ev.participants.length === 0 ? (
+                          <p className="text-xs text-[#8B93A1]">
+                            Aún no hay participantes inscritos en este evento.
+                          </p>
+                        ) : (
+                          <div className="flex flex-wrap gap-2">
+                            {ev.participants.map((part) => (
+                              <div
+                                key={part.id}
+                                className="px-2.5 py-1.5 rounded-lg bg-[#131822] border border-[#252E3D] inline-flex items-center gap-2 text-xs text-[#F1F3F5]"
+                              >
+                                <OperatorAvatar
+                                  src={part.avatarUrl}
+                                  alt={part.gamerTag}
+                                  isVip={part.isVip}
+                                  vipExpiresAt={part.vipExpiresAt}
+                                  isFounder={part.isFounder}
+                                  founderFrameStyle={part.founderFrameStyle}
+                                  gender={part.gender}
+                                  size="xs"
+                                />
+                                <span className="font-semibold">
+                                  {part.gamerTag}
+                                </span>
+                                <span className="text-[11px] text-[#8B93A1]">
+                                  {part.role}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#1D222C]">
+                      <button
+                        type="button"
+                        onClick={() => handleStartEditEvent(ev)}
+                        className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#181E28] hover:bg-[#222A38] border border-[#2D3646] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Edit3 className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+                        <span>Editar</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={Boolean(eventActionBusyId)}
+                        onClick={() => handleToggleCloseEvent(ev)}
+                        className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                          ev.isClosed
+                            ? 'bg-[#15291E] hover:bg-[#1B3527] border-emerald-500/45 text-[#6EE7B7]'
+                            : 'bg-[#261D12] hover:bg-[#332617] border-[#E2A43B]/45 text-[#FDE68A]'
+                        }`}
+                      >
+                        {ev.isClosed ? (
+                          <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
+                        ) : (
+                          <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                        <span>
+                          {eventActionBusyId === `${ev.id}-close`
+                            ? 'Actualizando...'
+                            : ev.isClosed
+                            ? 'Reabrir evento'
+                            : 'Cerrar evento'}
+                        </span>
+                      </button>
+
+                      {confirmDeleteEventId === ev.id ? (
+                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#231214] border border-[#EF4444]/50">
+                          <span className="text-[11px] text-[#FECACA]">
+                            ¿Eliminar?
+                          </span>
+                          <button
+                            type="button"
+                            disabled={Boolean(eventActionBusyId)}
+                            onClick={() => handleConfirmDeleteEvent(ev)}
+                            className="min-h-[30px] px-2.5 py-0.5 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[11px] font-bold cursor-pointer"
+                          >
+                            Sí
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteEventId(null)}
+                            className="min-h-[30px] px-2 py-0.5 rounded-lg bg-[#181C24] text-[#D1D5DB] text-[11px] cursor-pointer"
+                          >
+                            No
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={Boolean(eventActionBusyId)}
+                          onClick={() => setConfirmDeleteEventId(ev.id)}
+                          className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#1A1113] hover:bg-[#2C1618] border border-[#EF4444]/35 text-[#F87171] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ml-auto"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Eliminar</span>
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Mis Escuadras Tácticas */}
       <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6">

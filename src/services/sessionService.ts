@@ -4,6 +4,7 @@ import {
   calculateRankProgress,
 } from '../data/ranks';
 import {
+  CreatorApplicationStatus,
   FeedPost,
   FounderFrameStyle,
   PlayerGender,
@@ -106,6 +107,26 @@ export function normalizePlayerGender(
   if (clean === 'male' || clean === 'hombre' || clean === 'm') return 'male';
   if (clean === 'female' || clean === 'mujer' || clean === 'f') return 'female';
   return null;
+}
+
+export function normalizeCreatorApplicationStatus(
+  raw: unknown,
+  isVerifiedCreator?: boolean | null
+): CreatorApplicationStatus {
+  const clean = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (clean === 'pending' || clean === 'pendiente') return 'pending';
+  if (
+    clean === 'in_review' ||
+    clean === 'in-review' ||
+    clean === 'en_revision' ||
+    clean === 'review'
+  ) {
+    return 'in_review';
+  }
+  if (clean === 'approved' || clean === 'aprobado') return 'approved';
+  if (clean === 'rejected' || clean === 'rechazado') return 'rejected';
+  if (isVerifiedCreator) return 'approved';
+  return 'none';
 }
 
 export function normalizeFounderFrameStyle(
@@ -218,6 +239,20 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
       ? raw.profileCompleted
       : isFounder || (Boolean(safeTag) && safeUid.length >= 4);
 
+  const isVerifiedCreator = Boolean(raw.isVerifiedCreator);
+  const creatorStatus = normalizeCreatorApplicationStatus(
+    raw.creatorStatus,
+    isVerifiedCreator
+  );
+  const creatorBio =
+    typeof raw.creatorBio === 'string' && raw.creatorBio.trim()
+      ? raw.creatorBio.trim()
+      : undefined;
+  const creatorRequestedAt =
+    typeof raw.creatorRequestedAt === 'string' && raw.creatorRequestedAt.trim()
+      ? raw.creatorRequestedAt.trim()
+      : null;
+
   return {
     ...raw,
     id: raw.id?.trim() || '',
@@ -226,6 +261,10 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
     codUid: safeUid,
     gender: normalizedGender ?? (isFounder ? 'male' : null),
     isFounder,
+    isVerifiedCreator,
+    creatorStatus,
+    creatorBio,
+    creatorRequestedAt,
     founderFrameStyle: resolvedFounderFrame,
     isVip: activeVip,
     vipExpiresAt,

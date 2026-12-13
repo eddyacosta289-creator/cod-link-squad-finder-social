@@ -3,25 +3,25 @@ import {
   Award,
   CalendarClock,
   CheckCircle2,
-  Clock,
   Crosshair,
   ExternalLink,
   Film,
   Flame,
   Gift,
   Link2,
+  Lock,
   MessageCircle,
   Play,
   Plus,
   RefreshCw,
-  ShieldAlert,
+  Sparkles,
   Star,
   Trash2,
   Trophy,
   Upload,
+  Users,
   Video,
   X,
-  XCircle,
 } from 'lucide-react';
 import { getRankById } from '../data/ranks';
 import { resolveCreatorVideoPlayer } from '../services/creatorService';
@@ -32,7 +32,6 @@ import {
 } from '../services/sessionService';
 import {
   CreatorEventRecord,
-  CreatorEventType,
   CreatorVideoRecord,
   CreatorVideoSourceType,
   OtherPlayerProfile,
@@ -60,13 +59,10 @@ interface CreatorZoneViewProps {
     videoFile?: File | null;
     videoLink?: string;
   }) => Promise<{ ok: boolean; errorMessage?: string }>;
-  onCreateEvent?: (input: {
-    eventType: CreatorEventType;
-    title: string;
-    description: string;
-    prizeOrRules: string;
-    eventDate: string;
-  }) => Promise<{ ok: boolean; errorMessage?: string }>;
+  onToggleJoinEvent?: (
+    ev: CreatorEventRecord
+  ) => Promise<{ ok: boolean; message: string }>;
+  onOpenRefugioEvents?: () => void;
   onToggleSupportVideo: (video: CreatorVideoRecord) => Promise<void> | void;
   onDeleteVideo: (
     video: CreatorVideoRecord
@@ -88,7 +84,8 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
   blockedIds = [],
   onRefreshVideos,
   onCreateVideo,
-  onCreateEvent,
+  onToggleJoinEvent,
+  onOpenRefugioEvents,
   onToggleSupportVideo,
   onDeleteVideo,
   onVisitPlayer,
@@ -108,16 +105,12 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
   const [formSuccess, setFormSuccess] = useState('');
-
-  const [eventFormOpen, setEventFormOpen] = useState(false);
-  const [eventType, setEventType] = useState<CreatorEventType>('sorteo');
-  const [eventTitle, setEventTitle] = useState('');
-  const [eventDescription, setEventDescription] = useState('');
-  const [eventPrizeOrRules, setEventPrizeOrRules] = useState('');
-  const [eventDate, setEventDate] = useState('');
-  const [submittingEvent, setSubmittingEvent] = useState(false);
-  const [eventFormError, setEventFormError] = useState('');
-  const [eventFormSuccess, setEventFormSuccess] = useState('');
+  const [joiningEventId, setJoiningEventId] = useState<string | null>(null);
+  const [eventActionFeedback, setEventActionFeedback] = useState<{
+    eventId: string;
+    ok: boolean;
+    message: string;
+  } | null>(null);
 
   const [selectedCreatorId, setSelectedCreatorId] = useState<string | null>(
     null
@@ -134,23 +127,21 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
     [videos, blockedIds]
   );
 
-  const approvedEvents = useMemo(
+  const communityEvents = useMemo(
     () =>
-      events.filter(
-        (ev) =>
-          ev.status === 'aprobado' && !blockedIds.includes(ev.creatorId)
-      ),
+      events
+        .filter(
+          (ev) =>
+            (ev.status === 'aprobado' || ev.status === 'cerrado') &&
+            !blockedIds.includes(ev.creatorId)
+        )
+        .sort((a, b) => {
+          const aClosed = Boolean(a.isClosed || a.status === 'cerrado');
+          const bClosed = Boolean(b.isClosed || b.status === 'cerrado');
+          if (aClosed !== bClosed) return aClosed ? 1 : -1;
+          return 0;
+        }),
     [events, blockedIds]
-  );
-
-  const myProposalEvents = useMemo(
-    () =>
-      canUploadVideo
-        ? events.filter(
-            (ev) => ev.creatorId === profile.id && ev.status !== 'aprobado'
-          )
-        : [],
-    [events, canUploadVideo, profile.id]
   );
 
   const videoCountByCreatorId = useMemo(() => {
@@ -328,57 +319,19 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
     }
   };
 
-  const handleSubmitEventProposal = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!canUploadVideo || !onCreateEvent || submittingEvent) return;
-    setEventFormError('');
-    setEventFormSuccess('');
-
-    if (eventTitle.trim().length < 3) {
-      setEventFormError('Escribe un título de al menos 3 caracteres.');
-      return;
-    }
-    if (eventDescription.trim().length < 5) {
-      setEventFormError('Agrega una descripción clara del sorteo o evento.');
-      return;
-    }
-    if (eventPrizeOrRules.trim().length < 3) {
-      setEventFormError('Especifica el premio y las reglas de participación.');
-      return;
-    }
-    if (!eventDate.trim()) {
-      setEventFormError('Indica la fecha y hora del sorteo o evento.');
-      return;
-    }
-
-    setSubmittingEvent(true);
+  const handleToggleJoin = async (ev: CreatorEventRecord) => {
+    if (!onToggleJoinEvent || joiningEventId) return;
+    setJoiningEventId(ev.id);
+    setEventActionFeedback(null);
     try {
-      const res = await onCreateEvent({
-        eventType,
-        title: eventTitle.trim(),
-        description: eventDescription.trim(),
-        prizeOrRules: eventPrizeOrRules.trim(),
-        eventDate: eventDate.trim(),
+      const res = await onToggleJoinEvent(ev);
+      setEventActionFeedback({
+        eventId: ev.id,
+        ok: res.ok,
+        message: res.message,
       });
-      if (!res.ok) {
-        setEventFormError(
-          res.errorMessage ||
-            'No se pudo enviar la propuesta a creator_events.'
-        );
-        return;
-      }
-
-      setEventTitle('');
-      setEventDescription('');
-      setEventPrizeOrRules('');
-      setEventDate('');
-      setEventFormOpen(false);
-      setEventFormSuccess(
-        '¡Propuesta enviada! Quedará visible para toda la comunidad cuando Eddyboom28 la apruebe.'
-      );
-      window.setTimeout(() => setEventFormSuccess(''), 5000);
     } finally {
-      setSubmittingEvent(false);
+      setJoiningEventId(null);
     }
   };
 
@@ -397,7 +350,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
               <span>Zona Creadores</span>
             </h1>
             <p className="text-xs sm:text-sm text-[#B4BCC8] max-w-2xl">
-              Descubre los mejores clips, configuraciones y jugadas de los Creadores Verificados de COD LINK. Apoya sus videos y envíales regalos tácticos.
+              Descubre los mejores clips, configuraciones, sorteos y torneos de los Creadores Verificados de COD LINK. Apoya sus videos y participa en sus eventos.
             </p>
           </div>
 
@@ -425,7 +378,6 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                   type="button"
                   onClick={() => {
                     setFormError('');
-                    setEventFormOpen(false);
                     setUploadOpen((v) => !v);
                   }}
                   className="min-h-[42px] px-4 py-2 rounded-xl bg-gradient-to-r from-[#0284C7] via-[#2563EB] to-[#D97706] hover:brightness-110 border border-[#38BDF8]/65 text-xs font-bold text-white shadow-[0_0_16px_rgba(56,189,248,0.28)] inline-flex items-center gap-2 cursor-pointer transition-all"
@@ -443,27 +395,14 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                   )}
                 </button>
 
-                {onCreateEvent && (
+                {onOpenRefugioEvents && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setEventFormError('');
-                      setUploadOpen(false);
-                      setEventFormOpen((v) => !v);
-                    }}
+                    onClick={onOpenRefugioEvents}
                     className="min-h-[42px] px-4 py-2 rounded-xl bg-[#241C0F] hover:bg-[#312512] border border-[#E2A43B]/60 text-xs font-bold text-[#FDE68A] inline-flex items-center gap-2 cursor-pointer transition-colors"
                   >
-                    {eventFormOpen ? (
-                      <>
-                        <X className="w-4 h-4" aria-hidden="true" />
-                        <span>Cerrar propuesta</span>
-                      </>
-                    ) : (
-                      <>
-                        <Trophy className="w-4 h-4 text-[#FACC15]" aria-hidden="true" />
-                        <span>Sorteo / Evento</span>
-                      </>
-                    )}
+                    <Trophy className="w-4 h-4 text-[#FACC15]" aria-hidden="true" />
+                    <span>Gestionar eventos en Refugio</span>
                   </button>
                 )}
               </>
@@ -477,15 +416,6 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
             className="p-3 rounded-xl bg-[#14271D] border border-emerald-500/45 text-xs font-semibold text-[#6EE7B7]"
           >
             {formSuccess}
-          </div>
-        )}
-
-        {eventFormSuccess && (
-          <div
-            role="status"
-            className="p-3 rounded-xl bg-[#14271D] border border-emerald-500/45 text-xs font-semibold text-[#6EE7B7]"
-          >
-            {eventFormSuccess}
           </div>
         )}
 
@@ -660,171 +590,6 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
           </form>
         )}
 
-        {/* Formulario de propuesta de Sorteo / Evento de Escuadra (Creadores Verificados) */}
-        {canUploadVideo && onCreateEvent && eventFormOpen && (
-          <form
-            onSubmit={handleSubmitEventProposal}
-            className="p-4 sm:p-5 rounded-2xl bg-[#0C1016]/95 border border-[#E2A43B]/45 space-y-4"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Trophy className="w-4 h-4 text-[#FACC15]" aria-hidden="true" />
-                <h2 className="text-sm font-bold text-[#F1F3F5]">
-                  Proponer Sorteo o Evento de Escuadra
-                </h2>
-              </div>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#2B2212] border border-[#FACC15]/40 text-[10px] font-bold text-[#FDE68A]">
-                <Clock className="w-3 h-3" aria-hidden="true" />
-                Sujeto a aprobación del Fundador
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#11161F] border border-[#232B38]">
-              <button
-                type="button"
-                onClick={() => {
-                  setEventType('sorteo');
-                  setEventFormError('');
-                }}
-                className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                  eventType === 'sorteo'
-                    ? 'bg-[#2B2212] border border-[#E2A43B]/65 text-[#FDE68A]'
-                    : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
-                }`}
-              >
-                <Gift className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>Sorteo</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setEventType('evento_escuadra');
-                  setEventFormError('');
-                }}
-                className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                  eventType === 'evento_escuadra'
-                    ? 'bg-[#12263A] border border-[#38BDF8]/65 text-[#BAE6FD]'
-                    : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
-                }`}
-              >
-                <Crosshair className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>Evento de Escuadra</span>
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              <div>
-                <label
-                  htmlFor="creator-event-title"
-                  className="block text-xs font-semibold text-[#D1D5DB] mb-1"
-                >
-                  Título del {eventType === 'sorteo' ? 'sorteo' : 'evento'} *
-                </label>
-                <input
-                  id="creator-event-title"
-                  type="text"
-                  value={eventTitle}
-                  onChange={(e) => setEventTitle(e.target.value)}
-                  maxLength={100}
-                  placeholder={
-                    eventType === 'sorteo'
-                      ? 'Ej. Sorteo de 1000 Link Coins y Pase de Batalla'
-                      : 'Ej. Torneo Relámpago 4v4 Battle Royale'
-                  }
-                  className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="creator-event-desc"
-                  className="block text-xs font-semibold text-[#D1D5DB] mb-1"
-                >
-                  Descripción *
-                </label>
-                <textarea
-                  id="creator-event-desc"
-                  rows={2}
-                  value={eventDescription}
-                  onChange={(e) => setEventDescription(e.target.value)}
-                  maxLength={500}
-                  placeholder="Explica la dinámica, horarios o cómo participar..."
-                  className="w-full px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label
-                    htmlFor="creator-event-prize"
-                    className="block text-xs font-semibold text-[#D1D5DB] mb-1"
-                  >
-                    Premio y reglas *
-                  </label>
-                  <input
-                    id="creator-event-prize"
-                    type="text"
-                    value={eventPrizeOrRules}
-                    onChange={(e) => setEventPrizeOrRules(e.target.value)}
-                    maxLength={220}
-                    placeholder="Ej. 500 LC al ganador · Seguir al creador y comentar"
-                    className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="creator-event-date"
-                    className="block text-xs font-semibold text-[#D1D5DB] mb-1"
-                  >
-                    Fecha y hora *
-                  </label>
-                  <input
-                    id="creator-event-date"
-                    type="datetime-local"
-                    value={eventDate}
-                    onChange={(e) => setEventDate(e.target.value)}
-                    className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs sm:text-sm text-[#F1F3F5] focus:outline-none focus:border-[#E2A43B]"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="p-2.5 rounded-xl bg-[#11151D] border border-[#232A36] text-[11px] text-[#9CA3AF]">
-              La propuesta se guardará con estado <span className="text-[#FDE68A] font-semibold">Pendiente</span> hasta que el Director Fundador <span className="text-[#F1F3F5] font-semibold">Eddyboom28</span> la apruebe para toda la comunidad.
-            </div>
-
-            {eventFormError && (
-              <div
-                role="alert"
-                className="p-3 rounded-xl bg-[#2C1618] border border-[#5B2228] text-xs text-[#FCA5A5]"
-              >
-                {eventFormError}
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                disabled={submittingEvent}
-                onClick={() => setEventFormOpen(false)}
-                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#181C24] hover:bg-[#222834] text-xs font-semibold text-[#D1D5DB] cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={submittingEvent}
-                className="min-h-[40px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-55 text-xs font-bold text-[#0B0D10] inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>
-                  {submittingEvent ? 'Enviando propuesta...' : 'Enviar propuesta'}
-                </span>
-              </button>
-            </div>
-          </form>
-        )}
       </section>
 
       {/* Perfiles destacados de Creadores Verificados */}
@@ -975,21 +740,30 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
         )}
       </section>
 
-      {/* Sorteos y Eventos de Escuadra aprobados */}
+      {/* Sorteos, Torneos y Eventos de la Comunidad */}
       <section className="bg-[#14171C] border border-[#E2A43B]/35 rounded-2xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-display text-lg sm:text-xl font-bold text-[#F1F3F5] flex items-center gap-2">
               <Trophy className="w-5 h-5 text-[#FACC15]" aria-hidden="true" />
-              <span>Sorteos y Eventos de Escuadra</span>
-              <span className="px-2 py-0.5 rounded-full bg-[#2B2212] border border-[#E2A43B]/45 text-xs font-mono-tabular font-bold text-[#FDE68A]">
-                {approvedEvents.length}
+              <span>Eventos, Torneos y Sorteos</span>
+              <span className="px-2 py-0.5 rounded-full bg-[#2B2212] border border-[#E2A43B]/45 text-xs font-mono-tabular tabular-nums font-bold text-[#FDE68A]">
+                {communityEvents.length}
               </span>
             </h2>
             <p className="text-xs text-[#9CA3AF]">
-              Dinámicas oficiales aprobadas por el Director Fundador y organizadas por Creadores Verificados.
+              Dinámicas publicadas por Creadores Verificados y el Fundador. Inscríbete para participar con tu escuadra o en solitario.
             </p>
           </div>
+          {canUploadVideo && onOpenRefugioEvents && (
+            <button
+              type="button"
+              onClick={onOpenRefugioEvents}
+              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#1A2029] hover:bg-[#232B37] border border-[#E2A43B]/45 text-xs font-semibold text-[#FDE68A] cursor-pointer"
+            >
+              Crear o editar en mi Refugio
+            </button>
+          )}
         </div>
 
         {eventsErrorMessage && (
@@ -1001,20 +775,27 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
           </div>
         )}
 
-        {eventsLoading && approvedEvents.length === 0 ? (
+        {eventsLoading && communityEvents.length === 0 ? (
           <div className="p-4 rounded-xl bg-[#0E1116] border border-[#222731] text-xs text-[#9CA3AF]">
-            Cargando sorteos y eventos...
+            Cargando eventos y sorteos...
           </div>
-        ) : approvedEvents.length === 0 ? (
+        ) : communityEvents.length === 0 ? (
           <div className="p-4 rounded-xl bg-[#0E1116] border border-[#222731] text-xs text-[#9CA3AF]">
             {canUploadVideo
-              ? 'Todavía no hay sorteos o eventos aprobados. Usa "Sorteo / Evento" arriba para enviar una nueva propuesta al Fundador.'
-              : 'No hay sorteos o eventos aprobados en este momento. Cuando Eddyboom28 apruebe uno, aparecerá aquí.'}
+              ? 'Todavía no hay eventos publicados. Puedes crear y publicar tus sorteos, torneos o dinámicas directamente desde tu Refugio.'
+              : 'No hay sorteos, torneos ni dinámicas publicadas en este momento.'}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {approvedEvents.map((ev) => {
+            {communityEvents.map((ev) => {
               const isOwnEvent = ev.creatorId === profile.id;
+              const isClosed = Boolean(ev.isClosed || ev.status === 'cerrado');
+              const isFull =
+                typeof ev.maxParticipants === 'number' &&
+                ev.maxParticipants > 0 &&
+                ev.participantsCount >= ev.maxParticipants;
+              const isJoined = Boolean(ev.isParticipating);
+              const isJoiningThis = joiningEventId === ev.id;
               const cachedPlayer = !isOwnEvent
                 ? extraPlayersById[ev.creatorId]
                 : undefined;
@@ -1077,35 +858,69 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                     },
                   };
 
+              const eventTypeMeta =
+                ev.eventType === 'sorteo'
+                  ? {
+                      label: 'Sorteo',
+                      pillClass:
+                        'bg-[#2B2212] border-[#E2A43B]/50 text-[#FDE68A]',
+                      icon: <Gift className="w-3.5 h-3.5" aria-hidden="true" />,
+                    }
+                  : ev.eventType === 'torneo'
+                  ? {
+                      label: 'Torneo',
+                      pillClass:
+                        'bg-[#2A171C] border-[#F43F5E]/50 text-[#FDA4AF]',
+                      icon: <Trophy className="w-3.5 h-3.5" aria-hidden="true" />,
+                    }
+                  : ev.eventType === 'dinamica'
+                  ? {
+                      label: 'Dinámica',
+                      pillClass:
+                        'bg-[#1C1630] border-[#A78BFA]/50 text-[#DDD6FE]',
+                      icon: <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />,
+                    }
+                  : {
+                      label: 'Evento de Escuadra',
+                      pillClass:
+                        'bg-[#0F233A] border-[#38BDF8]/50 text-[#BAE6FD]',
+                      icon: <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />,
+                    };
+
               return (
                 <article
                   key={ev.id}
-                  className="p-4 rounded-xl bg-[#0E1116] border border-[#2A303D] space-y-3"
+                  className={`p-4 rounded-xl bg-[#0E1116] border space-y-3 ${
+                    isClosed ? 'border-[#252A34] opacity-90' : 'border-[#2A303D]'
+                  }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start justify-between gap-2 flex-wrap">
                     <span
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
-                        ev.eventType === 'sorteo'
-                          ? 'bg-[#2B2212] border-[#E2A43B]/50 text-[#FDE68A]'
-                          : 'bg-[#0F233A] border-[#38BDF8]/50 text-[#BAE6FD]'
-                      }`}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border ${eventTypeMeta.pillClass}`}
                     >
-                      {ev.eventType === 'sorteo' ? (
-                        <Gift className="w-3.5 h-3.5" aria-hidden="true" />
-                      ) : (
-                        <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />
-                      )}
-                      <span>
-                        {ev.eventType === 'sorteo'
-                          ? 'Sorteo Oficial'
-                          : 'Evento de Escuadra'}
-                      </span>
+                      {eventTypeMeta.icon}
+                      <span>{eventTypeMeta.label}</span>
                     </span>
 
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#15291E] border border-emerald-500/45 text-[10px] font-bold text-[#6EE7B7]">
-                      <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
-                      Aprobado
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#161B23] border border-[#283140] text-[10px] font-semibold text-[#CBD5E1] font-mono-tabular tabular-nums">
+                        <Users className="w-3 h-3 text-[#38BDF8]" aria-hidden="true" />
+                        {ev.participantsCount}
+                        {ev.maxParticipants ? ` / ${ev.maxParticipants}` : ''}
+                      </span>
+
+                      {isClosed ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#2A191B] border border-[#F43F5E]/40 text-[10px] font-bold text-[#FDA4AF]">
+                          <Lock className="w-3 h-3" aria-hidden="true" />
+                          Cerrado
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#15291E] border border-emerald-500/45 text-[10px] font-bold text-[#6EE7B7]">
+                          <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                          Publicado
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="space-y-1">
@@ -1133,6 +948,61 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                       <span>{ev.eventDateLabel}</span>
                     </p>
                   </div>
+
+                  {onToggleJoinEvent && (
+                    <div className="space-y-1.5">
+                      <button
+                        type="button"
+                        disabled={
+                          isJoiningThis || (isClosed && !isJoined) || (isFull && !isJoined)
+                        }
+                        onClick={() => handleToggleJoin(ev)}
+                        className={`w-full min-h-[38px] px-3 py-2 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors ${
+                          isJoined
+                            ? 'bg-[#15291E] hover:bg-[#1C3628] border-emerald-500/55 text-[#6EE7B7] cursor-pointer'
+                            : isClosed || isFull
+                            ? 'bg-[#171A21] border-[#292F3B] text-[#6B7280] cursor-not-allowed'
+                            : 'bg-gradient-to-r from-[#0284C7] to-[#2563EB] hover:brightness-110 border-[#38BDF8]/60 text-white cursor-pointer'
+                        } disabled:opacity-70`}
+                      >
+                        {isJoiningThis ? (
+                          <span>Procesando inscripción...</span>
+                        ) : isJoined ? (
+                          <>
+                            <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                            <span>
+                              {isClosed ? 'Inscrito (Evento cerrado)' : 'Inscrito · Salir'}
+                            </span>
+                          </>
+                        ) : isClosed ? (
+                          <>
+                            <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            <span>Inscripciones cerradas</span>
+                          </>
+                        ) : isFull ? (
+                          <span>Cupos completos</span>
+                        ) : (
+                          <>
+                            <Users className="w-4 h-4 shrink-0" aria-hidden="true" />
+                            <span>Inscribirse / Participar</span>
+                          </>
+                        )}
+                      </button>
+
+                      {eventActionFeedback?.eventId === ev.id && (
+                        <p
+                          role="status"
+                          className={`text-[11px] font-medium ${
+                            eventActionFeedback.ok
+                              ? 'text-emerald-300'
+                              : 'text-rose-300'
+                          }`}
+                        >
+                          {eventActionFeedback.message}
+                        </p>
+                      )}
+                    </div>
+                  )}
 
                   <div className="pt-2 border-t border-[#1D222C] flex flex-wrap items-center justify-between gap-2">
                     <button
@@ -1189,53 +1059,6 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                 </article>
               );
             })}
-          </div>
-        )}
-
-        {/* Estado privado de propuestas del propio creador (no visible para jugadores normales) */}
-        {canUploadVideo && myProposalEvents.length > 0 && (
-          <div className="pt-3 border-t border-[#222731] space-y-2.5">
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#D1D5DB]">
-              <ShieldAlert className="w-3.5 h-3.5 text-[#FACC15]" aria-hidden="true" />
-              <span>Tus propuestas enviadas (solo visible para ti y el Fundador)</span>
-            </div>
-            <div className="space-y-2">
-              {myProposalEvents.map((ev) => (
-                <div
-                  key={ev.id}
-                  className="p-3 rounded-xl bg-[#0B0E13] border border-[#232935] flex flex-wrap items-center justify-between gap-2"
-                >
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-[#F1F3F5] truncate">
-                      {ev.eventType === 'sorteo' ? 'Sorteo' : 'Evento de Escuadra'} ·{' '}
-                      {ev.title}
-                    </p>
-                    <p className="text-[11px] text-[#8B93A1]">
-                      {ev.eventDateLabel} · {ev.prizeOrRules}
-                    </p>
-                  </div>
-                  <span
-                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-bold border ${
-                      ev.status === 'rechazado'
-                        ? 'bg-[#2B1618] border-[#7F2932] text-[#FCA5A5]'
-                        : 'bg-[#2B2212] border-amber-500/45 text-[#FDE68A]'
-                    }`}
-                  >
-                    {ev.status === 'rechazado' ? (
-                      <>
-                        <XCircle className="w-3 h-3" aria-hidden="true" />
-                        <span>Rechazado</span>
-                      </>
-                    ) : (
-                      <>
-                        <Clock className="w-3 h-3" aria-hidden="true" />
-                        <span>Pendiente</span>
-                      </>
-                    )}
-                  </span>
-                </div>
-              ))}
-            </div>
           </div>
         )}
       </section>

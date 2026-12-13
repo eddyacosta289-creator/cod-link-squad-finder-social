@@ -78,15 +78,19 @@ import {
   toggleChatMessageReactionInSupabase,
 } from './services/chatReactionsService';
 import {
-  createCreatorEventProposalInSupabase,
+  createAutonomousCreatorEventInSupabase,
   createCreatorVideoInSupabase,
-  deleteCreatorEventAsFounder,
+  deleteCreatorEventInSupabase,
   deleteCreatorVideoInSupabase,
   fetchCreatorEventsFromSupabase,
   fetchCreatorVideosFromSupabase,
+  setCreatorEventClosedInSupabase,
+  submitCreatorVerificationRequestInSupabase,
   subscribeToCreatorEvents,
   subscribeToCreatorVideos,
   toggleCreatorVideoSupportInSupabase,
+  toggleJoinCreatorEventInSupabase,
+  updateAutonomousCreatorEventInSupabase,
   updateCreatorEventStatusAsFounder,
 } from './services/creatorService';
 import {
@@ -4637,7 +4641,50 @@ export default function App() {
     setCreatorEventsLoading(false);
   };
 
-  const handleCreateCreatorEvent = async (input: {
+  const handleSubmitCreatorRequest = async (
+    creatorBio: string
+  ): Promise<{ ok: boolean; message: string }> => {
+    if (!profile) {
+      return { ok: false, message: 'Debes iniciar sesión primero.' };
+    }
+    const res = await submitCreatorVerificationRequestInSupabase(
+      profile,
+      creatorBio
+    );
+    if (res.ok) {
+      setProfile((prev) =>
+        prev
+          ? {
+              ...prev,
+              creatorStatus: res.creatorStatus ?? 'pending',
+              creatorBio: res.creatorBio ?? creatorBio.trim(),
+              creatorRequestedAt:
+                res.creatorRequestedAt ?? new Date().toISOString(),
+            }
+          : prev
+      );
+      const founderPlayer = Object.values(socialSnapshot.playersById).find(
+        (p) => Boolean(p.isFounder) || isFounderGamerTag(p.gamerTag)
+      );
+      if (founderPlayer && founderPlayer.id !== profile.id) {
+        sendNotificationToRecipientsInSupabase({
+          recipientIds: [founderPlayer.id],
+          senderId: profile.id,
+          type: 'creator_request',
+          title: 'Nueva solicitud de Creador Verificado',
+          message: `${profile.gamerTag} solicitó la insignia de Creador de Contenido: "${(
+            res.creatorBio ?? creatorBio
+          )
+            .trim()
+            .slice(0, 110)}"`,
+        }).catch(() => {});
+      }
+      showXpFeedback('¡Solicitud enviada! En revisión por el Fundador.');
+    }
+    return { ok: res.ok, message: res.message };
+  };
+
+  const handleCreateAutonomousEvent = async (input: {
     eventType: CreatorEventType;
     title: string;
     description: string;
@@ -4647,7 +4694,7 @@ export default function App() {
     if (!profile) {
       return { ok: false, errorMessage: 'Debes iniciar sesión primero.' };
     }
-    const res = await createCreatorEventProposalInSupabase({
+    const res = await createAutonomousCreatorEventInSupabase({
       profile,
       eventType: input.eventType,
       title: input.title,
@@ -4659,12 +4706,64 @@ export default function App() {
       setCreatorEvents((prev) =>
         prev.some((e) => e.id === res.event!.id) ? prev : [res.event!, ...prev]
       );
-      showXpFeedback(
-        '¡Propuesta enviada! Pendiente de aprobación del Fundador.'
-      );
+      showXpFeedback('¡Evento publicado directamente en la comunidad!');
       refreshCreatorEventsNow().catch(() => {});
     }
     return { ok: res.ok, errorMessage: res.errorMessage };
+  };
+
+  const handleUpdateAutonomousEvent = async (input: {
+    event: CreatorEventRecord;
+    eventType: CreatorEventType;
+    title: string;
+    description: string;
+    prizeOrRules: string;
+    eventDate: string;
+  }): Promise<{ ok: boolean; errorMessage?: string }> => {
+    if (!profile) {
+      return { ok: false, errorMessage: 'Debes iniciar sesión primero.' };
+    }
+    const res = await updateAutonomousCreatorEventInSupabase({
+      profile,
+      event: input.event,
+      eventType: input.eventType,
+      title: input.title,
+      description: input.description,
+      prizeOrRules: input.prizeOrRules,
+      eventDate: input.eventDate,
+    });
+    if (res.ok) {
+      await refreshCreatorEventsNow();
+      showXpFeedback('¡Evento actualizado correctamente!');
+    }
+    return res;
+  };
+
+  const handleToggleCloseCreatorEvent = async (
+    ev: CreatorEventRecord,
+    close: boolean
+  ): Promise<{ ok: boolean; message: string }> => {
+    const res = await setCreatorEventClosedInSupabase({
+      event: ev,
+      close,
+      currentUser: profile,
+    });
+    if (res.ok) {
+      setCreatorEvents((prev) =>
+        prev.map((item) =>
+          item.id === ev.id
+            ? {
+                ...item,
+                status: close ? 'cerrado' : 'aprobado',
+                isClosed: close,
+              }
+            : item
+        )
+      );
+      await refreshCreatorEventsNow();
+    }
+    showXpFeedback(res.message);
+    return res;
   };
 
   const handleApproveCreatorEvent = async (
@@ -4678,7 +4777,9 @@ export default function App() {
     if (res.ok) {
       setCreatorEvents((prev) =>
         prev.map((item) =>
-          item.id === ev.id ? { ...item, status: 'aprobado' } : item
+          item.id === ev.id
+            ? { ...item, status: 'aprobado', isClosed: false }
+            : item
         )
       );
       await refreshCreatorEventsNow();
@@ -4687,10 +4788,8 @@ export default function App() {
           recipientIds: [ev.creatorId],
           senderId: profile.id,
           type: 'purchase_status',
-          title: 'Propuesta aprobada en Zona Creadores',
-          message: `Tu ${
-            ev.eventType === 'sorteo' ? 'sorteo' : 'evento de escuadra'
-          } "${ev.title}" fue aprobado por Eddyboom28.`,
+          title: 'Evento activado en COD LINK',
+          message: `Tu evento "${ev.title}" fue habilitado por Eddyboom28.`,
         }).catch(() => {});
       }
     }
@@ -4718,10 +4817,8 @@ export default function App() {
           recipientIds: [ev.creatorId],
           senderId: profile.id,
           type: 'purchase_status',
-          title: 'Propuesta revisada en Zona Creadores',
-          message: `Tu ${
-            ev.eventType === 'sorteo' ? 'sorteo' : 'evento de escuadra'
-          } "${ev.title}" fue marcado como rechazado.`,
+          title: 'Evento moderado en COD LINK',
+          message: `Tu evento "${ev.title}" fue cerrado o retirado por moderación.`,
         }).catch(() => {});
       }
     }
@@ -4732,7 +4829,7 @@ export default function App() {
   const handleDeleteCreatorEvent = async (
     ev: CreatorEventRecord
   ): Promise<{ ok: boolean; message: string }> => {
-    const res = await deleteCreatorEventAsFounder({
+    const res = await deleteCreatorEventInSupabase({
       event: ev,
       currentUser: profile,
     });
@@ -4742,6 +4839,37 @@ export default function App() {
     }
     showXpFeedback(res.message);
     return res;
+  };
+
+  const handleToggleJoinCreatorEvent = async (
+    ev: CreatorEventRecord
+  ): Promise<{ ok: boolean; message: string }> => {
+    if (!profile) {
+      return { ok: false, message: 'Inicia sesión para inscribirte.' };
+    }
+    const res = await toggleJoinCreatorEventInSupabase({
+      event: ev,
+      currentUser: profile,
+    });
+    if (res.ok) {
+      setCreatorEvents((prev) =>
+        prev.map((item) => {
+          if (item.id !== ev.id) return item;
+          const nextCount = Math.max(
+            0,
+            item.participantsCount + (res.isParticipating ? 1 : -1)
+          );
+          return {
+            ...item,
+            isParticipating: res.isParticipating,
+            participantsCount: nextCount,
+          };
+        })
+      );
+      refreshCreatorEventsNow().catch(() => {});
+    }
+    showXpFeedback(res.message);
+    return { ok: res.ok, message: res.message };
   };
 
   const handleCreatorVerificationChanged = async () => {
@@ -5808,7 +5936,12 @@ export default function App() {
                       refreshCreatorEventsNow().catch(() => {});
                     }}
                     onCreateVideo={handleCreateCreatorVideo}
-                    onCreateEvent={handleCreateCreatorEvent}
+                    onToggleJoinEvent={handleToggleJoinCreatorEvent}
+                    onOpenRefugioEvents={
+                      Boolean(profile.isVerifiedCreator) || isFounderAccount
+                        ? () => handleNavigate('refugio')
+                        : undefined
+                    }
                     onToggleSupportVideo={handleToggleCreatorVideoSupport}
                     onDeleteVideo={handleDeleteCreatorVideo}
                     onVisitPlayer={safeVisitPlayer}
@@ -5886,6 +6019,13 @@ export default function App() {
                     )}
                     blockedReasonsById={socialSnapshot.blockedReasonsById}
                     onUnblockPlayer={handleUnblockPlayer}
+                    creatorEvents={creatorEvents}
+                    onSubmitCreatorRequest={handleSubmitCreatorRequest}
+                    onCreateAutonomousEvent={handleCreateAutonomousEvent}
+                    onUpdateAutonomousEvent={handleUpdateAutonomousEvent}
+                    onToggleCloseCreatorEvent={handleToggleCloseCreatorEvent}
+                    onDeleteCreatorEvent={handleDeleteCreatorEvent}
+                    onOpenCreatorZone={() => handleNavigate('creadores')}
                     onResetSession={handleResetSession}
                   />
                 )}
