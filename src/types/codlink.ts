@@ -127,6 +127,7 @@ export interface UserProfile {
   blockedIds?: string[];
   onboardingCompleted: boolean;
   profileCompleted?: boolean;
+  hasSeenOnboarding?: boolean;
   createdAt: string;
 }
 

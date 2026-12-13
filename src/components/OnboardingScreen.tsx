@@ -30,7 +30,10 @@ import { ForgotPasswordFlow } from './ForgotPasswordFlow';
 
 interface OnboardingScreenProps {
   completionProfile?: UserProfile | null;
-  onAuthenticated: (profile: UserProfile) => void;
+  onAuthenticated: (
+    profile: UserProfile,
+    options?: { isNewRegistration?: boolean }
+  ) => void;
   onSignOut?: () => void;
 }
 
@@ -219,7 +222,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
         gender,
         avatarUrl,
       });
-      onAuthenticated(updated);
+      onAuthenticated(updated, { isNewRegistration: true });
     } catch (err) {
       setError(
         err instanceof Error
@@ -285,7 +288,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
           avatarUrl,
         });
         if (result.profile) {
-          onAuthenticated(result.profile);
+          onAuthenticated(result.profile, { isNewRegistration: true });
         } else if (result.requiresEmailConfirmation) {
           setMode('login');
           setIdentifier(result.email);

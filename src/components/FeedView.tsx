@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
   Award,
+  BookOpen,
   Check,
   ChevronDown,
   ChevronUp,
@@ -29,7 +30,9 @@ import { MEDIA_ASSETS } from '../data/assetRegistry';
 import {
   FOUNDER_OFFICIAL_NEWS_ANNOUNCEMENT,
   FOUNDER_OFFICIAL_NEWS_BULLETS,
+  FOUNDER_OFFICIAL_NEWS_INTRO,
   FOUNDER_OFFICIAL_NEWS_TITLE,
+  FOUNDER_OFFICIAL_ROLE_GUIDES,
 } from '../data/seedFeed';
 import { getRankById } from '../data/ranks';
 import { uploadPostImageMedia } from '../services/mediaStorageService';
@@ -108,6 +111,7 @@ interface FeedViewProps {
     recipient: OtherPlayerProfile,
     amount: number
   ) => Promise<{ ok: boolean; message: string }>;
+  onOpenTutorial?: () => void;
 }
 
 const FILTER_TABS: FeedCategory[] = [
@@ -183,6 +187,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
   onOpenSendGift,
   onSendGiftDirect,
   onTransferLinkCoins,
+  onOpenTutorial,
 }) => {
   const [activeFilter, setActiveFilter] = useState<FeedCategory>('Todo');
   const [composerOpen, setComposerOpen] = useState(false);
@@ -862,7 +867,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                       </span>
                     </div>
                     <p className="text-xs text-[#9CA3AF]">
-                      Comunicado oficial · Funciones actuales de COD LINK
+                      Guía oficial de la plataforma · Secciones y roles en COD LINK
                     </p>
                   </div>
                 </div>
@@ -872,22 +877,22 @@ export const FeedView: React.FC<FeedViewProps> = ({
                 {FOUNDER_OFFICIAL_NEWS_TITLE}
               </h2>
 
+              <p className="text-xs sm:text-sm text-[#D1D5DB] leading-relaxed">
+                {FOUNDER_OFFICIAL_NEWS_INTRO}
+              </p>
+
               {!officialGuideCollapsed && (
                 <>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {FOUNDER_OFFICIAL_NEWS_BULLETS.map((item, idx) => {
                       const BulletIcon =
                         idx === 0
-                          ? Shield
+                          ? Crosshair
                           : idx === 1
                           ? Users
                           : idx === 2
-                          ? Gift
-                          : idx === 3
-                          ? Lock
-                          : idx === 4
-                          ? Crown
-                          : MessageCircle;
+                          ? Shield
+                          : Crown;
                       return (
                         <div
                           key={item.id}
@@ -908,7 +913,48 @@ export const FeedView: React.FC<FeedViewProps> = ({
                     })}
                   </div>
 
+                  {/* Qué puede hacer cada rol */}
+                  <div className="pt-2 space-y-2">
+                    <p className="text-xs font-bold text-[#F1F3F5]">
+                      Qué puede hacer cada rol dentro de COD LINK:
+                    </p>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                      {FOUNDER_OFFICIAL_ROLE_GUIDES.map((roleGuide) => (
+                        <div
+                          key={roleGuide.id}
+                          className={`p-3 rounded-xl border space-y-1 ${
+                            roleGuide.id === 'founder'
+                              ? 'bg-[#17130B] border-[#E2A43B]/45'
+                              : roleGuide.id === 'creator'
+                              ? 'bg-[#0E1824] border-[#38BDF8]/40'
+                              : 'bg-[#0F1216] border-[#252C38]'
+                          }`}
+                        >
+                          <p className="text-xs font-bold text-[#F1F3F5]">
+                            {roleGuide.roleTitle}
+                          </p>
+                          <p className="text-[11px] text-[#9CA3AF]">
+                            {roleGuide.subtitle}
+                          </p>
+                          <p className="text-[11px] text-[#D1D5DB] leading-relaxed pt-0.5">
+                            {roleGuide.capabilities}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
                   <div className="pt-2 border-t border-[#202631] flex flex-wrap items-center gap-2">
+                    {onOpenTutorial && (
+                      <button
+                        type="button"
+                        onClick={onOpenTutorial}
+                        className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Ver tutorial de la app</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onNavigate('anuncios')}
@@ -924,6 +970,14 @@ export const FeedView: React.FC<FeedViewProps> = ({
                     >
                       <Users className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
                       <span>Ir a Escuadras</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('creadores')}
+                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#112031] hover:bg-[#162B42] border border-[#38BDF8]/45 text-xs font-semibold text-[#BAE6FD] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <Video className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
+                      <span>Zona Creadores</span>
                     </button>
                     <button
                       type="button"

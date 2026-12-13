@@ -29,6 +29,7 @@ import {
   isFounderEmail,
   isVipActive,
   loadCachedFounderFrameStyle,
+  loadHasSeenOnboardingFlag,
   maskEmail,
   normalizeCodUidDigits,
   normalizeCreatorApplicationStatus,
@@ -38,6 +39,7 @@ import {
   normalizeUserProfile,
   sanitizePhoneDisplay,
   saveCachedFounderFrameStyle,
+  saveHasSeenOnboardingFlag,
   validateFounderReservation,
 } from './sessionService';
 import {
@@ -295,6 +297,20 @@ function buildUserProfileFromSupabase(
       );
   const rankProgress = calculateRankProgress(rawXp);
 
+  const localSeenFlag = loadHasSeenOnboardingFlag(supaUser.id);
+  const resolvedHasSeenOnboarding =
+    typeof fallbackProfile?.hasSeenOnboarding === 'boolean'
+      ? fallbackProfile.hasSeenOnboarding
+      : localSeenFlag === true ||
+        row?.has_seen_onboarding === true ||
+        meta.has_seen_onboarding === true
+      ? true
+      : localSeenFlag === false ||
+        row?.has_seen_onboarding === false ||
+        meta.has_seen_onboarding === false
+      ? false
+      : undefined;
+
   return normalizeUserProfile({
     ...base,
     ...fallbackProfile,
@@ -355,6 +371,7 @@ function buildUserProfileFromSupabase(
     },
     onboardingCompleted: profileCompleted,
     profileCompleted,
+    hasSeenOnboarding: resolvedHasSeenOnboarding,
   });
 }
 
@@ -515,6 +532,7 @@ export async function registerWithEmailPassword(input: {
         contact_visibility: 'public',
         is_founder: isFounder,
         profile_completed: true,
+        has_seen_onboarding: false,
       },
     },
   });
@@ -527,6 +545,8 @@ export async function registerWithEmailPassword(input: {
     throw new Error('No se pudo completar el registro en Supabase.');
   }
 
+  saveHasSeenOnboardingFlag(data.user.id, false);
+
   const builtProfile = buildUserProfileFromSupabase(data.user, null, {
     gamerTag: cleanTag,
     email: cleanEmail,
@@ -537,6 +557,7 @@ export async function registerWithEmailPassword(input: {
     isFounder,
     profileCompleted: true,
     onboardingCompleted: true,
+    hasSeenOnboarding: false,
     privacy: {
       badges: 'todos',
       rank: 'todos',
@@ -928,6 +949,11 @@ export async function completeOneTimeProfileSetup(input: {
     );
   }
 
+  const alreadySeen = loadHasSeenOnboardingFlag(input.profile.id) === true;
+  if (!alreadySeen) {
+    saveHasSeenOnboardingFlag(input.profile.id, false);
+  }
+
   const updated = normalizeUserProfile({
     ...input.profile,
     gamerTag: cleanTag,
@@ -937,6 +963,7 @@ export async function completeOneTimeProfileSetup(input: {
     avatarUrl: input.avatarUrl,
     onboardingCompleted: true,
     profileCompleted: true,
+    hasSeenOnboarding: alreadySeen,
   });
 
   await supabase.auth
@@ -949,12 +976,36 @@ export async function completeOneTimeProfileSetup(input: {
         gender: updated.gender,
         avatar_url: updated.avatarUrl,
         profile_completed: true,
+        has_seen_onboarding: alreadySeen,
       },
     })
     .catch(() => {});
 
   await upsertProfileRowInSupabase(updated.id, updated).catch(() => false);
   return updated;
+}
+
+export async function markOnboardingTutorialSeenInSupabase(
+  userId: string
+): Promise<void> {
+  if (!userId) return;
+  saveHasSeenOnboardingFlag(userId, true);
+  try {
+    await supabase.auth
+      .updateUser({
+        data: { has_seen_onboarding: true },
+      })
+      .catch(() => {});
+    await supabase
+      .from('profiles')
+      .update({
+        has_seen_onboarding: true,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', userId);
+  } catch {
+    // ignore if column has_seen_onboarding is not present in profiles
+  }
 }
 
 export async function syncProfileToServer(

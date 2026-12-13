@@ -3,6 +3,7 @@ import {
   Award,
   BarChart3,
   BellRing,
+  BookOpen,
   Coins,
   Crosshair,
   Crown,
@@ -43,6 +44,7 @@ import { SendGiftModal } from './components/SendGiftModal';
 import { TopBar } from './components/TopBar';
 import { VerifiedCreatorBadge } from './components/VerifiedCreatorBadge';
 import { VisitedProfileView } from './components/VisitedProfileView';
+import { WelcomeTutorialModal } from './components/WelcomeTutorialModal';
 import { MEDIA_ASSETS } from './data/assetRegistry';
 import { getGiftById } from './data/gifts';
 import {
@@ -68,6 +70,7 @@ import {
 import {
   isOtpRecoveryInProgress,
   logoutSession,
+  markOnboardingTutorialSeenInSupabase,
   restoreSupabaseSession,
   syncProfileToServer,
 } from './services/authApi';
@@ -360,6 +363,7 @@ export default function App() {
     string | null
   >(null);
   const [createSquadOpen, setCreateSquadOpen] = useState(false);
+  const [tutorialModalOpen, setTutorialModalOpen] = useState(false);
   const [creatingSquad, setCreatingSquad] = useState(false);
   const [createSquadError, setCreateSquadError] = useState('');
   const [purchaseRequests, setPurchaseRequests] = useState<
@@ -803,6 +807,14 @@ export default function App() {
       .then((supaProfile) => {
         if (!active) return;
         setProfile(supaProfile);
+        if (
+          supaProfile &&
+          supaProfile.profileCompleted !== false &&
+          supaProfile.hasSeenOnboarding === false &&
+          !isStrictFounderAccount(supaProfile)
+        ) {
+          setTutorialModalOpen(true);
+        }
       })
       .catch(() => {
         if (active) setProfile(null);
@@ -848,6 +860,13 @@ export default function App() {
                 return supaProfile;
               });
               setAuthRestoring(false);
+              if (
+                supaProfile.profileCompleted !== false &&
+                supaProfile.hasSeenOnboarding === false &&
+                !isStrictFounderAccount(supaProfile)
+              ) {
+                setTutorialModalOpen(true);
+              }
             }
           })
           .catch(() => {});
@@ -2594,16 +2613,35 @@ export default function App() {
     }
   };
 
-  const handleAuthenticated = (authenticatedProfile: UserProfile) => {
+  const handleAuthenticated = (
+    authenticatedProfile: UserProfile,
+    options?: { isNewRegistration?: boolean }
+  ) => {
     setProfile(authenticatedProfile);
     setAuthRestoring(false);
     setVisitedPlayer(null);
     setActiveNav('feed');
+    const shouldShowWelcomeTutorial =
+      authenticatedProfile.profileCompleted !== false &&
+      !isStrictFounderAccount(authenticatedProfile) &&
+      (authenticatedProfile.hasSeenOnboarding === false ||
+        (Boolean(options?.isNewRegistration) &&
+          authenticatedProfile.hasSeenOnboarding !== true));
+    if (shouldShowWelcomeTutorial) {
+      setTutorialModalOpen(true);
+    }
     if (getNotificationPermissionState() === 'default') {
       requestSystemNotificationPermission()
         .then(setNotifPermission)
         .catch(() => {});
     }
+  };
+
+  const handleFinishOrSkipTutorial = () => {
+    setTutorialModalOpen(false);
+    if (!profile) return;
+    setProfile((prev) => (prev ? { ...prev, hasSeenOnboarding: true } : prev));
+    markOnboardingTutorialSeenInSupabase(profile.id).catch(() => {});
   };
 
   const handleUpdateProfile = (next: UserProfile) => {
@@ -5352,6 +5390,7 @@ export default function App() {
     setConnectedPlayersOpen(false);
     setPlayerSearchOpen(false);
     setOnlineFriendsOpen(false);
+    setTutorialModalOpen(false);
     setActiveNav('feed');
   };
 
@@ -5699,6 +5738,14 @@ export default function App() {
               >
                 Abrir mi Refugio
               </button>
+              <button
+                type="button"
+                onClick={() => setTutorialModalOpen(true)}
+                className="mt-2 w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-[#111D2C] hover:bg-[#17283D] border border-[#38BDF8]/40 text-xs font-semibold text-[#BAE6FD] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
+                <span>Ver tutorial de la app</span>
+              </button>
             </div>
 
             <nav
@@ -5847,6 +5894,7 @@ export default function App() {
                     }
                     onSendGiftDirect={handleSendGiftToPlayer}
                     onTransferLinkCoins={handleTransferLinkCoinsToPlayer}
+                    onOpenTutorial={() => setTutorialModalOpen(true)}
                   />
                 )}
 
@@ -6026,6 +6074,7 @@ export default function App() {
                     onToggleCloseCreatorEvent={handleToggleCloseCreatorEvent}
                     onDeleteCreatorEvent={handleDeleteCreatorEvent}
                     onOpenCreatorZone={() => handleNavigate('creadores')}
+                    onOpenTutorial={() => setTutorialModalOpen(true)}
                     onResetSession={handleResetSession}
                   />
                 )}
@@ -6466,6 +6515,15 @@ export default function App() {
         onCreate={handleCreateTacticalSquad}
         onClose={() => setCreateSquadOpen(false)}
       />
+
+      {tutorialModalOpen && (
+        <WelcomeTutorialModal
+          profile={profile}
+          onComplete={handleFinishOrSkipTutorial}
+          onSkip={handleFinishOrSkipTutorial}
+          onNavigate={handleNavigate}
+        />
+      )}
 
       {xpToast && (
         <div

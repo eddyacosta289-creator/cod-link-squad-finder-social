@@ -76,45 +76,67 @@ export interface OfficialFeatureHighlight {
   detail: string;
 }
 
+export interface OfficialRoleGuide {
+  id: 'normal' | 'creator' | 'founder';
+  roleTitle: string;
+  subtitle: string;
+  capabilities: string;
+}
+
 export const FOUNDER_OFFICIAL_NEWS_TITLE =
-  'Novedades Oficiales de COD LINK — Por Eddyboom28 (Director Fundador)';
+  'Guía Oficial de COD LINK — Cómo funciona la comunidad por Eddyboom28 (Fundador)';
+
+export const FOUNDER_OFFICIAL_NEWS_INTRO =
+  'COD LINK es la comunidad táctica para jugadores de Call of Duty: Mobile. Aquí encuentras compañeros de escuadra, chats con notas de voz y llamadas de voz o video en vivo, clases meta de Armería, muro de victorias, rangos gratuitos por actividad y eventos oficiales.';
 
 export const FOUNDER_OFFICIAL_NEWS_BULLETS: OfficialFeatureHighlight[] = [
   {
-    id: 'refugio-armeria-victorias',
-    title: 'Tu Refugio, Armería Meta, Mis Armas Favoritas y Muro de Victorias',
+    id: 'feed-armeria-victorias',
+    title: 'Inicio, Muro de Victorias y Armería Meta',
     detail:
-      'Personaliza tu Refugio táctico, publica y copia clases meta con código de Armero, guarda Mis Armas Favoritas y presume tus mejores partidas en el Muro de Victorias.',
+      'Comparte capturas de tus mejores partidas, reacciona y comenta con íconos tácticos, y copia o publica códigos de Armero Meta.',
   },
   {
-    id: 'escuadras-tacticas',
-    title: 'Múltiples Escuadras Tácticas y Chat Grupal en tiempo real',
+    id: 'escuadras-voz-video',
+    title: 'Escuadras Tácticas, Chats y Llamadas en Vivo',
     detail:
-      'Crea varias escuadras por especialidad (Sniper, Rush, Escopetas, Ranked y más), invita hasta 4 amigos (5 operadores en total) y coordina en su chat grupal con audio, imágenes e invitaciones.',
+      'Crea o únete a escuadras de hasta 5 operadores (BR o MJ), conversa en salas grupales o chats privados con notas de voz y activa micrófono, audio y cámara en tiempo real.',
   },
   {
-    id: 'identidad-rangos-vitrina',
-    title: 'Identidad de género, Rangos, Insignias y Vitrina de Regalos',
+    id: 'refugio-rangos-vitrina',
+    title: 'Tu Refugio, 12 Rangos Gratis y Vitrina de Regalos',
     detail:
-      'Elige tu género (Hombre / Mujer), desbloquea los 12 rangos gratuitos mediante XP por tareas, equipa tus insignias y muestra tus regalos recibidos y enviados en tu vitrina.',
+      'Sube del Rango 1 al 12 gratis completando tareas de XP, equipa insignias, muestra tus regalos recibidos y controla tu privacidad y lista de usuarios bloqueados.',
   },
   {
-    id: 'privacidad-monedero',
-    title: 'Privacidad total del Monedero de Link Coins',
+    id: 'monedero-vip-creadores',
+    title: 'Monedero Link Coins, VIP ($5/mes) y Zona Creadores',
     detail:
-      'Tu saldo de Link Coins está protegido por privacidad: únicamente tú como dueño de la cuenta puedes ver tu balance disponible y tu historial.',
+      'Administra tu saldo privado de Link Coins para enviar regalos, activa tu marco VIP animado por género y disfruta clips y eventos en Zona Creadores.',
+  },
+];
+
+export const FOUNDER_OFFICIAL_ROLE_GUIDES: OfficialRoleGuide[] = [
+  {
+    id: 'normal',
+    roleTitle: 'Usuarios normales',
+    subtitle: 'Comunidad y escuadras',
+    capabilities:
+      'Exploran el feed y la Armería, arman o se unen a escuadras normales, chatean y hacen llamadas de voz/video, envían regalos y reacciones, se inscriben en eventos públicos y pueden solicitar su insignia de Creador de Contenido desde su Refugio.',
   },
   {
-    id: 'suscripcion-vip',
-    title: 'Suscripción VIP ($5/mes): Marcos Animados y 10 Regalos VIP',
-    detail:
-      'Obtén marco VIP animado según tu género (Azul Neón para Hombre o Rosado/Fucsia con destellos para Mujer) y desbloquea los 10 Regalos VIP exclusivos. Las Link Coins se adquieren por separado.',
+    id: 'creator',
+    roleTitle: 'Creadores verificados',
+    subtitle: 'Contenido y eventos autónomos',
+    capabilities:
+      'Una vez aprobados por el Fundador, publican videos en Zona Creadores y desbloquean en su Refugio el panel para crear, editar, cerrar y publicar eventos, torneos, escuadras de evento o dinámicas libremente sin necesidad de aprobación evento por evento.',
   },
   {
-    id: 'mensajes-voz-notificaciones',
-    title: 'Mensajes privados y Notas de Voz con alertas exclusivas',
-    detail:
-      'Envía mensajes privados, capturas y notas de voz con notificaciones y sonido dirigidos únicamente al destinatario correspondiente.',
+    id: 'founder',
+    roleTitle: 'Fundador (Eddyboom28)',
+    subtitle: 'Dirección y moderación',
+    capabilities:
+      'Dirige la plataforma, revisa, aprueba o pone en revisión las solicitudes de creadores (o asigna/revoca insignias manualmente) y publica eventos, regalos y dinámicas globales para toda la comunidad.',
   },
 ];
 
@@ -122,13 +144,20 @@ export const FOUNDER_OFFICIAL_NEWS_ANNOUNCEMENT: AnnouncementItem = {
   id: 'ann-official-founder-guide',
   title: FOUNDER_OFFICIAL_NEWS_TITLE,
   category: 'Novedad',
-  body: FOUNDER_OFFICIAL_NEWS_BULLETS.map(
-    (item) => `• ${item.title}: ${item.detail}`
-  ).join('\n\n'),
+  body: [
+    FOUNDER_OFFICIAL_NEWS_INTRO,
+    FOUNDER_OFFICIAL_NEWS_BULLETS.map(
+      (item) => `• ${item.title}: ${item.detail}`
+    ).join('\n'),
+    'ROLES DENTRO DE COD LINK:\n' +
+      FOUNDER_OFFICIAL_ROLE_GUIDES.map(
+        (role) => `• ${role.roleTitle}: ${role.capabilities}`
+      ).join('\n'),
+  ].join('\n\n'),
   authorName: 'Eddyboom28',
   authorIsFounder: true,
   pinnedToFeed: true,
-  createdAtLabel: 'Fijado · Oficial',
+  createdAtLabel: 'Fijado · Guía Oficial',
 };
 
 export const SEED_ANNOUNCEMENTS: AnnouncementItem[] = [

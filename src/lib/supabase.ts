@@ -50,6 +50,7 @@ export interface SupabaseProfileRow {
   founder_frame_style?: string | null;
   gender?: string | null;
   profile_completed?: boolean | null;
+  has_seen_onboarding?: boolean | null;
   link_coins?: number | null;
   contact_visibility?: SupabaseContactVisibility | null;
   recovery_phone?: string | null;

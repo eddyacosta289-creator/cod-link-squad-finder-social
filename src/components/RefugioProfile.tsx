@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   Award,
   BarChart3,
+  BookOpen,
   CalendarClock,
   Camera,
   Check,
@@ -158,6 +159,7 @@ interface RefugioProfileProps {
     ev: CreatorEventRecord
   ) => Promise<{ ok: boolean; message: string }>;
   onOpenCreatorZone?: () => void;
+  onOpenTutorial?: () => void;
   onResetSession: () => void;
 }
 
@@ -212,6 +214,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   onToggleCloseCreatorEvent,
   onDeleteCreatorEvent,
   onOpenCreatorZone,
+  onOpenTutorial,
   onResetSession,
 }) => {
   const [editingStatus, setEditingStatus] = useState(false);
@@ -1059,6 +1062,17 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
             <Lock className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
             <span>Configuración de Privacidad</span>
           </button>
+
+          {onOpenTutorial && (
+            <button
+              type="button"
+              onClick={onOpenTutorial}
+              className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#122030] hover:bg-[#192D44] border border-[#38BDF8]/45 text-xs font-semibold text-[#BAE6FD] inline-flex items-center gap-2 transition-colors cursor-pointer"
+            >
+              <BookOpen className="w-4 h-4 text-[#38BDF8]" aria-hidden="true" />
+              <span>Ver tutorial de la app</span>
+            </button>
+          )}
 
           <button
             type="button"

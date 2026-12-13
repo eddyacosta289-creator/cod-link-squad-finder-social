@@ -164,6 +164,35 @@ export function saveCachedFounderFrameStyle(
   }
 }
 
+export function loadHasSeenOnboardingFlag(
+  userId: string | undefined
+): boolean | null {
+  if (!userId || typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(`codlink-onboarding-seen-${userId}`);
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveHasSeenOnboardingFlag(
+  userId: string | undefined,
+  seen: boolean
+): void {
+  if (!userId || typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      `codlink-onboarding-seen-${userId}`,
+      seen ? 'true' : 'false'
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function isVipActive(
   isVip?: boolean | null,
   vipExpiresAt?: string | null,
@@ -298,6 +327,10 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
     sentGifts: Array.isArray(raw.sentGifts) ? raw.sentGifts : [],
     onboardingCompleted: profileCompleted,
     profileCompleted,
+    hasSeenOnboarding:
+      typeof raw.hasSeenOnboarding === 'boolean'
+        ? raw.hasSeenOnboarding
+        : loadHasSeenOnboardingFlag(raw.id) ?? undefined,
   };
 }
 
