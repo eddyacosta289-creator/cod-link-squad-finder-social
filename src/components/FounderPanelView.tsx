@@ -24,6 +24,9 @@ import {
   deleteCreatorEventAsFounder,
   fetchCreatorEventsFromSupabase,
   fetchPendingCreatorRequestsForFounder,
+  isCreatorEventActive,
+  isCreatorEventClosed,
+  isCreatorEventPendingPayment,
   reviewCreatorRequestAsFounder,
   searchProfilesForCreatorBadgeAsFounder,
   setUserVerifiedCreatorStatusAsFounder,
@@ -37,6 +40,8 @@ import {
   subscribeToPurchaseRequests,
 } from '../services/purchaseRequestsService';
 import {
+  CREATOR_ACTIVATION_PRICE_USD,
+  CREATOR_EVENT_FEE_USD,
   FOUNDER_EMAIL,
   FOUNDER_GAMER_TAG,
   isStrictFounderAccount,
@@ -161,7 +166,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
   const [refreshingEvents, setRefreshingEvents] = useState(false);
   const [eventsErrorMsg, setEventsErrorMsg] = useState('');
   const [eventFilter, setEventFilter] = useState<
-    'todas' | 'activos' | 'cerrados'
+    'todas' | 'pendientes' | 'activos' | 'cerrados'
   >('todas');
   const [eventBusyId, setEventBusyId] = useState<string | null>(null);
   const [confirmDeleteEventId, setConfirmDeleteEventId] = useState<
@@ -420,11 +425,11 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
             type: 'creator_status',
             title:
               decision === 'approved'
-                ? '¡Insignia de Creador Verificado aprobada!'
+                ? `¡Pago de $${CREATOR_ACTIVATION_PRICE_USD} USD confirmado · Creador Verificado!`
                 : 'Solicitud de Creador revisada',
             message:
               decision === 'approved'
-                ? 'Eddyboom28 aprobó tu solicitud. Ya tienes tu insignia y el Centro de Creador y Eventos activo en tu Refugio.'
+                ? 'Eddyboom28 confirmó tu pago y activó tu insignia de Creador Verificado. Ya puedes publicar videos y eventos en tu Centro de Creador.'
                 : 'Tu solicitud de Creador de Contenido fue rechazada en esta revisión.',
           }).catch(() => {});
         }
@@ -517,10 +522,10 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
     try {
       const nextStatus =
         action === 'approve'
-          ? 'aprobado'
+          ? 'active'
           : action === 'close'
-          ? 'cerrado'
-          : 'rechazado';
+          ? 'closed'
+          : 'rejected';
       const handler =
         action === 'approve'
           ? onApproveCreatorEvent
@@ -545,11 +550,28 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
               ? {
                   ...item,
                   status: nextStatus,
-                  isClosed: nextStatus === 'cerrado',
+                  isClosed: nextStatus === 'closed',
+                  publishFeePaid:
+                    nextStatus === 'active' ? true : item.publishFeePaid,
                 }
               : item
           )
         );
+        if (ev.creatorId !== profile.id && (action === 'approve' || action === 'reject')) {
+          sendNotificationToRecipientsInSupabase({
+            recipientIds: [ev.creatorId],
+            senderId: profile.id,
+            type: 'creator_status',
+            title:
+              action === 'approve'
+                ? `Evento "${ev.title}" activado ($${CREATOR_EVENT_FEE_USD} USD confirmados)`
+                : `Evento "${ev.title}" rechazado`,
+            message:
+              action === 'approve'
+                ? 'Eddyboom28 confirmó tu pago de publicación y tu competencia ya está visible en Zona Creadores.'
+                : 'Tu evento no pudo confirmarse. Revisa la referencia de pago con el Fundador.',
+          }).catch(() => {});
+        }
         await refreshCreatorEventsDirect(true);
       }
     } finally {
@@ -1146,11 +1168,40 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                       </span>
                     </div>
 
-                    <div className="p-3 rounded-lg bg-[#12161E] border border-[#222A38] text-xs text-[#E5E7EB]">
-                      <span className="font-semibold text-[#9CA3AF]">
-                        Canal / Red social:{' '}
-                      </span>
-                      {reqUser.creatorBio || 'Sin descripción adicional.'}
+                    <div className="p-3 rounded-lg bg-[#12161E] border border-[#222A38] space-y-1.5 text-xs text-[#E5E7EB]">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-[#FDE68A] font-mono-tabular">
+                          Pago único: ${CREATOR_ACTIVATION_PRICE_USD} USD
+                        </span>
+                        {reqUser.creatorPaymentRef ? (
+                          <span className="px-2 py-0.5 rounded bg-[#15291E] border border-emerald-500/40 text-[11px] font-mono-tabular font-semibold text-[#6EE7B7]">
+                            Ref: {reqUser.creatorPaymentRef}
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-[#FCA5A5]">
+                            Sin referencia de pago adjunta
+                          </span>
+                        )}
+                      </div>
+                      <p>
+                        <span className="font-semibold text-[#9CA3AF]">
+                          Canal / Red social:{' '}
+                        </span>
+                        {reqUser.creatorBio || 'Sin descripción adicional.'}
+                      </p>
+                      {reqUser.creatorPayoutInfo && (
+                        <p>
+                          <span className="font-semibold text-[#9CA3AF]">
+                            Cobro propio declarado:{' '}
+                          </span>
+                          <span className="text-[#BAE6FD]">
+                            {reqUser.creatorPaymentMethod
+                              ? `${reqUser.creatorPaymentMethod} · `
+                              : ''}
+                            {reqUser.creatorPayoutInfo}
+                          </span>
+                        </p>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
@@ -1165,8 +1216,8 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                         <Check className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>
                           {creatorRequestBusyId === `${reqUser.id}-approved`
-                            ? 'Aprobando...'
-                            : 'Aprobar'}
+                            ? 'Activando...'
+                            : `Confirmar $${CREATOR_ACTIVATION_PRICE_USD} USD y Activar`}
                         </span>
                       </button>
 
@@ -1394,14 +1445,15 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
               : directEvents.length > 0
               ? directEvents
               : creatorEvents;
-            const openEvents = activeEvents.filter(
-              (ev) => ev.status === 'aprobado' && !ev.isClosed
+            const pendingPayEvents = activeEvents.filter(
+              isCreatorEventPendingPayment
             );
-            const closedEvents = activeEvents.filter(
-              (ev) => ev.status === 'cerrado' || ev.isClosed
-            );
+            const openEvents = activeEvents.filter(isCreatorEventActive);
+            const closedEvents = activeEvents.filter(isCreatorEventClosed);
             const visibleEvents =
-              eventFilter === 'activos'
+              eventFilter === 'pendientes'
+                ? pendingPayEvents
+                : eventFilter === 'activos'
                 ? openEvents
                 : eventFilter === 'cerrados'
                 ? closedEvents
@@ -1413,13 +1465,21 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                   <div>
                     <h2 className="font-display text-xl font-bold text-[#F1F3F5] flex items-center gap-2 flex-wrap">
                       <Trophy className="w-5 h-5 text-[#FACC15]" aria-hidden="true" />
-                      <span>Eventos y Sorteos Publicados</span>
-                      <span className="px-2 py-0.5 rounded-full text-xs font-mono-tabular font-bold bg-[#1D232D] border border-[#2C3442] text-[#FDE68A]">
-                        {activeEvents.length}
+                      <span>Eventos y Competencias ($10 USD)</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-xs font-mono-tabular font-bold ${
+                          pendingPayEvents.length > 0
+                            ? 'bg-[#EF4444] text-white'
+                            : 'bg-[#1D232D] border border-[#2C3442] text-[#FDE68A]'
+                        }`}
+                      >
+                        {pendingPayEvents.length > 0
+                          ? `${pendingPayEvents.length} por confirmar`
+                          : activeEvents.length}
                       </span>
                     </h2>
                     <p className="mt-0.5 text-xs text-[#9CA3AF]">
-                      Los Creadores Verificados publican de forma autónoma desde su Refugio. Desde aquí puedes supervisar inscritos, cerrar o eliminar cualquier evento.
+                      Confirma las referencias de <strong className="text-[#FDE68A]">${CREATOR_EVENT_FEE_USD} USD</strong> para activar los eventos de 2, 3 o 4 días en Zona Creadores.
                     </p>
                   </div>
 
@@ -1453,6 +1513,17 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                     </button>
                     <button
                       type="button"
+                      onClick={() => setEventFilter('pendientes')}
+                      className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                        eventFilter === 'pendientes'
+                          ? 'bg-[#2B2212] border-[#FACC15]/60 text-[#FDE68A]'
+                          : 'bg-[#0E1116] border-[#252B36] text-[#9CA3AF] hover:text-[#F1F3F5]'
+                      }`}
+                    >
+                      Pago ${CREATOR_EVENT_FEE_USD} ({pendingPayEvents.length})
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setEventFilter('activos')}
                       className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
                         eventFilter === 'activos'
@@ -1467,7 +1538,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                       onClick={() => setEventFilter('cerrados')}
                       className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
                         eventFilter === 'cerrados'
-                          ? 'bg-[#2B2212] border-[#FACC15]/60 text-[#FDE68A]'
+                          ? 'bg-[#251A1C] border-[#EF4444]/45 text-[#FCA5A5]'
                           : 'bg-[#0E1116] border-[#252B36] text-[#9CA3AF] hover:text-[#F1F3F5]'
                       }`}
                     >
@@ -1496,18 +1567,19 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                     {visibleEvents.map((ev) => {
                       const cachedCreator = extraPlayersById[ev.creatorId];
                       const feedback = eventActionMsgById[ev.id];
-                      const typeLabel =
-                        ev.eventType === 'torneo'
-                          ? 'Torneo'
-                          : ev.eventType === 'dinamica'
-                          ? 'Dinámica'
-                          : ev.eventType === 'evento_escuadra'
-                          ? 'Escuadra de Evento'
-                          : 'Sorteo';
+                      const isPendingPay = isCreatorEventPendingPayment(ev);
+                      const isActiveEv = isCreatorEventActive(ev);
+                      const isClosedEv = isCreatorEventClosed(ev);
+                      const modalityLabel =
+                        ev.modality === 'internal' ? 'Interno' : 'Por Escuadras';
                       return (
                         <div
                           key={ev.id}
-                          className="p-4 rounded-xl bg-[#0E1116] border border-[#252B36] space-y-3"
+                          className={`p-4 rounded-xl bg-[#0E1116] border space-y-3 ${
+                            isPendingPay
+                              ? 'border-[#FACC15]/45'
+                              : 'border-[#252B36]'
+                          }`}
                         >
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div className="flex items-center gap-2.5 min-w-0">
@@ -1541,9 +1613,14 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                                   )}
                                 </div>
                                 <p className="text-[11px] text-[#8B93A1]">
-                                  {typeLabel} · {ev.createdAtLabel} ·{' '}
+                                  {modalityLabel} · {ev.durationDays} días · Inscripción:{' '}
+                                  <span className="text-[#FDE68A]">{ev.entryFee}</span> ·{' '}
                                   <span className="font-mono-tabular text-[#BAE6FD]">
-                                    {ev.participantsCount} inscritos
+                                    {ev.participantsCount}
+                                    {ev.maxParticipants
+                                      ? ` / ${ev.maxParticipants}`
+                                      : ''}{' '}
+                                    inscritos
                                   </span>
                                 </p>
                               </div>
@@ -1551,22 +1628,36 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
 
                             <span
                               className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold border ${
-                                ev.status === 'aprobado' && !ev.isClosed
+                                isActiveEv
                                   ? 'bg-[#15291E] border-emerald-500/45 text-[#6EE7B7]'
-                                  : ev.isClosed || ev.status === 'cerrado'
+                                  : isPendingPay
                                   ? 'bg-[#2B2212] border-amber-500/45 text-[#FDE68A]'
+                                  : isClosedEv
+                                  ? 'bg-[#1E242E] border-[#333C4A] text-[#CBD5E1]'
                                   : 'bg-[#2B1618] border-[#7F2932] text-[#FCA5A5]'
                               }`}
                             >
-                              {ev.isClosed || ev.status === 'cerrado'
+                              {isPendingPay
+                                ? `Pago $${CREATOR_EVENT_FEE_USD} USD pendiente`
+                                : isActiveEv
+                                ? 'Activo'
+                                : isClosedEv
                                 ? 'Cerrado'
-                                : ev.status === 'aprobado'
-                                ? 'Publicado'
-                                : ev.status === 'rechazado'
-                                ? 'Rechazado'
-                                : 'Pendiente'}
+                                : 'Rechazado'}
                             </span>
                           </div>
+
+                          {ev.publishPaymentRef && (
+                            <div className="p-2.5 rounded-lg bg-[#141821] border border-[#252D3D] flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <span className="text-[#9CA3AF]">
+                                Referencia pago de publicación ($
+                                {CREATOR_EVENT_FEE_USD} USD):
+                              </span>
+                              <span className="font-mono-tabular font-bold text-[#6EE7B7]">
+                                {ev.publishPaymentRef}
+                              </span>
+                            </div>
+                          )}
 
                           <div className="space-y-1">
                             <h3 className="text-sm font-bold text-[#F1F3F5]">
@@ -1581,7 +1672,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                               {ev.prizeOrRules && (
                                 <span className="text-[#FDE68A]">
                                   <strong className="text-[#9CA3AF] font-medium">
-                                    Premio / Reglas:{' '}
+                                    Premios:{' '}
                                   </strong>
                                   {ev.prizeOrRules}
                                 </span>
@@ -1597,32 +1688,48 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2 pt-1">
-                            {(ev.isClosed || ev.status !== 'aprobado') && (
+                            {!isActiveEv && (
                               <button
                                 type="button"
                                 disabled={Boolean(eventBusyId)}
                                 onClick={() =>
                                   handleCreatorEventAction(ev, 'approve')
                                 }
-                                className="min-h-[34px] px-3 py-1 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-45 text-[#05120A] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                                className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-45 text-[#05120A] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                               >
                                 <Check className="w-3.5 h-3.5" aria-hidden="true" />
                                 <span>
                                   {eventBusyId === `${ev.id}-approve`
                                     ? 'Activando...'
+                                    : isPendingPay
+                                    ? `Confirmar $${CREATOR_EVENT_FEE_USD} USD y Activar`
                                     : 'Activar / Reabrir'}
                                 </span>
                               </button>
                             )}
 
-                            {!ev.isClosed && ev.status === 'aprobado' && (
+                            {isPendingPay && (
+                              <button
+                                type="button"
+                                disabled={Boolean(eventBusyId)}
+                                onClick={() =>
+                                  handleCreatorEventAction(ev, 'reject')
+                                }
+                                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#2C1618] hover:bg-[#3D1D20] disabled:opacity-45 border border-[#EF4444]/45 text-[#FCA5A5] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                              >
+                                <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>Rechazar</span>
+                              </button>
+                            )}
+
+                            {isActiveEv && (
                               <button
                                 type="button"
                                 disabled={Boolean(eventBusyId)}
                                 onClick={() =>
                                   handleCreatorEventAction(ev, 'close')
                                 }
-                                className="min-h-[34px] px-3 py-1 rounded-lg bg-[#2B2212] hover:bg-[#3A2D16] disabled:opacity-45 border border-[#FACC15]/45 text-[#FDE68A] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#2B2212] hover:bg-[#3A2D16] disabled:opacity-45 border border-[#FACC15]/45 text-[#FDE68A] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                               >
                                 <Lock className="w-3.5 h-3.5" aria-hidden="true" />
                                 <span>
@@ -1664,7 +1771,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                                 type="button"
                                 disabled={Boolean(eventBusyId)}
                                 onClick={() => setConfirmDeleteEventId(ev.id)}
-                                className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#1A1113] hover:bg-[#2C1618] disabled:opacity-45 border border-[#EF4444]/35 text-[#F87171] hover:text-[#FCA5A5] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                                className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-[#1A1113] hover:bg-[#2C1618] disabled:opacity-45 border border-[#EF4444]/35 text-[#F87171] hover:text-[#FCA5A5] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                               >
                                 <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                                 <span>Eliminar</span>

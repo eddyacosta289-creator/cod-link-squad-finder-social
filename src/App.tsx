@@ -23,6 +23,7 @@ import { BottomNav } from './components/BottomNav';
 import { CodLinkLogo } from './components/CodLinkLogo';
 import { ConnectedPlayersModal } from './components/ConnectedPlayersModal';
 import { CreateSquadModal } from './components/CreateSquadModal';
+import { CreatorTutorialModal } from './components/CreatorTutorialModal';
 import { CreatorZoneView } from './components/CreatorZoneView';
 import { EconomyModal, EconomyModalFocus } from './components/EconomyModal';
 import { EscuadraView } from './components/EscuadraView';
@@ -70,6 +71,7 @@ import {
 import {
   isOtpRecoveryInProgress,
   logoutSession,
+  markCreatorTutorialSeenInSupabase,
   markOnboardingTutorialSeenInSupabase,
   restoreSupabaseSession,
   syncProfileToServer,
@@ -95,6 +97,8 @@ import {
   toggleJoinCreatorEventInSupabase,
   updateAutonomousCreatorEventInSupabase,
   updateCreatorEventStatusAsFounder,
+  updateCreatorPayoutSettingsInSupabase,
+  updateEventParticipantPaymentStatusInSupabase,
 } from './services/creatorService';
 import {
   deleteDirectMessageInSupabase,
@@ -149,6 +153,7 @@ import {
   subscribeToPurchaseRequests,
 } from './services/purchaseRequestsService';
 import {
+  CREATOR_EVENT_FEE_USD,
   FOUNDER_BADGE_LABEL,
   FOUNDER_COD_UID,
   FOUNDER_GAMER_TAG,
@@ -156,6 +161,7 @@ import {
   isFounderGamerTag,
   isStrictFounderAccount,
   isVipActive,
+  normalizeCreatorApplicationStatus,
   normalizeFounderFrameStyle,
   normalizePlayerGender,
   normalizeUserProfile,
@@ -223,6 +229,9 @@ import {
   ChatMessageReactionSummary,
   ChatReactionType,
   CoinTransferRecord,
+  CreatorEventDurationDays,
+  CreatorEventModality,
+  CreatorEventParticipantRecord,
   CreatorEventRecord,
   CreatorEventType,
   CreatorVideoRecord,
@@ -364,6 +373,7 @@ export default function App() {
   >(null);
   const [createSquadOpen, setCreateSquadOpen] = useState(false);
   const [tutorialModalOpen, setTutorialModalOpen] = useState(false);
+  const [creatorTutorialOpen, setCreatorTutorialOpen] = useState(false);
   const [creatingSquad, setCreatingSquad] = useState(false);
   const [createSquadError, setCreateSquadError] = useState('');
   const [purchaseRequests, setPurchaseRequests] = useState<
@@ -810,10 +820,17 @@ export default function App() {
         if (
           supaProfile &&
           supaProfile.profileCompleted !== false &&
-          supaProfile.hasSeenOnboarding === false &&
           !isStrictFounderAccount(supaProfile)
         ) {
-          setTutorialModalOpen(true);
+          if (supaProfile.hasSeenOnboarding === false) {
+            setTutorialModalOpen(true);
+          } else if (
+            supaProfile.isVerifiedCreator &&
+            supaProfile.creatorStatus === 'approved' &&
+            supaProfile.hasSeenCreatorOnboarding !== true
+          ) {
+            setCreatorTutorialOpen(true);
+          }
         }
       })
       .catch(() => {
@@ -862,10 +879,17 @@ export default function App() {
               setAuthRestoring(false);
               if (
                 supaProfile.profileCompleted !== false &&
-                supaProfile.hasSeenOnboarding === false &&
                 !isStrictFounderAccount(supaProfile)
               ) {
-                setTutorialModalOpen(true);
+                if (supaProfile.hasSeenOnboarding === false) {
+                  setTutorialModalOpen(true);
+                } else if (
+                  supaProfile.isVerifiedCreator &&
+                  supaProfile.creatorStatus === 'approved' &&
+                  supaProfile.hasSeenCreatorOnboarding !== true
+                ) {
+                  setCreatorTutorialOpen(true);
+                }
               }
             }
           })
@@ -1273,7 +1297,7 @@ export default function App() {
           supabase
             .from('profiles')
             .select(
-              'link_coins, is_vip, vip_expires_at, xp, rank_level, equipped_rank_id, is_verified_creator'
+              'link_coins, is_vip, vip_expires_at, xp, rank_level, equipped_rank_id, is_verified_creator, creator_status, creator_fee_paid, creator_payout_info, creator_payment_method, has_seen_creator_onboarding'
             )
             .eq('id', uid)
             .maybeSingle(),
@@ -1295,7 +1319,24 @@ export default function App() {
             rank_level?: number | null;
             equipped_rank_id?: string | null;
             is_verified_creator?: boolean | null;
+            creator_status?: string | null;
+            creator_fee_paid?: boolean | null;
+            creator_payout_info?: string | null;
+            creator_payment_method?: string | null;
+            has_seen_creator_onboarding?: boolean | null;
           };
+          const normalizedRowCreatorStatus = normalizeCreatorApplicationStatus(
+            typedRow.creator_status,
+            Boolean(typedRow.is_verified_creator)
+          );
+          if (
+            Boolean(typedRow.is_verified_creator) &&
+            normalizedRowCreatorStatus === 'approved' &&
+            typedRow.has_seen_creator_onboarding !== true &&
+            !isStrictFounderAccount(profileRef.current)
+          ) {
+            setCreatorTutorialOpen(true);
+          }
           setProfile((current) => {
             if (!current || current.id !== uid) return current;
             const nextCoins =
@@ -1317,6 +1358,10 @@ export default function App() {
               typeof typedRow.xp === 'number' && Number.isFinite(typedRow.xp)
                 ? Math.max(current.xp ?? 0, Math.floor(typedRow.xp))
                 : current.xp;
+            const nextIsVerifiedCreator =
+              typeof typedRow.is_verified_creator === 'boolean'
+                ? typedRow.is_verified_creator
+                : current.isVerifiedCreator;
             return normalizeUserProfile({
               ...current,
               linkCoins: current.isFounder
@@ -1324,10 +1369,29 @@ export default function App() {
                 : nextCoins,
               isVip: nextIsVip,
               vipExpiresAt: nextVipExpiresAt,
-              isVerifiedCreator:
-                typeof typedRow.is_verified_creator === 'boolean'
-                  ? typedRow.is_verified_creator
-                  : current.isVerifiedCreator,
+              isVerifiedCreator: nextIsVerifiedCreator,
+              creatorStatus: typedRow.creator_status
+                ? normalizeCreatorApplicationStatus(
+                    typedRow.creator_status,
+                    nextIsVerifiedCreator
+                  )
+                : current.creatorStatus,
+              creatorFeePaid:
+                typeof typedRow.creator_fee_paid === 'boolean'
+                  ? typedRow.creator_fee_paid
+                  : current.creatorFeePaid,
+              creatorPayoutInfo:
+                typeof typedRow.creator_payout_info === 'string'
+                  ? typedRow.creator_payout_info
+                  : current.creatorPayoutInfo,
+              creatorPaymentMethod:
+                typeof typedRow.creator_payment_method === 'string'
+                  ? typedRow.creator_payment_method
+                  : current.creatorPaymentMethod,
+              hasSeenCreatorOnboarding:
+                typeof typedRow.has_seen_creator_onboarding === 'boolean'
+                  ? typedRow.has_seen_creator_onboarding
+                  : current.hasSeenCreatorOnboarding,
               xp: nextXp,
               rankLevel:
                 typeof typedRow.rank_level === 'number'
@@ -2642,6 +2706,15 @@ export default function App() {
     if (!profile) return;
     setProfile((prev) => (prev ? { ...prev, hasSeenOnboarding: true } : prev));
     markOnboardingTutorialSeenInSupabase(profile.id).catch(() => {});
+  };
+
+  const handleFinishOrSkipCreatorTutorial = () => {
+    setCreatorTutorialOpen(false);
+    if (!profile) return;
+    setProfile((prev) =>
+      prev ? { ...prev, hasSeenCreatorOnboarding: true } : prev
+    );
+    markCreatorTutorialSeenInSupabase(profile.id).catch(() => {});
   };
 
   const handleUpdateProfile = (next: UserProfile) => {
@@ -4679,23 +4752,31 @@ export default function App() {
     setCreatorEventsLoading(false);
   };
 
-  const handleSubmitCreatorRequest = async (
-    creatorBio: string
-  ): Promise<{ ok: boolean; message: string }> => {
+  const handleSubmitCreatorRequest = async (input: {
+    creatorBio: string;
+    creatorPaymentRef: string;
+    creatorPayoutInfo: string;
+    creatorPaymentMethod?: string;
+  }): Promise<{ ok: boolean; message: string }> => {
     if (!profile) {
       return { ok: false, message: 'Debes iniciar sesión primero.' };
     }
-    const res = await submitCreatorVerificationRequestInSupabase(
-      profile,
-      creatorBio
-    );
+    const res = await submitCreatorVerificationRequestInSupabase(profile, input);
     if (res.ok) {
       setProfile((prev) =>
         prev
           ? {
               ...prev,
               creatorStatus: res.creatorStatus ?? 'pending',
-              creatorBio: res.creatorBio ?? creatorBio.trim(),
+              creatorBio: res.creatorBio ?? input.creatorBio.trim(),
+              creatorPaymentRef:
+                res.creatorPaymentRef ?? input.creatorPaymentRef.trim(),
+              creatorPayoutInfo:
+                res.creatorPayoutInfo ?? input.creatorPayoutInfo.trim(),
+              creatorPaymentMethod:
+                res.creatorPaymentMethod ??
+                (input.creatorPaymentMethod?.trim() || 'PayPal / Binance Pay'),
+              creatorFeePaid: false,
               creatorRequestedAt:
                 res.creatorRequestedAt ?? new Date().toISOString(),
             }
@@ -4709,25 +4790,57 @@ export default function App() {
           recipientIds: [founderPlayer.id],
           senderId: profile.id,
           type: 'creator_request',
-          title: 'Nueva solicitud de Creador Verificado',
-          message: `${profile.gamerTag} solicitó la insignia de Creador de Contenido: "${(
-            res.creatorBio ?? creatorBio
-          )
-            .trim()
-            .slice(0, 110)}"`,
+          title: 'Solicitud de Creador ($15 USD)',
+          message: `${profile.gamerTag} envió referencia "${(
+            res.creatorPaymentRef ?? input.creatorPaymentRef
+          ).trim()}" para activar Creador Verificado.`,
         }).catch(() => {});
       }
-      showXpFeedback('¡Solicitud enviada! En revisión por el Fundador.');
+      showXpFeedback('¡Solicitud de $15 USD enviada! En revisión por el Fundador.');
+    }
+    return { ok: res.ok, message: res.message };
+  };
+
+  const handleSaveCreatorPayout = async (input: {
+    paymentMethod: string;
+    payoutInfo: string;
+  }): Promise<{ ok: boolean; message: string }> => {
+    if (!profile) {
+      return { ok: false, message: 'Debes iniciar sesión primero.' };
+    }
+    const res = await updateCreatorPayoutSettingsInSupabase({
+      profile,
+      paymentMethod: input.paymentMethod,
+      payoutInfo: input.payoutInfo,
+    });
+    if (res.ok) {
+      setProfile((prev) =>
+        prev
+          ? {
+              ...prev,
+              creatorPaymentMethod:
+                res.paymentMethod ?? input.paymentMethod.trim(),
+              creatorPayoutInfo: res.payoutInfo ?? input.payoutInfo.trim(),
+            }
+          : prev
+      );
+      showXpFeedback(res.message);
+      refreshCreatorEventsNow().catch(() => {});
     }
     return { ok: res.ok, message: res.message };
   };
 
   const handleCreateAutonomousEvent = async (input: {
     eventType: CreatorEventType;
+    modality: CreatorEventModality;
+    durationDays: CreatorEventDurationDays;
     title: string;
     description: string;
     prizeOrRules: string;
+    entryFee: string;
+    maxParticipants: number | null;
     eventDate: string;
+    publishPaymentRef?: string;
   }): Promise<{ ok: boolean; errorMessage?: string }> => {
     if (!profile) {
       return { ok: false, errorMessage: 'Debes iniciar sesión primero.' };
@@ -4735,16 +4848,42 @@ export default function App() {
     const res = await createAutonomousCreatorEventInSupabase({
       profile,
       eventType: input.eventType,
+      modality: input.modality,
+      durationDays: input.durationDays,
       title: input.title,
       description: input.description,
       prizeOrRules: input.prizeOrRules,
+      entryFee: input.entryFee,
+      maxParticipants: input.maxParticipants,
       eventDate: input.eventDate,
+      publishPaymentRef: input.publishPaymentRef,
+      creatorPaymentMethod: profile.creatorPaymentMethod,
+      creatorPayoutInfo: profile.creatorPayoutInfo,
     });
     if (res.ok && res.event) {
       setCreatorEvents((prev) =>
         prev.some((e) => e.id === res.event!.id) ? prev : [res.event!, ...prev]
       );
-      showXpFeedback('¡Evento publicado directamente en la comunidad!');
+      const isFounder = isStrictFounderAccount(profile);
+      if (!isFounder) {
+        const founderPlayer = Object.values(socialSnapshot.playersById).find(
+          (p) => Boolean(p.isFounder) || isFounderGamerTag(p.gamerTag)
+        );
+        if (founderPlayer && founderPlayer.id !== profile.id) {
+          sendNotificationToRecipientsInSupabase({
+            recipientIds: [founderPlayer.id],
+            senderId: profile.id,
+            type: 'creator_request',
+            title: `Nuevo evento ($${CREATOR_EVENT_FEE_USD} USD por confirmar)`,
+            message: `${profile.gamerTag} creó "${input.title}" (${input.durationDays} días) con ref. "${input.publishPaymentRef || 'sin ref'}".`,
+          }).catch(() => {});
+        }
+        showXpFeedback(
+          `Evento enviado. Se activará al confirmar $${CREATOR_EVENT_FEE_USD} USD.`
+        );
+      } else {
+        showXpFeedback('¡Evento publicado directamente en Zona Creadores!');
+      }
       refreshCreatorEventsNow().catch(() => {});
     }
     return { ok: res.ok, errorMessage: res.errorMessage };
@@ -4753,9 +4892,13 @@ export default function App() {
   const handleUpdateAutonomousEvent = async (input: {
     event: CreatorEventRecord;
     eventType: CreatorEventType;
+    modality: CreatorEventModality;
+    durationDays: CreatorEventDurationDays;
     title: string;
     description: string;
     prizeOrRules: string;
+    entryFee: string;
+    maxParticipants: number | null;
     eventDate: string;
   }): Promise<{ ok: boolean; errorMessage?: string }> => {
     if (!profile) {
@@ -4765,15 +4908,64 @@ export default function App() {
       profile,
       event: input.event,
       eventType: input.eventType,
+      modality: input.modality,
+      durationDays: input.durationDays,
       title: input.title,
       description: input.description,
       prizeOrRules: input.prizeOrRules,
+      entryFee: input.entryFee,
+      maxParticipants: input.maxParticipants,
       eventDate: input.eventDate,
     });
     if (res.ok) {
       await refreshCreatorEventsNow();
       showXpFeedback('¡Evento actualizado correctamente!');
     }
+    return res;
+  };
+
+  const handleConfirmEventParticipantPayment = async (
+    ev: CreatorEventRecord,
+    participant: CreatorEventParticipantRecord,
+    paymentStatus: 'confirmed' | 'rejected'
+  ): Promise<{ ok: boolean; message: string }> => {
+    const res = await updateEventParticipantPaymentStatusInSupabase({
+      event: ev,
+      participant,
+      paymentStatus,
+      currentUser: profile,
+    });
+    if (res.ok) {
+      setCreatorEvents((prev) =>
+        prev.map((item) =>
+          item.id === ev.id
+            ? {
+                ...item,
+                participants: item.participants.map((p) =>
+                  p.id === participant.id ? { ...p, paymentStatus } : p
+                ),
+              }
+            : item
+        )
+      );
+      if (profile && participant.userId !== profile.id) {
+        sendNotificationToRecipientsInSupabase({
+          recipientIds: [participant.userId],
+          senderId: profile.id,
+          type: 'creator_status',
+          title:
+            paymentStatus === 'confirmed'
+              ? `Inscripción confirmada · ${ev.title}`
+              : `Pago rechazado · ${ev.title}`,
+          message:
+            paymentStatus === 'confirmed'
+              ? `${profile.gamerTag} confirmó tu pago e inscripción al evento "${ev.title}".`
+              : `${profile.gamerTag} rechazó la referencia de pago enviada en "${ev.title}".`,
+        }).catch(() => {});
+      }
+      refreshCreatorEventsNow().catch(() => {});
+    }
+    showXpFeedback(res.message);
     return res;
   };
 
@@ -4792,7 +4984,7 @@ export default function App() {
           item.id === ev.id
             ? {
                 ...item,
-                status: close ? 'cerrado' : 'aprobado',
+                status: close ? 'closed' : 'active',
                 isClosed: close,
               }
             : item
@@ -4809,14 +5001,19 @@ export default function App() {
   ): Promise<{ ok: boolean; message: string }> => {
     const res = await updateCreatorEventStatusAsFounder({
       event: ev,
-      nextStatus: 'aprobado',
+      nextStatus: 'active',
       currentUser: profile,
     });
     if (res.ok) {
       setCreatorEvents((prev) =>
         prev.map((item) =>
           item.id === ev.id
-            ? { ...item, status: 'aprobado', isClosed: false }
+            ? {
+                ...item,
+                status: 'active',
+                isClosed: false,
+                publishFeePaid: true,
+              }
             : item
         )
       );
@@ -4825,9 +5022,9 @@ export default function App() {
         sendNotificationToRecipientsInSupabase({
           recipientIds: [ev.creatorId],
           senderId: profile.id,
-          type: 'purchase_status',
-          title: 'Evento activado en COD LINK',
-          message: `Tu evento "${ev.title}" fue habilitado por Eddyboom28.`,
+          type: 'creator_status',
+          title: `Evento activado ($${CREATOR_EVENT_FEE_USD} USD confirmados)`,
+          message: `Tu evento "${ev.title}" fue confirmado por Eddyboom28 y ya es visible en Zona Creadores.`,
         }).catch(() => {});
       }
     }
@@ -4840,13 +5037,13 @@ export default function App() {
   ): Promise<{ ok: boolean; message: string }> => {
     const res = await updateCreatorEventStatusAsFounder({
       event: ev,
-      nextStatus: 'rechazado',
+      nextStatus: 'rejected',
       currentUser: profile,
     });
     if (res.ok) {
       setCreatorEvents((prev) =>
         prev.map((item) =>
-          item.id === ev.id ? { ...item, status: 'rechazado' } : item
+          item.id === ev.id ? { ...item, status: 'rejected' } : item
         )
       );
       await refreshCreatorEventsNow();
@@ -4854,9 +5051,9 @@ export default function App() {
         sendNotificationToRecipientsInSupabase({
           recipientIds: [ev.creatorId],
           senderId: profile.id,
-          type: 'purchase_status',
-          title: 'Evento moderado en COD LINK',
-          message: `Tu evento "${ev.title}" fue cerrado o retirado por moderación.`,
+          type: 'creator_status',
+          title: 'Evento rechazado en moderación',
+          message: `Tu evento "${ev.title}" no pudo confirmarse. Revisa tu referencia de pago con Eddyboom28.`,
         }).catch(() => {});
       }
     }
@@ -4880,7 +5077,8 @@ export default function App() {
   };
 
   const handleToggleJoinCreatorEvent = async (
-    ev: CreatorEventRecord
+    ev: CreatorEventRecord,
+    details?: { squadName?: string; paymentRef?: string }
   ): Promise<{ ok: boolean; message: string }> => {
     if (!profile) {
       return { ok: false, message: 'Inicia sesión para inscribirte.' };
@@ -4888,6 +5086,8 @@ export default function App() {
     const res = await toggleJoinCreatorEventInSupabase({
       event: ev,
       currentUser: profile,
+      squadName: details?.squadName,
+      paymentRef: details?.paymentRef,
     });
     if (res.ok) {
       setCreatorEvents((prev) =>
@@ -4917,7 +5117,17 @@ export default function App() {
       refreshCreatorEventsNow().catch(() => {}),
       restoreSupabaseSession()
         .then((freshProfile) => {
-          if (freshProfile) setProfile(freshProfile);
+          if (freshProfile) {
+            setProfile(freshProfile);
+            if (
+              !isStrictFounderAccount(freshProfile) &&
+              freshProfile.isVerifiedCreator &&
+              freshProfile.creatorStatus === 'approved' &&
+              freshProfile.hasSeenCreatorOnboarding !== true
+            ) {
+              setCreatorTutorialOpen(true);
+            }
+          }
         })
         .catch(() => {}),
     ]);
@@ -6069,12 +6279,17 @@ export default function App() {
                     onUnblockPlayer={handleUnblockPlayer}
                     creatorEvents={creatorEvents}
                     onSubmitCreatorRequest={handleSubmitCreatorRequest}
+                    onSaveCreatorPayout={handleSaveCreatorPayout}
                     onCreateAutonomousEvent={handleCreateAutonomousEvent}
                     onUpdateAutonomousEvent={handleUpdateAutonomousEvent}
+                    onConfirmEventParticipantPayment={
+                      handleConfirmEventParticipantPayment
+                    }
                     onToggleCloseCreatorEvent={handleToggleCloseCreatorEvent}
                     onDeleteCreatorEvent={handleDeleteCreatorEvent}
                     onOpenCreatorZone={() => handleNavigate('creadores')}
                     onOpenTutorial={() => setTutorialModalOpen(true)}
+                    onOpenCreatorTutorial={() => setCreatorTutorialOpen(true)}
                     onResetSession={handleResetSession}
                   />
                 )}
@@ -6521,6 +6736,15 @@ export default function App() {
           profile={profile}
           onComplete={handleFinishOrSkipTutorial}
           onSkip={handleFinishOrSkipTutorial}
+          onNavigate={handleNavigate}
+        />
+      )}
+
+      {creatorTutorialOpen && (
+        <CreatorTutorialModal
+          profile={profile}
+          onComplete={handleFinishOrSkipCreatorTutorial}
+          onSkip={handleFinishOrSkipCreatorTutorial}
           onNavigate={handleNavigate}
         />
       )}

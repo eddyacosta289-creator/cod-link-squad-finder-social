@@ -87,32 +87,32 @@ export const FOUNDER_OFFICIAL_NEWS_TITLE =
   'Guía Oficial de COD LINK — Cómo funciona la comunidad por Eddyboom28 (Fundador)';
 
 export const FOUNDER_OFFICIAL_NEWS_INTRO =
-  'COD LINK es la comunidad táctica para jugadores de Call of Duty: Mobile. Aquí encuentras compañeros de escuadra, chats con notas de voz y llamadas de voz o video en vivo, clases meta de Armería, muro de victorias, rangos gratuitos por actividad y eventos oficiales.';
+  'COD LINK es la comunidad táctica para jugadores de Call of Duty: Mobile. Aquí encuentras escuadras, chats con notas de voz, llamadas de voz y video en vivo, clases meta de Armería, muro de victorias, 12 rangos gratuitos por actividad y torneos o competencias oficiales.';
 
 export const FOUNDER_OFFICIAL_NEWS_BULLETS: OfficialFeatureHighlight[] = [
   {
     id: 'feed-armeria-victorias',
     title: 'Inicio, Muro de Victorias y Armería Meta',
     detail:
-      'Comparte capturas de tus mejores partidas, reacciona y comenta con íconos tácticos, y copia o publica códigos de Armero Meta.',
+      'Publica capturas de tus partidas, reacciona y comenta con íconos tácticos, y copia o comparte códigos de Armero Meta.',
   },
   {
     id: 'escuadras-voz-video',
     title: 'Escuadras Tácticas, Chats y Llamadas en Vivo',
     detail:
-      'Crea o únete a escuadras de hasta 5 operadores (BR o MJ), conversa en salas grupales o chats privados con notas de voz y activa micrófono, audio y cámara en tiempo real.',
+      'Crea o únete a escuadras de hasta 5 operadores (BR o MJ), conversa en salas o chats privados con notas de voz y activa micrófono, audio y cámara en tiempo real.',
   },
   {
     id: 'refugio-rangos-vitrina',
-    title: 'Tu Refugio, 12 Rangos Gratis y Vitrina de Regalos',
+    title: 'Tu Refugio, 12 Rangos Gratis y Eventos Activos',
     detail:
-      'Sube del Rango 1 al 12 gratis completando tareas de XP, equipa insignias, muestra tus regalos recibidos y controla tu privacidad y lista de usuarios bloqueados.',
+      'Sube del Rango 1 al 12 gratis completando tareas de XP, muestra tus regalos recibidos, controla tu privacidad y participa en eventos activos de Zona Creadores.',
   },
   {
     id: 'monedero-vip-creadores',
-    title: 'Monedero Link Coins, VIP ($5/mes) y Zona Creadores',
+    title: 'Creadores Verificados ($15 USD único) y Eventos ($10 USD)',
     detail:
-      'Administra tu saldo privado de Link Coins para enviar regalos, activa tu marco VIP animado por género y disfruta clips y eventos en Zona Creadores.',
+      'Adquiere tu insignia de Creador Verificado por $15 USD pago único vitalicio, configura tu método de cobro propio y lanza eventos de 2, 3 o 4 días por $10 USD al Fundador.',
   },
 ];
 
@@ -120,23 +120,23 @@ export const FOUNDER_OFFICIAL_ROLE_GUIDES: OfficialRoleGuide[] = [
   {
     id: 'normal',
     roleTitle: 'Usuarios normales',
-    subtitle: 'Comunidad y escuadras',
+    subtitle: 'Comunidad, escuadras y eventos',
     capabilities:
-      'Exploran el feed y la Armería, arman o se unen a escuadras normales, chatean y hacen llamadas de voz/video, envían regalos y reacciones, se inscriben en eventos públicos y pueden solicitar su insignia de Creador de Contenido desde su Refugio.',
+      'Exploran el feed y la Armería, arman o se unen a escuadras, chatean y hacen llamadas de voz/video, envían regalos, se inscriben en eventos activos pagando directamente al organizador cuando aplique y pueden solicitar su insignia de Creador Verificado ($15 USD pago único) desde su Refugio.',
   },
   {
     id: 'creator',
-    roleTitle: 'Creadores verificados',
-    subtitle: 'Contenido y eventos autónomos',
+    roleTitle: 'Creadores verificados ($15 USD único)',
+    subtitle: 'Videos y eventos con cobro propio',
     capabilities:
-      'Una vez aprobados por el Fundador, publican videos en Zona Creadores y desbloquean en su Refugio el panel para crear, editar, cerrar y publicar eventos, torneos, escuadras de evento o dinámicas libremente sin necesidad de aprobación evento por evento.',
+      'Tras confirmar el pago único de $15 USD con el Fundador, suben clips en Zona Creadores, configuran su método de cobro propio y crean eventos de 2, 3 o 4 días ($10 USD al Fundador por evento), gestionando inscripciones y confirmando pagos de sus participantes.',
   },
   {
     id: 'founder',
     roleTitle: 'Fundador (Eddyboom28)',
-    subtitle: 'Dirección y moderación',
+    subtitle: 'Dirección y confirmaciones',
     capabilities:
-      'Dirige la plataforma, revisa, aprueba o pone en revisión las solicitudes de creadores (o asigna/revoca insignias manualmente) y publica eventos, regalos y dinámicas globales para toda la comunidad.',
+      'Administra COD LINK, verifica los pagos de $15 USD para activar Creadores Verificados, confirma los pagos de $10 USD para activar eventos en Zona Creadores y publica competencias globales exentas de tarifa.',
   },
 ];
 
@@ -149,7 +149,7 @@ export const FOUNDER_OFFICIAL_NEWS_ANNOUNCEMENT: AnnouncementItem = {
     FOUNDER_OFFICIAL_NEWS_BULLETS.map(
       (item) => `• ${item.title}: ${item.detail}`
     ).join('\n'),
-    'ROLES DENTRO DE COD LINK:\n' +
+    'ROLES Y MONETIZACIÓN EN COD LINK:\n' +
       FOUNDER_OFFICIAL_ROLE_GUIDES.map(
         (role) => `• ${role.roleTitle}: ${role.capabilities}`
       ).join('\n'),

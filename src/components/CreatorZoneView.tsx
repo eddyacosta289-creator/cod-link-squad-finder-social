@@ -2,14 +2,16 @@ import React, { useMemo, useState } from 'react';
 import {
   Award,
   CalendarClock,
+  Check,
   CheckCircle2,
+  Clock,
+  Copy,
   Crosshair,
   ExternalLink,
   Film,
   Flame,
   Gift,
   Link2,
-  Lock,
   MessageCircle,
   Play,
   Plus,
@@ -21,10 +23,15 @@ import {
   Upload,
   Users,
   Video,
+  Wallet,
   X,
 } from 'lucide-react';
 import { getRankById } from '../data/ranks';
-import { resolveCreatorVideoPlayer } from '../services/creatorService';
+import {
+  isCreatorEventActive,
+  isPaidEventEntry,
+  resolveCreatorVideoPlayer,
+} from '../services/creatorService';
 import {
   FOUNDER_BADGE_LABEL,
   isStrictFounderAccount,
@@ -60,7 +67,8 @@ interface CreatorZoneViewProps {
     videoLink?: string;
   }) => Promise<{ ok: boolean; errorMessage?: string }>;
   onToggleJoinEvent?: (
-    ev: CreatorEventRecord
+    ev: CreatorEventRecord,
+    details?: { squadName?: string; paymentRef?: string }
   ) => Promise<{ ok: boolean; message: string }>;
   onOpenRefugioEvents?: () => void;
   onToggleSupportVideo: (video: CreatorVideoRecord) => Promise<void> | void;
@@ -112,6 +120,13 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
     message: string;
   } | null>(null);
 
+  const [registerModalEvent, setRegisterModalEvent] =
+    useState<CreatorEventRecord | null>(null);
+  const [regSquadName, setRegSquadName] = useState('');
+  const [regPaymentRef, setRegPaymentRef] = useState('');
+  const [regModalError, setRegModalError] = useState('');
+  const [copiedOrganizerPayout, setCopiedOrganizerPayout] = useState(false);
+
   const [selectedCreatorId, setSelectedCreatorId] = useState<string | null>(
     null
   );
@@ -129,18 +144,10 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
 
   const communityEvents = useMemo(
     () =>
-      events
-        .filter(
-          (ev) =>
-            (ev.status === 'aprobado' || ev.status === 'cerrado') &&
-            !blockedIds.includes(ev.creatorId)
-        )
-        .sort((a, b) => {
-          const aClosed = Boolean(a.isClosed || a.status === 'cerrado');
-          const bClosed = Boolean(b.isClosed || b.status === 'cerrado');
-          if (aClosed !== bClosed) return aClosed ? 1 : -1;
-          return 0;
-        }),
+      events.filter(
+        (ev) =>
+          isCreatorEventActive(ev) && !blockedIds.includes(ev.creatorId)
+      ),
     [events, blockedIds]
   );
 
@@ -321,6 +328,33 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
 
   const handleToggleJoin = async (ev: CreatorEventRecord) => {
     if (!onToggleJoinEvent || joiningEventId) return;
+    if (ev.isParticipating) {
+      setJoiningEventId(ev.id);
+      setEventActionFeedback(null);
+      try {
+        const res = await onToggleJoinEvent(ev);
+        setEventActionFeedback({
+          eventId: ev.id,
+          ok: res.ok,
+          message: res.message,
+        });
+      } finally {
+        setJoiningEventId(null);
+      }
+      return;
+    }
+
+    const needsForm =
+      ev.modality === 'squads' || isPaidEventEntry(ev.entryFee);
+    if (needsForm) {
+      setRegSquadName('');
+      setRegPaymentRef('');
+      setRegModalError('');
+      setCopiedOrganizerPayout(false);
+      setRegisterModalEvent(ev);
+      return;
+    }
+
     setJoiningEventId(ev.id);
     setEventActionFeedback(null);
     try {
@@ -330,6 +364,46 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
         ok: res.ok,
         message: res.message,
       });
+    } finally {
+      setJoiningEventId(null);
+    }
+  };
+
+  const handleSubmitRegistrationModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!registerModalEvent || !onToggleJoinEvent || joiningEventId) return;
+    setRegModalError('');
+
+    const needsSquad = registerModalEvent.modality === 'squads';
+    const isPaid = isPaidEventEntry(registerModalEvent.entryFee);
+
+    if (needsSquad && regSquadName.trim().length < 2) {
+      setRegModalError('Ingresa el nombre de tu escuadra (mínimo 2 caracteres).');
+      return;
+    }
+    if (isPaid && regPaymentRef.trim().length < 4) {
+      setRegModalError(
+        'Ingresa tu referencia o comprobante de pago enviado al organizador.'
+      );
+      return;
+    }
+
+    setJoiningEventId(registerModalEvent.id);
+    try {
+      const res = await onToggleJoinEvent(registerModalEvent, {
+        squadName: regSquadName.trim() || undefined,
+        paymentRef: regPaymentRef.trim() || undefined,
+      });
+      if (!res.ok) {
+        setRegModalError(res.message);
+        return;
+      }
+      setEventActionFeedback({
+        eventId: registerModalEvent.id,
+        ok: true,
+        message: res.message,
+      });
+      setRegisterModalEvent(null);
     } finally {
       setJoiningEventId(null);
     }
@@ -789,12 +863,13 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {communityEvents.map((ev) => {
               const isOwnEvent = ev.creatorId === profile.id;
-              const isClosed = Boolean(ev.isClosed || ev.status === 'cerrado');
+              const isPaid = isPaidEventEntry(ev.entryFee);
               const isFull =
                 typeof ev.maxParticipants === 'number' &&
                 ev.maxParticipants > 0 &&
                 ev.participantsCount >= ev.maxParticipants;
               const isJoined = Boolean(ev.isParticipating);
+              const myPart = ev.myParticipation;
               const isJoiningThis = joiningEventId === ev.id;
               const cachedPlayer = !isOwnEvent
                 ? extraPlayersById[ev.creatorId]
@@ -858,30 +933,16 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                     },
                   };
 
-              const eventTypeMeta =
-                ev.eventType === 'sorteo'
+              const modalityMeta =
+                ev.modality === 'internal'
                   ? {
-                      label: 'Sorteo',
-                      pillClass:
-                        'bg-[#2B2212] border-[#E2A43B]/50 text-[#FDE68A]',
-                      icon: <Gift className="w-3.5 h-3.5" aria-hidden="true" />,
-                    }
-                  : ev.eventType === 'torneo'
-                  ? {
-                      label: 'Torneo',
-                      pillClass:
-                        'bg-[#2A171C] border-[#F43F5E]/50 text-[#FDA4AF]',
-                      icon: <Trophy className="w-3.5 h-3.5" aria-hidden="true" />,
-                    }
-                  : ev.eventType === 'dinamica'
-                  ? {
-                      label: 'Dinámica',
+                      label: 'Interno',
                       pillClass:
                         'bg-[#1C1630] border-[#A78BFA]/50 text-[#DDD6FE]',
                       icon: <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />,
                     }
                   : {
-                      label: 'Evento de Escuadra',
+                      label: 'Por Escuadras',
                       pillClass:
                         'bg-[#0F233A] border-[#38BDF8]/50 text-[#BAE6FD]',
                       icon: <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />,
@@ -890,17 +951,20 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
               return (
                 <article
                   key={ev.id}
-                  className={`p-4 rounded-xl bg-[#0E1116] border space-y-3 ${
-                    isClosed ? 'border-[#252A34] opacity-90' : 'border-[#2A303D]'
-                  }`}
+                  className="p-4 rounded-xl bg-[#0E1116] border border-[#2A303D] space-y-3"
                 >
                   <div className="flex items-start justify-between gap-2 flex-wrap">
-                    <span
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border ${eventTypeMeta.pillClass}`}
-                    >
-                      {eventTypeMeta.icon}
-                      <span>{eventTypeMeta.label}</span>
-                    </span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border ${modalityMeta.pillClass}`}
+                      >
+                        {modalityMeta.icon}
+                        <span>{modalityMeta.label}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#1A2029] border border-[#2C3545] text-[11px] font-mono-tabular font-semibold text-[#FDE68A]">
+                        {ev.durationDays} días
+                      </span>
+                    </div>
 
                     <div className="flex items-center gap-1.5">
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#161B23] border border-[#283140] text-[10px] font-semibold text-[#CBD5E1] font-mono-tabular tabular-nums">
@@ -909,17 +973,10 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                         {ev.maxParticipants ? ` / ${ev.maxParticipants}` : ''}
                       </span>
 
-                      {isClosed ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#2A191B] border border-[#F43F5E]/40 text-[10px] font-bold text-[#FDA4AF]">
-                          <Lock className="w-3 h-3" aria-hidden="true" />
-                          Cerrado
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#15291E] border border-emerald-500/45 text-[10px] font-bold text-[#6EE7B7]">
-                          <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
-                          Publicado
-                        </span>
-                      )}
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#15291E] border border-emerald-500/45 text-[10px] font-bold text-[#6EE7B7]">
+                        <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                        Activo
+                      </span>
                     </div>
                   </div>
 
@@ -935,10 +992,25 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                   </div>
 
                   <div className="p-3 rounded-xl bg-[#131822] border border-[#232A38] space-y-1.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[#CBD5E1]">
+                        <strong className="text-[#9CA3AF] font-medium">
+                          Inscripción:{' '}
+                        </strong>
+                        <span className="font-mono-tabular font-bold text-[#6EE7B7]">
+                          {ev.entryFee}
+                        </span>
+                      </span>
+                      {isPaid && ev.creatorPayoutInfo && (
+                        <span className="text-[11px] text-[#7DD3FC]">
+                          Cobro directo del organizador
+                        </span>
+                      )}
+                    </div>
                     {ev.prizeOrRules && (
                       <p className="text-[#FDE68A]">
                         <span className="font-semibold text-[#9CA3AF]">
-                          Premio / Reglas:{' '}
+                          Premios:{' '}
                         </span>
                         {ev.prizeOrRules}
                       </p>
@@ -949,18 +1021,48 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                     </p>
                   </div>
 
+                  {isJoined && myPart && (
+                    <div
+                      className={`p-2.5 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                        myPart.paymentStatus === 'confirmed'
+                          ? 'bg-[#13251B] border-emerald-500/45 text-[#6EE7B7]'
+                          : myPart.paymentStatus === 'rejected'
+                          ? 'bg-[#2B1618] border-[#7F2932] text-[#FCA5A5]'
+                          : 'bg-[#241C0F] border-[#E2A43B]/45 text-[#FDE68A]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5">
+                        {myPart.paymentStatus === 'confirmed' ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        ) : (
+                          <Clock className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span className="font-semibold">
+                          {myPart.paymentStatus === 'confirmed'
+                            ? 'Inscripción confirmada'
+                            : myPart.paymentStatus === 'rejected'
+                            ? 'Pago rechazado por el organizador'
+                            : 'Pago enviado · Esperando confirmación del organizador'}
+                        </span>
+                      </div>
+                      {myPart.squadName && (
+                        <span className="text-[11px] font-mono-tabular">
+                          Escuadra: {myPart.squadName}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
                   {onToggleJoinEvent && (
                     <div className="space-y-1.5">
                       <button
                         type="button"
-                        disabled={
-                          isJoiningThis || (isClosed && !isJoined) || (isFull && !isJoined)
-                        }
+                        disabled={isJoiningThis || (isFull && !isJoined)}
                         onClick={() => handleToggleJoin(ev)}
-                        className={`w-full min-h-[38px] px-3 py-2 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors ${
+                        className={`w-full min-h-[40px] px-3 py-2 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors ${
                           isJoined
-                            ? 'bg-[#15291E] hover:bg-[#1C3628] border-emerald-500/55 text-[#6EE7B7] cursor-pointer'
-                            : isClosed || isFull
+                            ? 'bg-[#18202A] hover:bg-[#232B38] border-[#334155] text-[#E5E7EB] cursor-pointer'
+                            : isFull
                             ? 'bg-[#171A21] border-[#292F3B] text-[#6B7280] cursor-not-allowed'
                             : 'bg-gradient-to-r from-[#0284C7] to-[#2563EB] hover:brightness-110 border-[#38BDF8]/60 text-white cursor-pointer'
                         } disabled:opacity-70`}
@@ -968,23 +1070,13 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                         {isJoiningThis ? (
                           <span>Procesando inscripción...</span>
                         ) : isJoined ? (
-                          <>
-                            <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-                            <span>
-                              {isClosed ? 'Inscrito (Evento cerrado)' : 'Inscrito · Salir'}
-                            </span>
-                          </>
-                        ) : isClosed ? (
-                          <>
-                            <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                            <span>Inscripciones cerradas</span>
-                          </>
+                          <span>Cancelar inscripción</span>
                         ) : isFull ? (
                           <span>Cupos completos</span>
                         ) : (
                           <>
                             <Users className="w-4 h-4 shrink-0" aria-hidden="true" />
-                            <span>Inscribirse / Participar</span>
+                            <span>Inscribirse en el evento</span>
                           </>
                         )}
                       </button>
@@ -1388,6 +1480,163 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
           </div>
         )}
       </section>
+
+      {registerModalEvent && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Inscripción al evento"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <form
+            onSubmit={handleSubmitRegistrationModal}
+            className="w-full max-w-md bg-[#14171C] border border-[#38BDF8]/45 rounded-2xl p-5 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold text-[#7DD3FC]">
+                  {registerModalEvent.modality === 'squads'
+                    ? 'Inscripción por Escuadras'
+                    : 'Inscripción Individual'}{' '}
+                  · {registerModalEvent.durationDays} días
+                </p>
+                <h3 className="text-base font-bold text-[#F1F3F5] truncate">
+                  {registerModalEvent.title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRegisterModalEvent(null)}
+                aria-label="Cerrar"
+                className="w-9 h-9 rounded-lg bg-[#1A2029] hover:bg-[#232B37] text-[#9CA3AF] hover:text-white flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {isPaidEventEntry(registerModalEvent.entryFee) && (
+              <div className="p-3.5 rounded-xl bg-[#0D131C] border border-[#E2A43B]/45 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#FDE68A] inline-flex items-center gap-1.5">
+                    <Wallet className="w-4 h-4 text-[#4ADE80]" aria-hidden="true" />
+                    Pago directo al organizador
+                  </span>
+                  <span className="text-xs font-mono-tabular font-bold text-[#6EE7B7]">
+                    {registerModalEvent.entryFee}
+                  </span>
+                </div>
+
+                <div className="p-2.5 rounded-lg bg-[#121924] border border-[#232E40] space-y-1 text-xs">
+                  <p className="text-[#9CA3AF]">
+                    Método:{' '}
+                    <strong className="text-[#F1F3F5]">
+                      {registerModalEvent.creatorPaymentMethod ||
+                        'Acordar con el organizador'}
+                    </strong>
+                  </p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[#BAE6FD] break-all font-medium">
+                      {registerModalEvent.creatorPayoutInfo ||
+                        'Contacta al organizador por chat privado para recibir su cuenta.'}
+                    </p>
+                    {registerModalEvent.creatorPayoutInfo && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard
+                            ?.writeText(registerModalEvent.creatorPayoutInfo || '')
+                            .catch(() => {});
+                          setCopiedOrganizerPayout(true);
+                          window.setTimeout(
+                            () => setCopiedOrganizerPayout(false),
+                            1800
+                          );
+                        }}
+                        className="min-h-[30px] px-2.5 py-1 rounded-md bg-[#1A2332] hover:bg-[#222E42] border border-[#32425A] text-[11px] font-semibold text-[#E5E7EB] inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        {copiedOrganizerPayout ? (
+                          <Check className="w-3 h-3 text-[#6EE7B7]" />
+                        ) : (
+                          <Copy className="w-3 h-3 text-[#38BDF8]" />
+                        )}
+                        <span>{copiedOrganizerPayout ? 'Copiado' : 'Copiar'}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {registerModalEvent.modality === 'squads' && (
+              <div>
+                <label
+                  htmlFor="event-reg-squad"
+                  className="block text-xs font-semibold text-[#D1D5DB] mb-1"
+                >
+                  Nombre de tu escuadra *
+                </label>
+                <input
+                  id="event-reg-squad"
+                  type="text"
+                  maxLength={60}
+                  value={regSquadName}
+                  onChange={(e) => setRegSquadName(e.target.value)}
+                  placeholder="Ej. Shadow Squad LATAM"
+                  className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
+                />
+              </div>
+            )}
+
+            {isPaidEventEntry(registerModalEvent.entryFee) && (
+              <div>
+                <label
+                  htmlFor="event-reg-payment-ref"
+                  className="block text-xs font-semibold text-[#D1D5DB] mb-1"
+                >
+                  Referencia o comprobante de pago al organizador *
+                </label>
+                <input
+                  id="event-reg-payment-ref"
+                  type="text"
+                  maxLength={120}
+                  value={regPaymentRef}
+                  onChange={(e) => setRegPaymentRef(e.target.value)}
+                  placeholder="Ej. PayPal ID / Binance # / Captura ref..."
+                  className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                />
+              </div>
+            )}
+
+            {regModalError && (
+              <p
+                role="alert"
+                className="p-2.5 rounded-xl bg-[#2C1618] border border-[#5B2228] text-xs text-[#FCA5A5]"
+              >
+                {regModalError}
+              </p>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setRegisterModalEvent(null)}
+                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#1A2029] hover:bg-[#232B37] text-xs font-semibold text-[#D1D5DB] cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={joiningEventId === registerModalEvent.id}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-55 text-[#0B0D10] text-xs font-bold cursor-pointer"
+              >
+                {joiningEventId === registerModalEvent.id
+                  ? 'Enviando...'
+                  : 'Enviar inscripción'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 };

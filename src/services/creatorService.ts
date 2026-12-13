@@ -9,6 +9,8 @@ import {
 } from '../lib/supabase';
 import {
   CreatorApplicationStatus,
+  CreatorEventDurationDays,
+  CreatorEventParticipantPaymentStatus,
   CreatorEventParticipantRecord,
   CreatorEventRecord,
   CreatorEventStatus,
@@ -62,7 +64,8 @@ function isSchemaQueryError(
     err.code === 'PGRST205' ||
     err.code === '42703' ||
     err.code === '42P01' ||
-    /relationship|column .* does not exist|schema cache|could not find the table/i.test(
+    err.code === '23514' ||
+    /relationship|column .* does not exist|schema cache|could not find the table|check constraint/i.test(
       err.message ?? ''
     )
   );
@@ -389,6 +392,22 @@ function mapFounderCreatorAccountRows(
             ? row.creator_bio.trim()
             : undefined,
         creatorRequestedAt: row.creator_requested_at ?? null,
+        creatorPaymentRef:
+          typeof row.creator_payment_ref === 'string' &&
+          row.creator_payment_ref.trim()
+            ? row.creator_payment_ref.trim()
+            : undefined,
+        creatorFeePaid: Boolean(row.creator_fee_paid),
+        creatorPayoutInfo:
+          typeof row.creator_payout_info === 'string' &&
+          row.creator_payout_info.trim()
+            ? row.creator_payout_info.trim()
+            : undefined,
+        creatorPaymentMethod:
+          typeof row.creator_payment_method === 'string' &&
+          row.creator_payment_method.trim()
+            ? row.creator_payment_method.trim()
+            : undefined,
         founderFrameStyle: isFounder
           ? normalizeFounderFrameStyle(row.founder_frame_style)
           : null,
@@ -416,12 +435,23 @@ function mapFounderCreatorAccountRows(
 
 export async function submitCreatorVerificationRequestInSupabase(
   profile: UserProfile,
-  creatorBio: string
+  input:
+    | string
+    | {
+        creatorBio: string;
+        creatorPaymentRef: string;
+        creatorPayoutInfo: string;
+        creatorPaymentMethod?: string;
+      }
 ): Promise<{
   ok: boolean;
   message: string;
   creatorStatus?: CreatorApplicationStatus;
   creatorBio?: string;
+  creatorPaymentRef?: string;
+  creatorPayoutInfo?: string;
+  creatorPaymentMethod?: string;
+  creatorFeePaid?: boolean;
   creatorRequestedAt?: string;
 }> {
   if (isStrictFounderAccount(profile)) {
@@ -436,12 +466,43 @@ export async function submitCreatorVerificationRequestInSupabase(
       message: 'Tu cuenta ya cuenta con la insignia de Creador Verificado.',
     };
   }
-  const cleanBio = creatorBio.trim();
+
+  const normalizedInput =
+    typeof input === 'string'
+      ? {
+          creatorBio: input,
+          creatorPaymentRef: profile.creatorPaymentRef || '',
+          creatorPayoutInfo: profile.creatorPayoutInfo || '',
+          creatorPaymentMethod: profile.creatorPaymentMethod || 'PayPal / Binance',
+        }
+      : input;
+
+  const cleanBio = normalizedInput.creatorBio.trim();
+  const cleanPaymentRef = normalizedInput.creatorPaymentRef.trim();
+  const cleanPayoutInfo = normalizedInput.creatorPayoutInfo.trim();
+  const cleanPaymentMethod = (
+    normalizedInput.creatorPaymentMethod || 'PayPal / Binance'
+  ).trim();
+
+  if (cleanPaymentRef.length < 4) {
+    return {
+      ok: false,
+      message:
+        'Ingresa tu referencia o comprobante del pago único de $15 USD al Fundador.',
+    };
+  }
   if (cleanBio.length < 5) {
     return {
       ok: false,
       message:
         'Describe brevemente tu canal o red social (mínimo 5 caracteres) para enviar tu solicitud.',
+    };
+  }
+  if (cleanPayoutInfo.length < 5) {
+    return {
+      ok: false,
+      message:
+        'Indica tus propios datos de cobro (PayPal, Binance, Nequi, Zelle, etc.) para futuros eventos.',
     };
   }
 
@@ -461,12 +522,24 @@ export async function submitCreatorVerificationRequestInSupabase(
     {
       creator_status: 'pending',
       creator_bio: cleanBio,
+      creator_payment_ref: cleanPaymentRef,
+      creator_payout_info: cleanPayoutInfo,
+      creator_payment_method: cleanPaymentMethod,
+      creator_fee_paid: false,
       creator_requested_at: nowIso,
       updated_at: nowIso,
     },
     {
       creator_status: 'pending',
       creator_bio: cleanBio,
+      creator_payment_ref: cleanPaymentRef,
+      creator_payout_info: cleanPayoutInfo,
+      creator_fee_paid: false,
+      creator_requested_at: nowIso,
+    },
+    {
+      creator_status: 'pending',
+      creator_bio: `${cleanBio}\n[Ref $15 USD: ${cleanPaymentRef}] | [Cobro: ${cleanPayoutInfo}]`,
       creator_requested_at: nowIso,
     },
     {
@@ -487,9 +560,14 @@ export async function submitCreatorVerificationRequestInSupabase(
     if (!res.error && res.data) {
       return {
         ok: true,
-        message: 'Solicitud enviada - En revisión por el Fundador.',
+        message:
+          'Solicitud y comprobante de $15 USD enviados - En revisión por el Fundador.',
         creatorStatus: 'pending',
         creatorBio: cleanBio,
+        creatorPaymentRef: cleanPaymentRef,
+        creatorPayoutInfo: cleanPayoutInfo,
+        creatorPaymentMethod: cleanPaymentMethod,
+        creatorFeePaid: false,
         creatorRequestedAt: nowIso,
       };
     }
@@ -506,6 +584,79 @@ export async function submitCreatorVerificationRequestInSupabase(
     ok: false,
     message: lastError,
   };
+}
+
+export async function updateCreatorPayoutSettingsInSupabase(params: {
+  profile: UserProfile;
+  paymentMethod: string;
+  payoutInfo: string;
+}): Promise<{
+  ok: boolean;
+  message: string;
+  paymentMethod?: string;
+  payoutInfo?: string;
+}> {
+  const cleanMethod = params.paymentMethod.trim() || 'PayPal / Binance Pay';
+  const cleanInfo = params.payoutInfo.trim();
+  if (cleanInfo.length < 5) {
+    return {
+      ok: false,
+      message:
+        'Ingresa tu dato de cobro (correo PayPal, ID Binance, Nequi, Zelle, etc.).',
+    };
+  }
+
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const authUid = session?.user?.id || params.profile.id;
+  if (!isSupabaseUuid(authUid)) {
+    return {
+      ok: false,
+      message: 'Inicia sesión para guardar tu método de cobro.',
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  const payloads: Record<string, unknown>[] = [
+    {
+      creator_payment_method: cleanMethod,
+      creator_payout_info: cleanInfo,
+      updated_at: nowIso,
+    },
+    {
+      creator_payout_info: `${cleanMethod}: ${cleanInfo}`,
+      updated_at: nowIso,
+    },
+    {
+      creator_payout_info: cleanInfo,
+    },
+  ];
+
+  let lastError = 'No se pudo guardar tus datos de cobro.';
+  for (const payload of payloads) {
+    const res = await supabase
+      .from('profiles')
+      .update(payload)
+      .eq('id', authUid)
+      .select('id')
+      .maybeSingle();
+
+    if (!res.error && res.data) {
+      return {
+        ok: true,
+        message: 'Datos de cobro guardados correctamente.',
+        paymentMethod: cleanMethod,
+        payoutInfo: cleanInfo,
+      };
+    }
+    if (res.error) {
+      lastError = res.error.message || lastError;
+      if (!isSchemaQueryError(res.error)) break;
+    }
+  }
+
+  return { ok: false, message: lastError };
 }
 
 export async function fetchPendingCreatorRequestsForFounder(
@@ -528,7 +679,7 @@ export async function fetchPendingCreatorRequestsForFounder(
     const res = await supabase
       .from('profiles')
       .select(
-        'id, email, username, gamer_tag, cod_uid, role, avatar_url, is_vip, vip_expires_at, is_founder, is_verified_creator, creator_status, creator_bio, creator_requested_at, founder_frame_style, gender, is_online, created_at'
+        'id, email, username, gamer_tag, cod_uid, role, avatar_url, is_vip, vip_expires_at, is_founder, is_verified_creator, creator_status, creator_bio, creator_requested_at, creator_payment_ref, creator_fee_paid, creator_payout_info, creator_payment_method, founder_frame_style, gender, is_online, created_at'
       )
       .in('creator_status', ['pending', 'in_review'])
       .order('creator_requested_at', { ascending: false })
@@ -621,7 +772,7 @@ export async function searchProfilesForCreatorBadgeAsFounder(params: {
     const res = await supabase
       .from('profiles')
       .select(
-        'id, email, username, gamer_tag, cod_uid, role, avatar_url, is_vip, vip_expires_at, is_founder, is_verified_creator, creator_status, creator_bio, creator_requested_at, founder_frame_style, gender, is_online, created_at'
+        'id, email, username, gamer_tag, cod_uid, role, avatar_url, is_vip, vip_expires_at, is_founder, is_verified_creator, creator_status, creator_bio, creator_requested_at, creator_payment_ref, creator_fee_paid, creator_payout_info, creator_payment_method, founder_frame_style, gender, is_online, created_at'
       )
       .or(
         `username.ilike.${pattern},gamer_tag.ilike.${pattern},cod_uid.ilike.${pattern}`
@@ -692,41 +843,69 @@ export async function reviewCreatorRequestAsFounder(params: {
   }
 
   const nowIso = new Date().toISOString();
-  const payload: Record<string, unknown> =
+  const payloads: Record<string, unknown>[] =
     params.decision === 'approved'
-      ? {
-          creator_status: 'approved',
-          is_verified_creator: true,
-          updated_at: nowIso,
-        }
+      ? [
+          {
+            creator_status: 'approved',
+            is_verified_creator: true,
+            creator_fee_paid: true,
+            updated_at: nowIso,
+          },
+          {
+            creator_status: 'approved',
+            is_verified_creator: true,
+            updated_at: nowIso,
+          },
+        ]
       : params.decision === 'in_review'
-      ? {
-          creator_status: 'in_review',
-          updated_at: nowIso,
-        }
-      : {
-          creator_status: 'rejected',
-          is_verified_creator: false,
-          updated_at: nowIso,
-        };
+      ? [
+          {
+            creator_status: 'in_review',
+            updated_at: nowIso,
+          },
+        ]
+      : [
+          {
+            creator_status: 'rejected',
+            is_verified_creator: false,
+            creator_fee_paid: false,
+            updated_at: nowIso,
+          },
+          {
+            creator_status: 'rejected',
+            is_verified_creator: false,
+            updated_at: nowIso,
+          },
+        ];
 
   try {
-    const { data, error } = await supabase
-      .from('profiles')
-      .update(payload)
-      .eq('id', params.targetUserId)
-      .select('id, is_verified_creator, creator_status')
-      .maybeSingle();
+    let finalData: unknown = null;
+    let finalError: { code?: string; message?: string } | null = null;
 
-    if (error) {
+    for (const payload of payloads) {
+      const res = await supabase
+        .from('profiles')
+        .update(payload)
+        .eq('id', params.targetUserId)
+        .select('id, is_verified_creator, creator_status')
+        .maybeSingle();
+
+      finalData = res.data;
+      finalError = res.error;
+      if (!res.error) break;
+      if (!isSchemaQueryError(res.error)) break;
+    }
+
+    if (finalError) {
       return {
         ok: false,
         message:
-          error.message ||
+          finalError.message ||
           'No se pudo actualizar la solicitud de creador en Supabase.',
       };
     }
-    if (!data) {
+    if (!finalData) {
       return {
         ok: false,
         message:
@@ -738,7 +917,7 @@ export async function reviewCreatorRequestAsFounder(params: {
       ok: true,
       message:
         params.decision === 'approved'
-          ? 'Solicitud aprobada: insignia de Creador Verificado activada.'
+          ? 'Pago $15 USD confirmado y Creador Verificado activado.'
           : params.decision === 'in_review'
           ? 'Solicitud marcada En revisión.'
           : 'Solicitud rechazada.',
@@ -1280,51 +1459,118 @@ export function subscribeToCreatorVideos(
   };
 }
 
-function normalizeCreatorEventType(raw: string | null | undefined): CreatorEventType {
+function normalizeCreatorEventType(
+  raw: string | null | undefined,
+  rawModality?: string | null
+): CreatorEventType {
+  const mod = String(rawModality ?? '').trim().toLowerCase();
   const clean = String(raw ?? '').trim().toLowerCase();
+  if (mod === 'squads' || mod === 'escuadras') return 'evento_escuadra';
+  if (mod === 'internal' || mod === 'interno') return 'dinamica';
   if (clean === 'torneo' || clean === 'tournament') {
     return 'torneo';
   }
-  if (clean === 'dinamica' || clean === 'dinámica' || clean === 'dynamic') {
+  if (
+    clean === 'dinamica' ||
+    clean === 'dinámica' ||
+    clean === 'dynamic' ||
+    clean === 'internal' ||
+    clean === 'interno'
+  ) {
     return 'dinamica';
   }
   if (
     clean === 'evento_escuadra' ||
     clean === 'evento' ||
     clean === 'escuadra' ||
-    clean === 'squad_event'
+    clean === 'squad_event' ||
+    clean === 'squads' ||
+    clean === 'escuadras'
   ) {
     return 'evento_escuadra';
   }
   return 'sorteo';
 }
 
+function normalizeCreatorEventModality(
+  eventType: CreatorEventType,
+  rawModality?: string | null
+): 'squads' | 'internal' {
+  const mod = String(rawModality ?? '').trim().toLowerCase();
+  if (mod === 'internal' || mod === 'interno') return 'internal';
+  if (mod === 'squads' || mod === 'escuadras') return 'squads';
+  return eventType === 'dinamica' || eventType === 'sorteo'
+    ? 'internal'
+    : 'squads';
+}
+
+function normalizeCreatorEventDurationDays(
+  raw: number | null | undefined
+): CreatorEventDurationDays {
+  if (raw === 3) return 3;
+  if (raw === 4) return 4;
+  return 2;
+}
+
+export function isCreatorEventActive(ev: {
+  status: CreatorEventStatus;
+  isClosed?: boolean;
+}): boolean {
+  return !ev.isClosed && (ev.status === 'active' || ev.status === 'aprobado');
+}
+
+export function isCreatorEventPendingPayment(ev: {
+  status: CreatorEventStatus;
+}): boolean {
+  return ev.status === 'pending_payment' || ev.status === 'pendiente';
+}
+
+export function isCreatorEventClosed(ev: {
+  status: CreatorEventStatus;
+  isClosed?: boolean;
+}): boolean {
+  return Boolean(ev.isClosed) || ev.status === 'closed' || ev.status === 'cerrado';
+}
+
 function normalizeCreatorEventStatus(
   raw: string | null | undefined,
   isClosedFlag?: boolean | null
 ): CreatorEventStatus {
-  if (isClosedFlag) return 'cerrado';
+  if (isClosedFlag) return 'closed';
   const clean = String(raw ?? '').trim().toLowerCase();
   if (
+    clean === 'active' ||
+    clean === 'activo' ||
     clean === 'aprobado' ||
     clean === 'approved' ||
     clean === 'publicado' ||
-    clean === 'published' ||
-    clean === 'activo' ||
-    clean === 'active'
+    clean === 'published'
   ) {
-    return 'aprobado';
+    return 'active';
   }
   if (
-    clean === 'cerrado' ||
     clean === 'closed' ||
+    clean === 'cerrado' ||
     clean === 'finalizado' ||
     clean === 'ended'
   ) {
-    return 'cerrado';
+    return 'closed';
   }
-  if (clean === 'rechazado' || clean === 'rejected') return 'rechazado';
-  return 'pendiente';
+  if (clean === 'rechazado' || clean === 'rejected') return 'rejected';
+  return 'pending_payment';
+}
+
+function normalizeParticipantPaymentStatus(
+  raw: string | null | undefined
+): CreatorEventParticipantPaymentStatus {
+  const clean = String(raw ?? '').trim().toLowerCase();
+  if (clean === 'confirmed' || clean === 'confirmado' || clean === 'paid') {
+    return 'confirmed';
+  }
+  if (clean === 'rejected' || clean === 'rechazado') {
+    return 'rejected';
+  }
+  return 'pending';
 }
 
 export function formatCreatorEventDateLabel(raw: string | null | undefined): string {
@@ -1400,6 +1646,15 @@ function mapCreatorEventParticipantRow(
     gender:
       normalizePlayerGender(joined?.gender ?? player?.gender) ??
       (isFounder ? 'male' : null),
+    squadName:
+      typeof row.squad_name === 'string' && row.squad_name.trim()
+        ? row.squad_name.trim()
+        : undefined,
+    paymentRef:
+      typeof row.payment_ref === 'string' && row.payment_ref.trim()
+        ? row.payment_ref.trim()
+        : undefined,
+    paymentStatus: normalizeParticipantPaymentStatus(row.payment_status),
     joinedAt: row.created_at ?? null,
     joinedAtLabel: formatRelativeTimeLabel(row.created_at),
   };
@@ -1497,17 +1752,43 @@ function mapCreatorEventRow(
     ? null
     : joined?.vip_expires_at ?? player?.vipExpiresAt ?? null;
 
-  const prizeOrRules = String(
-    row.prize_rules ||
+  const rewardDetails = String(
+    row.reward_details ||
+      row.prize_rules ||
       row.prize_or_rules ||
       row.prize ||
       row.rules ||
       ''
   ).trim();
+  const entryFee = String(row.entry_fee ?? '').trim() || 'Gratis';
+  const eventType = normalizeCreatorEventType(
+    row.event_type || row.type,
+    row.modality
+  );
+  const modality = normalizeCreatorEventModality(eventType, row.modality);
+  const durationDays = normalizeCreatorEventDurationDays(row.duration_days);
   const eventDate = String(row.event_date || row.scheduled_at || '').trim();
   const status = normalizeCreatorEventStatus(row.status, row.is_closed);
-  const isClosed = status === 'cerrado' || Boolean(row.is_closed);
+  const isClosed = status === 'closed' || Boolean(row.is_closed);
   const participants = participantsByEventId?.get(id) ?? [];
+  const myParticipation =
+    (currentUserId && participants.find((p) => p.userId === currentUserId)) ||
+    null;
+
+  const creatorPaymentMethod =
+    (typeof row.creator_payment_method === 'string' &&
+      row.creator_payment_method.trim()) ||
+    (typeof joined?.creator_payment_method === 'string' &&
+      joined.creator_payment_method.trim()) ||
+    player?.creatorPaymentMethod ||
+    undefined;
+  const creatorPayoutInfo =
+    (typeof row.creator_payout_info === 'string' &&
+      row.creator_payout_info.trim()) ||
+    (typeof joined?.creator_payout_info === 'string' &&
+      joined.creator_payout_info.trim()) ||
+    player?.creatorPayoutInfo ||
+    undefined;
 
   return {
     id,
@@ -1536,10 +1817,14 @@ function mapCreatorEventRow(
           joined?.founder_frame_style ?? player?.founderFrameStyle
         )
       : null,
-    eventType: normalizeCreatorEventType(row.event_type || row.type),
+    eventType,
+    modality,
+    durationDays,
     title,
     description: String(row.description ?? '').trim(),
-    prizeOrRules,
+    prizeOrRules: rewardDetails,
+    rewardDetails,
+    entryFee,
     eventDate,
     eventDateLabel: formatCreatorEventDateLabel(eventDate),
     status,
@@ -1550,10 +1835,20 @@ function mapCreatorEventRow(
       row.max_participants > 0
         ? Math.floor(row.max_participants)
         : null,
+    publishPaymentRef:
+      typeof row.publish_payment_ref === 'string' &&
+      row.publish_payment_ref.trim()
+        ? row.publish_payment_ref.trim()
+        : undefined,
+    publishFeePaid:
+      typeof row.publish_fee_paid === 'boolean'
+        ? row.publish_fee_paid
+        : isFounder || status === 'active',
+    creatorPaymentMethod,
+    creatorPayoutInfo,
     participantsCount: participants.length,
-    isParticipating: Boolean(
-      currentUserId && participants.some((p) => p.userId === currentUserId)
-    ),
+    isParticipating: Boolean(myParticipation),
+    myParticipation,
     participants,
     createdAt: row.created_at ?? null,
     createdAtLabel: formatRelativeTimeLabel(row.created_at),
@@ -1574,7 +1869,7 @@ export async function fetchCreatorEventsFromSupabase(
   const filterVisible = (list: CreatorEventRecord[]): CreatorEventRecord[] => {
     if (isFounder) return list;
     return list.filter((ev) => {
-      if (ev.status === 'aprobado' || ev.status === 'cerrado') return true;
+      if (isCreatorEventActive(ev)) return true;
       if (canManageOwn && currentUser && ev.creatorId === currentUser.id) {
         return true;
       }
@@ -1587,7 +1882,7 @@ export async function fetchCreatorEventsFromSupabase(
       supabase
         .from('creator_events')
         .select(
-          '*, profiles:creator_id(id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, vip_expires_at, gender, is_founder, is_verified_creator)'
+          '*, profiles:creator_id(id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, vip_expires_at, gender, is_founder, is_verified_creator, creator_payment_method, creator_payout_info)'
         )
         .order('created_at', { ascending: false })
         .limit(120),
@@ -1640,10 +1935,17 @@ export async function fetchCreatorEventsFromSupabase(
 export async function createAutonomousCreatorEventInSupabase(input: {
   profile: UserProfile;
   eventType: CreatorEventType;
+  modality?: 'squads' | 'internal';
+  durationDays?: CreatorEventDurationDays;
   title: string;
   description: string;
   prizeOrRules: string;
+  entryFee?: string;
+  maxParticipants?: number | null;
   eventDate: string;
+  publishPaymentRef?: string;
+  creatorPaymentMethod?: string;
+  creatorPayoutInfo?: string;
 }): Promise<{
   ok: boolean;
   event?: CreatorEventRecord;
@@ -1663,6 +1965,36 @@ export async function createAutonomousCreatorEventInSupabase(input: {
   const cleanDescription = input.description.trim();
   const cleanPrizeOrRules = input.prizeOrRules.trim();
   const cleanEventDate = input.eventDate.trim();
+  const cleanEntryFee = (input.entryFee ?? '').trim() || 'Gratis';
+  const cleanPublishRef = (input.publishPaymentRef ?? '').trim();
+  const resolvedDuration = normalizeCreatorEventDurationDays(input.durationDays);
+  const resolvedModality = normalizeCreatorEventModality(
+    input.eventType,
+    input.modality
+  );
+  const resolvedEventType: CreatorEventType =
+    resolvedModality === 'squads'
+      ? input.eventType === 'torneo'
+        ? 'torneo'
+        : 'evento_escuadra'
+      : 'dinamica';
+  const cleanMaxParticipants =
+    typeof input.maxParticipants === 'number' &&
+    Number.isFinite(input.maxParticipants) &&
+    input.maxParticipants > 0
+      ? Math.floor(input.maxParticipants)
+      : null;
+
+  const resolvedPayoutMethod = (
+    input.creatorPaymentMethod ??
+    input.profile.creatorPaymentMethod ??
+    ''
+  ).trim();
+  const resolvedPayoutInfo = (
+    input.creatorPayoutInfo ??
+    input.profile.creatorPayoutInfo ??
+    ''
+  ).trim();
 
   if (cleanTitle.length < 3) {
     return {
@@ -1679,13 +2011,32 @@ export async function createAutonomousCreatorEventInSupabase(input: {
   if (cleanPrizeOrRules.length < 3) {
     return {
       ok: false,
-      errorMessage: 'Indica el premio, cupos y/o reglas de participación.',
+      errorMessage: 'Indica los premios, reglas o formato del evento.',
     };
   }
   if (!cleanEventDate) {
     return {
       ok: false,
-      errorMessage: 'Selecciona o escribe la fecha y hora del evento.',
+      errorMessage: 'Selecciona o escribe la fecha y hora de inicio del evento.',
+    };
+  }
+  if (!isFounder && cleanPublishRef.length < 4) {
+    return {
+      ok: false,
+      errorMessage:
+        'Ingresa tu referencia del pago de $10 USD al Fundador para publicar el evento.',
+    };
+  }
+
+  const isPaidEntry =
+    cleanEntryFee.toLowerCase() !== 'gratis' &&
+    cleanEntryFee !== '0' &&
+    cleanEntryFee !== '$0';
+  if (isPaidEntry && resolvedPayoutInfo.length < 4) {
+    return {
+      ok: false,
+      errorMessage:
+        'Configura primero tus datos de cobro propios para recibir el pago de inscripción de los jugadores.',
     };
   }
 
@@ -1701,60 +2052,85 @@ export async function createAutonomousCreatorEventInSupabase(input: {
   }
 
   const nowIso = new Date().toISOString();
+  const primaryStatus = isFounder ? 'active' : 'pending_payment';
+  const legacyStatus = isFounder ? 'aprobado' : 'pendiente';
+  const feePaid = isFounder;
+
   const candidates: Record<string, unknown>[] = [
     {
       creator_id: authUid,
       creator_username: input.profile.gamerTag,
-      event_type: input.eventType,
+      event_type: resolvedEventType,
+      modality: resolvedModality,
+      duration_days: resolvedDuration,
       title: cleanTitle,
       description: cleanDescription,
       prize_rules: cleanPrizeOrRules,
+      reward_details: cleanPrizeOrRules,
+      entry_fee: cleanEntryFee,
+      max_participants: cleanMaxParticipants,
       event_date: cleanEventDate,
-      status: 'aprobado',
+      publish_payment_ref: isFounder ? 'FOUNDER_EXEMPT' : cleanPublishRef,
+      publish_fee_paid: feePaid,
+      creator_payment_method: resolvedPayoutMethod || null,
+      creator_payout_info: resolvedPayoutInfo || null,
+      status: primaryStatus,
       is_closed: false,
       created_at: nowIso,
     },
     {
       creator_id: authUid,
       creator_username: input.profile.gamerTag,
-      event_type: input.eventType,
+      event_type: resolvedEventType,
+      duration_days: resolvedDuration,
       title: cleanTitle,
       description: cleanDescription,
       prize_rules: cleanPrizeOrRules,
+      entry_fee: cleanEntryFee,
+      max_participants: cleanMaxParticipants,
       event_date: cleanEventDate,
-      status: 'aprobado',
+      publish_payment_ref: isFounder ? 'FOUNDER_EXEMPT' : cleanPublishRef,
+      publish_fee_paid: feePaid,
+      status: legacyStatus,
+      is_closed: false,
       created_at: nowIso,
     },
     {
       creator_id: authUid,
-      event_type: input.eventType,
+      creator_username: input.profile.gamerTag,
+      event_type: resolvedEventType,
+      title: cleanTitle,
+      description: cleanDescription,
+      prize_rules: `${cleanPrizeOrRules}\n[Duración: ${resolvedDuration} días · Entrada: ${cleanEntryFee}${
+        !isFounder && cleanPublishRef ? ` · Ref $10 USD: ${cleanPublishRef}` : ''
+      }]`,
+      event_date: cleanEventDate,
+      max_participants: cleanMaxParticipants,
+      status: legacyStatus,
+      is_closed: false,
+      created_at: nowIso,
+    },
+    {
+      creator_id: authUid,
+      event_type: resolvedEventType,
       title: cleanTitle,
       description: cleanDescription,
       prize_or_rules: cleanPrizeOrRules,
       event_date: cleanEventDate,
-      status: 'aprobado',
-    },
-    {
-      creator_id: authUid,
-      type: input.eventType,
-      title: cleanTitle,
-      description: cleanDescription,
-      rules: cleanPrizeOrRules,
-      event_date: cleanEventDate,
-      status: 'aprobado',
+      status: legacyStatus,
     },
     {
       user_id: authUid,
-      event_type: input.eventType,
+      event_type: resolvedEventType,
       title: cleanTitle,
       description: cleanDescription,
       prize_rules: cleanPrizeOrRules,
       event_date: cleanEventDate,
-      status: 'aprobado',
+      status: legacyStatus,
     },
   ];
 
-  let lastError = 'No se pudo publicar el evento en creator_events.';
+  let lastError = 'No se pudo registrar el evento en creator_events.';
 
   for (const payload of candidates) {
     const res = await supabase
@@ -1788,15 +2164,29 @@ export async function createAutonomousCreatorEventInSupabase(input: {
             creatorIsFounder: isFounder,
             creatorIsVerifiedCreator: Boolean(input.profile.isVerifiedCreator),
             creatorFounderFrameStyle: input.profile.founderFrameStyle ?? null,
+            modality: resolvedModality,
+            durationDays: resolvedDuration,
             prizeOrRules: mapped.prizeOrRules || cleanPrizeOrRules,
+            rewardDetails: mapped.rewardDetails || cleanPrizeOrRules,
+            entryFee: mapped.entryFee || cleanEntryFee,
+            maxParticipants: mapped.maxParticipants ?? cleanMaxParticipants,
+            publishPaymentRef:
+              mapped.publishPaymentRef ||
+              (isFounder ? undefined : cleanPublishRef),
+            publishFeePaid: isFounder,
+            creatorPaymentMethod:
+              mapped.creatorPaymentMethod || resolvedPayoutMethod || undefined,
+            creatorPayoutInfo:
+              mapped.creatorPayoutInfo || resolvedPayoutInfo || undefined,
             eventDate: mapped.eventDate || cleanEventDate,
             eventDateLabel: formatCreatorEventDateLabel(
               mapped.eventDate || cleanEventDate
             ),
-            status: 'aprobado',
+            status: isFounder ? 'active' : 'pending_payment',
             isClosed: false,
             participantsCount: 0,
             isParticipating: false,
+            myParticipation: null,
             participants: [],
           },
         };
@@ -1824,9 +2214,13 @@ export async function updateAutonomousCreatorEventInSupabase(input: {
   profile: UserProfile;
   event: CreatorEventRecord;
   eventType: CreatorEventType;
+  modality?: 'squads' | 'internal';
+  durationDays?: CreatorEventDurationDays;
   title: string;
   description: string;
   prizeOrRules: string;
+  entryFee?: string;
+  maxParticipants?: number | null;
   eventDate: string;
 }): Promise<{ ok: boolean; errorMessage?: string }> {
   const isFounder = isStrictFounderAccount(input.profile);
@@ -1846,6 +2240,23 @@ export async function updateAutonomousCreatorEventInSupabase(input: {
   const cleanDescription = input.description.trim();
   const cleanPrizeOrRules = input.prizeOrRules.trim();
   const cleanEventDate = input.eventDate.trim();
+  const cleanEntryFee =
+    (input.entryFee ?? input.event.entryFee ?? '').trim() || 'Gratis';
+  const resolvedDuration = normalizeCreatorEventDurationDays(
+    input.durationDays ?? input.event.durationDays
+  );
+  const resolvedModality = normalizeCreatorEventModality(
+    input.eventType,
+    input.modality ?? input.event.modality
+  );
+  const cleanMaxParticipants =
+    typeof input.maxParticipants === 'number' &&
+    Number.isFinite(input.maxParticipants) &&
+    input.maxParticipants > 0
+      ? Math.floor(input.maxParticipants)
+      : input.maxParticipants === null
+      ? null
+      : input.event.maxParticipants ?? null;
 
   if (cleanTitle.length < 3 || cleanDescription.length < 5 || !cleanEventDate) {
     return {
@@ -1858,9 +2269,23 @@ export async function updateAutonomousCreatorEventInSupabase(input: {
   const payloads: Record<string, unknown>[] = [
     {
       event_type: input.eventType,
+      modality: resolvedModality,
+      duration_days: resolvedDuration,
       title: cleanTitle,
       description: cleanDescription,
       prize_rules: cleanPrizeOrRules,
+      reward_details: cleanPrizeOrRules,
+      entry_fee: cleanEntryFee,
+      max_participants: cleanMaxParticipants,
+      event_date: cleanEventDate,
+      updated_at: nowIso,
+    },
+    {
+      event_type: input.eventType,
+      title: cleanTitle,
+      description: cleanDescription,
+      prize_rules: cleanPrizeOrRules,
+      max_participants: cleanMaxParticipants,
       event_date: cleanEventDate,
       updated_at: nowIso,
     },
@@ -1922,20 +2347,34 @@ export async function setCreatorEventClosedInSupabase(params: {
     };
   }
 
-  const nextStatus: CreatorEventStatus = params.close ? 'cerrado' : 'aprobado';
+  if (!params.close && !isFounder && !params.event.publishFeePaid) {
+    return {
+      ok: false,
+      message:
+        'Este evento aún espera confirmación del pago de $10 USD por el Fundador.',
+    };
+  }
+
+  const nextCanonical = params.close ? 'closed' : 'active';
+  const nextLegacy = params.close ? 'cerrado' : 'aprobado';
   const nowIso = new Date().toISOString();
   const payloads: Record<string, unknown>[] = [
     {
-      status: nextStatus,
+      status: nextCanonical,
       is_closed: params.close,
       updated_at: nowIso,
     },
     {
-      status: nextStatus,
+      status: nextLegacy,
+      is_closed: params.close,
       updated_at: nowIso,
     },
     {
-      status: nextStatus,
+      status: nextLegacy,
+      updated_at: nowIso,
+    },
+    {
+      status: nextLegacy,
     },
   ];
 
@@ -1953,7 +2392,7 @@ export async function setCreatorEventClosedInSupabase(params: {
         ok: true,
         message: params.close
           ? 'Evento cerrado para nuevas inscripciones.'
-          : 'Evento reabierto y activo en la comunidad.',
+          : 'Evento reactivado y visible en la comunidad.',
       };
     }
 
@@ -1968,7 +2407,7 @@ export async function setCreatorEventClosedInSupabase(params: {
 
 export async function updateCreatorEventStatusAsFounder(params: {
   event: CreatorEventRecord;
-  nextStatus: 'aprobado' | 'cerrado' | 'rechazado';
+  nextStatus: 'active' | 'closed' | 'rejected' | 'aprobado' | 'cerrado' | 'rechazado';
   currentUser: UserProfile | null;
 }): Promise<{ ok: boolean; message: string }> {
   if (!isStrictFounderAccount(params.currentUser)) {
@@ -1979,21 +2418,38 @@ export async function updateCreatorEventStatusAsFounder(params: {
     };
   }
 
+  const isApprove =
+    params.nextStatus === 'active' || params.nextStatus === 'aprobado';
+  const isClose =
+    params.nextStatus === 'closed' || params.nextStatus === 'cerrado';
+  const canonical = isApprove ? 'active' : isClose ? 'closed' : 'rejected';
+  const legacy = isApprove ? 'aprobado' : isClose ? 'cerrado' : 'rechazado';
+
   const nowIso = new Date().toISOString();
   const payloads: Record<string, unknown>[] = [
     {
-      status: params.nextStatus,
-      is_closed: params.nextStatus === 'cerrado',
+      status: canonical,
+      is_closed: isClose,
+      publish_fee_paid: isApprove ? true : params.event.publishFeePaid,
       reviewed_by: params.currentUser?.id ?? null,
       reviewed_at: nowIso,
       updated_at: nowIso,
     },
     {
-      status: params.nextStatus,
+      status: legacy,
+      is_closed: isClose,
+      publish_fee_paid: isApprove ? true : params.event.publishFeePaid,
+      reviewed_by: params.currentUser?.id ?? null,
+      reviewed_at: nowIso,
       updated_at: nowIso,
     },
     {
-      status: params.nextStatus,
+      status: legacy,
+      is_closed: isClose,
+      updated_at: nowIso,
+    },
+    {
+      status: legacy,
     },
   ];
 
@@ -2010,12 +2466,11 @@ export async function updateCreatorEventStatusAsFounder(params: {
     if (!res.error && res.data) {
       return {
         ok: true,
-        message:
-          params.nextStatus === 'aprobado'
-            ? 'Evento activo y publicado en la comunidad.'
-            : params.nextStatus === 'cerrado'
-            ? 'Evento marcado como cerrado.'
-            : 'Evento marcado como rechazado.',
+        message: isApprove
+          ? 'Pago de $10 USD confirmado: evento activo y publicado.'
+          : isClose
+          ? 'Evento marcado como cerrado.'
+          : 'Evento marcado como rechazado.',
       };
     }
 
@@ -2088,9 +2543,27 @@ export async function deleteCreatorEventInSupabase(params: {
 
 export const deleteCreatorEventAsFounder = deleteCreatorEventInSupabase;
 
+export function isPaidEventEntry(entryFee?: string | null): boolean {
+  const clean = String(entryFee ?? '').trim().toLowerCase();
+  if (!clean) return false;
+  if (
+    clean === 'gratis' ||
+    clean === 'free' ||
+    clean === '0' ||
+    clean === '$0' ||
+    clean === '$0 usd' ||
+    clean === '0 usd'
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export async function toggleJoinCreatorEventInSupabase(params: {
   event: CreatorEventRecord;
   currentUser: UserProfile | null;
+  squadName?: string;
+  paymentRef?: string;
 }): Promise<{
   ok: boolean;
   isParticipating: boolean;
@@ -2116,7 +2589,6 @@ export async function toggleJoinCreatorEventInSupabase(params: {
     };
   }
 
-  // Check if user is already registered
   let alreadyJoined = params.event.isParticipating;
   try {
     const checkRes = await supabase
@@ -2181,16 +2653,60 @@ export async function toggleJoinCreatorEventInSupabase(params: {
     };
   }
 
-  if (params.event.isClosed || params.event.status !== 'aprobado') {
+  if (!isCreatorEventActive(params.event)) {
     return {
       ok: false,
       isParticipating: false,
-      message: 'Este evento ya está cerrado para nuevas inscripciones.',
+      message: 'Este evento ya está cerrado o pendiente de activación.',
     };
   }
 
+  if (
+    params.event.maxParticipants &&
+    params.event.participantsCount >= params.event.maxParticipants
+  ) {
+    return {
+      ok: false,
+      isParticipating: false,
+      message: 'Cupos llenos para este evento.',
+    };
+  }
+
+  const paidEntry = isPaidEventEntry(params.event.entryFee);
+  const cleanSquadName = (params.squadName ?? '').trim();
+  const cleanPaymentRef = (params.paymentRef ?? '').trim();
+
+  if (params.event.modality === 'squads' && cleanSquadName.length < 2) {
+    return {
+      ok: false,
+      isParticipating: false,
+      message: 'Ingresa el nombre de tu escuadra para inscribirte.',
+    };
+  }
+  if (paidEntry && cleanPaymentRef.length < 4) {
+    return {
+      ok: false,
+      isParticipating: false,
+      message:
+        'Ingresa tu referencia de pago al organizador para completar la inscripción.',
+    };
+  }
+
+  const initialPaymentStatus: CreatorEventParticipantPaymentStatus = paidEntry
+    ? 'pending'
+    : 'confirmed';
+
   const nowIso = new Date().toISOString();
   const insertPayloads: Record<string, unknown>[] = [
+    {
+      event_id: params.event.id,
+      user_id: authUid,
+      username: params.currentUser.gamerTag,
+      squad_name: cleanSquadName || null,
+      payment_ref: cleanPaymentRef || null,
+      payment_status: initialPaymentStatus,
+      created_at: nowIso,
+    },
     {
       event_id: params.event.id,
       user_id: authUid,
@@ -2228,11 +2744,12 @@ export async function toggleJoinCreatorEventInSupabase(params: {
       return {
         ok: true,
         isParticipating: true,
-        message: '¡Inscripción confirmada en el evento!',
+        message: paidEntry
+          ? 'Inscripción enviada. El organizador confirmará tu pago pronto.'
+          : '¡Inscripción confirmada en el evento!',
       };
     }
 
-    // Handle duplicate row constraint gracefully
     if (res.error.code === '23505') {
       return {
         ok: true,
@@ -2250,6 +2767,55 @@ export async function toggleJoinCreatorEventInSupabase(params: {
     isParticipating: false,
     message: lastError,
   };
+}
+
+export async function updateEventParticipantPaymentStatusInSupabase(params: {
+  event: CreatorEventRecord;
+  participant: CreatorEventParticipantRecord;
+  paymentStatus: 'confirmed' | 'rejected';
+  currentUser: UserProfile | null;
+}): Promise<{ ok: boolean; message: string }> {
+  if (!params.currentUser) {
+    return { ok: false, message: 'Sesión no disponible.' };
+  }
+  const isFounder = isStrictFounderAccount(params.currentUser);
+  const isOwner = params.event.creatorId === params.currentUser.id;
+  if (!isFounder && !isOwner) {
+    return {
+      ok: false,
+      message: 'Solo el organizador del evento o el Fundador pueden confirmar pagos.',
+    };
+  }
+
+  const payloads: Record<string, unknown>[] = [
+    { payment_status: params.paymentStatus },
+  ];
+
+  let lastError = 'No se pudo actualizar el estado del participante.';
+  for (const payload of payloads) {
+    const byId = await supabase
+      .from('creator_event_participants')
+      .update(payload)
+      .eq('id', params.participant.id)
+      .select('id')
+      .maybeSingle();
+
+    if (!byId.error && byId.data) {
+      return {
+        ok: true,
+        message:
+          params.paymentStatus === 'confirmed'
+            ? `Pago de ${params.participant.gamerTag} confirmado.`
+            : `Inscripción de ${params.participant.gamerTag} rechazada.`,
+      };
+    }
+    if (byId.error) {
+      lastError = byId.error.message || lastError;
+      if (!isSchemaQueryError(byId.error)) break;
+    }
+  }
+
+  return { ok: false, message: lastError };
 }
 
 export function subscribeToCreatorEvents(

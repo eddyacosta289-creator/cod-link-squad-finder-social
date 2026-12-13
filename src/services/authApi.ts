@@ -29,6 +29,7 @@ import {
   isFounderEmail,
   isVipActive,
   loadCachedFounderFrameStyle,
+  loadHasSeenCreatorOnboardingFlag,
   loadHasSeenOnboardingFlag,
   maskEmail,
   normalizeCodUidDigits,
@@ -39,6 +40,7 @@ import {
   normalizeUserProfile,
   sanitizePhoneDisplay,
   saveCachedFounderFrameStyle,
+  saveHasSeenCreatorOnboardingFlag,
   saveHasSeenOnboardingFlag,
   validateFounderReservation,
 } from './sessionService';
@@ -311,6 +313,20 @@ function buildUserProfileFromSupabase(
       ? false
       : undefined;
 
+  const localSeenCreatorFlag = loadHasSeenCreatorOnboardingFlag(supaUser.id);
+  const resolvedHasSeenCreatorOnboarding =
+    typeof fallbackProfile?.hasSeenCreatorOnboarding === 'boolean'
+      ? fallbackProfile.hasSeenCreatorOnboarding
+      : localSeenCreatorFlag === true ||
+        row?.has_seen_creator_onboarding === true ||
+        meta.has_seen_creator_onboarding === true
+      ? true
+      : localSeenCreatorFlag === false ||
+        row?.has_seen_creator_onboarding === false ||
+        meta.has_seen_creator_onboarding === false
+      ? false
+      : undefined;
+
   return normalizeUserProfile({
     ...base,
     ...fallbackProfile,
@@ -355,6 +371,24 @@ function buildUserProfileFromSupabase(
         : fallbackProfile?.creatorBio,
     creatorRequestedAt:
       row?.creator_requested_at ?? fallbackProfile?.creatorRequestedAt ?? null,
+    creatorPaymentRef:
+      typeof row?.creator_payment_ref === 'string' &&
+      row.creator_payment_ref.trim()
+        ? row.creator_payment_ref.trim()
+        : fallbackProfile?.creatorPaymentRef,
+    creatorFeePaid: Boolean(
+      row?.creator_fee_paid ?? fallbackProfile?.creatorFeePaid
+    ),
+    creatorPayoutInfo:
+      typeof row?.creator_payout_info === 'string' &&
+      row.creator_payout_info.trim()
+        ? row.creator_payout_info.trim()
+        : fallbackProfile?.creatorPayoutInfo,
+    creatorPaymentMethod:
+      typeof row?.creator_payment_method === 'string' &&
+      row.creator_payment_method.trim()
+        ? row.creator_payment_method.trim()
+        : fallbackProfile?.creatorPaymentMethod,
     founderFrameStyle: resolvedFounderFrame,
     isVip: activeVip,
     vipExpiresAt,
@@ -372,6 +406,7 @@ function buildUserProfileFromSupabase(
     onboardingCompleted: profileCompleted,
     profileCompleted,
     hasSeenOnboarding: resolvedHasSeenOnboarding,
+    hasSeenCreatorOnboarding: resolvedHasSeenCreatorOnboarding,
   });
 }
 
@@ -1005,6 +1040,29 @@ export async function markOnboardingTutorialSeenInSupabase(
       .eq('id', userId);
   } catch {
     // ignore if column has_seen_onboarding is not present in profiles
+  }
+}
+
+export async function markCreatorTutorialSeenInSupabase(
+  userId: string
+): Promise<void> {
+  if (!userId) return;
+  saveHasSeenCreatorOnboardingFlag(userId, true);
+  try {
+    await supabase.auth
+      .updateUser({
+        data: { has_seen_creator_onboarding: true },
+      })
+      .catch(() => {});
+    await supabase
+      .from('profiles')
+      .update({
+        has_seen_creator_onboarding: true,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', userId);
+  } catch {
+    // ignore if column has_seen_creator_onboarding is not present in profiles
   }
 }
 

@@ -114,9 +114,9 @@ const TUTORIAL_STEPS: TutorialStep[] = [
         icon: Gift,
       },
       {
-        title: 'Inscribirte en eventos y sorteos',
+        title: 'Inscribirte en eventos y competencias',
         detail:
-          'Entra a Zona Creadores para ver sorteos, torneos y dinámicas publicadas e inscribirte con un clic.',
+          'Entra a Zona Creadores para ver competencias activas de 2 a 4 días, revisar premios y enviar tu inscripción (con referencia de pago si el evento tiene entrada).',
         icon: Crown,
       },
     ],
@@ -127,28 +127,28 @@ const TUTORIAL_STEPS: TutorialStep[] = [
     kicker: 'Creadores y Fundador',
     title: 'Insignia de Creador de Contenido y eventos',
     summary:
-      'Conoce cómo funciona cada rol dentro de COD LINK para que aproveches todo lo que ofrece la comunidad.',
+      'Conoce cómo funciona cada rol dentro de COD LINK para aprovechar tanto las funciones gratuitas como el programa de Creadores.',
     highlights: [
       {
-        title: 'Cómo solicitar la insignia de Creador',
+        title: 'Cómo obtener la insignia de Creador ($15 USD único)',
         detail:
-          'Si subes videos o haces streams de COD: Mobile, ve a tu Refugio y pulsa "Solicitar Insignia de Creador de Contenido" indicando tu canal o red social.',
+          'Si deseas organizar eventos pagos o propios y publicar clips destacados, ve a tu Refugio y solicita la Insignia de Creador con pago único vitalicio de $15 USD.',
         icon: Sparkles,
       },
       {
         title: 'Quién organiza los eventos públicos',
         detail:
-          'Los eventos, torneos y sorteos los arman y publican los Creadores Verificados (una vez aprobados) y el Director Fundador Eddyboom28.',
+          'Solo los Creadores Verificados (y el Director Fundador Eddyboom28) pueden crear eventos y cobrar inscripciones directamente a su cuenta.',
         icon: Trophy,
       },
       {
         title: 'Guía oficial fijada en el Feed',
         detail:
-          'En la parte superior de Inicio y en Anuncios encontrarás siempre el comunicado fijado de Eddyboom28 con el resumen completo.',
+          'En la parte superior de Inicio y en Anuncios encontrarás siempre el comunicado fijado de Eddyboom28 con toda la información actualizada.',
         icon: Shield,
       },
     ],
-    tip: 'Los usuarios normales pueden crear y unirse a escuadras normales, chatear, enviar regalos, inscribirse en eventos y postularse como creadores.',
+    tip: 'Los usuarios normales pueden crear y unirse a escuadras, chatear, hacer llamadas, enviar regalos y participar en todos los eventos activos.',
   },
 ];
 

@@ -46,8 +46,16 @@ import {
   getRankById,
 } from '../data/ranks';
 import { OPERATOR_AVATAR_PRESETS } from '../data/seedFeed';
+import {
+  isCreatorEventActive,
+  isCreatorEventClosed,
+  isCreatorEventPendingPayment,
+  isPaidEventEntry,
+} from '../services/creatorService';
 import { uploadAvatarMedia } from '../services/mediaStorageService';
 import {
+  CREATOR_ACTIVATION_PRICE_USD,
+  CREATOR_EVENT_FEE_USD,
   FOUNDER_BADGE_LABEL,
   FOUNDER_COD_UID,
   FOUNDER_GAMER_TAG,
@@ -61,6 +69,9 @@ import {
 } from '../services/sessionService';
 import {
   ArmeriaLoadout,
+  CreatorEventDurationDays,
+  CreatorEventModality,
+  CreatorEventParticipantRecord,
   CreatorEventRecord,
   CreatorEventType,
   FeedPost,
@@ -76,6 +87,7 @@ import {
 } from '../types/codlink';
 import { AccountSettingsPanel } from './AccountSettingsPanel';
 import { PostInteractionSnapshot } from './ArmeriaView';
+import { FounderPaymentMethodsCard } from './FounderPaymentMethodsCard';
 import { FounderVipConfirmModal } from './FounderVipConfirmModal';
 import { GiftArtwork } from './GiftArtwork';
 import { OperatorAvatar } from './OperatorAvatar';
@@ -133,24 +145,45 @@ interface RefugioProfileProps {
   blockedReasonsById?: Record<string, string>;
   onUnblockPlayer?: (playerId: string) => void;
   creatorEvents?: CreatorEventRecord[];
-  onSubmitCreatorRequest?: (
-    creatorBio: string
-  ) => Promise<{ ok: boolean; message: string }>;
+  onSubmitCreatorRequest?: (input: {
+    creatorBio: string;
+    creatorPaymentRef: string;
+    creatorPayoutInfo: string;
+    creatorPaymentMethod?: string;
+  }) => Promise<{ ok: boolean; message: string }>;
+  onSaveCreatorPayout?: (input: {
+    paymentMethod: string;
+    payoutInfo: string;
+  }) => Promise<{ ok: boolean; message: string }>;
   onCreateAutonomousEvent?: (input: {
     eventType: CreatorEventType;
+    modality: CreatorEventModality;
+    durationDays: CreatorEventDurationDays;
     title: string;
     description: string;
     prizeOrRules: string;
+    entryFee: string;
+    maxParticipants: number | null;
     eventDate: string;
+    publishPaymentRef?: string;
   }) => Promise<{ ok: boolean; errorMessage?: string }>;
   onUpdateAutonomousEvent?: (input: {
     event: CreatorEventRecord;
     eventType: CreatorEventType;
+    modality: CreatorEventModality;
+    durationDays: CreatorEventDurationDays;
     title: string;
     description: string;
     prizeOrRules: string;
+    entryFee: string;
+    maxParticipants: number | null;
     eventDate: string;
   }) => Promise<{ ok: boolean; errorMessage?: string }>;
+  onConfirmEventParticipantPayment?: (
+    ev: CreatorEventRecord,
+    participant: CreatorEventParticipantRecord,
+    paymentStatus: 'confirmed' | 'rejected'
+  ) => Promise<{ ok: boolean; message: string }>;
   onToggleCloseCreatorEvent?: (
     ev: CreatorEventRecord,
     close: boolean
@@ -160,6 +193,7 @@ interface RefugioProfileProps {
   ) => Promise<{ ok: boolean; message: string }>;
   onOpenCreatorZone?: () => void;
   onOpenTutorial?: () => void;
+  onOpenCreatorTutorial?: () => void;
   onResetSession: () => void;
 }
 
@@ -209,12 +243,15 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   onUnblockPlayer,
   creatorEvents = [],
   onSubmitCreatorRequest,
+  onSaveCreatorPayout,
   onCreateAutonomousEvent,
   onUpdateAutonomousEvent,
+  onConfirmEventParticipantPayment,
   onToggleCloseCreatorEvent,
   onDeleteCreatorEvent,
   onOpenCreatorZone,
   onOpenTutorial,
+  onOpenCreatorTutorial,
   onResetSession,
 }) => {
   const [editingStatus, setEditingStatus] = useState(false);
@@ -247,10 +284,19 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   } | null>(null);
   const [vipShowcaseNotice, setVipShowcaseNotice] = useState('');
 
-  // Solicitud de Creador de Contenido (usuarios normales)
+  // Solicitud de Creador de Contenido ($15 USD pago único - usuarios normales)
   const [creatorReqFormOpen, setCreatorReqFormOpen] = useState(false);
   const [creatorBioDraft, setCreatorBioDraft] = useState(
     profile.creatorBio ?? ''
+  );
+  const [creatorPaymentRefDraft, setCreatorPaymentRefDraft] = useState(
+    profile.creatorPaymentRef ?? ''
+  );
+  const [creatorPayoutMethodDraft, setCreatorPayoutMethodDraft] = useState(
+    profile.creatorPaymentMethod ?? 'PayPal / Binance Pay'
+  );
+  const [creatorPayoutInfoDraft, setCreatorPayoutInfoDraft] = useState(
+    profile.creatorPayoutInfo ?? ''
   );
   const [submittingCreatorReq, setSubmittingCreatorReq] = useState(false);
   const [creatorReqFeedback, setCreatorReqFeedback] = useState<{
@@ -258,15 +304,36 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     message: string;
   } | null>(null);
 
-  // Centro Autónomo de Creador y Eventos (solo Creadores Verificados y Fundador)
+  // Configuración de cobro propio del Creador / Fundador
+  const [payoutMethodDraft, setPayoutMethodDraft] = useState(
+    profile.creatorPaymentMethod ?? 'PayPal / Binance Pay'
+  );
+  const [payoutInfoDraft, setPayoutInfoDraft] = useState(
+    profile.creatorPayoutInfo ?? ''
+  );
+  const [savingPayout, setSavingPayout] = useState(false);
+  const [payoutFeedback, setPayoutFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+
+  // Centro de Creador y Competencias (solo Creadores Verificados y Fundador)
   const [eventCenterFormOpen, setEventCenterFormOpen] = useState(false);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [eventTypeDraft, setEventTypeDraft] =
-    useState<CreatorEventType>('sorteo');
+    useState<CreatorEventType>('torneo');
+  const [eventModalityDraft, setEventModalityDraft] =
+    useState<CreatorEventModality>('squads');
+  const [eventDurationDraft, setEventDurationDraft] =
+    useState<CreatorEventDurationDays>(2);
   const [eventTitleDraft, setEventTitleDraft] = useState('');
   const [eventDescDraft, setEventDescDraft] = useState('');
   const [eventPrizeDraft, setEventPrizeDraft] = useState('');
+  const [eventEntryFeeDraft, setEventEntryFeeDraft] = useState('Gratis');
+  const [eventMaxSlotsDraft, setEventMaxSlotsDraft] = useState('16');
   const [eventDateDraft, setEventDateDraft] = useState('');
+  const [eventPublishPaymentRefDraft, setEventPublishPaymentRefDraft] =
+    useState('');
   const [savingEvent, setSavingEvent] = useState(false);
   const [eventFormFeedback, setEventFormFeedback] = useState<{
     ok: boolean;
@@ -280,6 +347,12 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   >(null);
   const [expandedParticipantsEventId, setExpandedParticipantsEventId] =
     useState<string | null>(null);
+  const [participantBusyId, setParticipantBusyId] = useState<string | null>(
+    null
+  );
+  const [participantFeedbackById, setParticipantFeedbackById] = useState<
+    Record<string, { ok: boolean; message: string }>
+  >({});
 
   const equippedRank = getRankById(profile.equippedRankId);
   const rankProgress = calculateRankProgress(profile.xp ?? 0);
@@ -496,11 +569,16 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
 
   const resetEventForm = () => {
     setEditingEventId(null);
-    setEventTypeDraft('sorteo');
+    setEventTypeDraft('torneo');
+    setEventModalityDraft('squads');
+    setEventDurationDraft(2);
     setEventTitleDraft('');
     setEventDescDraft('');
     setEventPrizeDraft('');
+    setEventEntryFeeDraft('Gratis');
+    setEventMaxSlotsDraft('16');
     setEventDateDraft('');
+    setEventPublishPaymentRefDraft('');
   };
 
   const handleOpenCreateEventForm = () => {
@@ -512,9 +590,17 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   const handleStartEditEvent = (ev: CreatorEventRecord) => {
     setEditingEventId(ev.id);
     setEventTypeDraft(ev.eventType);
+    setEventModalityDraft(ev.modality ?? 'squads');
+    setEventDurationDraft(ev.durationDays ?? 2);
     setEventTitleDraft(ev.title);
     setEventDescDraft(ev.description);
-    setEventPrizeDraft(ev.prizeOrRules);
+    setEventPrizeDraft(ev.rewardDetails || ev.prizeOrRules);
+    setEventEntryFeeDraft(ev.entryFee || 'Gratis');
+    setEventMaxSlotsDraft(
+      ev.maxParticipants && ev.maxParticipants > 0
+        ? String(ev.maxParticipants)
+        : ''
+    );
     const parsed = Date.parse(ev.eventDate);
     if (Number.isFinite(parsed) && ev.eventDate.includes('T')) {
       setEventDateDraft(ev.eventDate.slice(0, 16));
@@ -527,6 +613,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     } else {
       setEventDateDraft(ev.eventDate);
     }
+    setEventPublishPaymentRefDraft(ev.publishPaymentRef ?? '');
     setEventFormFeedback(null);
     setEventCenterFormOpen(true);
   };
@@ -538,6 +625,18 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     }
     setCreatorReqFeedback(null);
     const cleanBio = creatorBioDraft.trim();
+    const cleanPaymentRef = creatorPaymentRefDraft.trim();
+    const cleanPayoutInfo = creatorPayoutInfoDraft.trim();
+    const cleanPayoutMethod =
+      creatorPayoutMethodDraft.trim() || 'PayPal / Binance Pay';
+
+    if (cleanPaymentRef.length < 4) {
+      setCreatorReqFeedback({
+        ok: false,
+        message: `Ingresa la referencia o comprobante de tu pago único de $${CREATOR_ACTIVATION_PRICE_USD} USD.`,
+      });
+      return;
+    }
     if (cleanBio.length < 5) {
       setCreatorReqFeedback({
         ok: false,
@@ -545,15 +644,53 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
       });
       return;
     }
+    if (cleanPayoutInfo.length < 5) {
+      setCreatorReqFeedback({
+        ok: false,
+        message:
+          'Indica tu dato de cobro propio (PayPal, Binance Pay o transferencia) para tus futuros eventos.',
+      });
+      return;
+    }
     setSubmittingCreatorReq(true);
     try {
-      const res = await onSubmitCreatorRequest(cleanBio);
+      const res = await onSubmitCreatorRequest({
+        creatorBio: cleanBio,
+        creatorPaymentRef: cleanPaymentRef,
+        creatorPayoutInfo: cleanPayoutInfo,
+        creatorPaymentMethod: cleanPayoutMethod,
+      });
       setCreatorReqFeedback(res);
       if (res.ok) {
         setCreatorReqFormOpen(false);
       }
     } finally {
       setSubmittingCreatorReq(false);
+    }
+  };
+
+  const handleSavePayoutSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canManageCreatorEvents || !onSaveCreatorPayout || savingPayout) return;
+    setPayoutFeedback(null);
+    const cleanInfo = payoutInfoDraft.trim();
+    const cleanMethod = payoutMethodDraft.trim() || 'PayPal / Binance Pay';
+    if (cleanInfo.length < 5) {
+      setPayoutFeedback({
+        ok: false,
+        message: 'Ingresa tus datos completos donde recibirás los pagos de inscritos.',
+      });
+      return;
+    }
+    setSavingPayout(true);
+    try {
+      const res = await onSaveCreatorPayout({
+        paymentMethod: cleanMethod,
+        payoutInfo: cleanInfo,
+      });
+      setPayoutFeedback(res);
+    } finally {
+      setSavingPayout(false);
     }
   };
 
@@ -572,38 +709,66 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     if (eventDescDraft.trim().length < 5) {
       setEventFormFeedback({
         ok: false,
-        message: 'Agrega una descripción clara de tu evento o dinámica.',
+        message: 'Agrega una descripción clara de tu evento o competencia.',
       });
       return;
     }
     if (eventPrizeDraft.trim().length < 3) {
       setEventFormFeedback({
         ok: false,
-        message: 'Indica el premio, cupos o reglas de participación.',
+        message: 'Indica los premios, reglas o formato de competencia.',
       });
       return;
     }
     if (!eventDateDraft.trim()) {
       setEventFormFeedback({
         ok: false,
-        message: 'Selecciona la fecha y hora del evento.',
+        message: 'Selecciona la fecha y hora de inicio.',
       });
       return;
     }
 
+    const parsedSlots = Number(eventMaxSlotsDraft.trim());
+    const maxParticipants =
+      eventMaxSlotsDraft.trim() && Number.isFinite(parsedSlots) && parsedSlots > 0
+        ? Math.floor(parsedSlots)
+        : null;
+    const cleanEntryFee = eventEntryFeeDraft.trim() || 'Gratis';
+
+    const targetEdit = editingEventId
+      ? myManagedEvents.find((ev) => ev.id === editingEventId)
+      : undefined;
+
+    if (!targetEdit && !isFounder && eventPublishPaymentRefDraft.trim().length < 4) {
+      setEventFormFeedback({
+        ok: false,
+        message: `Ingresa la referencia de tu pago de $${CREATOR_EVENT_FEE_USD} USD para enviar el evento a activación.`,
+      });
+      return;
+    }
+
+    const resolvedType: CreatorEventType =
+      eventModalityDraft === 'squads'
+        ? eventTypeDraft === 'torneo'
+          ? 'torneo'
+          : 'evento_escuadra'
+        : eventTypeDraft === 'sorteo'
+        ? 'sorteo'
+        : 'dinamica';
+
     setSavingEvent(true);
     try {
-      const targetEdit = editingEventId
-        ? myManagedEvents.find((ev) => ev.id === editingEventId)
-        : undefined;
-
       if (targetEdit && onUpdateAutonomousEvent) {
         const res = await onUpdateAutonomousEvent({
           event: targetEdit,
-          eventType: eventTypeDraft,
+          eventType: resolvedType,
+          modality: eventModalityDraft,
+          durationDays: eventDurationDraft,
           title: eventTitleDraft.trim(),
           description: eventDescDraft.trim(),
           prizeOrRules: eventPrizeDraft.trim(),
+          entryFee: cleanEntryFee,
+          maxParticipants,
           eventDate: eventDateDraft.trim(),
         });
         if (!res.ok) {
@@ -617,20 +782,27 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
         setEventCenterFormOpen(false);
         setEventFormFeedback({
           ok: true,
-          message: 'Evento actualizado y publicado en la comunidad.',
+          message: 'Evento actualizado correctamente.',
         });
       } else if (onCreateAutonomousEvent) {
         const res = await onCreateAutonomousEvent({
-          eventType: eventTypeDraft,
+          eventType: resolvedType,
+          modality: eventModalityDraft,
+          durationDays: eventDurationDraft,
           title: eventTitleDraft.trim(),
           description: eventDescDraft.trim(),
           prizeOrRules: eventPrizeDraft.trim(),
+          entryFee: cleanEntryFee,
+          maxParticipants,
           eventDate: eventDateDraft.trim(),
+          publishPaymentRef: isFounder
+            ? 'EXENTO-FUNDADOR'
+            : eventPublishPaymentRefDraft.trim(),
         });
         if (!res.ok) {
           setEventFormFeedback({
             ok: false,
-            message: res.errorMessage || 'No se pudo publicar el evento.',
+            message: res.errorMessage || 'No se pudo registrar el evento.',
           });
           return;
         }
@@ -638,11 +810,35 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
         setEventCenterFormOpen(false);
         setEventFormFeedback({
           ok: true,
-          message: '¡Evento publicado directamente en la comunidad!',
+          message: isFounder
+            ? '¡Evento publicado directamente en la comunidad!'
+            : `Evento enviado con tu referencia de $${CREATOR_EVENT_FEE_USD} USD. Quedará visible al público en cuanto ${FOUNDER_GAMER_TAG} confirme el pago.`,
         });
       }
     } finally {
       setSavingEvent(false);
+    }
+  };
+
+  const handleConfirmParticipantPayment = async (
+    ev: CreatorEventRecord,
+    participant: CreatorEventParticipantRecord,
+    nextStatus: 'confirmed' | 'rejected'
+  ) => {
+    if (!onConfirmEventParticipantPayment || participantBusyId) return;
+    setParticipantBusyId(`${participant.id}-${nextStatus}`);
+    try {
+      const res = await onConfirmEventParticipantPayment(
+        ev,
+        participant,
+        nextStatus
+      );
+      setParticipantFeedbackById((prev) => ({
+        ...prev,
+        [participant.id]: res,
+      }));
+    } finally {
+      setParticipantBusyId(null);
     }
   };
 
@@ -652,7 +848,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     }
     setEventActionBusyId(`${ev.id}-close`);
     try {
-      const res = await onToggleCloseCreatorEvent(ev, !ev.isClosed);
+      const res = await onToggleCloseCreatorEvent(ev, !isCreatorEventClosed(ev));
       setEventFormFeedback(res);
     } finally {
       setEventActionBusyId(null);
@@ -1597,36 +1793,59 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
         )}
       </section>
 
-      {/* SOLICITUD DE INSIGNIA DE CREADOR (SOLO USUARIOS NORMALES) */}
+      {/* SOLICITUD DE INSIGNIA DE CREADOR ($15 USD PAGO ÚNICO VITALICIO — SOLO USUARIOS NORMALES) */}
       {!canManageCreatorEvents && (
         <section className="bg-[#14171C] border border-[#38BDF8]/35 rounded-2xl p-5 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <Video className="w-4 h-4 text-[#38BDF8]" aria-hidden="true" />
                 <h2 className="font-display text-xl font-bold tracking-wide text-[#F1F3F5]">
                   Programa de Creadores de Contenido
                 </h2>
+                <span className="px-2.5 py-0.5 rounded-md bg-[#241C0F] border border-[#E2A43B]/55 text-[11px] font-mono-tabular font-bold text-[#FDE68A] tabular-nums">
+                  ${CREATOR_ACTIVATION_PRICE_USD} USD · Pago único vitalicio
+                </span>
               </div>
               <p className="mt-1 text-xs sm:text-sm text-[#9CA3AF]">
-                Obtén la insignia oficial de Creador Verificado para subir clips en Zona Creadores y desbloquear tu Centro de Eventos en el Refugio.
+                Obtén tu insignia oficial de Creador Verificado por un pago único de{' '}
+                <strong className="text-[#FDE68A]">${CREATOR_ACTIVATION_PRICE_USD} USD</strong>{' '}
+                al Fundador para subir clips en Zona Creadores, configurar tu propio método de cobro y organizar torneos o eventos de 2 a 4 días.
               </p>
             </div>
           </div>
 
           {isCreatorRequestPending ? (
-            <div className="p-4 rounded-xl bg-[#1A160D] border border-[#E2A43B]/45 space-y-2">
+            <div className="p-4 rounded-xl bg-[#1A160D] border border-[#E2A43B]/45 space-y-2.5">
               <div className="flex items-center gap-2 text-sm font-bold text-[#FDE68A]">
                 <Clock className="w-4 h-4 text-[#FACC15] shrink-0" aria-hidden="true" />
                 <span>Solicitud enviada - En revisión por el Fundador</span>
               </div>
               <p className="text-xs text-[#D1D5DB]">
-                Tu solicitud está siendo revisada por{' '}
+                Tu comprobante de <strong className="text-[#FDE68A]">${CREATOR_ACTIVATION_PRICE_USD} USD</strong>{' '}
+                y solicitud están siendo revisados por{' '}
                 <strong className="text-[#F1F3F5]">{FOUNDER_GAMER_TAG}</strong>.
-                Recibirás una notificación cuando sea aprobada.
+                Recibirás una notificación en cuanto active tu insignia y tu Guía del Creador.
               </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-[#E2A43B]/20 text-xs text-[#9CA3AF]">
+                {profile.creatorPaymentRef && (
+                  <p>
+                    <strong className="text-[#E5E7EB]">Referencia ($15 USD):</strong>{' '}
+                    <span className="font-mono-tabular text-[#6EE7B7]">
+                      {profile.creatorPaymentRef}
+                    </span>
+                  </p>
+                )}
+                {profile.creatorPayoutInfo && (
+                  <p>
+                    <strong className="text-[#E5E7EB]">Tu cobro configurado:</strong>{' '}
+                    {profile.creatorPaymentMethod ? `${profile.creatorPaymentMethod} · ` : ''}
+                    {profile.creatorPayoutInfo}
+                  </p>
+                )}
+              </div>
               {profile.creatorBio && (
-                <p className="text-xs text-[#9CA3AF] pt-1 border-t border-[#E2A43B]/20">
+                <p className="text-xs text-[#9CA3AF]">
                   <strong className="text-[#E5E7EB]">Canal / Red social:</strong>{' '}
                   {profile.creatorBio}
                 </p>
@@ -1636,7 +1855,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
             <div className="space-y-3">
               {profile.creatorStatus === 'rejected' && (
                 <div className="p-3.5 rounded-xl bg-[#241417] border border-[#5B2228] text-xs text-[#FCA5A5]">
-                  Tu solicitud anterior no fue aprobada en esta ocasión. Puedes actualizar la información de tu canal o red social y volver a enviarla.
+                  Tu solicitud anterior no pudo confirmarse. Verifica tu referencia de pago de ${CREATOR_ACTIVATION_PRICE_USD} USD y tus datos de canal para enviarla de nuevo.
                 </div>
               )}
 
@@ -1646,18 +1865,89 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                   onClick={() => {
                     setCreatorReqFeedback(null);
                     setCreatorBioDraft(profile.creatorBio ?? '');
+                    setCreatorPaymentRefDraft(profile.creatorPaymentRef ?? '');
+                    setCreatorPayoutMethodDraft(
+                      profile.creatorPaymentMethod ?? 'PayPal / Binance Pay'
+                    );
+                    setCreatorPayoutInfoDraft(profile.creatorPayoutInfo ?? '');
                     setCreatorReqFormOpen(true);
                   }}
                   className="min-h-[44px] px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#0284C7] to-[#2563EB] hover:brightness-110 border border-[#38BDF8]/60 text-xs sm:text-sm font-bold text-white inline-flex items-center gap-2 cursor-pointer transition-all"
                 >
                   <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>Solicitar Insignia de Creador de Contenido</span>
+                  <span>
+                    Solicitar Insignia de Creador (${CREATOR_ACTIVATION_PRICE_USD} USD único)
+                  </span>
                 </button>
               ) : (
                 <form
                   onSubmit={handleSubmitCreatorRequestForm}
-                  className="p-4 rounded-xl bg-[#0F1216] border border-[#252E3C] space-y-3"
+                  className="p-4 sm:p-5 rounded-xl bg-[#0F1216] border border-[#252E3C] space-y-4"
                 >
+                  <FounderPaymentMethodsCard
+                    amountUsd={CREATOR_ACTIVATION_PRICE_USD}
+                    conceptLabel={`Activación Insignia Creador Verificado (${profile.gamerTag}) · Pago único vitalicio`}
+                    gamerTag={profile.gamerTag}
+                    codUid={profile.codUid}
+                    helperText={`Paso 1: Realiza el pago único de $${CREATOR_ACTIVATION_PRICE_USD} USD al Fundador y pega abajo tu referencia o comprobante.`}
+                  />
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        htmlFor="creator-payment-ref-input"
+                        className="block text-xs font-semibold text-[#E5E7EB] mb-1.5"
+                      >
+                        Referencia o comprobante del pago (${CREATOR_ACTIVATION_PRICE_USD} USD) *
+                      </label>
+                      <input
+                        id="creator-payment-ref-input"
+                        type="text"
+                        maxLength={120}
+                        value={creatorPaymentRefDraft}
+                        onChange={(e) => setCreatorPaymentRefDraft(e.target.value)}
+                        placeholder="Ej. PayPal ID 8XK9210... o Binance Order #..."
+                        className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#2A3342] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="creator-payout-method-input"
+                        className="block text-xs font-semibold text-[#E5E7EB] mb-1.5"
+                      >
+                        Tu método de cobro propio *
+                      </label>
+                      <input
+                        id="creator-payout-method-input"
+                        type="text"
+                        maxLength={60}
+                        value={creatorPayoutMethodDraft}
+                        onChange={(e) => setCreatorPayoutMethodDraft(e.target.value)}
+                        placeholder="PayPal, Binance Pay, Zelle, Nequi, MercadoPago..."
+                        className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#2A3342] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="creator-payout-info-input"
+                      className="block text-xs font-semibold text-[#E5E7EB] mb-1.5"
+                    >
+                      Tus datos de cobro para recibir pagos de tus futuros eventos *
+                    </label>
+                    <input
+                      id="creator-payout-info-input"
+                      type="text"
+                      maxLength={160}
+                      value={creatorPayoutInfoDraft}
+                      onChange={(e) => setCreatorPayoutInfoDraft(e.target.value)}
+                      placeholder="Ej. PayPal: micorreo@gmail.com / Binance Pay ID: 123456789"
+                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#2A3342] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
+                    />
+                  </div>
+
                   <div>
                     <label
                       htmlFor="creator-bio-input"
@@ -1667,11 +1957,11 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                     </label>
                     <textarea
                       id="creator-bio-input"
-                      rows={3}
+                      rows={2}
                       maxLength={320}
                       value={creatorBioDraft}
                       onChange={(e) => setCreatorBioDraft(e.target.value)}
-                      placeholder="Ej. Canal de YouTube @MiCanalCODM (3.2k subs) · Subo clases, directos de Ranked y BR todos los días."
+                      placeholder="Ej. YouTube @MiCanalCODM (3.2k subs) · Directos de Ranked y BR."
                       className="w-full px-3 py-2.5 rounded-xl bg-[#090B0F] border border-[#2A3342] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
                     />
                   </div>
@@ -1694,20 +1984,20 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                       type="button"
                       disabled={submittingCreatorReq}
                       onClick={() => setCreatorReqFormOpen(false)}
-                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#1A1F28] hover:bg-[#232A36] text-xs font-semibold text-[#D1D5DB] cursor-pointer"
+                      className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#1A1F28] hover:bg-[#232A36] text-xs font-semibold text-[#D1D5DB] cursor-pointer"
                     >
                       Cancelar
                     </button>
                     <button
                       type="submit"
                       disabled={submittingCreatorReq}
-                      className="min-h-[40px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-55 text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      className="min-h-[42px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-55 text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <Send className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>
                         {submittingCreatorReq
                           ? 'Enviando solicitud...'
-                          : 'Enviar solicitud'}
+                          : `Enviar solicitud ($${CREATOR_ACTIVATION_PRICE_USD} USD)`}
                       </span>
                     </button>
                   </div>
@@ -1718,18 +2008,18 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
         </section>
       )}
 
-      {/* CENTRO DE CREADOR Y EVENTOS AUTÓNOMO (SOLO CREADORES VERIFICADOS Y FUNDADOR) */}
+      {/* CENTRO DE CREADOR Y COMPETENCIAS (SOLO CREADORES VERIFICADOS Y FUNDADOR) */}
       {canManageCreatorEvents && (
         <section
           id="creator-events-center"
-          className="bg-gradient-to-br from-[#0F1B2B] via-[#14171C] to-[#1A150E] border border-[#38BDF8]/45 rounded-2xl p-5 sm:p-6 space-y-4"
+          className="bg-gradient-to-br from-[#0F1B2B] via-[#14171C] to-[#1A150E] border border-[#38BDF8]/45 rounded-2xl p-5 sm:p-6 space-y-5"
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <Trophy className="w-5 h-5 text-[#FACC15] shrink-0" aria-hidden="true" />
                 <h2 className="font-display text-xl sm:text-2xl font-bold tracking-wide text-[#F1F3F5]">
-                  Centro de Creador y Eventos
+                  Centro de Creador y Competencias
                 </h2>
                 {isFounder ? (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/50 text-[11px] font-bold text-[#FBBF24]">
@@ -1742,12 +2032,23 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
               </div>
               <p className="text-xs sm:text-sm text-[#9CA3AF]">
                 {isFounder
-                  ? 'Acceso total de Director Fundador: crea, edita, cierra y publica eventos, sorteos, torneos o dinámicas globales directamente.'
-                  : 'Panel autónomo de Creador Verificado: crea, edita, cierra y publica tus eventos, torneos, escuadras o dinámicas directamente sin aprobación previa.'}
+                  ? 'Acceso total de Director Fundador: crea eventos por escuadras o internos de 2, 3 o 4 días sin tarifa, confirma inscritos y administra la comunidad.'
+                  : `Crea torneos o competencias de 2, 3 o 4 días ($${CREATOR_EVENT_FEE_USD} USD al Fundador por evento), configura tu cobro propio y confirma pagos de tus inscritos.`}
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {onOpenCreatorTutorial && (
+                <button
+                  type="button"
+                  onClick={onOpenCreatorTutorial}
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#122136] hover:bg-[#192D49] border border-[#38BDF8]/45 text-xs font-semibold text-[#BAE6FD] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
+                  <span>Guía del Creador</span>
+                </button>
+              )}
+
               {onOpenCreatorZone && (
                 <button
                   type="button"
@@ -1755,9 +2056,10 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                   className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#161E2B] hover:bg-[#1E2838] border border-[#2D384B] text-xs font-semibold text-[#BAE6FD] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <ExternalLink className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
-                  <span>Ver en Zona Creadores</span>
+                  <span>Ver Zona Creadores</span>
                 </button>
               )}
+
               <button
                 type="button"
                 onClick={() =>
@@ -1775,12 +2077,83 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                 ) : (
                   <>
                     <Plus className="w-4 h-4" aria-hidden="true" />
-                    <span>Publicar Evento</span>
+                    <span>
+                      {isFounder
+                        ? 'Crear Evento'
+                        : `Crear Evento ($${CREATOR_EVENT_FEE_USD} USD)`}
+                    </span>
                   </>
                 )}
               </button>
             </div>
           </div>
+
+          {/* Configuración de Cobro Propio del Creador / Organizador */}
+          {onSaveCreatorPayout && (
+            <form
+              onSubmit={handleSavePayoutSettings}
+              className="p-4 rounded-xl bg-[#0C1016] border border-[#252E3C] space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Wallet className="w-4 h-4 text-[#4ADE80]" aria-hidden="true" />
+                  <h3 className="text-xs sm:text-sm font-bold text-[#F1F3F5]">
+                    Tu método de cobro propio para inscripciones
+                  </h3>
+                </div>
+                <span className="text-[11px] text-[#9CA3AF]">
+                  Los jugadores verán este destino al inscribirse en tus eventos con cuota
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <input
+                  type="text"
+                  maxLength={60}
+                  value={payoutMethodDraft}
+                  onChange={(e) => setPayoutMethodDraft(e.target.value)}
+                  placeholder="Método (ej. PayPal, Binance Pay, Nequi)"
+                  className="min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#4ADE80]"
+                />
+                <input
+                  type="text"
+                  maxLength={160}
+                  value={payoutInfoDraft}
+                  onChange={(e) => setPayoutInfoDraft(e.target.value)}
+                  placeholder="Correo, ID o cuenta donde cobras"
+                  className="sm:col-span-2 min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#4ADE80]"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {payoutFeedback ? (
+                  <p
+                    role="status"
+                    className={`text-xs font-medium ${
+                      payoutFeedback.ok ? 'text-[#6EE7B7]' : 'text-[#FCA5A5]'
+                    }`}
+                  >
+                    {payoutFeedback.message}
+                  </p>
+                ) : (
+                  <span className="text-[11px] text-[#8B93A1]">
+                    {profile.creatorPayoutInfo
+                      ? `Cobro guardado: ${profile.creatorPaymentMethod || 'Personal'} · ${profile.creatorPayoutInfo}`
+                      : 'Aún no guardaste tu cuenta de cobro propio.'}
+                  </span>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={savingPayout}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#15291E] hover:bg-[#1B3527] border border-emerald-500/45 text-xs font-bold text-[#6EE7B7] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55"
+                >
+                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{savingPayout ? 'Guardando...' : 'Guardar cobro propio'}</span>
+                </button>
+              </div>
+            </form>
+          )}
 
           {eventFormFeedback && !eventCenterFormOpen && (
             <div
@@ -1803,36 +2176,75 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-bold text-[#F1F3F5]">
                   {editingEventId
-                    ? 'Editar evento publicado'
-                    : 'Crear y publicar nuevo evento o dinámica'}
+                    ? 'Editar competencia / evento'
+                    : 'Crear evento o competencia rápida'}
                 </h3>
-                <span className="text-[11px] font-semibold text-[#6EE7B7]">
-                  Publicación directa inmediata
+                <span
+                  className={`text-[11px] font-semibold font-mono-tabular ${
+                    isFounder ? 'text-[#6EE7B7]' : 'text-[#FDE68A]'
+                  }`}
+                >
+                  {isFounder
+                    ? 'Fundador · Exento de tarifa ($0 USD)'
+                    : editingEventId
+                    ? 'Edición sin costo adicional'
+                    : `Tarifa única de publicación: $${CREATOR_EVENT_FEE_USD} USD`}
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {(
-                  [
-                    { id: 'sorteo', label: 'Sorteo' },
-                    { id: 'torneo', label: 'Torneo' },
-                    { id: 'evento_escuadra', label: 'Escuadra' },
-                    { id: 'dinamica', label: 'Dinámica' },
-                  ] as { id: CreatorEventType; label: string }[]
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setEventTypeDraft(opt.id)}
-                    className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer transition-colors ${
-                      eventTypeDraft === opt.id
-                        ? 'bg-[#211B10] border-[#E2A43B] text-[#FDE68A]'
-                        : 'bg-[#11161F] border-[#242C3A] text-[#9CA3AF] hover:text-[#F1F3F5]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+              {/* Modalidad: Por Escuadras / Interno */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <span className="block text-xs font-semibold text-[#D1D5DB]">
+                    Modalidad del evento *
+                  </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEventModalityDraft('squads')}
+                      className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
+                        eventModalityDraft === 'squads'
+                          ? 'bg-[#12263D] border-[#38BDF8] text-[#BAE6FD]'
+                          : 'bg-[#11161F] border-[#242C3A] text-[#9CA3AF] hover:text-[#F1F3F5]'
+                      }`}
+                    >
+                      Por Escuadras
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEventModalityDraft('internal')}
+                      className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
+                        eventModalityDraft === 'internal'
+                          ? 'bg-[#211B10] border-[#E2A43B] text-[#FDE68A]'
+                          : 'bg-[#11161F] border-[#242C3A] text-[#9CA3AF] hover:text-[#F1F3F5]'
+                      }`}
+                    >
+                      Interno / Solitario
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <span className="block text-xs font-semibold text-[#D1D5DB]">
+                    Duración de la competencia *
+                  </span>
+                  <div className="grid grid-cols-3 gap-2">
+                    {([2, 3, 4] as CreatorEventDurationDays[]).map((days) => (
+                      <button
+                        key={days}
+                        type="button"
+                        onClick={() => setEventDurationDraft(days)}
+                        className={`min-h-[42px] px-2 py-2 rounded-xl text-xs font-bold font-mono-tabular border cursor-pointer transition-colors ${
+                          eventDurationDraft === days
+                            ? 'bg-[#211B10] border-[#E2A43B] text-[#FDE68A]'
+                            : 'bg-[#11161F] border-[#242C3A] text-[#9CA3AF] hover:text-[#F1F3F5]'
+                        }`}
+                      >
+                        {days} días
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
 
               <div className="space-y-3">
@@ -1841,7 +2253,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                     htmlFor="refugio-event-title"
                     className="block text-xs font-semibold text-[#D1D5DB] mb-1"
                   >
-                    Título del evento *
+                    Título de la competencia *
                   </label>
                   <input
                     id="refugio-event-title"
@@ -1849,7 +2261,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                     maxLength={100}
                     value={eventTitleDraft}
                     onChange={(e) => setEventTitleDraft(e.target.value)}
-                    placeholder="Ej. Torneo Relámpago BR · Escuadras de 4"
+                    placeholder="Ej. Copa Relámpago BR · 3 días de eliminación"
                     className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
                   />
                 </div>
@@ -1859,7 +2271,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                     htmlFor="refugio-event-desc"
                     className="block text-xs font-semibold text-[#D1D5DB] mb-1"
                   >
-                    Descripción y detalles *
+                    Reglas rápidas, horarios y formato *
                   </label>
                   <textarea
                     id="refugio-event-desc"
@@ -1867,7 +2279,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                     maxLength={500}
                     value={eventDescDraft}
                     onChange={(e) => setEventDescDraft(e.target.value)}
-                    placeholder="Explica el formato, sala, región y cómo se organizarán los participantes..."
+                    placeholder="Explica horarios de salas, mapas, región y cómo reportarán resultados..."
                     className="w-full px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
                   />
                 </div>
@@ -1878,7 +2290,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                       htmlFor="refugio-event-prize"
                       className="block text-xs font-semibold text-[#D1D5DB] mb-1"
                     >
-                      Premio / Reglas / Cupos *
+                      Premios a repartir *
                     </label>
                     <input
                       id="refugio-event-prize"
@@ -1886,7 +2298,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                       maxLength={220}
                       value={eventPrizeDraft}
                       onChange={(e) => setEventPrizeDraft(e.target.value)}
-                      placeholder="Ej. 1,000 LC · Máximo 16 escuadras"
+                      placeholder="Ej. $40 USD + 1,500 Link Coins al 1er lugar"
                       className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
                     />
                   </div>
@@ -1896,7 +2308,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                       htmlFor="refugio-event-date"
                       className="block text-xs font-semibold text-[#D1D5DB] mb-1"
                     >
-                      Fecha y hora *
+                      Fecha y hora de inicio *
                     </label>
                     <input
                       id="refugio-event-date"
@@ -1907,7 +2319,78 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                     />
                   </div>
                 </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      htmlFor="refugio-event-entry-fee"
+                      className="block text-xs font-semibold text-[#D1D5DB] mb-1"
+                    >
+                      Cuota de inscripción (tú la cobras) *
+                    </label>
+                    <input
+                      id="refugio-event-entry-fee"
+                      type="text"
+                      maxLength={60}
+                      value={eventEntryFeeDraft}
+                      onChange={(e) => setEventEntryFeeDraft(e.target.value)}
+                      placeholder="Ej. Gratis o $5 USD por escuadra"
+                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="refugio-event-slots"
+                      className="block text-xs font-semibold text-[#D1D5DB] mb-1"
+                    >
+                      Cupos máximos (opcional)
+                    </label>
+                    <input
+                      id="refugio-event-slots"
+                      type="number"
+                      min={2}
+                      max={200}
+                      value={eventMaxSlotsDraft}
+                      onChange={(e) => setEventMaxSlotsDraft(e.target.value)}
+                      placeholder="Ej. 16"
+                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                    />
+                  </div>
+                </div>
               </div>
+
+              {!isFounder && !editingEventId && (
+                <div className="space-y-3 pt-2 border-t border-[#222B38]">
+                  <FounderPaymentMethodsCard
+                    amountUsd={CREATOR_EVENT_FEE_USD}
+                    conceptLabel={`Publicación Evento ${eventDurationDraft} días (${profile.gamerTag})`}
+                    gamerTag={profile.gamerTag}
+                    codUid={profile.codUid}
+                    helperText={`Para activar este evento en Zona Creadores, envía $${CREATOR_EVENT_FEE_USD} USD al Fundador y anota tu referencia de pago.`}
+                  />
+
+                  <div>
+                    <label
+                      htmlFor="refugio-event-publish-ref"
+                      className="block text-xs font-semibold text-[#FDE68A] mb-1"
+                    >
+                      Referencia de pago al Fundador (${CREATOR_EVENT_FEE_USD} USD) *
+                    </label>
+                    <input
+                      id="refugio-event-publish-ref"
+                      type="text"
+                      maxLength={120}
+                      value={eventPublishPaymentRefDraft}
+                      onChange={(e) =>
+                        setEventPublishPaymentRefDraft(e.target.value)
+                      }
+                      placeholder="Ej. PayPal ID 4TY90... o Binance Pay Order #..."
+                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#E2A43B]/55 text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                    />
+                  </div>
+                </div>
+              )}
 
               {eventFormFeedback && (
                 <div
@@ -1930,14 +2413,14 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                     resetEventForm();
                     setEventCenterFormOpen(false);
                   }}
-                  className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#181C24] hover:bg-[#222834] text-xs font-semibold text-[#D1D5DB] cursor-pointer"
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#181C24] hover:bg-[#222834] text-xs font-semibold text-[#D1D5DB] cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={savingEvent}
-                  className="min-h-[40px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-55 text-xs font-bold text-[#0B0D10] inline-flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[42px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-55 text-xs font-bold text-[#0B0D10] inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>
@@ -1945,7 +2428,9 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                       ? 'Guardando...'
                       : editingEventId
                       ? 'Guardar cambios'
-                      : 'Publicar evento ahora'}
+                      : isFounder
+                      ? 'Publicar evento ahora'
+                      : `Enviar evento ($${CREATOR_EVENT_FEE_USD} USD)`}
                   </span>
                 </button>
               </div>
@@ -1954,20 +2439,36 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
 
           {myManagedEvents.length === 0 ? (
             <div className="p-4 rounded-xl bg-[#0F1216] border border-[#222731] text-xs text-[#9CA3AF]">
-              Aún no has publicado eventos desde tu Centro de Creador. Pulsa <strong className="text-[#FDE68A]">Publicar Evento</strong> para lanzar un torneo, sorteo, escuadra o dinámica en vivo.
+              Aún no has creado competencias desde tu Centro de Creador. Pulsa{' '}
+              <strong className="text-[#FDE68A]">
+                {isFounder ? 'Crear Evento' : `Crear Evento ($${CREATOR_EVENT_FEE_USD} USD)`}
+              </strong>{' '}
+              para organizar un torneo por escuadras o interno de 2, 3 o 4 días.
             </div>
           ) : (
             <div className="space-y-3">
               {myManagedEvents.map((ev) => {
-                const typeLabel =
-                  ev.eventType === 'torneo'
-                    ? 'Torneo'
-                    : ev.eventType === 'dinamica'
-                    ? 'Dinámica'
-                    : ev.eventType === 'evento_escuadra'
-                    ? 'Escuadra de Evento'
-                    : 'Sorteo';
+                const isPendingPay = isCreatorEventPendingPayment(ev);
+                const isClosedEv = isCreatorEventClosed(ev);
+                const isActiveEv = isCreatorEventActive(ev);
+                const modalityLabel =
+                  ev.modality === 'internal' ? 'Interno' : 'Por Escuadras';
                 const participantsExpanded = expandedParticipantsEventId === ev.id;
+                const statusBadgeLabel = isPendingPay
+                  ? `Esperando confirmación ($${CREATOR_EVENT_FEE_USD} USD)`
+                  : isClosedEv
+                  ? 'Cerrado'
+                  : isActiveEv
+                  ? 'Activo'
+                  : 'Rechazado';
+                const statusColorClass = isPendingPay
+                  ? 'text-[#FDE68A]'
+                  : isClosedEv
+                  ? 'text-[#FCA5A5]'
+                  : isActiveEv
+                  ? 'text-[#6EE7B7]'
+                  : 'text-[#F87171]';
+
                 return (
                   <article
                     key={ev.id}
@@ -1975,23 +2476,25 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0 space-y-1">
-                        <p className="text-[11px] font-medium text-[#9CA3AF]">
+                        <p className="text-[11px] font-medium text-[#9CA3AF] flex flex-wrap items-center gap-1.5">
                           <span className="text-[#E2A43B] font-semibold">
-                            {typeLabel}
+                            {modalityLabel}
                           </span>
-                          {' · '}
-                          <span
-                            className={
-                              ev.isClosed
-                                ? 'text-[#FCA5A5] font-semibold'
-                                : 'text-[#6EE7B7] font-semibold'
-                            }
-                          >
-                            {ev.isClosed ? 'Cerrado' : 'Publicado'}
+                          <span>·</span>
+                          <span className="font-mono-tabular text-[#BAE6FD]">
+                            {ev.durationDays} días
+                          </span>
+                          <span>·</span>
+                          <span className="font-mono-tabular text-[#FDE68A]">
+                            Inscripción: {ev.entryFee}
+                          </span>
+                          <span>·</span>
+                          <span className={`font-semibold ${statusColorClass}`}>
+                            {statusBadgeLabel}
                           </span>
                           {isFounder && ev.creatorId !== profile.id && (
                             <>
-                              {' · '}
+                              <span>·</span>
                               <span className="text-[#7DD3FC]">
                                 Por {ev.creatorName}
                               </span>
@@ -2010,15 +2513,25 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                             prev === ev.id ? null : ev.id
                           )
                         }
-                        className="min-h-[36px] px-3 py-1 rounded-lg bg-[#161C25] hover:bg-[#1E2633] border border-[#2B3444] text-xs font-mono-tabular font-semibold text-[#BAE6FD] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                        className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#161C25] hover:bg-[#1E2633] border border-[#2B3444] text-xs font-mono-tabular font-semibold text-[#BAE6FD] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
                       >
                         <Users className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
                         <span className="tabular-nums">
-                          {ev.participantsCount}{' '}
-                          {ev.participantsCount === 1 ? 'inscrito' : 'inscritos'}
+                          {ev.participantsCount}
+                          {ev.maxParticipants ? ` / ${ev.maxParticipants}` : ''}{' '}
+                          inscritos
                         </span>
                       </button>
                     </div>
+
+                    {isPendingPay && ev.publishPaymentRef && (
+                      <div className="p-2.5 rounded-lg bg-[#1D170B] border border-[#E2A43B]/40 text-xs text-[#FDE68A]">
+                        Referencia enviada al Fundador (${CREATOR_EVENT_FEE_USD} USD):{' '}
+                        <span className="font-mono-tabular font-bold">
+                          {ev.publishPaymentRef}
+                        </span>
+                      </div>
+                    )}
 
                     {ev.description && (
                       <p className="text-xs text-[#D1D5DB] whitespace-pre-line">
@@ -2030,7 +2543,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                       {ev.prizeOrRules && (
                         <span className="text-[#FDE68A]">
                           <strong className="text-[#9CA3AF] font-medium">
-                            Premio / Reglas:{' '}
+                            Premios:{' '}
                           </strong>
                           {ev.prizeOrRules}
                         </span>
@@ -2045,39 +2558,129 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                     </div>
 
                     {participantsExpanded && (
-                      <div className="p-3 rounded-xl bg-[#0B0D11] border border-[#202734] space-y-2">
+                      <div className="p-3 rounded-xl bg-[#0B0D11] border border-[#202734] space-y-2.5">
                         <p className="text-xs font-semibold text-[#E5E7EB]">
-                          Jugadores inscritos ({ev.participantsCount})
+                          Lista de inscritos y verificación de pagos ({ev.participantsCount})
                         </p>
                         {ev.participants.length === 0 ? (
                           <p className="text-xs text-[#8B93A1]">
                             Aún no hay participantes inscritos en este evento.
                           </p>
                         ) : (
-                          <div className="flex flex-wrap gap-2">
-                            {ev.participants.map((part) => (
-                              <div
-                                key={part.id}
-                                className="px-2.5 py-1.5 rounded-lg bg-[#131822] border border-[#252E3D] inline-flex items-center gap-2 text-xs text-[#F1F3F5]"
-                              >
-                                <OperatorAvatar
-                                  src={part.avatarUrl}
-                                  alt={part.gamerTag}
-                                  isVip={part.isVip}
-                                  vipExpiresAt={part.vipExpiresAt}
-                                  isFounder={part.isFounder}
-                                  founderFrameStyle={part.founderFrameStyle}
-                                  gender={part.gender}
-                                  size="xs"
-                                />
-                                <span className="font-semibold">
-                                  {part.gamerTag}
-                                </span>
-                                <span className="text-[11px] text-[#8B93A1]">
-                                  {part.role}
-                                </span>
-                              </div>
-                            ))}
+                          <div className="space-y-2">
+                            {ev.participants.map((part) => {
+                              const pFeedback = participantFeedbackById[part.id];
+                              const isPaid = isPaidEventEntry(ev.entryFee);
+                              const statusLabel =
+                                part.paymentStatus === 'confirmed'
+                                  ? 'Confirmado'
+                                  : part.paymentStatus === 'rejected'
+                                  ? 'Rechazado'
+                                  : 'Pago por verificar';
+                              const statusBadgeCls =
+                                part.paymentStatus === 'confirmed'
+                                  ? 'bg-[#15291E] border-emerald-500/45 text-[#6EE7B7]'
+                                  : part.paymentStatus === 'rejected'
+                                  ? 'bg-[#2B1618] border-[#7F2932] text-[#FCA5A5]'
+                                  : 'bg-[#2B2212] border-amber-500/45 text-[#FDE68A]';
+
+                              return (
+                                <div
+                                  key={part.id}
+                                  className="p-2.5 rounded-xl bg-[#131822] border border-[#252E3D] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                                >
+                                  <div className="flex items-start gap-2.5 min-w-0">
+                                    <OperatorAvatar
+                                      src={part.avatarUrl}
+                                      alt={part.gamerTag}
+                                      isVip={part.isVip}
+                                      vipExpiresAt={part.vipExpiresAt}
+                                      isFounder={part.isFounder}
+                                      founderFrameStyle={part.founderFrameStyle}
+                                      gender={part.gender}
+                                      size="xs"
+                                    />
+                                    <div className="min-w-0 space-y-0.5">
+                                      <div className="flex items-center gap-2 flex-wrap">
+                                        <span className="text-xs font-bold text-[#F1F3F5]">
+                                          {part.gamerTag}
+                                        </span>
+                                        {part.squadName && (
+                                          <span className="text-[11px] font-semibold text-[#7DD3FC]">
+                                            Escuadra: {part.squadName}
+                                          </span>
+                                        )}
+                                        <span
+                                          className={`px-2 py-0.5 rounded text-[10px] font-bold border ${statusBadgeCls}`}
+                                        >
+                                          {statusLabel}
+                                        </span>
+                                      </div>
+                                      {part.paymentRef && (
+                                        <p className="text-[11px] text-[#9CA3AF]">
+                                          Ref. de pago:{' '}
+                                          <span className="font-mono-tabular text-[#FDE68A]">
+                                            {part.paymentRef}
+                                          </span>
+                                        </p>
+                                      )}
+                                      {pFeedback && (
+                                        <p
+                                          className={`text-[11px] ${
+                                            pFeedback.ok
+                                              ? 'text-[#6EE7B7]'
+                                              : 'text-[#FCA5A5]'
+                                          }`}
+                                        >
+                                          {pFeedback.message}
+                                        </p>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {onConfirmEventParticipantPayment && isPaid && (
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      <button
+                                        type="button"
+                                        disabled={
+                                          Boolean(participantBusyId) ||
+                                          part.paymentStatus === 'confirmed'
+                                        }
+                                        onClick={() =>
+                                          handleConfirmParticipantPayment(
+                                            ev,
+                                            part,
+                                            'confirmed'
+                                          )
+                                        }
+                                        className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-45 text-[#05120A] text-[11px] font-bold cursor-pointer"
+                                      >
+                                        {participantBusyId === `${part.id}-confirmed`
+                                          ? 'Confirmando...'
+                                          : 'Confirmar pago'}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={
+                                          Boolean(participantBusyId) ||
+                                          part.paymentStatus === 'rejected'
+                                        }
+                                        onClick={() =>
+                                          handleConfirmParticipantPayment(
+                                            ev,
+                                            part,
+                                            'rejected'
+                                          )
+                                        }
+                                        className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#2C1618] hover:bg-[#3D1D20] disabled:opacity-45 border border-[#EF4444]/45 text-[#FCA5A5] text-[11px] font-semibold cursor-pointer"
+                                      >
+                                        Rechazar
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
                           </div>
                         )}
                       </div>
@@ -2093,29 +2696,31 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                         <span>Editar</span>
                       </button>
 
-                      <button
-                        type="button"
-                        disabled={Boolean(eventActionBusyId)}
-                        onClick={() => handleToggleCloseEvent(ev)}
-                        className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
-                          ev.isClosed
-                            ? 'bg-[#15291E] hover:bg-[#1B3527] border-emerald-500/45 text-[#6EE7B7]'
-                            : 'bg-[#261D12] hover:bg-[#332617] border-[#E2A43B]/45 text-[#FDE68A]'
-                        }`}
-                      >
-                        {ev.isClosed ? (
-                          <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
-                        ) : (
-                          <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                        )}
-                        <span>
-                          {eventActionBusyId === `${ev.id}-close`
-                            ? 'Actualizando...'
-                            : ev.isClosed
-                            ? 'Reabrir evento'
-                            : 'Cerrar evento'}
-                        </span>
-                      </button>
+                      {!isPendingPay && (
+                        <button
+                          type="button"
+                          disabled={Boolean(eventActionBusyId)}
+                          onClick={() => handleToggleCloseEvent(ev)}
+                          className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                            isClosedEv
+                              ? 'bg-[#15291E] hover:bg-[#1B3527] border-emerald-500/45 text-[#6EE7B7]'
+                              : 'bg-[#261D12] hover:bg-[#332617] border-[#E2A43B]/45 text-[#FDE68A]'
+                          }`}
+                        >
+                          {isClosedEv ? (
+                            <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
+                          ) : (
+                            <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                          )}
+                          <span>
+                            {eventActionBusyId === `${ev.id}-close`
+                              ? 'Actualizando...'
+                              : isClosedEv
+                              ? 'Reabrir evento'
+                              : 'Cerrar / Finalizar evento'}
+                          </span>
+                        </button>
+                      )}
 
                       {confirmDeleteEventId === ev.id ? (
                         <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#231214] border border-[#EF4444]/50">

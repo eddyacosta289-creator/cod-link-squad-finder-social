@@ -133,6 +133,20 @@ export function mapSupabaseRowToOtherPlayer(
     vipExpiresAt,
     isFounder,
     isVerifiedCreator: Boolean(row.is_verified_creator),
+    creatorBio:
+      typeof row.creator_bio === 'string' && row.creator_bio.trim()
+        ? row.creator_bio.trim()
+        : undefined,
+    creatorPayoutInfo:
+      typeof row.creator_payout_info === 'string' &&
+      row.creator_payout_info.trim()
+        ? row.creator_payout_info.trim()
+        : undefined,
+    creatorPaymentMethod:
+      typeof row.creator_payment_method === 'string' &&
+      row.creator_payment_method.trim()
+        ? row.creator_payment_method.trim()
+        : undefined,
     founderFrameStyle: isFounder
       ? normalizeFounderFrameStyle(row.founder_frame_style)
       : null,

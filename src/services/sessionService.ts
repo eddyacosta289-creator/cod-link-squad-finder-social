@@ -20,6 +20,8 @@ export const FOUNDER_COD_UID = '7452208116296253444';
 export const FOUNDER_BADGE_LABEL = 'Director Fundador · Creador Oficial';
 export const FOUNDER_RESERVED_ERROR =
   'Este usuario e ID están reservados exclusivamente para el Director Fundador';
+export const CREATOR_ACTIVATION_PRICE_USD = 15;
+export const CREATOR_EVENT_FEE_USD = 10;
 
 const ALL_RANK_IDS = RANKS_CATALOG.map((r) => r.id);
 
@@ -193,6 +195,37 @@ export function saveHasSeenOnboardingFlag(
   }
 }
 
+export function loadHasSeenCreatorOnboardingFlag(
+  userId: string | undefined
+): boolean | null {
+  if (!userId || typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(
+      `codlink-creator-onboarding-seen-${userId}`
+    );
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveHasSeenCreatorOnboardingFlag(
+  userId: string | undefined,
+  seen: boolean
+): void {
+  if (!userId || typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      `codlink-creator-onboarding-seen-${userId}`,
+      seen ? 'true' : 'false'
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function isVipActive(
   isVip?: boolean | null,
   vipExpiresAt?: string | null,
@@ -281,6 +314,20 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
     typeof raw.creatorRequestedAt === 'string' && raw.creatorRequestedAt.trim()
       ? raw.creatorRequestedAt.trim()
       : null;
+  const creatorPaymentRef =
+    typeof raw.creatorPaymentRef === 'string' && raw.creatorPaymentRef.trim()
+      ? raw.creatorPaymentRef.trim()
+      : undefined;
+  const creatorFeePaid = Boolean(raw.creatorFeePaid);
+  const creatorPayoutInfo =
+    typeof raw.creatorPayoutInfo === 'string' && raw.creatorPayoutInfo.trim()
+      ? raw.creatorPayoutInfo.trim()
+      : undefined;
+  const creatorPaymentMethod =
+    typeof raw.creatorPaymentMethod === 'string' &&
+    raw.creatorPaymentMethod.trim()
+      ? raw.creatorPaymentMethod.trim()
+      : undefined;
 
   return {
     ...raw,
@@ -294,6 +341,10 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
     creatorStatus,
     creatorBio,
     creatorRequestedAt,
+    creatorPaymentRef,
+    creatorFeePaid,
+    creatorPayoutInfo,
+    creatorPaymentMethod,
     founderFrameStyle: resolvedFounderFrame,
     isVip: activeVip,
     vipExpiresAt,
@@ -331,6 +382,10 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
       typeof raw.hasSeenOnboarding === 'boolean'
         ? raw.hasSeenOnboarding
         : loadHasSeenOnboardingFlag(raw.id) ?? undefined,
+    hasSeenCreatorOnboarding:
+      typeof raw.hasSeenCreatorOnboarding === 'boolean'
+        ? raw.hasSeenCreatorOnboarding
+        : loadHasSeenCreatorOnboardingFlag(raw.id) ?? undefined,
   };
 }
 

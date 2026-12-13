@@ -117,6 +117,10 @@ export interface UserProfile {
   creatorStatus?: CreatorApplicationStatus;
   creatorBio?: string;
   creatorRequestedAt?: string | null;
+  creatorPaymentRef?: string;
+  creatorFeePaid?: boolean;
+  creatorPayoutInfo?: string;
+  creatorPaymentMethod?: string;
   founderFrameStyle?: FounderFrameStyle | null;
   linkCoins: number;
   receivedGifts: UserGiftRecord[];
@@ -128,6 +132,7 @@ export interface UserProfile {
   onboardingCompleted: boolean;
   profileCompleted?: boolean;
   hasSeenOnboarding?: boolean;
+  hasSeenCreatorOnboarding?: boolean;
   createdAt: string;
 }
 
@@ -149,6 +154,8 @@ export interface OtherPlayerProfile {
   isVerifiedCreator?: boolean;
   creatorStatus?: CreatorApplicationStatus;
   creatorBio?: string;
+  creatorPayoutInfo?: string;
+  creatorPaymentMethod?: string;
   founderFrameStyle?: FounderFrameStyle | null;
   isOnline?: boolean;
   lastSeen?: string;
@@ -513,6 +520,10 @@ export interface FounderCreatorAccountRecord {
   creatorStatus: CreatorApplicationStatus;
   creatorBio?: string;
   creatorRequestedAt?: string | null;
+  creatorPaymentRef?: string;
+  creatorFeePaid?: boolean;
+  creatorPayoutInfo?: string;
+  creatorPaymentMethod?: string;
   founderFrameStyle?: FounderFrameStyle | null;
   gender?: PlayerGender | null;
   isOnline?: boolean;
@@ -550,11 +561,24 @@ export type CreatorEventType =
   | 'evento_escuadra'
   | 'dinamica';
 
+export type CreatorEventDurationDays = 2 | 3 | 4;
+
+export type CreatorEventModality = 'squads' | 'internal';
+
 export type CreatorEventStatus =
+  | 'pending_payment'
+  | 'active'
+  | 'closed'
+  | 'rejected'
   | 'pendiente'
   | 'aprobado'
   | 'cerrado'
   | 'rechazado';
+
+export type CreatorEventParticipantPaymentStatus =
+  | 'pending'
+  | 'confirmed'
+  | 'rejected';
 
 export interface CreatorEventParticipantRecord {
   id: string;
@@ -569,6 +593,9 @@ export interface CreatorEventParticipantRecord {
   isVerifiedCreator: boolean;
   founderFrameStyle?: FounderFrameStyle | null;
   gender?: PlayerGender | null;
+  squadName?: string;
+  paymentRef?: string;
+  paymentStatus: CreatorEventParticipantPaymentStatus;
   joinedAt?: string | null;
   joinedAtLabel: string;
 }
@@ -586,16 +613,25 @@ export interface CreatorEventRecord {
   creatorIsVerifiedCreator: boolean;
   creatorFounderFrameStyle?: FounderFrameStyle | null;
   eventType: CreatorEventType;
+  modality: CreatorEventModality;
+  durationDays: CreatorEventDurationDays;
   title: string;
   description: string;
   prizeOrRules: string;
+  rewardDetails: string;
+  entryFee: string;
   eventDate: string;
   eventDateLabel: string;
   status: CreatorEventStatus;
   isClosed: boolean;
   maxParticipants?: number | null;
+  publishPaymentRef?: string;
+  publishFeePaid: boolean;
+  creatorPaymentMethod?: string;
+  creatorPayoutInfo?: string;
   participantsCount: number;
   isParticipating: boolean;
+  myParticipation?: CreatorEventParticipantRecord | null;
   participants: CreatorEventParticipantRecord[];
   createdAt?: string | null;
   createdAtLabel: string;
