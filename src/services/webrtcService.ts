@@ -1,13 +1,42 @@
 import { supabase } from '../lib/supabase';
 import { PrivateCallMode } from '../types/codlink';
 
-export const RTC_CONFIGURATION: RTCConfiguration = {
-  iceServers: [
+const METERED_FALLBACK_TURN_URLS = [
+  'turn:global.relay.metered.ca:80?transport=tcp',
+  'turn:global.relay.metered.ca:443',
+  'turns:global.relay.metered.ca:443?transport=tcp',
+] as const;
+
+export function buildRtcConfiguration(): RTCConfiguration {
+  const iceServers: RTCIceServer[] = [
+    { urls: 'stun:stun.relay.metered.ca:80' },
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
     { urls: 'stun:stun2.l.google.com:19302' },
-  ],
-};
+  ];
+
+  const turnUrl = String(import.meta.env.VITE_TURN_URL ?? '').trim();
+  const turnUsername = String(import.meta.env.VITE_TURN_USERNAME ?? '').trim();
+  const turnCredential = String(import.meta.env.VITE_TURN_CREDENTIAL ?? '').trim();
+
+  if (turnUrl && turnUsername && turnCredential) {
+    const uniqueTurnUrls = Array.from(
+      new Set<string>([turnUrl, ...METERED_FALLBACK_TURN_URLS])
+    );
+
+    for (const url of uniqueTurnUrls) {
+      iceServers.push({
+        urls: url,
+        username: turnUsername,
+        credential: turnCredential,
+      });
+    }
+  }
+
+  return { iceServers };
+}
+
+export const RTC_CONFIGURATION: RTCConfiguration = buildRtcConfiguration();
 
 export interface RtcPeerMediaState {
   micOn: boolean;
