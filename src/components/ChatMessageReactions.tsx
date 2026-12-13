@@ -1,10 +1,15 @@
-import React from 'react';
-import { SmilePlus } from 'lucide-react';
-import { CHAT_REACTION_OPTIONS } from '../services/chatReactionsService';
+import React, { useRef, useState } from 'react';
+import { Plus, SmilePlus } from 'lucide-react';
+import {
+  QUICK_TACTICAL_REACTIONS,
+  getTacticalReactionMeta,
+  normalizeTacticalReactionKey,
+} from '../data/tacticalIcons';
 import {
   ChatMessageReactionSummary,
   ChatReactionType,
 } from '../types/codlink';
+import { TacticalIconMenuPortal } from './TacticalIconMenuPortal';
 
 interface ChatReactionTriggerProps {
   isOpen: boolean;
@@ -47,7 +52,12 @@ export const ChatReactionPicker: React.FC<ChatReactionPickerProps> = ({
   onSelect,
   alignRight = false,
 }) => {
-  const userReactions = summary?.userReactions ?? [];
+  const [fullCatalogOpen, setFullCatalogOpen] = useState(false);
+  const plusBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  const userReactions = (summary?.userReactions ?? []).map(
+    (r) => normalizeTacticalReactionKey(r) ?? r
+  );
 
   return (
     <div
@@ -58,13 +68,13 @@ export const ChatReactionPicker: React.FC<ChatReactionPickerProps> = ({
         alignRight ? 'self-end' : 'self-start'
       }`}
     >
-      {CHAT_REACTION_OPTIONS.map((opt) => {
-        const active = userReactions.includes(opt.type);
+      {QUICK_TACTICAL_REACTIONS.map((opt) => {
+        const active = userReactions.includes(opt.key);
         return (
           <button
-            key={opt.type}
+            key={opt.key}
             type="button"
-            onClick={() => onSelect(opt.type)}
+            onClick={() => onSelect(opt.key)}
             aria-label={opt.label}
             aria-pressed={active}
             title={opt.label}
@@ -78,6 +88,41 @@ export const ChatReactionPicker: React.FC<ChatReactionPickerProps> = ({
           </button>
         );
       })}
+
+      {/* Botón circular "+" para desplegar las 3 categorías tácticas */}
+      <button
+        ref={plusBtnRef}
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          setFullCatalogOpen((prev) => !prev);
+        }}
+        aria-expanded={fullCatalogOpen}
+        aria-label="Más reacciones tácticas"
+        title="Más reacciones tácticas"
+        className={`w-[28px] h-[28px] rounded-full border flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
+          fullCatalogOpen
+            ? 'bg-[#E2A43B] border-[#E2A43B] text-[#0B0D10]'
+            : 'bg-[#1D232E] border-[#323A4A] text-[#D1D5DB] hover:border-[#E2A43B]/65 hover:text-[#FBBF24]'
+        }`}
+      >
+        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+      </button>
+
+      <TacticalIconMenuPortal
+        isOpen={fullCatalogOpen}
+        anchorEl={plusBtnRef.current}
+        onClose={() => setFullCatalogOpen(false)}
+        onSelectEmoji={(emoji) => {
+          const key = normalizeTacticalReactionKey(emoji) ?? emoji;
+          setFullCatalogOpen(false);
+          onSelect(key);
+        }}
+        activeKeys={userReactions}
+        preferDirection="up"
+        preferAlign={alignRight ? 'right' : 'left'}
+        headerTitle="Reacción"
+      />
     </div>
   );
 };
@@ -95,10 +140,23 @@ export const ChatReactionCounters: React.FC<ChatReactionCountersProps> = ({
 }) => {
   if (!summary) return null;
 
-  const activeItems = CHAT_REACTION_OPTIONS.filter(
-    (opt) => (summary.counts[opt.type] ?? 0) > 0
+  const quickOrder = new Map<string, number>(
+    QUICK_TACTICAL_REACTIONS.map((item, idx) => [item.key, idx])
   );
-  if (activeItems.length === 0) return null;
+
+  const activeEntries = Object.entries(summary.counts)
+    .filter(([, count]) => (count ?? 0) > 0)
+    .sort(([a], [b]) => {
+      const idxA = quickOrder.get(a) ?? 999;
+      const idxB = quickOrder.get(b) ?? 999;
+      return idxA - idxB;
+    });
+
+  if (activeEntries.length === 0) return null;
+
+  const normalizedUserReactions = summary.userReactions.map(
+    (r) => normalizeTacticalReactionKey(r) ?? r
+  );
 
   return (
     <div
@@ -106,20 +164,20 @@ export const ChatReactionCounters: React.FC<ChatReactionCountersProps> = ({
         alignRight ? 'justify-end' : 'justify-start'
       }`}
     >
-      {activeItems.map((opt) => {
-        const count = summary.counts[opt.type] ?? 0;
-        const reactedByMe = summary.userReactions.includes(opt.type);
+      {activeEntries.map(([key, count]) => {
+        const meta = getTacticalReactionMeta(key);
+        const reactedByMe = normalizedUserReactions.includes(meta.key);
         return (
           <button
-            key={opt.type}
+            key={meta.key}
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              onToggle(opt.type);
+              onToggle(meta.key);
             }}
             aria-pressed={reactedByMe}
-            aria-label={`${opt.label} (${count})`}
-            title={`${opt.label} (${count})`}
+            aria-label={`${meta.label} (${count})`}
+            title={`${meta.label} (${count})`}
             className={`min-h-[22px] px-1.5 py-0.5 rounded-full border text-[10px] font-mono-tabular inline-flex items-center gap-1 transition-colors cursor-pointer ${
               reactedByMe
                 ? 'bg-[#E2A43B]/20 border-[#E2A43B]/60 text-[#FDE68A]'
@@ -127,7 +185,7 @@ export const ChatReactionCounters: React.FC<ChatReactionCountersProps> = ({
             }`}
           >
             <span className="text-[11px] leading-none" aria-hidden="true">
-              {opt.emoji}
+              {meta.emoji}
             </span>
             <span className="font-semibold leading-none">{count}</span>
           </button>

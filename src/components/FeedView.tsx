@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Award,
   Check,
@@ -61,6 +61,7 @@ import {
   PostShareContext,
 } from './PostInteractionsBar';
 import { RankEmblem } from './RankEmblem';
+import { TacticalEmojiInputPicker } from './TacticalEmojiInputPicker';
 import { TacticalGiftsCollapsible } from './TacticalGiftsCollapsible';
 import { VerifiedCreatorBadge } from './VerifiedCreatorBadge';
 
@@ -187,6 +188,10 @@ export const FeedView: React.FC<FeedViewProps> = ({
   const [composerOpen, setComposerOpen] = useState(false);
   const [newCategory, setNewCategory] = useState<PostCategory>('Comunidad');
   const [newContent, setNewContent] = useState('');
+  const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const composerSelectionRef = useRef<{ start: number; end: number } | null>(
+    null
+  );
   const [newImageUrl, setNewImageUrl] = useState<string | undefined>(undefined);
   const [imageUploading, setImageUploading] = useState(false);
   const [imageUploadError, setImageUploadError] = useState('');
@@ -640,8 +645,23 @@ export const FeedView: React.FC<FeedViewProps> = ({
             )}
 
             <textarea
+              ref={composerTextareaRef}
               value={newContent}
               onChange={(e) => setNewContent(e.target.value)}
+              onSelect={(e) => {
+                const el = e.currentTarget;
+                composerSelectionRef.current = {
+                  start: el.selectionStart ?? el.value.length,
+                  end: el.selectionEnd ?? el.value.length,
+                };
+              }}
+              onKeyUp={(e) => {
+                const el = e.currentTarget;
+                composerSelectionRef.current = {
+                  start: el.selectionStart ?? el.value.length,
+                  end: el.selectionEnd ?? el.value.length,
+                };
+              }}
               rows={3}
               placeholder={
                 newCategory === 'Victoria'
@@ -681,6 +701,15 @@ export const FeedView: React.FC<FeedViewProps> = ({
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <div className="flex items-center gap-2 flex-wrap">
+                <TacticalEmojiInputPicker
+                  inputRef={composerTextareaRef}
+                  selectionRef={composerSelectionRef}
+                  value={newContent}
+                  onChange={setNewContent}
+                  preferDirection="down"
+                  ariaLabel="Insertar ícono táctico en publicación"
+                />
+
                 <label
                   className={`min-h-[40px] px-3 py-1.5 rounded-xl bg-[#0D1014] hover:bg-[#171B22] border border-[#252B35] text-xs font-medium text-[#D1D5DB] flex items-center gap-1.5 transition-colors ${
                     imageUploading ? 'opacity-60 pointer-events-none' : 'cursor-pointer'

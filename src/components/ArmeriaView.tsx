@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Award,
   Check,
@@ -27,6 +27,7 @@ import {
   PostShareContext,
 } from './PostInteractionsBar';
 import { RankEmblem } from './RankEmblem';
+import { TacticalEmojiInputPicker } from './TacticalEmojiInputPicker';
 
 export interface PostInteractionSnapshot {
   reactions: FeedPost['reactions'];
@@ -108,6 +109,11 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
   const [gunsmithCode, setGunsmithCode] = useState('');
   const [attachments, setAttachments] = useState<string[]>(['', '', '', '', '']);
   const [tacticalNote, setTacticalNote] = useState('');
+  const tacticalNoteRef = useRef<HTMLInputElement | null>(null);
+  const tacticalNoteSelectionRef = useRef<{
+    start: number;
+    end: number;
+  } | null>(null);
   const [imageUrl, setImageUrl] = useState<string>(DEFAULT_GUNSMITH_IMAGE);
   const [imageUploading, setImageUploading] = useState(false);
   const [formError, setFormError] = useState('');
@@ -410,15 +416,40 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
             >
               Nota rápida (opcional)
             </label>
-            <input
-              id="armeria-note"
-              type="text"
-              value={tacticalNote}
-              onChange={(e) => setTacticalNote(e.target.value)}
-              placeholder="Ej. Sin retroceso a media distancia, ideal para Punto Caliente"
-              maxLength={100}
-              className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
-            />
+            <div className="flex items-center gap-1.5">
+              <input
+                ref={tacticalNoteRef}
+                id="armeria-note"
+                type="text"
+                value={tacticalNote}
+                onChange={(e) => setTacticalNote(e.target.value)}
+                onSelect={(e) => {
+                  const el = e.currentTarget;
+                  tacticalNoteSelectionRef.current = {
+                    start: el.selectionStart ?? el.value.length,
+                    end: el.selectionEnd ?? el.value.length,
+                  };
+                }}
+                onKeyUp={(e) => {
+                  const el = e.currentTarget;
+                  tacticalNoteSelectionRef.current = {
+                    start: el.selectionStart ?? el.value.length,
+                    end: el.selectionEnd ?? el.value.length,
+                  };
+                }}
+                placeholder="Ej. Sin retroceso a media distancia, ideal para Punto Caliente"
+                maxLength={100}
+                className="flex-1 min-w-0 min-h-[42px] px-3.5 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+              />
+              <TacticalEmojiInputPicker
+                inputRef={tacticalNoteRef}
+                selectionRef={tacticalNoteSelectionRef}
+                value={tacticalNote}
+                onChange={setTacticalNote}
+                preferDirection="up"
+                ariaLabel="Insertar ícono táctico en nota de arma"
+              />
+            </div>
           </div>
 
           <div className="space-y-2.5">

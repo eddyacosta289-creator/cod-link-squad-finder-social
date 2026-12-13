@@ -175,12 +175,12 @@ export interface FeedComment {
   createdAtLabel: string;
 }
 
-export type ReactionType = 'like' | 'dislike' | 'fire' | 'heart';
+export type ReactionType = string;
 
-export type ChatReactionType = 'fire' | 'gun' | 'like' | 'dislike' | 'heart';
+export type ChatReactionType = string;
 
 export interface ChatMessageReactionSummary {
-  counts: Record<ChatReactionType, number>;
+  counts: Record<string, number>;
   userReactions: ChatReactionType[];
 }
 
@@ -220,12 +220,7 @@ export interface FeedPost {
     attachments: string[];
   };
   createdAtLabel: string;
-  reactions: {
-    like: number;
-    dislike: number;
-    fire: number;
-    heart: number;
-  };
+  reactions: Record<string, number>;
   userReactions: ReactionType[];
   sharesCount?: number;
   comments: FeedComment[];

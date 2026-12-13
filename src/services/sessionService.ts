@@ -373,16 +373,21 @@ export function toggleReactionOnPost(
     if (post.id !== postId) return post;
     const hasReacted = post.userReactions.includes(reaction);
     let nextUserReactions: ReactionType[];
-    const nextReactions = {
+    const nextReactions: Record<string, number> = {
       like: Math.max(0, post.reactions.like ?? 0),
       dislike: Math.max(0, post.reactions.dislike ?? 0),
       fire: Math.max(0, post.reactions.fire ?? 0),
       heart: Math.max(0, post.reactions.heart ?? 0),
     };
+    for (const [k, v] of Object.entries(post.reactions)) {
+      if (!(k in nextReactions)) {
+        nextReactions[k] = Math.max(0, v ?? 0);
+      }
+    }
 
     if (hasReacted) {
       nextUserReactions = post.userReactions.filter((r) => r !== reaction);
-      nextReactions[reaction] = Math.max(0, nextReactions[reaction] - 1);
+      nextReactions[reaction] = Math.max(0, (nextReactions[reaction] ?? 0) - 1);
     } else {
       const opposite: ReactionType | null =
         reaction === 'like'
@@ -394,9 +399,9 @@ export function toggleReactionOnPost(
         opposite !== null && post.userReactions.includes(opposite);
       nextUserReactions = post.userReactions.filter((r) => r !== opposite);
       nextUserReactions.push(reaction);
-      nextReactions[reaction] = nextReactions[reaction] + 1;
+      nextReactions[reaction] = (nextReactions[reaction] ?? 0) + 1;
       if (hadOpposite && opposite) {
-        nextReactions[opposite] = Math.max(0, nextReactions[opposite] - 1);
+        nextReactions[opposite] = Math.max(0, (nextReactions[opposite] ?? 0) - 1);
       }
     }
 

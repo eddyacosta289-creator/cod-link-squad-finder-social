@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { uploadChatImageMedia } from '../services/mediaStorageService';
 import { VoiceNoteMeta } from '../types/codlink';
+import { TacticalEmojiInputPicker } from './TacticalEmojiInputPicker';
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -281,6 +282,8 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   const [stagedImagePreview, setStagedImagePreview] = useState<string | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const textInputRef = useRef<HTMLInputElement | null>(null);
+  const textSelectionRef = useRef<{ start: number; end: number } | null>(null);
 
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -829,15 +832,40 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
           )}
 
           <input
+            ref={textInputRef}
             type="text"
             value={draft}
             onChange={(e) => onDraftChange(e.target.value)}
+            onSelect={(e) => {
+              const el = e.currentTarget;
+              textSelectionRef.current = {
+                start: el.selectionStart ?? el.value.length,
+                end: el.selectionEnd ?? el.value.length,
+              };
+            }}
+            onKeyUp={(e) => {
+              const el = e.currentTarget;
+              textSelectionRef.current = {
+                start: el.selectionStart ?? el.value.length,
+                end: el.selectionEnd ?? el.value.length,
+              };
+            }}
             placeholder={
               stagedImageFile ? 'Agregar comentario a la foto (opcional)...' : placeholder
             }
             className={`flex-1 min-w-0 w-full ${
               compact ? 'min-h-[40px]' : 'min-h-[42px]'
             } px-3 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]`}
+          />
+          <TacticalEmojiInputPicker
+            inputRef={textInputRef}
+            selectionRef={textSelectionRef}
+            value={draft}
+            onChange={onDraftChange}
+            disabled={uploadingImage}
+            compact={compact}
+            preferDirection="up"
+            ariaLabel="Insertar ícono táctico en el mensaje"
           />
           <button
             type="button"

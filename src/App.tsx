@@ -52,6 +52,7 @@ import {
   getRankById,
 } from './data/ranks';
 import { FOUNDER_OFFICIAL_NEWS_ANNOUNCEMENT } from './data/seedFeed';
+import { getTacticalReactionMeta } from './data/tacticalIcons';
 import {
   SupabaseGiftLogRow,
   SupabaseProfileRow,
@@ -2915,21 +2916,29 @@ export default function App() {
         opposite !== null &&
         currentSnapshot.userReactions.includes(opposite);
 
-      const nextReactions = { ...currentSnapshot.reactions };
+      const nextReactions: Record<string, number> = {
+        ...currentSnapshot.reactions,
+      };
       let nextUserReactions: ReactionType[];
       if (wasReacted) {
         nextUserReactions = currentSnapshot.userReactions.filter(
           (r) => r !== reaction
         );
-        nextReactions[reaction] = Math.max(0, nextReactions[reaction] - 1);
+        nextReactions[reaction] = Math.max(
+          0,
+          (nextReactions[reaction] ?? 0) - 1
+        );
       } else {
         nextUserReactions = currentSnapshot.userReactions.filter(
           (r) => r !== opposite
         );
         nextUserReactions.push(reaction);
-        nextReactions[reaction] = nextReactions[reaction] + 1;
+        nextReactions[reaction] = (nextReactions[reaction] ?? 0) + 1;
         if (hadOpposite && opposite) {
-          nextReactions[opposite] = Math.max(0, nextReactions[opposite] - 1);
+          nextReactions[opposite] = Math.max(
+            0,
+            (nextReactions[opposite] ?? 0) - 1
+          );
         }
       }
 
@@ -2958,14 +2967,15 @@ export default function App() {
         recipientAuthorId !== profile.id &&
         isSupabaseUuid(recipientAuthorId)
       ) {
+        const meta = getTacticalReactionMeta(reaction);
         const reactionPhrase =
           reaction === 'like'
             ? 'le dio Me gusta (👍)'
-            : reaction === 'dislike'
-            ? 'reaccionó (👎)'
             : reaction === 'fire'
             ? 'reaccionó con Fuego (🔥)'
-            : 'reaccionó con Corazón (❤️)';
+            : reaction === 'heart'
+            ? 'reaccionó con Corazón (❤️)'
+            : `reaccionó (${meta.emoji})`;
         sendNotificationToRecipientsInSupabase({
           recipientIds: [recipientAuthorId],
           senderId: profile.id,
@@ -3231,19 +3241,19 @@ export default function App() {
       opposite && currentSummary.userReactions.includes(opposite)
     );
 
-    const nextCounts = { ...currentSummary.counts };
+    const nextCounts: Record<string, number> = { ...currentSummary.counts };
     let nextUserReactions = [...currentSummary.userReactions];
 
     if (wasReacted) {
       nextUserReactions = nextUserReactions.filter((r) => r !== reaction);
-      nextCounts[reaction] = Math.max(0, nextCounts[reaction] - 1);
+      nextCounts[reaction] = Math.max(0, (nextCounts[reaction] ?? 0) - 1);
     } else {
       if (opposite && hadOpposite) {
         nextUserReactions = nextUserReactions.filter((r) => r !== opposite);
-        nextCounts[opposite] = Math.max(0, nextCounts[opposite] - 1);
+        nextCounts[opposite] = Math.max(0, (nextCounts[opposite] ?? 0) - 1);
       }
       nextUserReactions.push(reaction);
-      nextCounts[reaction] = nextCounts[reaction] + 1;
+      nextCounts[reaction] = (nextCounts[reaction] ?? 0) + 1;
     }
 
     setChatMessageReactions((prev) => ({
@@ -3268,16 +3278,7 @@ export default function App() {
       msg.senderId !== profile.id &&
       isSupabaseUuid(msg.senderId)
     ) {
-      const reactionEmoji =
-        reaction === 'fire'
-          ? '🔥'
-          : reaction === 'gun'
-          ? '🔫'
-          : reaction === 'like'
-          ? '👍'
-          : reaction === 'dislike'
-          ? '👎'
-          : '❤️';
+      const reactionEmoji = getTacticalReactionMeta(reaction).emoji;
       const snippet = msg.text.trim()
         ? `"${msg.text.trim().slice(0, 60)}"`
         : msg.imageUrl

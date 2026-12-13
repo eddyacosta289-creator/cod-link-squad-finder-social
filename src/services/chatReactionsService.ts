@@ -1,3 +1,7 @@
+import {
+  QUICK_TACTICAL_REACTIONS,
+  normalizeTacticalReactionKey,
+} from '../data/tacticalIcons';
 import { SupabasePostReactionRow, supabase } from '../lib/supabase';
 import {
   ChatMessageReactionSummary,
@@ -11,22 +15,22 @@ export interface ChatReactionOption {
   label: string;
 }
 
-export const CHAT_REACTION_OPTIONS: ChatReactionOption[] = [
-  { type: 'fire', emoji: '🔥', label: 'Fuego' },
-  { type: 'gun', emoji: '🔫', label: 'Pistola' },
-  { type: 'like', emoji: '👍', label: 'Me gusta' },
-  { type: 'dislike', emoji: '👎', label: 'No me gusta' },
-  { type: 'heart', emoji: '❤️', label: 'Corazón' },
-];
+export const CHAT_REACTION_OPTIONS: ChatReactionOption[] =
+  QUICK_TACTICAL_REACTIONS.map((item) => ({
+    type: item.key,
+    emoji: item.emoji,
+    label: item.label,
+  }));
 
 export function createEmptyChatReactionSummary(): ChatMessageReactionSummary {
   return {
     counts: {
-      fire: 0,
-      gun: 0,
       like: 0,
-      dislike: 0,
       heart: 0,
+      fire: 0,
+      '✈️': 0,
+      gun: 0,
+      dislike: 0,
     },
     userReactions: [],
   };
@@ -35,16 +39,7 @@ export function createEmptyChatReactionSummary(): ChatMessageReactionSummary {
 function normalizeChatReactionType(
   raw: string | null | undefined
 ): ChatReactionType | null {
-  if (
-    raw === 'fire' ||
-    raw === 'gun' ||
-    raw === 'like' ||
-    raw === 'dislike' ||
-    raw === 'heart'
-  ) {
-    return raw;
-  }
-  return null;
+  return normalizeTacticalReactionKey(raw);
 }
 
 function isSchemaColumnError(
@@ -94,7 +89,8 @@ export async function fetchChatMessageReactionsFromSupabase(
       if (!result[targetId]) {
         result[targetId] = createEmptyChatReactionSummary();
       }
-      result[targetId].counts[reaction] += 1;
+      result[targetId].counts[reaction] =
+        (result[targetId].counts[reaction] ?? 0) + 1;
 
       if (currentUserId && userId === currentUserId) {
         if (!result[targetId].userReactions.includes(reaction)) {

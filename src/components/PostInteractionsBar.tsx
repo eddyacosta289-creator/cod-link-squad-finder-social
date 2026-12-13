@@ -1,18 +1,14 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Award,
   Check,
   Copy,
   ExternalLink,
-  Flame,
-  Heart,
   Link2,
   MessageSquare,
   Repeat2,
   Send,
   Share2,
-  ThumbsDown,
-  ThumbsUp,
 } from 'lucide-react';
 import { getRankById } from '../data/ranks';
 import {
@@ -30,6 +26,8 @@ import {
 } from '../types/codlink';
 import { OperatorAvatar } from './OperatorAvatar';
 import { RankEmblem } from './RankEmblem';
+import { TacticalEmojiInputPicker } from './TacticalEmojiInputPicker';
+import { TacticalReactions } from './TacticalReactions';
 import { VerifiedCreatorBadge } from './VerifiedCreatorBadge';
 
 export interface PostShareContext {
@@ -45,12 +43,7 @@ export interface PostShareContext {
 interface PostInteractionsBarProps {
   postId: string;
   profile: UserProfile;
-  reactions: {
-    like: number;
-    dislike: number;
-    fire: number;
-    heart: number;
-  };
+  reactions: Record<string, number>;
   userReactions: ReactionType[];
   sharesCount?: number;
   comments: FeedComment[];
@@ -105,6 +98,10 @@ export const PostInteractionsBar: React.FC<PostInteractionsBarProps> = ({
   const [commentDraft, setCommentDraft] = useState('');
   const [shareMenuOpen, setShareMenuOpen] = useState(false);
   const [shareNotice, setShareNotice] = useState('');
+  const commentInputRef = useRef<HTMLInputElement | null>(null);
+  const commentSelectionRef = useRef<{ start: number; end: number } | null>(
+    null
+  );
 
   const visibleComments =
     blockedIds.length > 0
@@ -189,11 +186,6 @@ export const PostInteractionsBar: React.FC<PostInteractionsBarProps> = ({
     setCommentDraft('');
   };
 
-  const isLikeActive = userReactions.includes('like');
-  const isDislikeActive = userReactions.includes('dislike');
-  const isFireActive = userReactions.includes('fire');
-  const isHeartActive = userReactions.includes('heart');
-
   const btnPadding = compact
     ? 'min-h-[32px] px-2 py-1 text-[11px]'
     : 'min-h-[34px] px-2 sm:px-3 py-1 text-[11px] sm:text-xs';
@@ -206,127 +198,66 @@ export const PostInteractionsBar: React.FC<PostInteractionsBarProps> = ({
         } flex flex-wrap items-center justify-between gap-1.5 max-w-full`}
       >
         <div className="flex flex-wrap items-center gap-1.5 max-w-full">
-          {/* Manito arriba (like) */}
-          <button
-            type="button"
-            onClick={() => onToggleReaction(postId, 'like')}
-            aria-pressed={isLikeActive}
-            aria-label="Me gusta"
-            title="Me gusta"
-            className={`${btnPadding} rounded-xl border inline-flex items-center gap-1.5 font-semibold transition-all cursor-pointer ${
-              isLikeActive
-                ? 'bg-sky-500/20 border-sky-400/55 text-sky-300 shadow-[0_0_12px_rgba(56,189,248,0.2)]'
-                : 'bg-[#161A21] border-[#252B36] text-[#B4BCC8] hover:bg-[#1E242E] hover:text-[#F1F3F5]'
-            }`}
-          >
-            <ThumbsUp className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span className="font-mono-tabular tabular-nums">
-              {reactions.like ?? 0}
-            </span>
-          </button>
+          <TacticalReactions
+            counts={reactions}
+            userReactions={userReactions}
+            compact={compact}
+            onToggleReaction={(reactionKey) =>
+              onToggleReaction(postId, reactionKey)
+            }
+            rightSlot={
+              <>
+                {/* Comentarios */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCommentsOpen((prev) => !prev);
+                    setShareMenuOpen(false);
+                  }}
+                  aria-expanded={commentsOpen}
+                  className={`${btnPadding} rounded-xl border inline-flex items-center gap-1.5 font-semibold transition-colors cursor-pointer ${
+                    commentsOpen
+                      ? 'bg-[#E2A43B]/15 border-[#E2A43B]/45 text-[#FBBF24]'
+                      : 'bg-[#161A21] border-[#252B36] text-[#B4BCC8] hover:bg-[#1E242E] hover:text-[#F1F3F5]'
+                  }`}
+                >
+                  <MessageSquare
+                    className="w-3.5 h-3.5 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span className="hidden sm:inline">Comentarios</span>
+                  <span className="font-mono-tabular tabular-nums">
+                    {visibleComments.length}
+                  </span>
+                </button>
 
-          {/* Manito abajo (dislike) */}
-          <button
-            type="button"
-            onClick={() => onToggleReaction(postId, 'dislike')}
-            aria-pressed={isDislikeActive}
-            aria-label="No me gusta"
-            title="No me gusta"
-            className={`${btnPadding} rounded-xl border inline-flex items-center gap-1.5 font-semibold transition-all cursor-pointer ${
-              isDislikeActive
-                ? 'bg-rose-500/20 border-rose-400/55 text-rose-300 shadow-[0_0_12px_rgba(244,63,94,0.2)]'
-                : 'bg-[#161A21] border-[#252B36] text-[#B4BCC8] hover:bg-[#1E242E] hover:text-rose-300'
-            }`}
-          >
-            <ThumbsDown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span className="font-mono-tabular tabular-nums">
-              {reactions.dislike ?? 0}
-            </span>
-          </button>
-
-          {/* Fuego (fire) */}
-          <button
-            type="button"
-            onClick={() => onToggleReaction(postId, 'fire')}
-            aria-pressed={isFireActive}
-            aria-label="Fuego"
-            title="Fuego"
-            className={`${btnPadding} rounded-xl border inline-flex items-center gap-1.5 font-semibold transition-all cursor-pointer ${
-              isFireActive
-                ? 'bg-gradient-to-r from-orange-500/25 to-amber-500/20 border-orange-500/60 text-orange-300 shadow-[0_0_14px_rgba(249,115,22,0.32)]'
-                : 'bg-[#161A21] border-[#252B36] text-[#B4BCC8] hover:bg-[#1E242E] hover:text-orange-300'
-            }`}
-          >
-            <Flame className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span className="font-mono-tabular tabular-nums">
-              {reactions.fire ?? 0}
-            </span>
-          </button>
-
-          {/* Corazón (heart) */}
-          <button
-            type="button"
-            onClick={() => onToggleReaction(postId, 'heart')}
-            aria-pressed={isHeartActive}
-            aria-label="Corazón"
-            title="Me encanta"
-            className={`${btnPadding} rounded-xl border inline-flex items-center gap-1.5 font-semibold transition-all cursor-pointer ${
-              isHeartActive
-                ? 'bg-pink-500/20 border-pink-400/60 text-pink-300 shadow-[0_0_14px_rgba(236,72,153,0.28)]'
-                : 'bg-[#161A21] border-[#252B36] text-[#B4BCC8] hover:bg-[#1E242E] hover:text-pink-300'
-            }`}
-          >
-            <Heart
-              className={`w-3.5 h-3.5 shrink-0 ${
-                isHeartActive ? 'fill-current' : ''
-              }`}
-              aria-hidden="true"
-            />
-            <span className="font-mono-tabular tabular-nums">
-              {reactions.heart ?? 0}
-            </span>
-          </button>
-
-          {/* Comentarios */}
-          <button
-            type="button"
-            onClick={() => {
-              setCommentsOpen((prev) => !prev);
-              setShareMenuOpen(false);
-            }}
-            aria-expanded={commentsOpen}
-            className={`${btnPadding} rounded-xl border inline-flex items-center gap-1.5 font-semibold transition-colors cursor-pointer ${
-              commentsOpen
-                ? 'bg-[#E2A43B]/15 border-[#E2A43B]/45 text-[#FBBF24]'
-                : 'bg-[#161A21] border-[#252B36] text-[#B4BCC8] hover:bg-[#1E242E] hover:text-[#F1F3F5]'
-            }`}
-          >
-            <MessageSquare className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span className="hidden sm:inline">Comentarios</span>
-            <span className="font-mono-tabular tabular-nums">
-              {visibleComments.length}
-            </span>
-          </button>
-
-          {/* Compartir */}
-          <button
-            type="button"
-            onClick={() => {
-              setShareMenuOpen((prev) => !prev);
-              setCommentsOpen(false);
-            }}
-            aria-expanded={shareMenuOpen}
-            aria-label="Compartir"
-            className={`${btnPadding} rounded-xl border inline-flex items-center gap-1.5 font-semibold transition-colors cursor-pointer ${
-              shareMenuOpen
-                ? 'bg-[#E2A43B]/20 border-[#E2A43B]/55 text-[#FBBF24]'
-                : 'bg-[#161A21] border-[#252B36] text-[#B4BCC8] hover:bg-[#1E242E] hover:text-[#FBBF24]'
-            }`}
-          >
-            <Share2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span className="hidden sm:inline">Compartir</span>
-            <span className="font-mono-tabular tabular-nums">{sharesCount}</span>
-          </button>
+                {/* Compartir */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShareMenuOpen((prev) => !prev);
+                    setCommentsOpen(false);
+                  }}
+                  aria-expanded={shareMenuOpen}
+                  aria-label="Compartir"
+                  className={`${btnPadding} rounded-xl border inline-flex items-center gap-1.5 font-semibold transition-colors cursor-pointer ${
+                    shareMenuOpen
+                      ? 'bg-[#E2A43B]/20 border-[#E2A43B]/55 text-[#FBBF24]'
+                      : 'bg-[#161A21] border-[#252B36] text-[#B4BCC8] hover:bg-[#1E242E] hover:text-[#FBBF24]'
+                  }`}
+                >
+                  <Share2
+                    className="w-3.5 h-3.5 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span className="hidden sm:inline">Compartir</span>
+                  <span className="font-mono-tabular tabular-nums">
+                    {sharesCount}
+                  </span>
+                </button>
+              </>
+            }
+          />
         </div>
 
         {rightSlot && <div className="shrink-0">{rightSlot}</div>}
@@ -498,13 +429,37 @@ export const PostInteractionsBar: React.FC<PostInteractionsBarProps> = ({
             </p>
           )}
 
-          <form onSubmit={handleCommentSubmit} className="flex items-center gap-2">
+          <form onSubmit={handleCommentSubmit} className="flex items-center gap-1.5 sm:gap-2">
             <input
+              ref={commentInputRef}
               type="text"
               value={commentDraft}
               onChange={(e) => setCommentDraft(e.target.value)}
+              onSelect={(e) => {
+                const el = e.currentTarget;
+                commentSelectionRef.current = {
+                  start: el.selectionStart ?? el.value.length,
+                  end: el.selectionEnd ?? el.value.length,
+                };
+              }}
+              onKeyUp={(e) => {
+                const el = e.currentTarget;
+                commentSelectionRef.current = {
+                  start: el.selectionStart ?? el.value.length,
+                  end: el.selectionEnd ?? el.value.length,
+                };
+              }}
               placeholder="Escribe un comentario..."
-              className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+              className="flex-1 min-w-0 min-h-[40px] px-3 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+            />
+            <TacticalEmojiInputPicker
+              inputRef={commentInputRef}
+              selectionRef={commentSelectionRef}
+              value={commentDraft}
+              onChange={setCommentDraft}
+              compact
+              preferDirection="up"
+              ariaLabel="Insertar ícono táctico en comentario"
             />
             <button
               type="submit"

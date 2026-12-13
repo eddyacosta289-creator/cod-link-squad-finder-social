@@ -1,6 +1,10 @@
 import { MEDIA_ASSETS } from '../data/assetRegistry';
 import { getRankByOrder } from '../data/ranks';
 import {
+  createEmptyPostReactions,
+  normalizeTacticalReactionKey,
+} from '../data/tacticalIcons';
+import {
   SupabasePostCommentRow,
   SupabasePostLikeRow,
   SupabasePostReactionRow,
@@ -197,22 +201,24 @@ function parseArmeriaMeta(raw: unknown): FeedPost['armeriaMeta'] | undefined {
 }
 
 function parseReactions(raw: unknown): FeedPost['reactions'] {
+  const base = createEmptyPostReactions();
   if (!raw || typeof raw !== 'object') {
-    return { like: 0, dislike: 0, fire: 0, heart: 0 };
+    return base;
   }
   const obj = raw as Record<string, unknown>;
-  return {
-    like: Math.max(0, Number(obj.like ?? 0) || 0),
-    dislike: Math.max(0, Number(obj.dislike ?? 0) || 0),
-    fire: Math.max(0, Number(obj.fire ?? 0) || 0),
-    heart: Math.max(0, Number(obj.heart ?? obj.respect ?? 0) || 0),
-  };
+  for (const [rawKey, rawVal] of Object.entries(obj)) {
+    const normalized = normalizeTacticalReactionKey(rawKey);
+    if (!normalized) continue;
+    const num = Math.max(0, Number(rawVal ?? 0) || 0);
+    if (num > 0 || normalized in base) {
+      base[normalized] = (base[normalized] ?? 0) + num;
+    }
+  }
+  return base;
 }
 
 function sanitizeReactionType(raw: string | null | undefined): ReactionType {
-  if (raw === 'dislike' || raw === 'fire' || raw === 'heart') return raw;
-  if (raw === 'respect') return 'heart';
-  return 'like';
+  return normalizeTacticalReactionKey(raw) ?? 'like';
 }
 
 function mapCommentRow(
@@ -297,13 +303,9 @@ async function fetchPostReactionsAggregation(
       if (seenPairs.has(dedupeKey)) continue;
       seenPairs.add(dedupeKey);
 
-      const currentCounts = countsByPost.get(row.post_id) ?? {
-        like: 0,
-        dislike: 0,
-        fire: 0,
-        heart: 0,
-      };
-      currentCounts[reaction] += 1;
+      const currentCounts =
+        countsByPost.get(row.post_id) ?? createEmptyPostReactions();
+      currentCounts[reaction] = (currentCounts[reaction] ?? 0) + 1;
       countsByPost.set(row.post_id, currentCounts);
 
       if (currentUserId && row.user_id === currentUserId) {
@@ -364,21 +366,15 @@ function mapPostRow(
   const author = resolveAuthorInfo(row.author_id, joined, profilesMap);
   const postId = String(row.id);
   const rowParsed = parseReactions(row.reactions);
-  const tableCounts = reactionsAgg.countsByPost.get(postId) ?? {
-    like: 0,
-    dislike: 0,
-    fire: 0,
-    heart: 0,
-  };
+  const tableCounts =
+    reactionsAgg.countsByPost.get(postId) ?? createEmptyPostReactions();
 
   const reactions: FeedPost['reactions'] = reactionsAgg.tableAvailable
     ? reactionsAgg.hasTypedReactions
-      ? tableCounts
+      ? { ...rowParsed, ...tableCounts }
       : {
+          ...rowParsed,
           like: tableCounts.like,
-          dislike: rowParsed.dislike,
-          fire: rowParsed.fire,
-          heart: rowParsed.heart,
         }
     : rowParsed;
 
