@@ -369,14 +369,6 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
     return () => window.clearTimeout(timer);
   }, [focusedEventId, canUploadVideo, onClearFocusedEvent]);
 
-  useEffect(() => {
-    return () => {
-      if (eventCoverPreviewUrl && eventCoverPreviewUrl.startsWith('blob:')) {
-        URL.revokeObjectURL(eventCoverPreviewUrl);
-      }
-    };
-  }, [eventCoverPreviewUrl]);
-
   const videoCountByCreatorId = useMemo(() => {
     const map = new Map<string, number>();
     for (const v of visibleVideos) {
@@ -636,12 +628,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
   };
 
   const clearEventCoverSelection = (nextPreviewUrl = '') => {
-    setEventCoverPreviewUrl((prev) => {
-      if (prev && prev.startsWith('blob:')) {
-        URL.revokeObjectURL(prev);
-      }
-      return nextPreviewUrl;
-    });
+    setEventCoverPreviewUrl(nextPreviewUrl);
     setEventCoverFile(null);
     setEventCoverRemoved(false);
     setEventCoverError('');
@@ -657,15 +644,24 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
     setEventCoverError('');
     try {
       validateEventCoverFile(file);
-      const nextBlobUrl = URL.createObjectURL(file);
-      setEventCoverPreviewUrl((prev) => {
-        if (prev && prev.startsWith('blob:')) {
-          URL.revokeObjectURL(prev);
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          setEventCoverPreviewUrl(reader.result);
+          setEventCoverFile(file);
+          setEventCoverRemoved(false);
+        } else {
+          setEventCoverError(
+            'No se pudo leer la vista previa local de la imagen.'
+          );
         }
-        return nextBlobUrl;
-      });
-      setEventCoverFile(file);
-      setEventCoverRemoved(false);
+      };
+      reader.onerror = () => {
+        setEventCoverError(
+          'No se pudo cargar la vista previa local de la imagen en este dispositivo.'
+        );
+      };
+      reader.readAsDataURL(file);
     } catch (err) {
       setEventCoverError(
         err instanceof Error
@@ -676,12 +672,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
   };
 
   const handleRemoveEventCover = () => {
-    setEventCoverPreviewUrl((prev) => {
-      if (prev && prev.startsWith('blob:')) {
-        URL.revokeObjectURL(prev);
-      }
-      return '';
-    });
+    setEventCoverPreviewUrl('');
     setEventCoverFile(null);
     setEventCoverRemoved(Boolean(editingEventId));
     setEventCoverError('');
@@ -909,6 +900,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
         ? 'sorteo'
         : 'dinamica';
 
+    setEventFormFeedback(null);
     setSavingEvent(true);
     try {
       if (targetEdit && onUpdateAutonomousEvent) {

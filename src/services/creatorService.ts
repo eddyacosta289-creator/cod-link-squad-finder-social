@@ -2265,6 +2265,12 @@ export async function createAutonomousCreatorEventInSupabase(input: {
 
     if (res.error) {
       lastError = res.error.message || lastError;
+      if (
+        resolvedCoverUrl &&
+        lastError.toLowerCase().includes('cover_image_url')
+      ) {
+        break;
+      }
       if (!isSchemaQueryError(res.error)) {
         break;
       }
@@ -2437,6 +2443,12 @@ export async function updateAutonomousCreatorEventInSupabase(input: {
     }
     if (res.error) {
       lastError = res.error.message || lastError;
+      if (
+        nextCoverUrl &&
+        lastError.toLowerCase().includes('cover_image_url')
+      ) {
+        break;
+      }
       if (!isSchemaQueryError(res.error)) break;
     }
   }

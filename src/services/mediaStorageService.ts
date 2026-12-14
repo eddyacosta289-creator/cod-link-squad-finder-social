@@ -1,6 +1,7 @@
 import { supabase } from '../lib/supabase';
 
 export const CODLINK_MEDIA_BUCKET = 'codlink-media';
+export const EVENTS_MEDIA_BUCKET = 'events';
 const MAX_MEDIA_BYTES = 5 * 1024 * 1024; // 5 MB
 
 const IMAGE_MIME_EXT: Record<string, string> = {
@@ -318,13 +319,30 @@ export function validateEventCoverFile(file: File): {
 export async function uploadEventCoverMedia(file: File): Promise<string> {
   const authUid = await requireAuthenticatedUserId();
   const { mime, ext } = validateImageFile(file);
-  const path = `events/${authUid}/${Date.now()}-${randomSuffix()}.${ext}`;
-  return uploadToCodlinkBucket({
-    path,
-    file,
-    contentType: mime,
-    upsert: false,
-  });
+  const filePath = `${authUid}/${Date.now()}-${randomSuffix()}.${ext}`;
+
+  const { error } = await supabase.storage
+    .from(EVENTS_MEDIA_BUCKET)
+    .upload(filePath, file, {
+      contentType: mime,
+      upsert: false,
+      cacheControl: '3600',
+    });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  const { data } = supabase.storage
+    .from(EVENTS_MEDIA_BUCKET)
+    .getPublicUrl(filePath);
+
+  const publicUrl = (data?.publicUrl ?? '').trim();
+  if (!publicUrl) {
+    throw new Error('No se pudo obtener getPublicUrl() de la imagen en Storage.');
+  }
+
+  return publicUrl;
 }
 
 export async function uploadArmoryImageMedia(file: File): Promise<string> {
@@ -421,28 +439,37 @@ export async function uploadCreatorVideoMedia(file: File): Promise<string> {
   });
 }
 
-export function extractCodlinkMediaPath(publicUrl?: string | null): string | null {
+function extractStorageBucketAndPath(
+  publicUrl?: string | null
+): { bucket: string; path: string } | null {
   const raw = (publicUrl ?? '').trim();
   if (!raw) return null;
-  const marker = `/storage/v1/object/public/${CODLINK_MEDIA_BUCKET}/`;
-  const idx = raw.indexOf(marker);
-  if (idx === -1) return null;
-  const afterMarker = raw.slice(idx + marker.length).split('?')[0].split('#')[0];
-  if (!afterMarker) return null;
-  try {
-    return decodeURIComponent(afterMarker);
-  } catch {
-    return afterMarker;
+  for (const bucket of [EVENTS_MEDIA_BUCKET, CODLINK_MEDIA_BUCKET]) {
+    const marker = `/storage/v1/object/public/${bucket}/`;
+    const idx = raw.indexOf(marker);
+    if (idx === -1) continue;
+    const afterMarker = raw.slice(idx + marker.length).split('?')[0].split('#')[0];
+    if (!afterMarker) continue;
+    try {
+      return { bucket, path: decodeURIComponent(afterMarker) };
+    } catch {
+      return { bucket, path: afterMarker };
+    }
   }
+  return null;
+}
+
+export function extractCodlinkMediaPath(publicUrl?: string | null): string | null {
+  return extractStorageBucketAndPath(publicUrl)?.path ?? null;
 }
 
 export async function deleteMediaFromCodlinkBucket(
   publicUrl?: string | null
 ): Promise<void> {
-  const path = extractCodlinkMediaPath(publicUrl);
-  if (!path) return;
+  const target = extractStorageBucketAndPath(publicUrl);
+  if (!target) return;
   try {
-    await supabase.storage.from(CODLINK_MEDIA_BUCKET).remove([path]);
+    await supabase.storage.from(target.bucket).remove([target.path]);
   } catch {
     // ignore optional storage cleanup errors
   }
