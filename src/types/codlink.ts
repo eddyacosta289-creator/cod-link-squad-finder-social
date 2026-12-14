@@ -650,3 +650,12 @@ export interface CreatorEventRecord {
   createdAtLabel: string;
 }
 
+export interface ArmoryVictoryRecord {
+  id: string;
+  authorId: string;
+  tacticalNote: string;
+  imageUrl?: string;
+  victoryMeta?: VictoryHighlight;
+  createdAtLabel: string;
+}
+

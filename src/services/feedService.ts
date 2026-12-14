@@ -225,7 +225,9 @@ function parseEventMeta(
   const content = String(row?.content ?? '').trim();
   const matchSummary = String(row?.match_summary ?? '').trim();
   const isOfficialMarker =
+    matchSummary === '🏆 EVENTO OFICIAL DE COMUNIDAD' ||
     matchSummary === '🏆 EVENTO OFICIAL' ||
+    content.startsWith('🏆 EVENTO OFICIAL DE COMUNIDAD') ||
     content.startsWith('🏆 EVENTO OFICIAL');
 
   if (!isOfficialMarker || !content) return undefined;

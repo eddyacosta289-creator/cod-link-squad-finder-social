@@ -50,6 +50,7 @@ interface ArmeriaViewProps {
     attachments: string[];
     tacticalNote: string;
     imageUrl: string;
+    shareToFeed?: boolean;
   }) => void;
   onToggleReaction?: (
     postId: string,
@@ -116,6 +117,7 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
   } | null>(null);
   const [imageUrl, setImageUrl] = useState<string>(DEFAULT_GUNSMITH_IMAGE);
   const [imageUploading, setImageUploading] = useState(false);
+  const [shareToFeed, setShareToFeed] = useState(true);
   const [formError, setFormError] = useState('');
   const [publishBanner, setPublishBanner] = useState('');
 
@@ -190,17 +192,22 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
         tacticalNote.trim() ||
         `Clase optimizada para ${mode === 'MJ' ? 'Multijugador' : 'Battle Royale'}.`,
       imageUrl: imageUrl || DEFAULT_GUNSMITH_IMAGE,
+      shareToFeed,
     });
 
+    const wasSharedToFeed = shareToFeed;
     setWeaponName('');
     setGunsmithCode('');
     setAttachments(['', '', '', '', '']);
     setTacticalNote('');
     setImageUrl(DEFAULT_GUNSMITH_IMAGE);
+    setShareToFeed(true);
     setFormOpen(false);
     setFilter('Todas');
     setPublishBanner(
-      'Clase publicada en Armería y compartida en el feed principal.'
+      wasSharedToFeed
+        ? 'Clase publicada en Armería y compartida en el Feed Táctico.'
+        : 'Clase guardada en tu Armería.'
     );
     setTimeout(() => setPublishBanner(''), 3500);
   };
@@ -485,6 +492,21 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
               </div>
             )}
           </div>
+
+          <label className="flex items-start gap-2.5 p-3 rounded-xl bg-[#0B0D10] border border-[#252B35] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={shareToFeed}
+              onChange={(e) => setShareToFeed(e.target.checked)}
+              className="mt-0.5 w-4 h-4 accent-[#E2A43B] cursor-pointer"
+            />
+            <span className="text-xs text-[#D1D5DB] leading-relaxed">
+              <strong className="text-[#F1F3F5]">
+                Compartir en el Feed Táctico
+              </strong>{' '}
+              · Publica automáticamente esta clase en Inicio para recibir reacciones y comentarios.
+            </span>
+          </label>
 
           {formError && (
             <p

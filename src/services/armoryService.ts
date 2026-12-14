@@ -7,11 +7,12 @@ import {
 } from '../lib/supabase';
 import {
   ArmeriaLoadout,
+  ArmoryVictoryRecord,
   OtherPlayerProfile,
   UserProfile,
   VictoryHighlight,
 } from '../types/codlink';
-import { sanitizeMediaUrl } from './feedService';
+import { formatRelativeTimeLabel, sanitizeMediaUrl } from './feedService';
 import {
   FOUNDER_GAMER_TAG,
   isFounderEmail,
@@ -259,30 +260,101 @@ export async function createArmoryLoadoutInSupabase(input: {
   );
 }
 
+function parseVictoryRowMeta(
+  raw: unknown,
+  row: SupabaseArmoryItemRow
+): VictoryHighlight {
+  if (raw && typeof raw === 'object') {
+    const obj = raw as Record<string, unknown>;
+    return {
+      mode: String(obj.mode ?? (row.mode === 'BR' ? 'Battle Royale' : 'MJ Ranked')),
+      result: String(obj.result ?? (row.weapon_name || 'Victoria Destacada')),
+      kdaOrKills: String(obj.kdaOrKills ?? 'MVP'),
+      mapName: String(obj.mapName ?? 'COD: Mobile'),
+      isMvp: Boolean(obj.isMvp),
+    };
+  }
+  return {
+    mode: row.mode === 'BR' ? 'Battle Royale' : 'MJ Ranked',
+    result: row.weapon_name || 'Victoria Destacada',
+    kdaOrKills: 'MVP',
+    mapName: 'COD: Mobile',
+    isMvp: false,
+  };
+}
+
+export async function fetchArmoryVictoriesFromSupabase(
+  authorId?: string
+): Promise<ArmoryVictoryRecord[]> {
+  try {
+    let query = supabase
+      .from('armory_items')
+      .select('*')
+      .eq('item_type', 'victory')
+      .order('created_at', { ascending: false })
+      .limit(50);
+
+    if (authorId) {
+      query = query.eq('author_id', authorId);
+    }
+
+    const res = await query;
+    if (res.error || !Array.isArray(res.data)) {
+      return [];
+    }
+
+    return (res.data as SupabaseArmoryItemRow[]).map((row) => ({
+      id: String(row.id),
+      authorId: row.author_id,
+      tacticalNote: String(row.tactical_note ?? '').trim(),
+      imageUrl: sanitizeMediaUrl(row.image_url),
+      victoryMeta: parseVictoryRowMeta(row.victory_meta, row),
+      createdAtLabel: formatRelativeTimeLabel(row.created_at),
+    }));
+  } catch {
+    return [];
+  }
+}
+
 export async function createArmoryVictoryInSupabase(input: {
   tacticalNote: string;
   imageUrl?: string;
   victoryMeta?: VictoryHighlight;
-}): Promise<void> {
+}): Promise<ArmoryVictoryRecord | null> {
   const {
     data: { session },
   } = await supabase.auth.getSession();
   const authUid = session?.user?.id;
-  if (!authUid) return;
+  if (!authUid) return null;
 
   const safeImageUrl = sanitizeMediaUrl(input.imageUrl);
   try {
-    await supabase.from('armory_items').insert({
-      author_id: authUid,
-      item_type: 'victory',
-      weapon_name: input.victoryMeta?.result || 'Victoria Destacada',
-      mode: input.victoryMeta?.mode?.includes('BR') ? 'BR' : 'MJ',
-      image_url: safeImageUrl ?? null,
-      tactical_note: input.tacticalNote.trim(),
-      victory_meta: input.victoryMeta ?? null,
-    });
+    const res = await supabase
+      .from('armory_items')
+      .insert({
+        author_id: authUid,
+        item_type: 'victory',
+        weapon_name: input.victoryMeta?.result || 'Victoria Destacada',
+        mode: input.victoryMeta?.mode?.includes('BR') ? 'BR' : 'MJ',
+        image_url: safeImageUrl ?? null,
+        tactical_note: input.tacticalNote.trim(),
+        victory_meta: input.victoryMeta ?? null,
+      })
+      .select('*')
+      .single();
+
+    if (res.error || !res.data) return null;
+    const row = res.data as SupabaseArmoryItemRow;
+    return {
+      id: String(row.id),
+      authorId: row.author_id,
+      tacticalNote: String(row.tactical_note ?? input.tacticalNote).trim(),
+      imageUrl: sanitizeMediaUrl(row.image_url) ?? safeImageUrl,
+      victoryMeta: parseVictoryRowMeta(row.victory_meta, row),
+      createdAtLabel: formatRelativeTimeLabel(row.created_at),
+    };
   } catch {
-    // Ignore optional victory mirror failure
+    return null;
   }
 }
 

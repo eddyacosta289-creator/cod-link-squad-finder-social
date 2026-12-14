@@ -122,7 +122,7 @@ export const FOUNDER_OFFICIAL_ROLE_GUIDES: OfficialRoleGuide[] = [
     roleTitle: 'Usuarios normales',
     subtitle: 'Comunidad, escuadras y eventos',
     capabilities:
-      'Exploran el feed y la Armería, arman o se unen a escuadras, chatean y hacen llamadas de voz/video, envían regalos, se inscriben en eventos activos pagando directamente al organizador cuando aplique y pueden solicitar su insignia de Creador Verificado ($15 USD pago único) desde su Refugio.',
+      'Exploran el feed y la Armería, arman o se unen a escuadras, chatean y hacen llamadas de voz/video, envían regalos, se inscriben en eventos activos pagando directamente al organizador cuando aplique y pueden solicitar su insignia de Creador Verificado ($15 USD pago único) desde Zona Creadores.',
   },
   {
     id: 'creator',

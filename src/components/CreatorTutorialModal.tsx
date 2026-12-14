@@ -46,7 +46,7 @@ const CREATOR_GUIDE_STEPS: CreatorGuideStep[] = [
       {
         title: 'Cobro directo sin intermediarios',
         detail:
-          'Guarda tu correo PayPal, Binance ID, Nequi, Zelle o método preferido en el Centro de Creador y Competencias de tu Refugio.',
+          'Guarda tu correo PayPal, Binance ID, Nequi, Zelle o método preferido en el panel de Zona Creadores.',
         icon: Wallet,
       },
       {
@@ -63,7 +63,7 @@ const CREATOR_GUIDE_STEPS: CreatorGuideStep[] = [
     kicker: 'Eventos de 2, 3 o 4 días',
     title: 'Crea competencias Por Escuadras o Internas',
     summary:
-      'Diseña competencias rápidas en segundos desde tu Refugio definiendo duración, modalidad, cupos máximos, premios y precio de entrada.',
+      'Diseña competencias rápidas en segundos desde Zona Creadores definiendo duración, modalidad, cupos máximos, premios y precio de entrada.',
     highlights: [
       {
         title: 'Modalidad Por Escuadras o Interno',
@@ -104,25 +104,25 @@ const CREATOR_GUIDE_STEPS: CreatorGuideStep[] = [
   },
   {
     id: 'creator-manage-participants',
-    kicker: 'Control Total en tu Refugio',
+    kicker: 'Control Total en Zona Creadores',
     title: 'Confirma inscritos, cierra y entrega premios',
     summary:
-      'Desde la lista de tus eventos en el Refugio puedes revisar cada inscripción y verificar manualmente quién ya te pagó.',
+      'Desde la lista de tus eventos en Zona Creadores puedes revisar cada inscripción y verificar manualmente quién ya te pagó.',
     highlights: [
       {
         title: 'Verifica referencias de pago',
         detail:
-          'Cada participante aparece con su nombre de escuadra y referencia de pago. Usa "Confirmar pago" o "Rechazar" según tu comprobación.',
+          'Cada participante aparece con su nombre de escuadra y referencia de pago. Usa "Validar pase" o "Rechazar" según tu comprobación.',
         icon: CheckCircle2,
       },
       {
         title: 'Cierra el evento al finalizar',
         detail:
-          'Cuando se llenen los cupos o termine la competencia de 2–4 días, pulsa "Cerrar / Finalizar evento" y entrega los premios prometidos.',
+          'Cuando se llenen los cupos o termine la competencia de 2–4 días, pulsa "Cerrar cupos / Finalizar" y entrega los premios prometidos.',
         icon: Sparkles,
       },
     ],
-    tip: 'Puedes reabrir esta "Guía del Creador" cuando quieras desde el Centro de Creador y Competencias en tu Refugio.',
+    tip: 'Puedes reabrir esta "Guía del Creador" cuando quieras desde el botón Guía del Creador en Zona Creadores.',
   },
 ];
 
@@ -249,11 +249,11 @@ export const CreatorTutorialModal: React.FC<CreatorTutorialModalProps> = ({
                 type="button"
                 onClick={() => {
                   onComplete();
-                  onNavigate('refugio');
+                  onNavigate('creadores');
                 }}
                 className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#0F2A44] hover:bg-[#173A5C] border border-[#38BDF8]/50 text-[11px] font-semibold text-[#BAE6FD] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
               >
-                Abrir Centro de Creador
+                Abrir Zona Creadores
               </button>
             )}
           </div>

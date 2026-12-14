@@ -132,7 +132,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
       {
         title: 'Cómo obtener la insignia de Creador ($15 USD único)',
         detail:
-          'Si deseas organizar eventos pagos o propios y publicar clips destacados, ve a tu Refugio y solicita la Insignia de Creador con pago único vitalicio de $15 USD.',
+          'Si deseas organizar eventos pagos o propios y publicar clips destacados, entra a Zona Creadores y solicita la Insignia de Creador con pago único vitalicio de $15 USD.',
         icon: Sparkles,
       },
       {

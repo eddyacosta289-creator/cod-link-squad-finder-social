@@ -87,6 +87,7 @@ interface FeedViewProps {
     matchSummary?: string;
     victoryMeta?: VictoryHighlight;
     imageUrl?: string;
+    shareToFeed?: boolean;
   }) => void;
   onToggleReaction: (
     postId: string,
@@ -115,7 +116,7 @@ interface FeedViewProps {
     amount: number
   ) => Promise<{ ok: boolean; message: string }>;
   onOpenTutorial?: () => void;
-  onOpenRefugioEvents?: () => void;
+  onOpenCreatorEvent?: (eventId?: string) => void;
 }
 
 const FILTER_TABS: FeedCategory[] = [
@@ -192,7 +193,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
   onSendGiftDirect,
   onTransferLinkCoins,
   onOpenTutorial,
-  onOpenRefugioEvents,
+  onOpenCreatorEvent,
 }) => {
   const { openPhotoViewer } = useProfilePhotoViewer();
   const [activeFilter, setActiveFilter] = useState<FeedCategory>('Todo');
@@ -213,6 +214,8 @@ export const FeedView: React.FC<FeedViewProps> = ({
   const [victoryResult, setVictoryResult] = useState('');
   const [victoryMap, setVictoryMap] = useState('');
   const [victoryIsMvp, setVictoryIsMvp] = useState(true);
+  const [victoryShareToFeed, setVictoryShareToFeed] = useState(true);
+  const [victoryBanner, setVictoryBanner] = useState('');
 
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
@@ -283,13 +286,24 @@ export const FeedView: React.FC<FeedViewProps> = ({
       matchSummary,
       victoryMeta,
       imageUrl: newImageUrl,
+      shareToFeed: isVictory ? victoryShareToFeed : true,
     });
+
+    if (isVictory) {
+      setVictoryBanner(
+        victoryShareToFeed
+          ? 'Victoria publicada en el Feed Táctico y en tu Muro de Victorias.'
+          : 'Victoria guardada en tu Muro de Victorias del Refugio.'
+      );
+      setTimeout(() => setVictoryBanner(''), 3500);
+    }
 
     setNewContent('');
     setVictoryKills('');
     setVictoryResult('');
     setVictoryMap('');
     setVictoryIsMvp(true);
+    setVictoryShareToFeed(true);
     setNewImageUrl(undefined);
     setComposerOpen(false);
   };
@@ -686,6 +700,21 @@ export const FeedView: React.FC<FeedViewProps> = ({
                     <span>{victoryIsMvp ? 'Insignia MVP activa' : 'Marcar MVP'}</span>
                   </button>
                 </div>
+
+                <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-[#0B0D10] border border-[#252B35] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={victoryShareToFeed}
+                    onChange={(e) => setVictoryShareToFeed(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 accent-[#E2A43B] cursor-pointer"
+                  />
+                  <span className="text-xs text-[#D1D5DB] leading-relaxed">
+                    <strong className="text-[#F1F3F5]">
+                      Compartir en el Feed Táctico
+                    </strong>{' '}
+                    · Publica esta victoria en Inicio para recibir reacciones y comentarios de la comunidad.
+                  </span>
+                </label>
               </div>
             )}
 
@@ -798,6 +827,13 @@ export const FeedView: React.FC<FeedViewProps> = ({
           </form>
         )}
       </section>
+
+      {victoryBanner && (
+        <div className="p-3.5 rounded-xl bg-[#1A241E] border border-[#2B4736] text-xs text-[#A7F3D0] flex items-center gap-2">
+          <Check className="w-4 h-4 shrink-0 text-[#34D399]" />
+          <span>{victoryBanner}</span>
+        </div>
+      )}
 
       {/* Filtros de feed */}
       <div
@@ -1184,22 +1220,43 @@ export const FeedView: React.FC<FeedViewProps> = ({
                 </div>
               )}
 
-              {/* Banner táctico para eventos oficiales publicados desde Refugio */}
+              {/* Banner táctico para eventos oficiales publicados desde Zona Creadores */}
               {isOfficialEvent && officialEventMeta && wallAllowed && (
-                <div className="px-4 sm:px-5 py-2.5 bg-gradient-to-r from-[#221A0D] via-[#1B1710] to-[#14171C] border-b border-[#E2A43B]/35 flex items-center justify-between gap-2 flex-wrap">
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-[#E2A43B]/20 border border-[#E2A43B]/55 text-xs font-bold tracking-wide text-[#FDE68A]">
-                    🏆 EVENTO OFICIAL
-                  </span>
-                  <div className="flex items-center gap-2 text-xs font-mono-tabular text-[#D1D5DB]">
-                    <span className="text-[#BAE6FD] font-semibold">
-                      {officialEventMeta.modalityLabel}
+                <>
+                  <div className="px-4 sm:px-5 py-2.5 bg-gradient-to-r from-[#221A0D] via-[#1B1710] to-[#14171C] border-b border-[#E2A43B]/35 flex items-center justify-between gap-2 flex-wrap">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-[#E2A43B]/20 border border-[#E2A43B]/55 text-xs font-bold tracking-wide text-[#FDE68A]">
+                      🏆 EVENTO OFICIAL DE COMUNIDAD
                     </span>
-                    <span aria-hidden="true">·</span>
-                    <span className="text-[#FBBF24] font-semibold">
-                      {officialEventMeta.durationLabel}
-                    </span>
+                    <div className="flex items-center gap-2 text-xs font-mono-tabular text-[#D1D5DB]">
+                      <span className="text-[#BAE6FD] font-semibold">
+                        {officialEventMeta.modalityLabel}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-[#FBBF24] font-semibold">
+                        {officialEventMeta.durationLabel}
+                      </span>
+                    </div>
                   </div>
-                </div>
+                  {post.imageUrl && !imageFailed && (
+                    <div className="border-b border-[#20252E] bg-[#0B0D10]">
+                      <img
+                        src={post.imageUrl}
+                        alt={
+                          post.imageAlt ||
+                          `Flyer oficial: ${officialEventMeta.title}`
+                        }
+                        referrerPolicy="no-referrer"
+                        onError={() =>
+                          setFailedImages((prev) => ({
+                            ...prev,
+                            [post.id]: true,
+                          }))
+                        }
+                        className="w-full max-h-[380px] object-cover"
+                      />
+                    </div>
+                  )}
+                </>
               )}
 
               {/* Banner superior visual para tarjetas del Muro de Victorias */}
@@ -1408,22 +1465,46 @@ export const FeedView: React.FC<FeedViewProps> = ({
                           <button
                             type="button"
                             onClick={() =>
-                              onOpenRefugioEvents
-                                ? onOpenRefugioEvents()
-                                : onNavigate('refugio')
+                              onOpenCreatorEvent
+                                ? onOpenCreatorEvent(officialEventMeta.eventId)
+                                : onNavigate('creadores')
                             }
                             className="min-h-[40px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                           >
                             <Trophy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                            <span>Ver en Refugio / Validar Pase</span>
+                            <span>🎟️ Inscribirme / Validar Pase</span>
                             <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                           </button>
                         </div>
                       </div>
                     ) : (
-                      <p className="mt-3.5 text-sm sm:text-[15px] text-[#E5E7EB] leading-relaxed whitespace-pre-line">
-                        {post.content}
-                      </p>
+                      <>
+                        {post.category === 'Armería' && post.armeriaMeta && (
+                          <div className="mt-3.5 px-3 py-2 rounded-xl bg-[#101826] border border-[#2563EB]/35 flex items-center gap-2 text-xs font-semibold text-[#BAE6FD]">
+                            <Crosshair
+                              className="w-3.5 h-3.5 text-[#60A5FA] shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span>
+                              {displayName} compartió una clase de Armería Meta 🎯
+                            </span>
+                          </div>
+                        )}
+                        {isVictory && (
+                          <div className="mt-3.5 px-3 py-2 rounded-xl bg-[#1B170E] border border-[#E2A43B]/35 flex items-center gap-2 text-xs font-semibold text-[#FDE68A]">
+                            <Trophy
+                              className="w-3.5 h-3.5 text-[#E2A43B] shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span>
+                              {displayName} publicó una nueva victoria en su Muro 🏆
+                            </span>
+                          </div>
+                        )}
+                        <p className="mt-3 text-sm sm:text-[15px] text-[#E5E7EB] leading-relaxed whitespace-pre-line">
+                          {post.content}
+                        </p>
+                      </>
                     )}
 
                     {/* Tarjeta embebida si la publicación proviene de Armería */}
@@ -1555,8 +1636,8 @@ export const FeedView: React.FC<FeedViewProps> = ({
                 )}
               </div>
 
-              {/* Imagen del post (si está permitido ver el muro) */}
-              {wallAllowed && post.imageUrl && (
+              {/* Imagen del post (si está permitido ver el muro; en eventos oficiales ya se mostró arriba a ancho completo) */}
+              {wallAllowed && post.imageUrl && !isOfficialEvent && (
                 <div className="relative border-y border-[#20252E] bg-[#0B0D10]">
                   {!imageFailed ? (
                     <>

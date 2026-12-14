@@ -65,6 +65,7 @@ import {
 } from './lib/supabase';
 import {
   fetchArmoryLoadoutsFromSupabase,
+  fetchArmoryVictoriesFromSupabase,
   createArmoryLoadoutInSupabase,
   createArmoryVictoryInSupabase,
   subscribeToArmoryChanges,
@@ -226,6 +227,7 @@ import {
   AnnouncementCategory,
   AnnouncementItem,
   ArmeriaLoadout,
+  ArmoryVictoryRecord,
   ChatMessage,
   ChatMessageReactionSummary,
   ChatReactionType,
@@ -346,6 +348,12 @@ export default function App() {
     Record<string, PostInteractionSnapshot>
   >({});
   const [loadouts, setLoadouts] = useState<ArmeriaLoadout[]>([]);
+  const [armoryVictories, setArmoryVictories] = useState<ArmoryVictoryRecord[]>(
+    []
+  );
+  const [focusedCreatorEventId, setFocusedCreatorEventId] = useState<
+    string | null
+  >(null);
   const [creatorVideos, setCreatorVideos] = useState<CreatorVideoRecord[]>([]);
   const [creatorVideosLoading, setCreatorVideosLoading] =
     useState<boolean>(false);
@@ -1180,11 +1188,16 @@ export default function App() {
     };
 
     const refreshArmoryFromDb = async (
-      playersMap: Record<string, OtherPlayerProfile>
+      playersMap: Record<string, OtherPlayerProfile>,
+      uid?: string
     ) => {
-      const list = await fetchArmoryLoadoutsFromSupabase(playersMap);
+      const [list, victoriesList] = await Promise.all([
+        fetchArmoryLoadoutsFromSupabase(playersMap),
+        fetchArmoryVictoriesFromSupabase(uid),
+      ]);
       if (active) {
         setLoadouts(list);
+        setArmoryVictories(victoriesList);
       }
     };
 
@@ -1542,7 +1555,7 @@ export default function App() {
 
       await Promise.all([
         refreshFeedFromDb(snap.playersById, uid),
-        refreshArmoryFromDb(snap.playersById),
+        refreshArmoryFromDb(snap.playersById, uid),
         refreshCreatorVideosFromDb(snap.playersById, uid, initialSeed),
         refreshCreatorEventsFromDb(
           snap.playersById,
@@ -1709,7 +1722,9 @@ export default function App() {
         });
 
         unsubscribeArmory = subscribeToArmoryChanges(supabaseUserId, () => {
-          refreshArmoryFromDb(playersByIdRef.current).catch(() => {});
+          refreshArmoryFromDb(playersByIdRef.current, supabaseUserId).catch(
+            () => {}
+          );
         });
 
         unsubscribeCreatorVideos = subscribeToCreatorVideos(
@@ -2828,9 +2843,9 @@ export default function App() {
     matchSummary?: string;
     victoryMeta?: VictoryHighlight;
     imageUrl?: string;
+    shareToFeed?: boolean;
   }) => {
     if (!profile) return;
-    const optimisticId = `post-opt-${Date.now()}`;
     const resolvedVictoryMeta =
       input.victoryMeta ??
       (input.category === 'Victoria'
@@ -2842,6 +2857,33 @@ export default function App() {
             isMvp: true,
           }
         : undefined);
+
+    if (input.category === 'Victoria' && input.shareToFeed === false) {
+      try {
+        const createdVictory = await createArmoryVictoryInSupabase({
+          tacticalNote: input.content,
+          imageUrl: input.imageUrl,
+          victoryMeta: resolvedVictoryMeta,
+        });
+        if (createdVictory) {
+          setArmoryVictories((prev) =>
+            prev.some((v) => v.id === createdVictory.id)
+              ? prev
+              : [createdVictory, ...prev]
+          );
+        }
+        awardXpToCurrentProfile(
+          profile,
+          XP_REWARDS.CREATE_POST,
+          'Registrar en vitrina de victorias'
+        );
+      } catch {
+        showXpFeedback('No se pudo guardar la victoria. Intenta de nuevo.');
+      }
+      return;
+    }
+
+    const optimisticId = `post-opt-${Date.now()}`;
     const optimisticPost: FeedPost = {
       id: optimisticId,
       authorId: profile.id,
@@ -2880,7 +2922,17 @@ export default function App() {
           tacticalNote: input.content,
           imageUrl: input.imageUrl,
           victoryMeta: resolvedVictoryMeta,
-        }).catch(() => {});
+        })
+          .then((createdVictory) => {
+            if (createdVictory) {
+              setArmoryVictories((prev) =>
+                prev.some((v) => v.id === createdVictory.id)
+                  ? prev
+                  : [createdVictory, ...prev]
+              );
+            }
+          })
+          .catch(() => {});
       }
       setPosts((prev) => {
         const withoutOpt = prev.filter((p) => p.id !== optimisticId);
@@ -2932,30 +2984,34 @@ export default function App() {
     attachments: string[];
     tacticalNote: string;
     imageUrl: string;
+    shareToFeed?: boolean;
   }) => {
     if (!profile) return;
+    const shouldShareToFeed = input.shareToFeed !== false;
 
     try {
-      const savedPost = await createPostInSupabase({
-        profile,
-        category: 'Armería',
-        matchSummary: `${input.weaponName} · ${input.mode}`,
-        content: input.tacticalNote,
-        imageUrl: input.imageUrl,
-        imageAlt: `Clase de Armería ${input.weaponName}`,
-        armeriaMeta: {
-          weaponName: input.weaponName,
-          mode: input.mode,
-          gunsmithCode: input.gunsmithCode,
-          attachments: input.attachments,
-        },
-      });
-      setPosts((prev) =>
-        prev.some((p) => p.id === savedPost.id) ? prev : [savedPost, ...prev]
-      );
+      if (shouldShareToFeed) {
+        const savedPost = await createPostInSupabase({
+          profile,
+          category: 'Armería',
+          matchSummary: `${input.weaponName} · ${input.mode}`,
+          content: input.tacticalNote,
+          imageUrl: input.imageUrl,
+          imageAlt: `Clase de Armería ${input.weaponName}`,
+          armeriaMeta: {
+            weaponName: input.weaponName,
+            mode: input.mode,
+            gunsmithCode: input.gunsmithCode,
+            attachments: input.attachments,
+          },
+        });
+        setPosts((prev) =>
+          prev.some((p) => p.id === savedPost.id) ? prev : [savedPost, ...prev]
+        );
+      }
 
-      // Sync optional mirror in armory_items without blocking open publishing
-      createArmoryLoadoutInSupabase({
+      // Sync loadout in armory_items
+      const syncArmoryPromise = createArmoryLoadoutInSupabase({
         profile,
         weaponName: input.weaponName,
         weaponClass: input.weaponClass,
@@ -2964,15 +3020,19 @@ export default function App() {
         imageUrl: input.imageUrl,
         attachments: input.attachments,
         tacticalNote: input.tacticalNote,
-      })
-        .then((createdLoadout) => {
-          setLoadouts((prev) =>
-            prev.some((item) => item.id === createdLoadout.id)
-              ? prev
-              : [createdLoadout, ...prev]
-          );
-        })
-        .catch(() => {});
+      }).then((createdLoadout) => {
+        setLoadouts((prev) =>
+          prev.some((item) => item.id === createdLoadout.id)
+            ? prev
+            : [createdLoadout, ...prev]
+        );
+      });
+
+      if (!shouldShareToFeed) {
+        await syncArmoryPromise;
+      } else {
+        syncArmoryPromise.catch(() => {});
+      }
 
       awardXpToCurrentProfile(
         profile,
@@ -4839,6 +4899,77 @@ export default function App() {
     return { ok: res.ok, message: res.message };
   };
 
+  const buildOfficialEventFeedPayload = (
+    ev: CreatorEventRecord,
+    author: UserProfile
+  ) => {
+    const modalityLabel =
+      ev.modality === 'internal' ? 'Interno / Solitario' : 'Por Escuadras';
+    const durationLabel = `${ev.durationDays} días`;
+    const rewardDetails = ev.rewardDetails || ev.prizeOrRules;
+    const officialContent = [
+      '🏆 EVENTO OFICIAL DE COMUNIDAD',
+      `Título: ${ev.title}`,
+      `Modalidad: ${modalityLabel}`,
+      `Duración: ${durationLabel}`,
+      `Inicio: ${ev.eventDateLabel}`,
+      `Inscripción: ${ev.entryFee}`,
+      `Premios: ${rewardDetails}`,
+      `Reglas: ${ev.description}`,
+    ].join('\n');
+
+    return {
+      profile: author,
+      category: 'Anuncio' as PostCategory,
+      matchSummary: '🏆 EVENTO OFICIAL DE COMUNIDAD',
+      content: officialContent,
+      imageUrl: ev.coverImageUrl,
+      imageAlt: ev.coverImageUrl ? `Flyer oficial: ${ev.title}` : undefined,
+      isPinned: false,
+      eventMeta: {
+        eventId: ev.id,
+        title: ev.title,
+        modalityLabel,
+        durationLabel,
+        startDateLabel: ev.eventDateLabel,
+        rewardDetails,
+        rulesSummary: ev.description,
+        entryFee: ev.entryFee,
+      },
+    };
+  };
+
+  const handlePublishEventToFeed = async (
+    ev: CreatorEventRecord
+  ): Promise<{ ok: boolean; message: string }> => {
+    if (!profile) {
+      return { ok: false, message: 'Debes iniciar sesión primero.' };
+    }
+    try {
+      const savedFeedPost = await createPostInSupabase(
+        buildOfficialEventFeedPayload(ev, profile)
+      );
+      setPosts((prev) =>
+        prev.some((p) => p.id === savedFeedPost.id)
+          ? prev
+          : [savedFeedPost, ...prev]
+      );
+      showXpFeedback('¡Evento publicado en el Feed Principal (Inicio)!');
+      return {
+        ok: true,
+        message: 'Evento publicado como tarjeta oficial en Inicio.',
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        message:
+          err instanceof Error
+            ? err.message
+            : 'No se pudo publicar el evento en el feed.',
+      };
+    }
+  };
+
   const handleCreateAutonomousEvent = async (input: {
     eventType: CreatorEventType;
     modality: CreatorEventModality;
@@ -4851,6 +4982,7 @@ export default function App() {
     maxParticipants: number | null;
     eventDate: string;
     publishPaymentRef?: string;
+    publishToFeed?: boolean;
   }): Promise<{ ok: boolean; errorMessage?: string }> => {
     if (!profile) {
       return { ok: false, errorMessage: 'Debes iniciar sesión primero.' };
@@ -4879,53 +5011,20 @@ export default function App() {
           : [createdEvent, ...prev]
       );
 
-      const modalityLabel =
-        createdEvent.modality === 'internal'
-          ? 'Interno / Solitario'
-          : 'Por Escuadras';
-      const durationLabel = `${createdEvent.durationDays} días`;
-      const rewardDetails =
-        createdEvent.rewardDetails || createdEvent.prizeOrRules;
-      const officialContent = [
-        '🏆 EVENTO OFICIAL',
-        `Título: ${createdEvent.title}`,
-        `Modalidad: ${modalityLabel}`,
-        `Duración: ${durationLabel}`,
-        `Inicio: ${createdEvent.eventDateLabel}`,
-        `Inscripción: ${createdEvent.entryFee}`,
-        `Premios: ${rewardDetails}`,
-        `Reglas: ${createdEvent.description}`,
-      ].join('\n');
-
-      try {
-        const savedFeedPost = await createPostInSupabase({
-          profile,
-          category: 'Anuncio',
-          matchSummary: '🏆 EVENTO OFICIAL',
-          content: officialContent,
-          imageUrl: createdEvent.coverImageUrl,
-          imageAlt: createdEvent.coverImageUrl
-            ? `Flyer oficial: ${createdEvent.title}`
-            : undefined,
-          isPinned: false,
-          eventMeta: {
-            eventId: createdEvent.id,
-            title: createdEvent.title,
-            modalityLabel,
-            durationLabel,
-            startDateLabel: createdEvent.eventDateLabel,
-            rewardDetails,
-            rulesSummary: createdEvent.description,
-            entryFee: createdEvent.entryFee,
-          },
-        });
-        setPosts((prev) =>
-          prev.some((p) => p.id === savedFeedPost.id)
-            ? prev
-            : [savedFeedPost, ...prev]
-        );
-      } catch {
-        // Event creation succeeds even if automatic feed post fails gracefully
+      const shouldPublishToFeed = input.publishToFeed !== false;
+      if (shouldPublishToFeed) {
+        try {
+          const savedFeedPost = await createPostInSupabase(
+            buildOfficialEventFeedPayload(createdEvent, profile)
+          );
+          setPosts((prev) =>
+            prev.some((p) => p.id === savedFeedPost.id)
+              ? prev
+              : [savedFeedPost, ...prev]
+          );
+        } catch {
+          // Event creation succeeds even if automatic feed post fails gracefully
+        }
       }
 
       const isFounder = isStrictFounderAccount(profile);
@@ -4943,10 +5042,16 @@ export default function App() {
           }).catch(() => {});
         }
         showXpFeedback(
-          `Evento enviado y anunciado en Inicio. Se activará al confirmar $${CREATOR_EVENT_FEE_USD} USD.`
+          shouldPublishToFeed
+            ? `Evento enviado y anunciado en Inicio. Se activará al confirmar $${CREATOR_EVENT_FEE_USD} USD.`
+            : `Evento enviado a Zona Creadores. Se activará al confirmar $${CREATOR_EVENT_FEE_USD} USD.`
         );
       } else {
-        showXpFeedback('¡Evento publicado en Refugio e Inicio!');
+        showXpFeedback(
+          shouldPublishToFeed
+            ? '¡Evento publicado en Zona Creadores e Inicio!'
+            : '¡Evento publicado en Zona Creadores!'
+        );
       }
       refreshCreatorEventsNow().catch(() => {});
     }
@@ -5634,6 +5739,8 @@ export default function App() {
     setPosts([]);
     setExtraInteractionsById({});
     setLoadouts([]);
+    setArmoryVictories([]);
+    setFocusedCreatorEventId(null);
     setPrivateChats({});
     setSquadChats({});
     setChatMessageReactions({});
@@ -6194,9 +6301,9 @@ export default function App() {
                     onSendGiftDirect={handleSendGiftToPlayer}
                     onTransferLinkCoins={handleTransferLinkCoinsToPlayer}
                     onOpenTutorial={() => setTutorialModalOpen(true)}
-                    onOpenRefugioEvents={() => {
-                      setRefugioInitialTab('creador');
-                      handleNavigate('refugio');
+                    onOpenCreatorEvent={(eventId) => {
+                      setFocusedCreatorEventId(eventId ?? null);
+                      handleNavigate('creadores');
                     }}
                   />
                 )}
@@ -6288,14 +6395,19 @@ export default function App() {
                     }}
                     onCreateVideo={handleCreateCreatorVideo}
                     onToggleJoinEvent={handleToggleJoinCreatorEvent}
-                    onOpenRefugioEvents={
-                      Boolean(profile.isVerifiedCreator) || isFounderAccount
-                        ? () => {
-                            setRefugioInitialTab('creador');
-                            handleNavigate('refugio');
-                          }
-                        : undefined
+                    focusedEventId={focusedCreatorEventId}
+                    onClearFocusedEvent={() => setFocusedCreatorEventId(null)}
+                    onSubmitCreatorRequest={handleSubmitCreatorRequest}
+                    onSaveCreatorPayout={handleSaveCreatorPayout}
+                    onCreateAutonomousEvent={handleCreateAutonomousEvent}
+                    onUpdateAutonomousEvent={handleUpdateAutonomousEvent}
+                    onPublishEventToFeed={handlePublishEventToFeed}
+                    onConfirmEventParticipantPayment={
+                      handleConfirmEventParticipantPayment
                     }
+                    onToggleCloseCreatorEvent={handleToggleCloseCreatorEvent}
+                    onDeleteCreatorEvent={handleDeleteCreatorEvent}
+                    onOpenCreatorTutorial={() => setCreatorTutorialOpen(true)}
                     onToggleSupportVideo={handleToggleCreatorVideoSupport}
                     onDeleteVideo={handleDeleteCreatorVideo}
                     onVisitPlayer={safeVisitPlayer}
@@ -6323,6 +6435,9 @@ export default function App() {
                     myPosts={posts.filter((p) => p.authorId === profile.id)}
                     myLoadouts={derivedArmoryLoadouts.filter(
                       (l) => l.authorId === profile.id
+                    )}
+                    myVictories={armoryVictories.filter(
+                      (v) => v.authorId === profile.id
                     )}
                     extraInteractionsById={extraInteractionsById}
                     onOpenCreateSquad={() => {
@@ -6366,6 +6481,28 @@ export default function App() {
                     onAddComment={handleAddComment}
                     onSharePost={handleSharePost}
                     onOpenArmeria={() => handleNavigate('armeria')}
+                    onRecordVictory={async (input) => {
+                      await handleCreatePost({
+                        category: 'Victoria',
+                        content: input.tacticalNote,
+                        matchSummary: [
+                          input.mode,
+                          input.kdaOrKills,
+                          input.isMvp ? 'MVP' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · '),
+                        victoryMeta: {
+                          mode: input.mode,
+                          mapName: input.mapName,
+                          kdaOrKills: input.kdaOrKills,
+                          result: input.result,
+                          isMvp: input.isMvp,
+                        },
+                        imageUrl: input.imageUrl,
+                        shareToFeed: input.shareToFeed,
+                      });
+                    }}
                     blockedByMeIds={Array.from(
                       new Set([
                         ...(profile.blockedIds ?? []),
@@ -6374,19 +6511,7 @@ export default function App() {
                     )}
                     blockedReasonsById={socialSnapshot.blockedReasonsById}
                     onUnblockPlayer={handleUnblockPlayer}
-                    creatorEvents={creatorEvents}
-                    onSubmitCreatorRequest={handleSubmitCreatorRequest}
-                    onSaveCreatorPayout={handleSaveCreatorPayout}
-                    onCreateAutonomousEvent={handleCreateAutonomousEvent}
-                    onUpdateAutonomousEvent={handleUpdateAutonomousEvent}
-                    onConfirmEventParticipantPayment={
-                      handleConfirmEventParticipantPayment
-                    }
-                    onToggleCloseCreatorEvent={handleToggleCloseCreatorEvent}
-                    onDeleteCreatorEvent={handleDeleteCreatorEvent}
-                    onOpenCreatorZone={() => handleNavigate('creadores')}
                     onOpenTutorial={() => setTutorialModalOpen(true)}
-                    onOpenCreatorTutorial={() => setCreatorTutorialOpen(true)}
                     onResetSession={handleResetSession}
                   />
                 )}

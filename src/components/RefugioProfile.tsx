@@ -5,18 +5,14 @@ import {
   ArrowUpRight,
   Award,
   BarChart3,
-  BookOpen,
-  CalendarClock,
   Camera,
   Check,
   CheckCircle2,
-  Clock,
   Coins,
   Copy,
   Crosshair,
   Crown,
   Edit3,
-  ExternalLink,
   Gift,
   History,
   ImagePlus,
@@ -29,11 +25,9 @@ import {
   Shield,
   ShieldAlert,
   Sparkles,
-  Trash2,
   Trophy,
   Unlock,
   Users,
-  Video,
   Wallet,
   X,
 } from 'lucide-react';
@@ -48,23 +42,14 @@ import {
 import { OPERATOR_AVATAR_PRESETS } from '../data/seedFeed';
 import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
 import {
-  isCreatorEventActive,
-  isCreatorEventClosed,
-  isCreatorEventPendingPayment,
-  isPaidEventEntry,
-} from '../services/creatorService';
-import {
   uploadAvatarMedia,
-  validateEventCoverFile,
+  uploadPostImageMedia,
 } from '../services/mediaStorageService';
 import {
-  CREATOR_ACTIVATION_PRICE_USD,
-  CREATOR_EVENT_FEE_USD,
   FOUNDER_BADGE_LABEL,
   FOUNDER_COD_UID,
   FOUNDER_GAMER_TAG,
   isFounderEmail,
-  isFounderGamerTag,
   isStrictFounderAccount,
   isVipActive,
   normalizeCodUidDigits,
@@ -72,11 +57,7 @@ import {
 } from '../services/sessionService';
 import {
   ArmeriaLoadout,
-  CreatorEventDurationDays,
-  CreatorEventModality,
-  CreatorEventParticipantRecord,
-  CreatorEventRecord,
-  CreatorEventType,
+  ArmoryVictoryRecord,
   FeedPost,
   FounderFrameStyle,
   OtherPlayerProfile,
@@ -90,7 +71,6 @@ import {
 } from '../types/codlink';
 import { AccountSettingsPanel } from './AccountSettingsPanel';
 import { PostInteractionSnapshot } from './ArmeriaView';
-import { FounderPaymentMethodsCard } from './FounderPaymentMethodsCard';
 import { FounderVipConfirmModal } from './FounderVipConfirmModal';
 import { GiftArtwork } from './GiftArtwork';
 import { OperatorAvatar } from './OperatorAvatar';
@@ -110,6 +90,7 @@ interface RefugioProfileProps {
   tacticalSquads?: TacticalSquad[];
   myPosts?: FeedPost[];
   myLoadouts?: ArmeriaLoadout[];
+  myVictories?: ArmoryVictoryRecord[];
   extraInteractionsById?: Record<string, PostInteractionSnapshot>;
   onOpenCreateSquad?: () => void;
   onOpenTacticalSquad?: (squadId: string) => void;
@@ -144,62 +125,20 @@ interface RefugioProfileProps {
   ) => void;
   onSharePost?: (channel: ShareChannel, context: PostShareContext) => void;
   onOpenArmeria?: () => void;
+  onRecordVictory?: (input: {
+    mode: string;
+    mapName: string;
+    kdaOrKills: string;
+    result: string;
+    isMvp: boolean;
+    tacticalNote: string;
+    imageUrl?: string;
+    shareToFeed: boolean;
+  }) => Promise<void> | void;
   blockedByMeIds?: string[];
   blockedReasonsById?: Record<string, string>;
   onUnblockPlayer?: (playerId: string) => void;
-  creatorEvents?: CreatorEventRecord[];
-  onSubmitCreatorRequest?: (input: {
-    creatorBio: string;
-    creatorPaymentRef: string;
-    creatorPayoutInfo: string;
-    creatorPaymentMethod?: string;
-  }) => Promise<{ ok: boolean; message: string }>;
-  onSaveCreatorPayout?: (input: {
-    paymentMethod: string;
-    payoutInfo: string;
-  }) => Promise<{ ok: boolean; message: string }>;
-  onCreateAutonomousEvent?: (input: {
-    eventType: CreatorEventType;
-    modality: CreatorEventModality;
-    durationDays: CreatorEventDurationDays;
-    title: string;
-    description: string;
-    prizeOrRules: string;
-    entryFee: string;
-    coverImageFile?: File | null;
-    maxParticipants: number | null;
-    eventDate: string;
-    publishPaymentRef?: string;
-  }) => Promise<{ ok: boolean; errorMessage?: string }>;
-  onUpdateAutonomousEvent?: (input: {
-    event: CreatorEventRecord;
-    eventType: CreatorEventType;
-    modality: CreatorEventModality;
-    durationDays: CreatorEventDurationDays;
-    title: string;
-    description: string;
-    prizeOrRules: string;
-    entryFee: string;
-    coverImageFile?: File | null;
-    removeCoverImage?: boolean;
-    maxParticipants: number | null;
-    eventDate: string;
-  }) => Promise<{ ok: boolean; errorMessage?: string }>;
-  onConfirmEventParticipantPayment?: (
-    ev: CreatorEventRecord,
-    participant: CreatorEventParticipantRecord,
-    paymentStatus: 'confirmed' | 'rejected'
-  ) => Promise<{ ok: boolean; message: string }>;
-  onToggleCloseCreatorEvent?: (
-    ev: CreatorEventRecord,
-    close: boolean
-  ) => Promise<{ ok: boolean; message: string }>;
-  onDeleteCreatorEvent?: (
-    ev: CreatorEventRecord
-  ) => Promise<{ ok: boolean; message: string }>;
-  onOpenCreatorZone?: () => void;
   onOpenTutorial?: () => void;
-  onOpenCreatorTutorial?: () => void;
   onResetSession: () => void;
   initialSectionTab?: 'social' | 'progresion' | 'monedero' | 'creador' | null;
 }
@@ -208,6 +147,14 @@ const ROLES: PlayerRole[] = ['Rusher', 'Sniper', 'IGL', 'Soporte', 'Flex'];
 
 type GiftTab = 'recibidos' | 'enviados' | 'catalogo' | 'vip';
 type RefugioSectionTab = 'social' | 'progresion' | 'monedero' | 'creador';
+
+const VICTORY_MODES_REFUGIO = [
+  'MJ Ranked',
+  'Battle Royale',
+  'Buscar y Destruir',
+  'Punto Caliente',
+  'Dominio',
+];
 
 const PRIVACY_LABEL = {
   todos: 'Todos',
@@ -224,6 +171,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   tacticalSquads = [],
   myPosts = [],
   myLoadouts = [],
+  myVictories = [],
   extraInteractionsById = {},
   onOpenCreateSquad,
   onOpenTacticalSquad,
@@ -246,38 +194,35 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   onAddComment,
   onSharePost,
   onOpenArmeria,
+  onRecordVictory,
   blockedByMeIds,
   blockedReasonsById = {},
   onUnblockPlayer,
-  creatorEvents = [],
-  onSubmitCreatorRequest,
-  onSaveCreatorPayout,
-  onCreateAutonomousEvent,
-  onUpdateAutonomousEvent,
-  onConfirmEventParticipantPayment,
-  onToggleCloseCreatorEvent,
-  onDeleteCreatorEvent,
-  onOpenCreatorZone,
   onOpenTutorial,
-  onOpenCreatorTutorial,
   onResetSession,
   initialSectionTab = null,
 }) => {
   const { openPhotoViewer } = useProfilePhotoViewer();
+  const isFounder = isStrictFounderAccount(profile);
   const [refugioView, setRefugioView] = useState<'main' | 'settings'>('main');
   const [sectionTab, setSectionTab] = useState<RefugioSectionTab>(
-    initialSectionTab ?? 'social'
+    initialSectionTab === 'creador' && !isFounder
+      ? 'social'
+      : initialSectionTab ?? 'social'
   );
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const photoPickerRef = useRef<HTMLDivElement | null>(null);
-  const eventCoverInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (initialSectionTab) {
       setRefugioView('main');
-      setSectionTab(initialSectionTab);
+      setSectionTab(
+        initialSectionTab === 'creador' && !isFounder
+          ? 'social'
+          : initialSectionTab
+      );
     }
-  }, [initialSectionTab]);
+  }, [initialSectionTab, isFounder]);
 
   const [editingStatus, setEditingStatus] = useState(false);
   const [statusDraft, setStatusDraft] = useState(profile.statusText);
@@ -306,83 +251,25 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   } | null>(null);
   const [vipShowcaseNotice, setVipShowcaseNotice] = useState('');
 
-  // Solicitud de Creador de Contenido ($15 USD pago único - usuarios normales)
-  const [creatorReqFormOpen, setCreatorReqFormOpen] = useState(false);
-  const [creatorBioDraft, setCreatorBioDraft] = useState(
-    profile.creatorBio ?? ''
+  // Registro rápido en Muro de Victorias desde Refugio
+  const [victoryFormOpen, setVictoryFormOpen] = useState(false);
+  const [victoryModeDraft, setVictoryModeDraft] = useState('MJ Ranked');
+  const [victoryMapDraft, setVictoryMapDraft] = useState('');
+  const [victoryKillsDraft, setVictoryKillsDraft] = useState('');
+  const [victoryResultDraft, setVictoryResultDraft] = useState('#1 / Victoria');
+  const [victoryIsMvpDraft, setVictoryIsMvpDraft] = useState(true);
+  const [victoryNoteDraft, setVictoryNoteDraft] = useState('');
+  const [victoryImageUrl, setVictoryImageUrl] = useState<string | undefined>(
+    undefined
   );
-  const [creatorPaymentRefDraft, setCreatorPaymentRefDraft] = useState(
-    profile.creatorPaymentRef ?? ''
-  );
-  const [creatorPayoutMethodDraft, setCreatorPayoutMethodDraft] = useState(
-    profile.creatorPaymentMethod ?? 'PayPal / Binance Pay'
-  );
-  const [creatorPayoutInfoDraft, setCreatorPayoutInfoDraft] = useState(
-    profile.creatorPayoutInfo ?? ''
-  );
-  const [submittingCreatorReq, setSubmittingCreatorReq] = useState(false);
-  const [creatorReqFeedback, setCreatorReqFeedback] = useState<{
-    ok: boolean;
-    message: string;
-  } | null>(null);
-
-  // Configuración de cobro propio del Creador / Fundador
-  const [payoutMethodDraft, setPayoutMethodDraft] = useState(
-    profile.creatorPaymentMethod ?? 'PayPal / Binance Pay'
-  );
-  const [payoutInfoDraft, setPayoutInfoDraft] = useState(
-    profile.creatorPayoutInfo ?? ''
-  );
-  const [savingPayout, setSavingPayout] = useState(false);
-  const [payoutFeedback, setPayoutFeedback] = useState<{
-    ok: boolean;
-    message: string;
-  } | null>(null);
-
-  // Centro de Creador y Competencias (solo Creadores Verificados y Fundador)
-  const [eventCenterFormOpen, setEventCenterFormOpen] = useState(false);
-  const [editingEventId, setEditingEventId] = useState<string | null>(null);
-  const [eventTypeDraft, setEventTypeDraft] =
-    useState<CreatorEventType>('torneo');
-  const [eventModalityDraft, setEventModalityDraft] =
-    useState<CreatorEventModality>('squads');
-  const [eventDurationDraft, setEventDurationDraft] =
-    useState<CreatorEventDurationDays>(2);
-  const [eventTitleDraft, setEventTitleDraft] = useState('');
-  const [eventDescDraft, setEventDescDraft] = useState('');
-  const [eventPrizeDraft, setEventPrizeDraft] = useState('');
-  const [eventEntryFeeDraft, setEventEntryFeeDraft] = useState('Gratis');
-  const [eventMaxSlotsDraft, setEventMaxSlotsDraft] = useState('16');
-  const [eventDateDraft, setEventDateDraft] = useState('');
-  const [eventPublishPaymentRefDraft, setEventPublishPaymentRefDraft] =
-    useState('');
-  const [eventCoverFile, setEventCoverFile] = useState<File | null>(null);
-  const [eventCoverPreviewUrl, setEventCoverPreviewUrl] = useState('');
-  const [eventCoverRemoved, setEventCoverRemoved] = useState(false);
-  const [eventCoverError, setEventCoverError] = useState('');
-  const [savingEvent, setSavingEvent] = useState(false);
-  const [eventFormFeedback, setEventFormFeedback] = useState<{
-    ok: boolean;
-    message: string;
-  } | null>(null);
-  const [eventActionBusyId, setEventActionBusyId] = useState<string | null>(
-    null
-  );
-  const [confirmDeleteEventId, setConfirmDeleteEventId] = useState<
-    string | null
-  >(null);
-  const [expandedParticipantsEventId, setExpandedParticipantsEventId] =
-    useState<string | null>(null);
-  const [participantBusyId, setParticipantBusyId] = useState<string | null>(
-    null
-  );
-  const [participantFeedbackById, setParticipantFeedbackById] = useState<
-    Record<string, { ok: boolean; message: string }>
-  >({});
+  const [victoryImageUploading, setVictoryImageUploading] = useState(false);
+  const [victoryImageError, setVictoryImageError] = useState('');
+  const [victoryShareToFeed, setVictoryShareToFeed] = useState(true);
+  const [savingVictory, setSavingVictory] = useState(false);
+  const [victoryBanner, setVictoryBanner] = useState('');
 
   const equippedRank = getRankById(profile.equippedRankId);
   const rankProgress = calculateRankProgress(profile.xp ?? 0);
-  const isFounder = isStrictFounderAccount(profile);
   const effectiveVip = isVipActive(
     profile.isVip,
     profile.vipExpiresAt,
@@ -583,385 +470,63 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     setTimeout(() => setPhotoSavedHint(false), 2800);
   };
 
-  const canManageCreatorEvents = Boolean(profile.isVerifiedCreator) || isFounder;
-  const isCreatorRequestPending =
-    profile.creatorStatus === 'pending' || profile.creatorStatus === 'in_review';
-
-  const myManagedEvents = canManageCreatorEvents
-    ? creatorEvents.filter((ev) =>
-        isFounder ? true : ev.creatorId === profile.id
-      )
-    : [];
-
-  const clearEventCoverSelection = (nextPreviewUrl = '') => {
-    setEventCoverPreviewUrl((prev) => {
-      if (prev && prev.startsWith('blob:')) {
-        URL.revokeObjectURL(prev);
-      }
-      return nextPreviewUrl;
-    });
-    setEventCoverFile(null);
-    setEventCoverRemoved(false);
-    setEventCoverError('');
-    if (eventCoverInputRef.current) {
-      eventCoverInputRef.current.value = '';
-    }
-  };
-
-  useEffect(() => {
-    return () => {
-      if (eventCoverPreviewUrl && eventCoverPreviewUrl.startsWith('blob:')) {
-        URL.revokeObjectURL(eventCoverPreviewUrl);
-      }
-    };
-  }, [eventCoverPreviewUrl]);
-
-  const handleEventCoverSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleVictoryImageUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    setEventCoverError('');
+    setVictoryImageError('');
+    setVictoryImageUploading(true);
     try {
-      validateEventCoverFile(file);
-      const nextBlobUrl = URL.createObjectURL(file);
-      setEventCoverPreviewUrl((prev) => {
-        if (prev && prev.startsWith('blob:')) {
-          URL.revokeObjectURL(prev);
-        }
-        return nextBlobUrl;
-      });
-      setEventCoverFile(file);
-      setEventCoverRemoved(false);
+      const publicUrl = await uploadPostImageMedia(file);
+      setVictoryImageUrl(publicUrl);
     } catch (err) {
-      setEventCoverError(
+      setVictoryImageError(
         err instanceof Error
           ? err.message
-          : 'Selecciona una imagen válida (JPG, PNG, WEBP o GIF, máx. 5 MB).'
+          : 'No se pudo subir la captura de victoria.'
       );
-    }
-  };
-
-  const handleRemoveEventCover = () => {
-    setEventCoverPreviewUrl((prev) => {
-      if (prev && prev.startsWith('blob:')) {
-        URL.revokeObjectURL(prev);
-      }
-      return '';
-    });
-    setEventCoverFile(null);
-    setEventCoverRemoved(Boolean(editingEventId));
-    setEventCoverError('');
-    if (eventCoverInputRef.current) {
-      eventCoverInputRef.current.value = '';
-    }
-  };
-
-  const resetEventForm = () => {
-    setEditingEventId(null);
-    setEventTypeDraft('torneo');
-    setEventModalityDraft('squads');
-    setEventDurationDraft(2);
-    setEventTitleDraft('');
-    setEventDescDraft('');
-    setEventPrizeDraft('');
-    setEventEntryFeeDraft('Gratis');
-    setEventMaxSlotsDraft('16');
-    setEventDateDraft('');
-    setEventPublishPaymentRefDraft('');
-    clearEventCoverSelection('');
-  };
-
-  const handleOpenCreateEventForm = () => {
-    resetEventForm();
-    setEventFormFeedback(null);
-    setEventCenterFormOpen(true);
-  };
-
-  const handleStartEditEvent = (ev: CreatorEventRecord) => {
-    setEditingEventId(ev.id);
-    setEventTypeDraft(ev.eventType);
-    setEventModalityDraft(ev.modality ?? 'squads');
-    setEventDurationDraft(ev.durationDays ?? 2);
-    setEventTitleDraft(ev.title);
-    setEventDescDraft(ev.description);
-    setEventPrizeDraft(ev.rewardDetails || ev.prizeOrRules);
-    setEventEntryFeeDraft(ev.entryFee || 'Gratis');
-    setEventMaxSlotsDraft(
-      ev.maxParticipants && ev.maxParticipants > 0
-        ? String(ev.maxParticipants)
-        : ''
-    );
-    const parsed = Date.parse(ev.eventDate);
-    if (Number.isFinite(parsed) && ev.eventDate.includes('T')) {
-      setEventDateDraft(ev.eventDate.slice(0, 16));
-    } else if (Number.isFinite(parsed)) {
-      const dt = new Date(parsed);
-      const localIso = new Date(dt.getTime() - dt.getTimezoneOffset() * 60000)
-        .toISOString()
-        .slice(0, 16);
-      setEventDateDraft(localIso);
-    } else {
-      setEventDateDraft(ev.eventDate);
-    }
-    setEventPublishPaymentRefDraft(ev.publishPaymentRef ?? '');
-    clearEventCoverSelection(ev.coverImageUrl ?? '');
-    setEventFormFeedback(null);
-    setEventCenterFormOpen(true);
-  };
-
-  const handleSubmitCreatorRequestForm = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!onSubmitCreatorRequest || submittingCreatorReq || canManageCreatorEvents) {
-      return;
-    }
-    setCreatorReqFeedback(null);
-    const cleanBio = creatorBioDraft.trim();
-    const cleanPaymentRef = creatorPaymentRefDraft.trim();
-    const cleanPayoutInfo = creatorPayoutInfoDraft.trim();
-    const cleanPayoutMethod =
-      creatorPayoutMethodDraft.trim() || 'PayPal / Binance Pay';
-
-    if (cleanPaymentRef.length < 4) {
-      setCreatorReqFeedback({
-        ok: false,
-        message: `Ingresa la referencia o comprobante de tu pago único de $${CREATOR_ACTIVATION_PRICE_USD} USD.`,
-      });
-      return;
-    }
-    if (cleanBio.length < 5) {
-      setCreatorReqFeedback({
-        ok: false,
-        message: 'Escribe brevemente tu canal o red social (mínimo 5 caracteres).',
-      });
-      return;
-    }
-    if (cleanPayoutInfo.length < 5) {
-      setCreatorReqFeedback({
-        ok: false,
-        message:
-          'Indica tu dato de cobro propio (PayPal, Binance Pay o transferencia) para tus futuros eventos.',
-      });
-      return;
-    }
-    setSubmittingCreatorReq(true);
-    try {
-      const res = await onSubmitCreatorRequest({
-        creatorBio: cleanBio,
-        creatorPaymentRef: cleanPaymentRef,
-        creatorPayoutInfo: cleanPayoutInfo,
-        creatorPaymentMethod: cleanPayoutMethod,
-      });
-      setCreatorReqFeedback(res);
-      if (res.ok) {
-        setCreatorReqFormOpen(false);
-      }
     } finally {
-      setSubmittingCreatorReq(false);
+      setVictoryImageUploading(false);
     }
   };
 
-  const handleSavePayoutSettings = async (e: React.FormEvent) => {
+  const handleSubmitRefugioVictory = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canManageCreatorEvents || !onSaveCreatorPayout || savingPayout) return;
-    setPayoutFeedback(null);
-    const cleanInfo = payoutInfoDraft.trim();
-    const cleanMethod = payoutMethodDraft.trim() || 'PayPal / Binance Pay';
-    if (cleanInfo.length < 5) {
-      setPayoutFeedback({
-        ok: false,
-        message: 'Ingresa tus datos completos donde recibirás los pagos de inscritos.',
-      });
-      return;
-    }
-    setSavingPayout(true);
+    if (!onRecordVictory || savingVictory) return;
+    const cleanNote = victoryNoteDraft.trim();
+    const cleanResult = victoryResultDraft.trim() || '#1 / Victoria';
+    const cleanKills = victoryKillsDraft.trim() || 'MVP';
+    const cleanMap = victoryMapDraft.trim() || 'COD: Mobile';
+
+    setSavingVictory(true);
     try {
-      const res = await onSaveCreatorPayout({
-        paymentMethod: cleanMethod,
-        payoutInfo: cleanInfo,
+      await onRecordVictory({
+        mode: victoryModeDraft,
+        mapName: cleanMap,
+        kdaOrKills: cleanKills,
+        result: cleanResult,
+        isMvp: victoryIsMvpDraft,
+        tacticalNote:
+          cleanNote ||
+          `Partida ganada en ${victoryModeDraft}${cleanMap ? ` (${cleanMap})` : ''}.`,
+        imageUrl: victoryImageUrl,
+        shareToFeed: victoryShareToFeed,
       });
-      setPayoutFeedback(res);
-    } finally {
-      setSavingPayout(false);
-    }
-  };
-
-  const handleSaveAutonomousEvent = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!canManageCreatorEvents || savingEvent) return;
-    setEventFormFeedback(null);
-
-    if (eventTitleDraft.trim().length < 3) {
-      setEventFormFeedback({
-        ok: false,
-        message: 'Escribe un título de al menos 3 caracteres.',
-      });
-      return;
-    }
-    if (eventDescDraft.trim().length < 5) {
-      setEventFormFeedback({
-        ok: false,
-        message: 'Agrega una descripción clara de tu evento o competencia.',
-      });
-      return;
-    }
-    if (eventPrizeDraft.trim().length < 3) {
-      setEventFormFeedback({
-        ok: false,
-        message: 'Indica los premios, reglas o formato de competencia.',
-      });
-      return;
-    }
-    if (!eventDateDraft.trim()) {
-      setEventFormFeedback({
-        ok: false,
-        message: 'Selecciona la fecha y hora de inicio.',
-      });
-      return;
-    }
-
-    const parsedSlots = Number(eventMaxSlotsDraft.trim());
-    const maxParticipants =
-      eventMaxSlotsDraft.trim() && Number.isFinite(parsedSlots) && parsedSlots > 0
-        ? Math.floor(parsedSlots)
-        : null;
-    const cleanEntryFee = eventEntryFeeDraft.trim() || 'Gratis';
-
-    const targetEdit = editingEventId
-      ? myManagedEvents.find((ev) => ev.id === editingEventId)
-      : undefined;
-
-    if (!targetEdit && !isFounder && eventPublishPaymentRefDraft.trim().length < 4) {
-      setEventFormFeedback({
-        ok: false,
-        message: `Ingresa la referencia de tu pago de $${CREATOR_EVENT_FEE_USD} USD para enviar el evento a activación.`,
-      });
-      return;
-    }
-
-    const resolvedType: CreatorEventType =
-      eventModalityDraft === 'squads'
-        ? eventTypeDraft === 'torneo'
-          ? 'torneo'
-          : 'evento_escuadra'
-        : eventTypeDraft === 'sorteo'
-        ? 'sorteo'
-        : 'dinamica';
-
-    setSavingEvent(true);
-    try {
-      if (targetEdit && onUpdateAutonomousEvent) {
-        const res = await onUpdateAutonomousEvent({
-          event: targetEdit,
-          eventType: resolvedType,
-          modality: eventModalityDraft,
-          durationDays: eventDurationDraft,
-          title: eventTitleDraft.trim(),
-          description: eventDescDraft.trim(),
-          prizeOrRules: eventPrizeDraft.trim(),
-          entryFee: cleanEntryFee,
-          coverImageFile: eventCoverFile,
-          removeCoverImage: eventCoverRemoved,
-          maxParticipants,
-          eventDate: eventDateDraft.trim(),
-        });
-        if (!res.ok) {
-          setEventFormFeedback({
-            ok: false,
-            message: res.errorMessage || 'No se pudo actualizar el evento.',
-          });
-          return;
-        }
-        resetEventForm();
-        setEventCenterFormOpen(false);
-        setEventFormFeedback({
-          ok: true,
-          message: 'Evento actualizado correctamente.',
-        });
-      } else if (onCreateAutonomousEvent) {
-        const res = await onCreateAutonomousEvent({
-          eventType: resolvedType,
-          modality: eventModalityDraft,
-          durationDays: eventDurationDraft,
-          title: eventTitleDraft.trim(),
-          description: eventDescDraft.trim(),
-          prizeOrRules: eventPrizeDraft.trim(),
-          entryFee: cleanEntryFee,
-          coverImageFile: eventCoverFile,
-          maxParticipants,
-          eventDate: eventDateDraft.trim(),
-          publishPaymentRef: isFounder
-            ? 'EXENTO-FUNDADOR'
-            : eventPublishPaymentRefDraft.trim(),
-        });
-        if (!res.ok) {
-          setEventFormFeedback({
-            ok: false,
-            message: res.errorMessage || 'No se pudo registrar el evento.',
-          });
-          return;
-        }
-        resetEventForm();
-        setEventCenterFormOpen(false);
-        setEventFormFeedback({
-          ok: true,
-          message: isFounder
-            ? '¡Evento publicado directamente en la comunidad!'
-            : `Evento enviado con tu referencia de $${CREATOR_EVENT_FEE_USD} USD. Quedará visible al público en cuanto ${FOUNDER_GAMER_TAG} confirme el pago.`,
-        });
-      }
-    } finally {
-      setSavingEvent(false);
-    }
-  };
-
-  const handleConfirmParticipantPayment = async (
-    ev: CreatorEventRecord,
-    participant: CreatorEventParticipantRecord,
-    nextStatus: 'confirmed' | 'rejected'
-  ) => {
-    if (!onConfirmEventParticipantPayment || participantBusyId) return;
-    setParticipantBusyId(`${participant.id}-${nextStatus}`);
-    try {
-      const res = await onConfirmEventParticipantPayment(
-        ev,
-        participant,
-        nextStatus
+      setVictoryNoteDraft('');
+      setVictoryKillsDraft('');
+      setVictoryMapDraft('');
+      setVictoryImageUrl(undefined);
+      setVictoryFormOpen(false);
+      setVictoryBanner(
+        victoryShareToFeed
+          ? 'Victoria guardada en tu Muro y compartida en el Feed Táctico.'
+          : 'Victoria guardada en tu Muro personal del Refugio.'
       );
-      setParticipantFeedbackById((prev) => ({
-        ...prev,
-        [participant.id]: res,
-      }));
+      window.setTimeout(() => setVictoryBanner(''), 3500);
     } finally {
-      setParticipantBusyId(null);
-    }
-  };
-
-  const handleToggleCloseEvent = async (ev: CreatorEventRecord) => {
-    if (!canManageCreatorEvents || !onToggleCloseCreatorEvent || eventActionBusyId) {
-      return;
-    }
-    setEventActionBusyId(`${ev.id}-close`);
-    try {
-      const res = await onToggleCloseCreatorEvent(ev, !isCreatorEventClosed(ev));
-      setEventFormFeedback(res);
-    } finally {
-      setEventActionBusyId(null);
-    }
-  };
-
-  const handleConfirmDeleteEvent = async (ev: CreatorEventRecord) => {
-    if (!canManageCreatorEvents || !onDeleteCreatorEvent || eventActionBusyId) {
-      return;
-    }
-    setEventActionBusyId(`${ev.id}-delete`);
-    try {
-      const res = await onDeleteCreatorEvent(ev);
-      setEventFormFeedback(res);
-      if (res.ok) {
-        setConfirmDeleteEventId(null);
-      }
-    } finally {
-      setEventActionBusyId(null);
+      setSavingVictory(false);
     }
   };
 
@@ -1015,9 +580,6 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           onUpdateProfile={onUpdateProfile}
           onOpenPrivacy={onOpenPrivacy}
           onOpenTutorial={onOpenTutorial}
-          onOpenCreatorTutorial={
-            canManageCreatorEvents ? onOpenCreatorTutorial : undefined
-          }
           onResetSession={onResetSession}
         />
 
@@ -1654,7 +1216,9 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
       {/* Navegación ordenada por secciones dentro del Refugio */}
       <nav
         aria-label="Secciones del Refugio"
-        className="bg-[#14171C] border border-[#232832] rounded-2xl p-1.5 grid grid-cols-2 sm:grid-cols-4 gap-1.5"
+        className={`bg-[#14171C] border border-[#232832] rounded-2xl p-1.5 grid gap-1.5 ${
+          isFounder ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'
+        }`}
       >
         {(
           [
@@ -1676,12 +1240,16 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
               icon: Wallet,
               badge: 0,
             },
-            {
-              id: 'creador',
-              label: isFounder ? 'Fundador y Eventos' : 'Creador y Eventos',
-              icon: Trophy,
-              badge: isCreatorRequestPending ? 1 : 0,
-            },
+            ...(isFounder
+              ? [
+                  {
+                    id: 'creador' as RefugioSectionTab,
+                    label: 'Marcos y Fundador',
+                    icon: Crown,
+                    badge: pendingPurchaseRequestsCount > 0 ? 1 : 0,
+                  },
+                ]
+              : []),
           ] as {
             id: RefugioSectionTab;
             label: string;
@@ -1714,12 +1282,10 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
         })}
       </nav>
 
-      {/* SECCIÓN CREADOR / FUNDADOR */}
-      {sectionTab === 'creador' && (
+      {/* SECCIÓN MARCOS Y HERRAMIENTAS DEL FUNDADOR (EXCLUSIVO FUNDADOR) */}
+      {sectionTab === 'creador' && isFounder && (
         <div className="space-y-6">
-          {/* Herramientas exclusivas del Director Fundador (Eddyboom28) */}
-          {isFounder && (
-            <div className="space-y-3">
+          <div className="space-y-3">
             {/* Selector de marco del Fundador */}
             <div className="p-3.5 sm:p-4 rounded-xl bg-[#16130D] border border-[#E2A43B]/40 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2022,1164 +1588,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                 </div>
               )}
             </div>
-          </div>
-        )}
-
-      {/* SOLICITUD DE INSIGNIA DE CREADOR ($15 USD PAGO ÚNICO VITALICIO — SOLO USUARIOS NORMALES) */}
-      {!canManageCreatorEvents && (
-        <section className="bg-[#14171C] border border-[#38BDF8]/35 rounded-2xl p-5 sm:p-6 space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <Video className="w-4 h-4 text-[#38BDF8]" aria-hidden="true" />
-                <h2 className="font-display text-xl font-bold tracking-wide text-[#F1F3F5]">
-                  Programa de Creadores de Contenido
-                </h2>
-                <span className="px-2.5 py-0.5 rounded-md bg-[#241C0F] border border-[#E2A43B]/55 text-[11px] font-mono-tabular font-bold text-[#FDE68A] tabular-nums">
-                  ${CREATOR_ACTIVATION_PRICE_USD} USD · Pago único vitalicio
-                </span>
-              </div>
-              <p className="mt-1 text-xs sm:text-sm text-[#9CA3AF]">
-                Obtén tu insignia oficial de Creador Verificado por un pago único de{' '}
-                <strong className="text-[#FDE68A]">${CREATOR_ACTIVATION_PRICE_USD} USD</strong>{' '}
-                al Fundador para subir clips en Zona Creadores, configurar tu propio método de cobro y organizar torneos o eventos de 2 a 4 días.
-              </p>
             </div>
-          </div>
-
-          {isCreatorRequestPending ? (
-            <div className="p-4 rounded-xl bg-[#1A160D] border border-[#E2A43B]/45 space-y-2.5">
-              <div className="flex items-center gap-2 text-sm font-bold text-[#FDE68A]">
-                <Clock className="w-4 h-4 text-[#FACC15] shrink-0" aria-hidden="true" />
-                <span>Solicitud enviada - En revisión por el Fundador</span>
-              </div>
-              <p className="text-xs text-[#D1D5DB]">
-                Tu comprobante de <strong className="text-[#FDE68A]">${CREATOR_ACTIVATION_PRICE_USD} USD</strong>{' '}
-                y solicitud están siendo revisados por{' '}
-                <strong className="text-[#F1F3F5]">{FOUNDER_GAMER_TAG}</strong>.
-                Recibirás una notificación en cuanto active tu insignia y tu Guía del Creador.
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-[#E2A43B]/20 text-xs text-[#9CA3AF]">
-                {profile.creatorPaymentRef && (
-                  <p>
-                    <strong className="text-[#E5E7EB]">Referencia ($15 USD):</strong>{' '}
-                    <span className="font-mono-tabular text-[#6EE7B7]">
-                      {profile.creatorPaymentRef}
-                    </span>
-                  </p>
-                )}
-                {profile.creatorPayoutInfo && (
-                  <p>
-                    <strong className="text-[#E5E7EB]">Tu cobro configurado:</strong>{' '}
-                    {profile.creatorPaymentMethod ? `${profile.creatorPaymentMethod} · ` : ''}
-                    {profile.creatorPayoutInfo}
-                  </p>
-                )}
-              </div>
-              {profile.creatorBio && (
-                <p className="text-xs text-[#9CA3AF]">
-                  <strong className="text-[#E5E7EB]">Canal / Red social:</strong>{' '}
-                  {profile.creatorBio}
-                </p>
-              )}
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {profile.creatorStatus === 'rejected' && (
-                <div className="p-3.5 rounded-xl bg-[#241417] border border-[#5B2228] text-xs text-[#FCA5A5]">
-                  Tu solicitud anterior no pudo confirmarse. Verifica tu referencia de pago de ${CREATOR_ACTIVATION_PRICE_USD} USD y tus datos de canal para enviarla de nuevo.
-                </div>
-              )}
-
-              {!creatorReqFormOpen ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCreatorReqFeedback(null);
-                    setCreatorBioDraft(profile.creatorBio ?? '');
-                    setCreatorPaymentRefDraft(profile.creatorPaymentRef ?? '');
-                    setCreatorPayoutMethodDraft(
-                      profile.creatorPaymentMethod ?? 'PayPal / Binance Pay'
-                    );
-                    setCreatorPayoutInfoDraft(profile.creatorPayoutInfo ?? '');
-                    setCreatorReqFormOpen(true);
-                  }}
-                  className="min-h-[44px] px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#0284C7] to-[#2563EB] hover:brightness-110 border border-[#38BDF8]/60 text-xs sm:text-sm font-bold text-white inline-flex items-center gap-2 cursor-pointer transition-all"
-                >
-                  <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>
-                    Solicitar Insignia de Creador (${CREATOR_ACTIVATION_PRICE_USD} USD único)
-                  </span>
-                </button>
-              ) : (
-                <form
-                  onSubmit={handleSubmitCreatorRequestForm}
-                  className="p-4 sm:p-5 rounded-xl bg-[#0F1216] border border-[#252E3C] space-y-4"
-                >
-                  <FounderPaymentMethodsCard
-                    amountUsd={CREATOR_ACTIVATION_PRICE_USD}
-                    conceptLabel={`Activación Insignia Creador Verificado (${profile.gamerTag}) · Pago único vitalicio`}
-                    gamerTag={profile.gamerTag}
-                    codUid={profile.codUid}
-                    helperText={`Paso 1: Realiza el pago único de $${CREATOR_ACTIVATION_PRICE_USD} USD al Fundador y pega abajo tu referencia o comprobante.`}
-                  />
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label
-                        htmlFor="creator-payment-ref-input"
-                        className="block text-xs font-semibold text-[#E5E7EB] mb-1.5"
-                      >
-                        Referencia o comprobante del pago (${CREATOR_ACTIVATION_PRICE_USD} USD) *
-                      </label>
-                      <input
-                        id="creator-payment-ref-input"
-                        type="text"
-                        maxLength={120}
-                        value={creatorPaymentRefDraft}
-                        onChange={(e) => setCreatorPaymentRefDraft(e.target.value)}
-                        placeholder="Ej. PayPal ID 8XK9210... o Binance Order #..."
-                        className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#2A3342] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
-                      />
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="creator-payout-method-input"
-                        className="block text-xs font-semibold text-[#E5E7EB] mb-1.5"
-                      >
-                        Tu método de cobro propio *
-                      </label>
-                      <input
-                        id="creator-payout-method-input"
-                        type="text"
-                        maxLength={60}
-                        value={creatorPayoutMethodDraft}
-                        onChange={(e) => setCreatorPayoutMethodDraft(e.target.value)}
-                        placeholder="PayPal, Binance Pay, Zelle, Nequi, MercadoPago..."
-                        className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#2A3342] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="creator-payout-info-input"
-                      className="block text-xs font-semibold text-[#E5E7EB] mb-1.5"
-                    >
-                      Tus datos de cobro para recibir pagos de tus futuros eventos *
-                    </label>
-                    <input
-                      id="creator-payout-info-input"
-                      type="text"
-                      maxLength={160}
-                      value={creatorPayoutInfoDraft}
-                      onChange={(e) => setCreatorPayoutInfoDraft(e.target.value)}
-                      placeholder="Ej. PayPal: micorreo@gmail.com / Binance Pay ID: 123456789"
-                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#2A3342] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="creator-bio-input"
-                      className="block text-xs font-semibold text-[#E5E7EB] mb-1.5"
-                    >
-                      Tu canal o red social (YouTube, TikTok, Twitch, Kick, etc.) *
-                    </label>
-                    <textarea
-                      id="creator-bio-input"
-                      rows={2}
-                      maxLength={320}
-                      value={creatorBioDraft}
-                      onChange={(e) => setCreatorBioDraft(e.target.value)}
-                      placeholder="Ej. YouTube @MiCanalCODM (3.2k subs) · Directos de Ranked y BR."
-                      className="w-full px-3 py-2.5 rounded-xl bg-[#090B0F] border border-[#2A3342] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
-                    />
-                  </div>
-
-                  {creatorReqFeedback && (
-                    <div
-                      role="status"
-                      className={`p-3 rounded-xl border text-xs ${
-                        creatorReqFeedback.ok
-                          ? 'bg-[#15291E] border-emerald-500/40 text-[#6EE7B7]'
-                          : 'bg-[#2C1618] border-[#5B2228] text-[#FCA5A5]'
-                      }`}
-                    >
-                      {creatorReqFeedback.message}
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center justify-end gap-2">
-                    <button
-                      type="button"
-                      disabled={submittingCreatorReq}
-                      onClick={() => setCreatorReqFormOpen(false)}
-                      className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#1A1F28] hover:bg-[#232A36] text-xs font-semibold text-[#D1D5DB] cursor-pointer"
-                    >
-                      Cancelar
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={submittingCreatorReq}
-                      className="min-h-[42px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-55 text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Send className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>
-                        {submittingCreatorReq
-                          ? 'Enviando solicitud...'
-                          : `Enviar solicitud ($${CREATOR_ACTIVATION_PRICE_USD} USD)`}
-                      </span>
-                    </button>
-                  </div>
-                </form>
-              )}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* EVENTOS ACTIVOS EN LA COMUNIDAD (VISTA PARA USUARIOS NORMALES QUE LLEGAN DESDE INICIO) */}
-      {!canManageCreatorEvents &&
-        creatorEvents.some((ev) => isCreatorEventActive(ev)) && (
-          <section className="bg-[#14171C] border border-[#E2A43B]/35 rounded-2xl p-5 sm:p-6 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Trophy className="w-4 h-4 text-[#FACC15]" aria-hidden="true" />
-                <h3 className="font-display text-lg font-bold text-[#F1F3F5]">
-                  Eventos Oficiales Activos
-                </h3>
-              </div>
-              {onOpenCreatorZone && (
-                <button
-                  type="button"
-                  onClick={onOpenCreatorZone}
-                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Inscribirse / Validar Pase en Zona Creadores</span>
-                </button>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {creatorEvents
-                .filter((ev) => isCreatorEventActive(ev))
-                .slice(0, 6)
-                .map((ev) => (
-                  <article
-                    key={ev.id}
-                    className="rounded-xl bg-[#0F1216] border border-[#252D3A] overflow-hidden flex flex-col"
-                  >
-                    {ev.coverImageUrl && (
-                      <img
-                        src={ev.coverImageUrl}
-                        alt={ev.title}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-36 object-cover border-b border-[#252D3A]"
-                      />
-                    )}
-                    <div className="p-3.5 space-y-1.5 flex-1">
-                      <div className="flex items-center justify-between gap-2 text-[11px]">
-                        <span className="font-bold text-[#E2A43B]">
-                          {ev.modality === 'internal'
-                            ? 'Interno'
-                            : 'Por Escuadras'}{' '}
-                          · {ev.durationDays} días
-                        </span>
-                        <span className="font-mono-tabular font-semibold text-[#6EE7B7]">
-                          {ev.entryFee}
-                        </span>
-                      </div>
-                      <h4 className="text-sm font-bold text-[#F1F3F5]">
-                        {ev.title}
-                      </h4>
-                      {ev.prizeOrRules && (
-                        <p className="text-xs text-[#FDE68A]">
-                          Premios: {ev.prizeOrRules}
-                        </p>
-                      )}
-                      <p className="text-[11px] text-[#9CA3AF]">
-                        Inicio: {ev.eventDateLabel} · Organiza {ev.creatorName}
-                      </p>
-                    </div>
-                  </article>
-                ))}
-            </div>
-          </section>
-        )}
-
-      {/* CENTRO DE CREADOR Y COMPETENCIAS (SOLO CREADORES VERIFICADOS Y FUNDADOR) */}
-      {canManageCreatorEvents && (
-        <section
-          id="creator-events-center"
-          className="bg-gradient-to-br from-[#0F1B2B] via-[#14171C] to-[#1A150E] border border-[#38BDF8]/45 rounded-2xl p-5 sm:p-6 space-y-5"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="space-y-1 min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <Trophy className="w-5 h-5 text-[#FACC15] shrink-0" aria-hidden="true" />
-                <h2 className="font-display text-xl sm:text-2xl font-bold tracking-wide text-[#F1F3F5]">
-                  Centro de Creador y Competencias
-                </h2>
-                {isFounder ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/50 text-[11px] font-bold text-[#FBBF24]">
-                    <Award className="w-3 h-3" aria-hidden="true" />
-                    {FOUNDER_BADGE_LABEL}
-                  </span>
-                ) : (
-                  <VerifiedCreatorBadge size="xs" />
-                )}
-              </div>
-              <p className="text-xs sm:text-sm text-[#9CA3AF]">
-                {isFounder
-                  ? 'Acceso total de Director Fundador: crea eventos por escuadras o internos de 2, 3 o 4 días sin tarifa, confirma inscritos y administra la comunidad.'
-                  : `Crea torneos o competencias de 2, 3 o 4 días ($${CREATOR_EVENT_FEE_USD} USD al Fundador por evento), configura tu cobro propio y confirma pagos de tus inscritos.`}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {onOpenCreatorTutorial && (
-                <button
-                  type="button"
-                  onClick={onOpenCreatorTutorial}
-                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#122136] hover:bg-[#192D49] border border-[#38BDF8]/45 text-xs font-semibold text-[#BAE6FD] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <BookOpen className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
-                  <span>Guía del Creador</span>
-                </button>
-              )}
-
-              {onOpenCreatorZone && (
-                <button
-                  type="button"
-                  onClick={onOpenCreatorZone}
-                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#161E2B] hover:bg-[#1E2838] border border-[#2D384B] text-xs font-semibold text-[#BAE6FD] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <ExternalLink className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
-                  <span>Ver Zona Creadores</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() =>
-                  eventCenterFormOpen
-                    ? setEventCenterFormOpen(false)
-                    : handleOpenCreateEventForm()
-                }
-                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-              >
-                {eventCenterFormOpen ? (
-                  <>
-                    <X className="w-4 h-4" aria-hidden="true" />
-                    <span>Cerrar editor</span>
-                  </>
-                ) : (
-                  <>
-                    <Plus className="w-4 h-4" aria-hidden="true" />
-                    <span>
-                      {isFounder
-                        ? 'Crear Evento'
-                        : `Crear Evento ($${CREATOR_EVENT_FEE_USD} USD)`}
-                    </span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* Configuración de Cobro Propio del Creador / Organizador */}
-          {onSaveCreatorPayout && (
-            <form
-              onSubmit={handleSavePayoutSettings}
-              className="p-4 rounded-xl bg-[#0C1016] border border-[#252E3C] space-y-3"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Wallet className="w-4 h-4 text-[#4ADE80]" aria-hidden="true" />
-                  <h3 className="text-xs sm:text-sm font-bold text-[#F1F3F5]">
-                    Tu método de cobro propio para inscripciones
-                  </h3>
-                </div>
-                <span className="text-[11px] text-[#9CA3AF]">
-                  Los jugadores verán este destino al inscribirse en tus eventos con cuota
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <input
-                  type="text"
-                  maxLength={60}
-                  value={payoutMethodDraft}
-                  onChange={(e) => setPayoutMethodDraft(e.target.value)}
-                  placeholder="Método (ej. PayPal, Binance Pay, Nequi)"
-                  className="min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#4ADE80]"
-                />
-                <input
-                  type="text"
-                  maxLength={160}
-                  value={payoutInfoDraft}
-                  onChange={(e) => setPayoutInfoDraft(e.target.value)}
-                  placeholder="Correo, ID o cuenta donde cobras"
-                  className="sm:col-span-2 min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#4ADE80]"
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                {payoutFeedback ? (
-                  <p
-                    role="status"
-                    className={`text-xs font-medium ${
-                      payoutFeedback.ok ? 'text-[#6EE7B7]' : 'text-[#FCA5A5]'
-                    }`}
-                  >
-                    {payoutFeedback.message}
-                  </p>
-                ) : (
-                  <span className="text-[11px] text-[#8B93A1]">
-                    {profile.creatorPayoutInfo
-                      ? `Cobro guardado: ${profile.creatorPaymentMethod || 'Personal'} · ${profile.creatorPayoutInfo}`
-                      : 'Aún no guardaste tu cuenta de cobro propio.'}
-                  </span>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={savingPayout}
-                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#15291E] hover:bg-[#1B3527] border border-emerald-500/45 text-xs font-bold text-[#6EE7B7] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55"
-                >
-                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{savingPayout ? 'Guardando...' : 'Guardar cobro propio'}</span>
-                </button>
-              </div>
-            </form>
-          )}
-
-          {eventFormFeedback && !eventCenterFormOpen && (
-            <div
-              role="status"
-              className={`p-3 rounded-xl border text-xs font-medium ${
-                eventFormFeedback.ok
-                  ? 'bg-[#15291E] border-emerald-500/40 text-[#6EE7B7]'
-                  : 'bg-[#2C1618] border-[#5B2228] text-[#FCA5A5]'
-              }`}
-            >
-              {eventFormFeedback.message}
-            </div>
-          )}
-
-          {eventCenterFormOpen && (
-            <form
-              onSubmit={handleSaveAutonomousEvent}
-              className="p-4 sm:p-5 rounded-2xl bg-[#0C1016] border border-[#38BDF8]/40 space-y-4"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-bold text-[#F1F3F5]">
-                  {editingEventId
-                    ? 'Editar competencia / evento'
-                    : 'Crear evento o competencia rápida'}
-                </h3>
-                <span
-                  className={`text-[11px] font-semibold font-mono-tabular ${
-                    isFounder ? 'text-[#6EE7B7]' : 'text-[#FDE68A]'
-                  }`}
-                >
-                  {isFounder
-                    ? 'Fundador · Exento de tarifa ($0 USD)'
-                    : editingEventId
-                    ? 'Edición sin costo adicional'
-                    : `Tarifa única de publicación: $${CREATOR_EVENT_FEE_USD} USD`}
-                </span>
-              </div>
-
-              {/* Modalidad: Por Escuadras / Interno */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <span className="block text-xs font-semibold text-[#D1D5DB]">
-                    Modalidad del evento *
-                  </span>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setEventModalityDraft('squads')}
-                      className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
-                        eventModalityDraft === 'squads'
-                          ? 'bg-[#12263D] border-[#38BDF8] text-[#BAE6FD]'
-                          : 'bg-[#11161F] border-[#242C3A] text-[#9CA3AF] hover:text-[#F1F3F5]'
-                      }`}
-                    >
-                      Por Escuadras
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEventModalityDraft('internal')}
-                      className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
-                        eventModalityDraft === 'internal'
-                          ? 'bg-[#211B10] border-[#E2A43B] text-[#FDE68A]'
-                          : 'bg-[#11161F] border-[#242C3A] text-[#9CA3AF] hover:text-[#F1F3F5]'
-                      }`}
-                    >
-                      Interno / Solitario
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <span className="block text-xs font-semibold text-[#D1D5DB]">
-                    Duración de la competencia *
-                  </span>
-                  <div className="grid grid-cols-3 gap-2">
-                    {([2, 3, 4] as CreatorEventDurationDays[]).map((days) => (
-                      <button
-                        key={days}
-                        type="button"
-                        onClick={() => setEventDurationDraft(days)}
-                        className={`min-h-[42px] px-2 py-2 rounded-xl text-xs font-bold font-mono-tabular border cursor-pointer transition-colors ${
-                          eventDurationDraft === days
-                            ? 'bg-[#211B10] border-[#E2A43B] text-[#FDE68A]'
-                            : 'bg-[#11161F] border-[#242C3A] text-[#9CA3AF] hover:text-[#F1F3F5]'
-                        }`}
-                      >
-                        {days} días
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <div className="space-y-3">
-                <div>
-                  <label
-                    htmlFor="refugio-event-title"
-                    className="block text-xs font-semibold text-[#D1D5DB] mb-1"
-                  >
-                    Título de la competencia *
-                  </label>
-                  <input
-                    id="refugio-event-title"
-                    type="text"
-                    maxLength={100}
-                    value={eventTitleDraft}
-                    onChange={(e) => setEventTitleDraft(e.target.value)}
-                    placeholder="Ej. Copa Relámpago BR · 3 días de eliminación"
-                    className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="refugio-event-cover-input"
-                    className="block text-xs font-semibold text-[#D1D5DB] mb-1"
-                  >
-                    Imagen / Flyer del evento (Opcional)
-                  </label>
-                  <input
-                    ref={eventCoverInputRef}
-                    id="refugio-event-cover-input"
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp,image/gif"
-                    onChange={handleEventCoverSelect}
-                    className="hidden"
-                  />
-
-                  {!eventCoverPreviewUrl ? (
-                    <button
-                      type="button"
-                      onClick={() => eventCoverInputRef.current?.click()}
-                      className="w-full p-3.5 sm:p-4 rounded-xl bg-[#090B0F] hover:bg-[#10141C] border border-dashed border-[#E2A43B]/45 hover:border-[#E2A43B] transition-colors flex flex-wrap items-center justify-between gap-3 text-left cursor-pointer"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-10 h-10 rounded-xl bg-[#1A160D] border border-[#E2A43B]/45 flex items-center justify-center shrink-0">
-                          <ImagePlus
-                            className="w-5 h-5 text-[#E2A43B]"
-                            aria-hidden="true"
-                          />
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-xs sm:text-sm font-semibold text-[#F1F3F5]">
-                            Subir flyer o imagen de portada
-                          </p>
-                          <p className="text-[11px] text-[#9CA3AF]">
-                            JPG, PNG, WEBP o GIF (máx. 5 MB) · Se mostrará en el feed de Inicio
-                          </p>
-                        </div>
-                      </div>
-                      <span className="px-3 py-1.5 rounded-lg bg-[#211B10] border border-[#E2A43B]/50 text-xs font-bold text-[#FDE68A] shrink-0">
-                        Elegir imagen
-                      </span>
-                    </button>
-                  ) : (
-                    <div className="rounded-xl overflow-hidden bg-[#090B0F] border-2 border-[#E2A43B]/65 shadow-[0_0_24px_rgba(226,164,59,0.12)]">
-                      <div className="px-3.5 py-2 bg-[#14171D] border-b border-[#E2A43B]/30 flex items-center justify-between gap-2 flex-wrap">
-                        <span className="text-[11px] font-bold text-[#FBBF24] inline-flex items-center gap-1.5">
-                          <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Vista previa del flyer</span>
-                        </span>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => eventCoverInputRef.current?.click()}
-                            className="px-2.5 py-1 rounded-lg bg-[#1C222D] hover:bg-[#252D3B] border border-[#323B4B] text-[11px] font-semibold text-[#F1F3F5] cursor-pointer"
-                          >
-                            Cambiar
-                          </button>
-                          <button
-                            type="button"
-                            onClick={handleRemoveEventCover}
-                            className="px-2.5 py-1 rounded-lg bg-[#281517] hover:bg-[#381C20] border border-[#EF4444]/40 text-[11px] font-semibold text-[#FCA5A5] inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <X className="w-3 h-3" aria-hidden="true" />
-                            <span>Quitar</span>
-                          </button>
-                        </div>
-                      </div>
-                      <img
-                        src={eventCoverPreviewUrl}
-                        alt="Vista previa del flyer del evento"
-                        className="w-full max-h-56 object-cover bg-[#07090C]"
-                      />
-                    </div>
-                  )}
-
-                  {eventCoverError && (
-                    <p
-                      role="alert"
-                      className="mt-1.5 text-xs font-medium text-[#FCA5A5]"
-                    >
-                      {eventCoverError}
-                    </p>
-                  )}
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="refugio-event-desc"
-                    className="block text-xs font-semibold text-[#D1D5DB] mb-1"
-                  >
-                    Reglas rápidas, horarios y formato *
-                  </label>
-                  <textarea
-                    id="refugio-event-desc"
-                    rows={3}
-                    maxLength={500}
-                    value={eventDescDraft}
-                    onChange={(e) => setEventDescDraft(e.target.value)}
-                    placeholder="Explica horarios de salas, mapas, región y cómo reportarán resultados..."
-                    className="w-full px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label
-                      htmlFor="refugio-event-prize"
-                      className="block text-xs font-semibold text-[#D1D5DB] mb-1"
-                    >
-                      Premios a repartir *
-                    </label>
-                    <input
-                      id="refugio-event-prize"
-                      type="text"
-                      maxLength={220}
-                      value={eventPrizeDraft}
-                      onChange={(e) => setEventPrizeDraft(e.target.value)}
-                      placeholder="Ej. $40 USD + 1,500 Link Coins al 1er lugar"
-                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="refugio-event-date"
-                      className="block text-xs font-semibold text-[#D1D5DB] mb-1"
-                    >
-                      Fecha y hora de inicio *
-                    </label>
-                    <input
-                      id="refugio-event-date"
-                      type="datetime-local"
-                      value={eventDateDraft}
-                      onChange={(e) => setEventDateDraft(e.target.value)}
-                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs sm:text-sm text-[#F1F3F5] focus:outline-none focus:border-[#E2A43B]"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label
-                      htmlFor="refugio-event-entry-fee"
-                      className="block text-xs font-semibold text-[#D1D5DB] mb-1"
-                    >
-                      Cuota de inscripción (tú la cobras) *
-                    </label>
-                    <input
-                      id="refugio-event-entry-fee"
-                      type="text"
-                      maxLength={60}
-                      value={eventEntryFeeDraft}
-                      onChange={(e) => setEventEntryFeeDraft(e.target.value)}
-                      placeholder="Ej. Gratis o $5 USD por escuadra"
-                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="refugio-event-slots"
-                      className="block text-xs font-semibold text-[#D1D5DB] mb-1"
-                    >
-                      Cupos máximos (opcional)
-                    </label>
-                    <input
-                      id="refugio-event-slots"
-                      type="number"
-                      min={2}
-                      max={200}
-                      value={eventMaxSlotsDraft}
-                      onChange={(e) => setEventMaxSlotsDraft(e.target.value)}
-                      placeholder="Ej. 16"
-                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {!isFounder && !editingEventId && (
-                <div className="space-y-3 pt-2 border-t border-[#222B38]">
-                  <FounderPaymentMethodsCard
-                    amountUsd={CREATOR_EVENT_FEE_USD}
-                    conceptLabel={`Publicación Evento ${eventDurationDraft} días (${profile.gamerTag})`}
-                    gamerTag={profile.gamerTag}
-                    codUid={profile.codUid}
-                    helperText={`Para activar este evento en Zona Creadores, envía $${CREATOR_EVENT_FEE_USD} USD al Fundador y anota tu referencia de pago.`}
-                  />
-
-                  <div>
-                    <label
-                      htmlFor="refugio-event-publish-ref"
-                      className="block text-xs font-semibold text-[#FDE68A] mb-1"
-                    >
-                      Referencia de pago al Fundador (${CREATOR_EVENT_FEE_USD} USD) *
-                    </label>
-                    <input
-                      id="refugio-event-publish-ref"
-                      type="text"
-                      maxLength={120}
-                      value={eventPublishPaymentRefDraft}
-                      onChange={(e) =>
-                        setEventPublishPaymentRefDraft(e.target.value)
-                      }
-                      placeholder="Ej. PayPal ID 4TY90... o Binance Pay Order #..."
-                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#E2A43B]/55 text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {eventFormFeedback && (
-                <div
-                  role="alert"
-                  className={`p-3 rounded-xl border text-xs ${
-                    eventFormFeedback.ok
-                      ? 'bg-[#15291E] border-emerald-500/40 text-[#6EE7B7]'
-                      : 'bg-[#2C1618] border-[#5B2228] text-[#FCA5A5]'
-                  }`}
-                >
-                  {eventFormFeedback.message}
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  disabled={savingEvent}
-                  onClick={() => {
-                    resetEventForm();
-                    setEventCenterFormOpen(false);
-                  }}
-                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#181C24] hover:bg-[#222834] text-xs font-semibold text-[#D1D5DB] cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingEvent}
-                  className="min-h-[42px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-55 text-xs font-bold text-[#0B0D10] inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>
-                    {savingEvent
-                      ? eventCoverFile
-                        ? 'Subiendo flyer y publicando...'
-                        : 'Guardando...'
-                      : editingEventId
-                      ? 'Guardar cambios'
-                      : isFounder
-                      ? 'Publicar evento ahora'
-                      : `Enviar evento ($${CREATOR_EVENT_FEE_USD} USD)`}
-                  </span>
-                </button>
-              </div>
-            </form>
-          )}
-
-          {myManagedEvents.length === 0 ? (
-            <div className="p-4 rounded-xl bg-[#0F1216] border border-[#222731] text-xs text-[#9CA3AF]">
-              Aún no has creado competencias desde tu Centro de Creador. Pulsa{' '}
-              <strong className="text-[#FDE68A]">
-                {isFounder ? 'Crear Evento' : `Crear Evento ($${CREATOR_EVENT_FEE_USD} USD)`}
-              </strong>{' '}
-              para organizar un torneo por escuadras o interno de 2, 3 o 4 días.
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {myManagedEvents.map((ev) => {
-                const isPendingPay = isCreatorEventPendingPayment(ev);
-                const isClosedEv = isCreatorEventClosed(ev);
-                const isActiveEv = isCreatorEventActive(ev);
-                const modalityLabel =
-                  ev.modality === 'internal' ? 'Interno' : 'Por Escuadras';
-                const participantsExpanded = expandedParticipantsEventId === ev.id;
-                const statusBadgeLabel = isPendingPay
-                  ? `Esperando confirmación ($${CREATOR_EVENT_FEE_USD} USD)`
-                  : isClosedEv
-                  ? 'Cerrado'
-                  : isActiveEv
-                  ? 'Activo'
-                  : 'Rechazado';
-                const statusColorClass = isPendingPay
-                  ? 'text-[#FDE68A]'
-                  : isClosedEv
-                  ? 'text-[#FCA5A5]'
-                  : isActiveEv
-                  ? 'text-[#6EE7B7]'
-                  : 'text-[#F87171]';
-
-                return (
-                  <article
-                    key={ev.id}
-                    className="p-4 rounded-xl bg-[#0F1216] border border-[#252D3A] space-y-3"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="min-w-0 space-y-1">
-                        <p className="text-[11px] font-medium text-[#9CA3AF] flex flex-wrap items-center gap-1.5">
-                          <span className="text-[#E2A43B] font-semibold">
-                            {modalityLabel}
-                          </span>
-                          <span>·</span>
-                          <span className="font-mono-tabular text-[#BAE6FD]">
-                            {ev.durationDays} días
-                          </span>
-                          <span>·</span>
-                          <span className="font-mono-tabular text-[#FDE68A]">
-                            Inscripción: {ev.entryFee}
-                          </span>
-                          <span>·</span>
-                          <span className={`font-semibold ${statusColorClass}`}>
-                            {statusBadgeLabel}
-                          </span>
-                          {isFounder && ev.creatorId !== profile.id && (
-                            <>
-                              <span>·</span>
-                              <span className="text-[#7DD3FC]">
-                                Por {ev.creatorName}
-                              </span>
-                            </>
-                          )}
-                        </p>
-                        <h3 className="text-sm sm:text-base font-bold text-[#F1F3F5]">
-                          {ev.title}
-                        </h3>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setExpandedParticipantsEventId((prev) =>
-                            prev === ev.id ? null : ev.id
-                          )
-                        }
-                        className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#161C25] hover:bg-[#1E2633] border border-[#2B3444] text-xs font-mono-tabular font-semibold text-[#BAE6FD] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-                      >
-                        <Users className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
-                        <span className="tabular-nums">
-                          {ev.participantsCount}
-                          {ev.maxParticipants ? ` / ${ev.maxParticipants}` : ''}{' '}
-                          inscritos
-                        </span>
-                      </button>
-                    </div>
-
-                    {isPendingPay && ev.publishPaymentRef && (
-                      <div className="p-2.5 rounded-lg bg-[#1D170B] border border-[#E2A43B]/40 text-xs text-[#FDE68A]">
-                        Referencia enviada al Fundador (${CREATOR_EVENT_FEE_USD} USD):{' '}
-                        <span className="font-mono-tabular font-bold">
-                          {ev.publishPaymentRef}
-                        </span>
-                      </div>
-                    )}
-
-                    {ev.coverImageUrl && (
-                      <div className="rounded-xl overflow-hidden border border-[#E2A43B]/35 bg-[#090B0F]">
-                        <img
-                          src={ev.coverImageUrl}
-                          alt={`Flyer de ${ev.title}`}
-                          referrerPolicy="no-referrer"
-                          className="w-full max-h-52 object-cover"
-                        />
-                      </div>
-                    )}
-
-                    {ev.description && (
-                      <p className="text-xs text-[#D1D5DB] whitespace-pre-line">
-                        {ev.description}
-                      </p>
-                    )}
-
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#9CA3AF]">
-                      {ev.prizeOrRules && (
-                        <span className="text-[#FDE68A]">
-                          <strong className="text-[#9CA3AF] font-medium">
-                            Premios:{' '}
-                          </strong>
-                          {ev.prizeOrRules}
-                        </span>
-                      )}
-                      <span className="inline-flex items-center gap-1 text-[#BAE6FD]">
-                        <CalendarClock
-                          className="w-3.5 h-3.5 text-[#38BDF8]"
-                          aria-hidden="true"
-                        />
-                        {ev.eventDateLabel}
-                      </span>
-                    </div>
-
-                    {participantsExpanded && (
-                      <div className="p-3 rounded-xl bg-[#0B0D11] border border-[#202734] space-y-2.5">
-                        <p className="text-xs font-semibold text-[#E5E7EB]">
-                          Lista de inscritos y verificación de pagos ({ev.participantsCount})
-                        </p>
-                        {ev.participants.length === 0 ? (
-                          <p className="text-xs text-[#8B93A1]">
-                            Aún no hay participantes inscritos en este evento.
-                          </p>
-                        ) : (
-                          <div className="space-y-2">
-                            {ev.participants.map((part) => {
-                              const pFeedback = participantFeedbackById[part.id];
-                              const isPaid = isPaidEventEntry(ev.entryFee);
-                              const statusLabel =
-                                part.paymentStatus === 'confirmed'
-                                  ? 'Confirmado'
-                                  : part.paymentStatus === 'rejected'
-                                  ? 'Rechazado'
-                                  : 'Pago por verificar';
-                              const statusBadgeCls =
-                                part.paymentStatus === 'confirmed'
-                                  ? 'bg-[#15291E] border-emerald-500/45 text-[#6EE7B7]'
-                                  : part.paymentStatus === 'rejected'
-                                  ? 'bg-[#2B1618] border-[#7F2932] text-[#FCA5A5]'
-                                  : 'bg-[#2B2212] border-amber-500/45 text-[#FDE68A]';
-
-                              return (
-                                <div
-                                  key={part.id}
-                                  className="p-2.5 rounded-xl bg-[#131822] border border-[#252E3D] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
-                                >
-                                  <div className="flex items-start gap-2.5 min-w-0">
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        openPhotoViewer({
-                                          imageUrl: part.avatarUrl,
-                                          gamerTag: part.gamerTag,
-                                          role: part.role,
-                                          isVip: part.isVip,
-                                          isFounder: part.isFounder,
-                                          isVerifiedCreator:
-                                            part.isVerifiedCreator,
-                                          gender: part.gender,
-                                        })
-                                      }
-                                      aria-label={`Ver foto de ${part.gamerTag}`}
-                                      className="shrink-0 rounded-lg cursor-zoom-in"
-                                    >
-                                      <OperatorAvatar
-                                        src={part.avatarUrl}
-                                        alt={part.gamerTag}
-                                        isVip={part.isVip}
-                                        vipExpiresAt={part.vipExpiresAt}
-                                        isFounder={part.isFounder}
-                                        founderFrameStyle={part.founderFrameStyle}
-                                        gender={part.gender}
-                                        size="xs"
-                                      />
-                                    </button>
-                                    <div className="min-w-0 space-y-0.5">
-                                      <div className="flex items-center gap-2 flex-wrap">
-                                        <span className="text-xs font-bold text-[#F1F3F5]">
-                                          {part.gamerTag}
-                                        </span>
-                                        {part.squadName && (
-                                          <span className="text-[11px] font-semibold text-[#7DD3FC]">
-                                            Escuadra: {part.squadName}
-                                          </span>
-                                        )}
-                                        <span
-                                          className={`px-2 py-0.5 rounded text-[10px] font-bold border ${statusBadgeCls}`}
-                                        >
-                                          {statusLabel}
-                                        </span>
-                                      </div>
-                                      {part.paymentRef && (
-                                        <p className="text-[11px] text-[#9CA3AF]">
-                                          Ref. de pago:{' '}
-                                          <span className="font-mono-tabular text-[#FDE68A]">
-                                            {part.paymentRef}
-                                          </span>
-                                        </p>
-                                      )}
-                                      {pFeedback && (
-                                        <p
-                                          className={`text-[11px] ${
-                                            pFeedback.ok
-                                              ? 'text-[#6EE7B7]'
-                                              : 'text-[#FCA5A5]'
-                                          }`}
-                                        >
-                                          {pFeedback.message}
-                                        </p>
-                                      )}
-                                    </div>
-                                  </div>
-
-                                  {onConfirmEventParticipantPayment && isPaid && (
-                                    <div className="flex items-center gap-1.5 shrink-0">
-                                      <button
-                                        type="button"
-                                        disabled={
-                                          Boolean(participantBusyId) ||
-                                          part.paymentStatus === 'confirmed'
-                                        }
-                                        onClick={() =>
-                                          handleConfirmParticipantPayment(
-                                            ev,
-                                            part,
-                                            'confirmed'
-                                          )
-                                        }
-                                        className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-45 text-[#05120A] text-[11px] font-bold cursor-pointer"
-                                      >
-                                        {participantBusyId === `${part.id}-confirmed`
-                                          ? 'Confirmando...'
-                                          : 'Confirmar pago'}
-                                      </button>
-                                      <button
-                                        type="button"
-                                        disabled={
-                                          Boolean(participantBusyId) ||
-                                          part.paymentStatus === 'rejected'
-                                        }
-                                        onClick={() =>
-                                          handleConfirmParticipantPayment(
-                                            ev,
-                                            part,
-                                            'rejected'
-                                          )
-                                        }
-                                        className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#2C1618] hover:bg-[#3D1D20] disabled:opacity-45 border border-[#EF4444]/45 text-[#FCA5A5] text-[11px] font-semibold cursor-pointer"
-                                      >
-                                        Rechazar
-                                      </button>
-                                    </div>
-                                  )}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#1D222C]">
-                      <button
-                        type="button"
-                        onClick={() => handleStartEditEvent(ev)}
-                        className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#181E28] hover:bg-[#222A38] border border-[#2D3646] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Edit3 className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
-                        <span>Editar</span>
-                      </button>
-
-                      {!isPendingPay && (
-                        <button
-                          type="button"
-                          disabled={Boolean(eventActionBusyId)}
-                          onClick={() => handleToggleCloseEvent(ev)}
-                          className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
-                            isClosedEv
-                              ? 'bg-[#15291E] hover:bg-[#1B3527] border-emerald-500/45 text-[#6EE7B7]'
-                              : 'bg-[#261D12] hover:bg-[#332617] border-[#E2A43B]/45 text-[#FDE68A]'
-                          }`}
-                        >
-                          {isClosedEv ? (
-                            <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
-                          ) : (
-                            <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                          )}
-                          <span>
-                            {eventActionBusyId === `${ev.id}-close`
-                              ? 'Actualizando...'
-                              : isClosedEv
-                              ? 'Reabrir evento'
-                              : 'Cerrar / Finalizar evento'}
-                          </span>
-                        </button>
-                      )}
-
-                      {confirmDeleteEventId === ev.id ? (
-                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#231214] border border-[#EF4444]/50">
-                          <span className="text-[11px] text-[#FECACA]">
-                            ¿Eliminar?
-                          </span>
-                          <button
-                            type="button"
-                            disabled={Boolean(eventActionBusyId)}
-                            onClick={() => handleConfirmDeleteEvent(ev)}
-                            className="min-h-[30px] px-2.5 py-0.5 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[11px] font-bold cursor-pointer"
-                          >
-                            Sí
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteEventId(null)}
-                            className="min-h-[30px] px-2 py-0.5 rounded-lg bg-[#181C24] text-[#D1D5DB] text-[11px] cursor-pointer"
-                          >
-                            No
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={Boolean(eventActionBusyId)}
-                          onClick={() => setConfirmDeleteEventId(ev.id)}
-                          className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#1A1113] hover:bg-[#2C1618] border border-[#EF4444]/35 text-[#F87171] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ml-auto"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Eliminar</span>
-                        </button>
-                      )}
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      )}
         </div>
       )}
 
@@ -3555,22 +1964,234 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
               Tus clases de Armería, victorias destacadas y publicaciones con reacciones, comentarios y compartir en vivo.
             </p>
           </div>
-          {onOpenArmeria && (
-            <button
-              type="button"
-              onClick={onOpenArmeria}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#1A2029] hover:bg-[#232B37] border border-[#2C3442] text-xs font-semibold text-[#FBBF24] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Ir a Armería</span>
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {onRecordVictory && (
+              <button
+                type="button"
+                onClick={() => setVictoryFormOpen((v) => !v)}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{victoryFormOpen ? 'Cerrar' : '+ Registrar Victoria'}</span>
+              </button>
+            )}
+            {onOpenArmeria && (
+              <button
+                type="button"
+                onClick={onOpenArmeria}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#1A2029] hover:bg-[#232B37] border border-[#2C3442] text-xs font-semibold text-[#FBBF24] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Ir a Armería</span>
+              </button>
+            )}
+          </div>
         </div>
 
-        {myLoadouts.length === 0 && myPosts.length === 0 ? (
+        {victoryBanner && (
+          <div className="p-3 rounded-xl bg-[#1A241E] border border-[#2B4736] text-xs text-[#A7F3D0] flex items-center gap-2">
+            <Check className="w-4 h-4 shrink-0 text-[#34D399]" />
+            <span>{victoryBanner}</span>
+          </div>
+        )}
+
+        {onRecordVictory && victoryFormOpen && (
+          <form
+            onSubmit={handleSubmitRefugioVictory}
+            className="p-4 rounded-xl bg-[#0F1216] border border-[#E2A43B]/40 space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold text-[#FBBF24] flex items-center gap-1.5">
+                <Trophy className="w-4 h-4" aria-hidden="true" />
+                <span>Subir partida ganada al Muro de Victorias</span>
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label
+                  htmlFor="refugio-victory-mode"
+                  className="block text-[11px] font-medium text-[#D1D5DB] mb-1"
+                >
+                  Modo de juego
+                </label>
+                <select
+                  id="refugio-victory-mode"
+                  value={victoryModeDraft}
+                  onChange={(e) => setVictoryModeDraft(e.target.value)}
+                  className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs text-[#F1F3F5] focus:outline-none focus:border-[#E2A43B]"
+                >
+                  {VICTORY_MODES_REFUGIO.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label
+                  htmlFor="refugio-victory-map"
+                  className="block text-[11px] font-medium text-[#D1D5DB] mb-1"
+                >
+                  Mapa
+                </label>
+                <input
+                  id="refugio-victory-map"
+                  type="text"
+                  maxLength={32}
+                  value={victoryMapDraft}
+                  onChange={(e) => setVictoryMapDraft(e.target.value)}
+                  placeholder="Ej. Standoff, Isolated, Blackout"
+                  className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+              <div>
+                <label
+                  htmlFor="refugio-victory-kills"
+                  className="block text-[11px] font-medium text-[#D1D5DB] mb-1"
+                >
+                  Bajas / Kills
+                </label>
+                <input
+                  id="refugio-victory-kills"
+                  type="text"
+                  maxLength={24}
+                  value={victoryKillsDraft}
+                  onChange={(e) => setVictoryKillsDraft(e.target.value)}
+                  placeholder="Ej. 24 Bajas / 24-4"
+                  className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="refugio-victory-result"
+                  className="block text-[11px] font-medium text-[#D1D5DB] mb-1"
+                >
+                  Posición / Marcador
+                </label>
+                <input
+                  id="refugio-victory-result"
+                  type="text"
+                  maxLength={24}
+                  value={victoryResultDraft}
+                  onChange={(e) => setVictoryResultDraft(e.target.value)}
+                  placeholder="Ej. #1 / 150-128"
+                  className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setVictoryIsMvpDraft((v) => !v)}
+                className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                  victoryIsMvpDraft
+                    ? 'bg-[#E2A43B]/20 border-[#E2A43B] text-[#FBBF24]'
+                    : 'bg-[#0B0D10] border-[#252B35] text-[#9CA3AF]'
+                }`}
+              >
+                <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{victoryIsMvpDraft ? 'Insignia MVP activa' : 'Marcar MVP'}</span>
+              </button>
+            </div>
+
+            <textarea
+              rows={2}
+              maxLength={280}
+              value={victoryNoteDraft}
+              onChange={(e) => setVictoryNoteDraft(e.target.value)}
+              placeholder="Comentario rápido de la victoria (opcional)..."
+              className="w-full px-3 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                className={`min-h-[38px] px-3 py-1.5 rounded-xl bg-[#0B0D10] hover:bg-[#171B22] border border-[#252B35] text-xs font-medium text-[#D1D5DB] inline-flex items-center gap-1.5 ${
+                  victoryImageUploading ? 'opacity-60 pointer-events-none' : 'cursor-pointer'
+                }`}
+              >
+                <ImagePlus className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+                <span>
+                  {victoryImageUploading
+                    ? 'Subiendo captura...'
+                    : victoryImageUrl
+                    ? 'Cambiar captura de marcador'
+                    : 'Subir captura de marcador'}
+                </span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  disabled={victoryImageUploading}
+                  onChange={handleVictoryImageUpload}
+                  className="sr-only"
+                />
+              </label>
+
+              {victoryImageUrl && (
+                <button
+                  type="button"
+                  onClick={() => setVictoryImageUrl(undefined)}
+                  className="text-xs text-[#FCA5A5] hover:underline cursor-pointer"
+                >
+                  Quitar captura
+                </button>
+              )}
+            </div>
+
+            {victoryImageUrl && (
+              <img
+                src={victoryImageUrl}
+                alt="Captura de victoria"
+                referrerPolicy="no-referrer"
+                className="w-full max-h-48 object-cover rounded-xl border border-[#252B35]"
+              />
+            )}
+
+            {victoryImageError && (
+              <p className="text-xs text-[#FCA5A5]">{victoryImageError}</p>
+            )}
+
+            <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#12161E] border border-[#E2A43B]/35 cursor-pointer">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-[#FDE68A]">
+                  Compartir en el Feed Táctico
+                </p>
+                <p className="text-[11px] text-[#9CA3AF]">
+                  Publica automáticamente esta victoria en el feed de Inicio para que la comunidad reaccione.
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={victoryShareToFeed}
+                onChange={(e) => setVictoryShareToFeed(e.target.checked)}
+                className="w-4 h-4 accent-[#E2A43B] rounded cursor-pointer shrink-0"
+              />
+            </label>
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setVictoryFormOpen(false)}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#1A1F27] text-xs font-semibold text-[#D1D5DB] cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={savingVictory || victoryImageUploading}
+                className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-50 text-[#0B0D10] text-xs font-bold cursor-pointer"
+              >
+                {savingVictory ? 'Guardando...' : 'Guardar victoria'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {myLoadouts.length === 0 && myPosts.length === 0 && myVictories.length === 0 ? (
           <div className="p-4 rounded-xl bg-[#0F1216] border border-[#222731] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <p className="text-xs text-[#9CA3AF]">
-              Aún no has publicado armas favoritas o victorias en tu muro. Comparte una clase en Armería o una partida en el Feed.
+              Aún no has publicado armas favoritas o victorias en tu muro. Comparte una clase en Armería o registra una partida ganada aquí.
             </p>
           </div>
         ) : (
@@ -3655,6 +2276,89 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                 </div>
               );
             })}
+
+            {myVictories
+              .filter(
+                (v) =>
+                  !myPosts.some(
+                    (p) =>
+                      p.category === 'Victoria' &&
+                      p.content.trim() === v.tacticalNote.trim() &&
+                      (p.victoryMeta?.result ?? '') ===
+                        (v.victoryMeta?.result ?? '')
+                  )
+              )
+              .slice(0, 6)
+              .map((v) => {
+                const fallbackState = extraInteractionsById[v.id];
+                return (
+                  <div
+                    key={`armory-victory-${v.id}`}
+                    className="rounded-xl bg-[#0F1216] border border-[#222731] overflow-hidden"
+                  >
+                    <div className="p-3.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-xs text-[#9CA3AF] flex-wrap">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-[#E2A43B]">
+                          <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>
+                            Muro de Victorias · {v.victoryMeta?.mode ?? 'Partida'}
+                          </span>
+                          {v.victoryMeta?.isMvp && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#E2A43B] text-[#0B0D10] text-[10px] font-bold">
+                              MVP
+                            </span>
+                          )}
+                        </span>
+                        <span>{v.createdAtLabel}</span>
+                      </div>
+                      <p className="text-sm text-[#E5E7EB] leading-relaxed whitespace-pre-line">
+                        {v.tacticalNote}
+                      </p>
+                      {v.imageUrl && (
+                        <img
+                          src={v.imageUrl}
+                          alt="Captura de victoria"
+                          referrerPolicy="no-referrer"
+                          className="w-full max-h-48 object-cover rounded-lg border border-[#222731]"
+                        />
+                      )}
+                    </div>
+                    <PostInteractionsBar
+                      postId={v.id}
+                      profile={profile}
+                      reactions={
+                        fallbackState?.reactions ?? {
+                          like: 0,
+                          dislike: 0,
+                          fire: 0,
+                          heart: 0,
+                        }
+                      }
+                      userReactions={fallbackState?.userReactions ?? []}
+                      sharesCount={fallbackState?.sharesCount ?? 0}
+                      comments={fallbackState?.comments ?? []}
+                      extraPlayersById={extraPlayersById}
+                      compact
+                      shareContext={{
+                        postId: v.id,
+                        authorId: profile.id,
+                        authorName: profile.gamerTag,
+                        title: `Victoria ${v.victoryMeta?.mode ?? ''}: ${
+                          v.victoryMeta?.result ?? ''
+                        }`,
+                        text: v.tacticalNote,
+                      }}
+                      onToggleReaction={(pid, reaction) =>
+                        onToggleReaction?.(pid, reaction, profile.id)
+                      }
+                      onAddComment={(pid, text) =>
+                        onAddComment?.(pid, text, profile.id)
+                      }
+                      onShare={(channel, ctx) => onSharePost?.(channel, ctx)}
+                    />
+                  </div>
+                );
+              })}
 
             {myPosts
               .filter((p) => p.category !== 'Armería')
