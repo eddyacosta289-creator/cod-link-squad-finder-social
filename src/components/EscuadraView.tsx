@@ -20,6 +20,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
 import { CODLINK_ASSETS } from '../data/assetRegistry';
 import { SQUAD_CHANNELS } from '../data/players';
 import { getRankById } from '../data/ranks';
@@ -182,6 +183,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
   onOpenPrivateChat,
   onVisitPlayer,
 }) => {
+  const { openPhotoViewer } = useProfilePhotoViewer();
   const [spaceTab, setSpaceTab] = useState<ChatSpaceTab>('grupal');
   const [internalChannelId, setInternalChannelId] = useState<string>(
     tacticalSquads[0]?.id || SQUAD_CHANNELS[0].id
@@ -643,34 +645,55 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                 key={sender.id}
                 className="p-3 rounded-xl bg-[#0F1216] border border-[#242A35] flex items-center justify-between gap-2.5"
               >
-                <button
-                  type="button"
-                  onClick={() => onVisitPlayer(sender)}
-                  className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer group"
-                >
-                  <OperatorAvatar
-                    src={sender.avatarUrl}
-                    alt={sender.gamerTag}
-                    isVip={isVipActive(
-                      sender.isVip,
-                      sender.vipExpiresAt,
-                      sender.isFounder
-                    )}
-                    vipExpiresAt={sender.vipExpiresAt}
-                    gender={sender.gender}
-                    isFounder={Boolean(sender.isFounder)}
-                    founderFrameStyle={sender.founderFrameStyle}
-                    size="sm"
-                  />
-                  <div className="min-w-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openPhotoViewer({
+                        imageUrl: sender.avatarUrl,
+                        gamerTag: sender.gamerTag,
+                        role: sender.role,
+                        isVip: isVipActive(
+                          sender.isVip,
+                          sender.vipExpiresAt,
+                          sender.isFounder
+                        ),
+                        isFounder: Boolean(sender.isFounder),
+                        isVerifiedCreator: Boolean(sender.isVerifiedCreator),
+                        gender: sender.gender,
+                      })
+                    }
+                    aria-label={`Ver foto de ${sender.gamerTag}`}
+                    className="shrink-0 rounded-xl cursor-zoom-in"
+                  >
+                    <OperatorAvatar
+                      src={sender.avatarUrl}
+                      alt={sender.gamerTag}
+                      isVip={isVipActive(
+                        sender.isVip,
+                        sender.vipExpiresAt,
+                        sender.isFounder
+                      )}
+                      vipExpiresAt={sender.vipExpiresAt}
+                      gender={sender.gender}
+                      isFounder={Boolean(sender.isFounder)}
+                      founderFrameStyle={sender.founderFrameStyle}
+                      size="sm"
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onVisitPlayer(sender)}
+                    className="min-w-0 text-left cursor-pointer group"
+                  >
                     <p className="text-xs font-semibold text-[#F1F3F5] group-hover:text-[#E2A43B] truncate">
                       {sender.gamerTag}
                     </p>
                     <p className="text-[11px] text-[#8B93A1] truncate">
                       {sender.role} · ID: {sender.codUid || 'Operador'}
                     </p>
-                  </div>
-                </button>
+                  </button>
+                </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
                   {onAcceptFriendRequest && (
@@ -1117,59 +1140,89 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                               : Boolean(memberPlayer?.isVerifiedCreator);
 
                             return (
-                              <button
+                              <div
                                 key={`${squad.id}-${member.userId}`}
-                                type="button"
-                                disabled={!memberPlayer}
-                                onClick={() =>
-                                  memberPlayer && onVisitPlayer(memberPlayer)
-                                }
                                 className={`px-2 py-1 rounded-lg bg-[#141820] border border-[#242A36] flex items-center gap-1.5 ${
-                                  memberPlayer
-                                    ? 'hover:border-[#E2A43B]/60 cursor-pointer'
-                                    : 'cursor-default'
+                                  memberPlayer ? 'hover:border-[#E2A43B]/60' : ''
                                 }`}
                               >
-                                <OperatorAvatar
-                                  src={
-                                    isSelf
-                                      ? profile.avatarUrl
-                                      : memberPlayer?.avatarUrl ||
-                                        CODLINK_ASSETS.monedaCalavera
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openPhotoViewer({
+                                      imageUrl: isSelf
+                                        ? profile.avatarUrl
+                                        : memberPlayer?.avatarUrl ||
+                                          CODLINK_ASSETS.monedaCalavera,
+                                      gamerTag: memberName,
+                                      role: isSelf
+                                        ? profile.role
+                                        : memberPlayer?.role,
+                                      isVip: memberIsVip,
+                                      isFounder: memberIsFounder,
+                                      isVerifiedCreator: memberIsVerifiedCreator,
+                                      gender: isSelf
+                                        ? profile.gender
+                                        : memberPlayer?.gender,
+                                    })
                                   }
-                                  alt={memberName}
-                                  isVip={memberIsVip}
-                                  vipExpiresAt={
-                                    isSelf
-                                      ? profile.vipExpiresAt
-                                      : memberPlayer?.vipExpiresAt
-                                  }
-                                  gender={
-                                    isSelf
-                                      ? profile.gender
-                                      : memberPlayer?.gender
-                                  }
-                                  isFounder={memberIsFounder}
-                                  founderFrameStyle={
-                                    isSelf
-                                      ? profile.founderFrameStyle
-                                      : memberPlayer?.founderFrameStyle
-                                  }
-                                  size="xs"
-                                />
-                                <span className="text-[11px] font-semibold text-[#F1F3F5] truncate max-w-[100px]">
-                                  {memberName}
-                                </span>
-                                {memberIsVerifiedCreator && (
-                                  <VerifiedCreatorBadge size="xs" compact />
-                                )}
-                                {memberIsLeader && (
-                                  <Crown
-                                    className="w-3 h-3 text-[#FBBF24] shrink-0"
-                                    aria-label="Líder"
+                                  aria-label={`Ver foto de ${memberName}`}
+                                  className="shrink-0 rounded-md cursor-zoom-in"
+                                >
+                                  <OperatorAvatar
+                                    src={
+                                      isSelf
+                                        ? profile.avatarUrl
+                                        : memberPlayer?.avatarUrl ||
+                                          CODLINK_ASSETS.monedaCalavera
+                                    }
+                                    alt={memberName}
+                                    isVip={memberIsVip}
+                                    vipExpiresAt={
+                                      isSelf
+                                        ? profile.vipExpiresAt
+                                        : memberPlayer?.vipExpiresAt
+                                    }
+                                    gender={
+                                      isSelf
+                                        ? profile.gender
+                                        : memberPlayer?.gender
+                                    }
+                                    isFounder={memberIsFounder}
+                                    founderFrameStyle={
+                                      isSelf
+                                        ? profile.founderFrameStyle
+                                        : memberPlayer?.founderFrameStyle
+                                    }
+                                    size="xs"
                                   />
-                                )}
-                              </button>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!memberPlayer}
+                                  onClick={() =>
+                                    memberPlayer && onVisitPlayer(memberPlayer)
+                                  }
+                                  className={`flex items-center gap-1.5 min-w-0 ${
+                                    memberPlayer
+                                      ? 'cursor-pointer hover:text-[#E2A43B]'
+                                      : 'cursor-default'
+                                  }`}
+                                >
+                                  <span className="text-[11px] font-semibold text-[#F1F3F5] truncate max-w-[100px]">
+                                    {memberName}
+                                  </span>
+                                  {memberIsVerifiedCreator && (
+                                    <VerifiedCreatorBadge size="xs" compact />
+                                  )}
+                                  {memberIsLeader && (
+                                    <Crown
+                                      className="w-3 h-3 text-[#FBBF24] shrink-0"
+                                      aria-label="Líder"
+                                    />
+                                  )}
+                                </button>
+                              </div>
                             );
                           })}
                         </div>
@@ -1508,32 +1561,57 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                               key={`req-tray-${req.id}`}
                               className="p-2.5 rounded-xl bg-[#0F1216] border border-[#2A261B] flex flex-wrap items-center justify-between gap-2"
                             >
-                              <button
-                                type="button"
-                                disabled={!applicant}
-                                onClick={() =>
-                                  applicant && onVisitPlayer(applicant)
-                                }
-                                className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
-                              >
-                                <OperatorAvatar
-                                  src={
-                                    applicant?.avatarUrl ||
-                                    CODLINK_ASSETS.monedaCalavera
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openPhotoViewer({
+                                      imageUrl:
+                                        applicant?.avatarUrl ||
+                                        CODLINK_ASSETS.monedaCalavera,
+                                      gamerTag: applicantName,
+                                      role: applicant?.role,
+                                      isVip: applicantIsVip,
+                                      isFounder: Boolean(applicant?.isFounder),
+                                      isVerifiedCreator: Boolean(
+                                        applicant?.isVerifiedCreator
+                                      ),
+                                      gender: applicant?.gender,
+                                    })
                                   }
-                                  alt={applicantName}
-                                  isVip={applicantIsVip}
-                                  vipExpiresAt={applicant?.vipExpiresAt}
-                                  gender={applicant?.gender}
-                                  isFounder={Boolean(applicant?.isFounder)}
-                                  founderFrameStyle={
-                                    applicant?.founderFrameStyle
+                                  aria-label={`Ver foto de ${applicantName}`}
+                                  className="shrink-0 rounded-lg cursor-zoom-in"
+                                >
+                                  <OperatorAvatar
+                                    src={
+                                      applicant?.avatarUrl ||
+                                      CODLINK_ASSETS.monedaCalavera
+                                    }
+                                    alt={applicantName}
+                                    isVip={applicantIsVip}
+                                    vipExpiresAt={applicant?.vipExpiresAt}
+                                    gender={applicant?.gender}
+                                    isFounder={Boolean(applicant?.isFounder)}
+                                    founderFrameStyle={
+                                      applicant?.founderFrameStyle
+                                    }
+                                    size="xs"
+                                  />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!applicant}
+                                  onClick={() =>
+                                    applicant && onVisitPlayer(applicant)
                                   }
-                                  size="xs"
-                                />
-                                <div className="min-w-0">
+                                  className={`min-w-0 text-left ${
+                                    applicant
+                                      ? 'cursor-pointer group'
+                                      : 'cursor-default'
+                                  }`}
+                                >
                                   <div className="flex items-center gap-1.5 flex-wrap">
-                                    <span className="text-xs font-semibold text-[#F1F3F5] truncate">
+                                    <span className="text-xs font-semibold text-[#F1F3F5] group-hover:text-[#E2A43B] truncate">
                                       {applicantName}
                                     </span>
                                     {applicant?.isVerifiedCreator && (
@@ -1544,8 +1622,8 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                                     {applicant?.role || 'Operador'} ·{' '}
                                     {req.createdAtLabel}
                                   </p>
-                                </div>
-                              </button>
+                                </button>
+                              </div>
 
                               <div className="flex items-center gap-1.5 shrink-0">
                                 <button
@@ -1650,20 +1728,43 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                                 className="p-2 rounded-xl bg-[#14171C] border border-[#232832] flex items-center justify-between gap-2"
                               >
                                 <div className="flex items-center gap-2 min-w-0">
-                                  <OperatorAvatar
-                                    src={player.avatarUrl}
-                                    alt={player.gamerTag}
-                                    isVip={isVipActive(
-                                      player.isVip,
-                                      player.vipExpiresAt,
-                                      player.isFounder
-                                    )}
-                                    vipExpiresAt={player.vipExpiresAt}
-                                    gender={player.gender}
-                                    isFounder={Boolean(player.isFounder)}
-                                    founderFrameStyle={player.founderFrameStyle}
-                                    size="xs"
-                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openPhotoViewer({
+                                        imageUrl: player.avatarUrl,
+                                        gamerTag: player.gamerTag,
+                                        role: player.role,
+                                        isVip: isVipActive(
+                                          player.isVip,
+                                          player.vipExpiresAt,
+                                          player.isFounder
+                                        ),
+                                        isFounder: Boolean(player.isFounder),
+                                        isVerifiedCreator: Boolean(
+                                          player.isVerifiedCreator
+                                        ),
+                                        gender: player.gender,
+                                      })
+                                    }
+                                    aria-label={`Ver foto de ${player.gamerTag}`}
+                                    className="shrink-0 rounded-lg cursor-zoom-in"
+                                  >
+                                    <OperatorAvatar
+                                      src={player.avatarUrl}
+                                      alt={player.gamerTag}
+                                      isVip={isVipActive(
+                                        player.isVip,
+                                        player.vipExpiresAt,
+                                        player.isFounder
+                                      )}
+                                      vipExpiresAt={player.vipExpiresAt}
+                                      gender={player.gender}
+                                      isFounder={Boolean(player.isFounder)}
+                                      founderFrameStyle={player.founderFrameStyle}
+                                      size="xs"
+                                    />
+                                  </button>
                                   <div className="min-w-0">
                                     <div className="flex items-center gap-1.5 flex-wrap">
                                       <p className="text-xs font-semibold text-[#F1F3F5] truncate">
@@ -1945,13 +2046,23 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                     <div key={msg.id} className="flex items-start gap-2.5 min-w-0">
                       <button
                         type="button"
-                        disabled={!targetPlayer}
                         onClick={() =>
-                          targetPlayer && onVisitPlayer(targetPlayer)
+                          openPhotoViewer({
+                            imageUrl: avatar,
+                            gamerTag: isMine ? profile.gamerTag : msg.senderName,
+                            role: isMine
+                              ? profile.role
+                              : targetPlayer?.role,
+                            isVip: senderIsVip,
+                            isFounder: senderIsFounder,
+                            isVerifiedCreator: senderIsVerifiedCreator,
+                            gender: senderGender,
+                          })
                         }
-                        className={`shrink-0 ${
-                          targetPlayer ? 'cursor-pointer' : 'cursor-default'
+                        aria-label={`Ver foto de ${
+                          isMine ? profile.gamerTag : msg.senderName
                         }`}
+                        className="shrink-0 rounded-xl cursor-zoom-in"
                       >
                         <OperatorAvatar
                           src={avatar}
@@ -2269,26 +2380,47 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                         : 'border-[#222731]'
                     }`}
                   >
-                    <button
-                      type="button"
-                      onClick={() => onVisitPlayer(player)}
-                      className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
-                    >
-                      <OperatorAvatar
-                        src={player.avatarUrl}
-                        alt={player.gamerTag}
-                        isVip={isVipActive(
-                          player.isVip,
-                          player.vipExpiresAt,
-                          player.isFounder
-                        )}
-                        vipExpiresAt={player.vipExpiresAt}
-                        gender={player.gender}
-                        isFounder={Boolean(player.isFounder)}
-                        founderFrameStyle={player.founderFrameStyle}
-                        size="md"
-                      />
-                      <div className="min-w-0">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openPhotoViewer({
+                            imageUrl: player.avatarUrl,
+                            gamerTag: player.gamerTag,
+                            role: player.role,
+                            isVip: isVipActive(
+                              player.isVip,
+                              player.vipExpiresAt,
+                              player.isFounder
+                            ),
+                            isFounder: Boolean(player.isFounder),
+                            isVerifiedCreator: Boolean(player.isVerifiedCreator),
+                            gender: player.gender,
+                          })
+                        }
+                        aria-label={`Ver foto de ${player.gamerTag}`}
+                        className="shrink-0 rounded-xl cursor-zoom-in"
+                      >
+                        <OperatorAvatar
+                          src={player.avatarUrl}
+                          alt={player.gamerTag}
+                          isVip={isVipActive(
+                            player.isVip,
+                            player.vipExpiresAt,
+                            player.isFounder
+                          )}
+                          vipExpiresAt={player.vipExpiresAt}
+                          gender={player.gender}
+                          isFounder={Boolean(player.isFounder)}
+                          founderFrameStyle={player.founderFrameStyle}
+                          size="md"
+                        />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onVisitPlayer(player)}
+                        className="min-w-0 text-left cursor-pointer group"
+                      >
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="text-sm font-semibold text-[#F1F3F5] group-hover:text-[#E2A43B] transition-colors truncate">
                             {player.gamerTag}
@@ -2330,8 +2462,8 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                               }`
                             : `${player.role} · Sin mensajes aún`}
                         </p>
-                      </div>
-                    </button>
+                      </button>
+                    </div>
 
                     <div className="flex items-center gap-2 shrink-0">
                       {unreadCount > 0 && (
@@ -2414,12 +2546,29 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                     className="p-3.5 rounded-xl bg-[#0F1216] border border-[#3B2024] flex items-center justify-between gap-3"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <OperatorAvatar
-                        src={blockedPlayer?.avatarUrl || ''}
-                        alt={blockedPlayer?.gamerTag || 'Usuario bloqueado'}
-                        isVip={false}
-                        size="sm"
-                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          blockedPlayer?.avatarUrl &&
+                          openPhotoViewer({
+                            imageUrl: blockedPlayer.avatarUrl,
+                            gamerTag:
+                              blockedPlayer.gamerTag || 'Usuario bloqueado',
+                            role: blockedPlayer.role,
+                          })
+                        }
+                        aria-label={`Ver foto de ${
+                          blockedPlayer?.gamerTag || 'Usuario bloqueado'
+                        }`}
+                        className="shrink-0 rounded-xl cursor-zoom-in"
+                      >
+                        <OperatorAvatar
+                          src={blockedPlayer?.avatarUrl || ''}
+                          alt={blockedPlayer?.gamerTag || 'Usuario bloqueado'}
+                          isVip={false}
+                          size="sm"
+                        />
+                      </button>
                       <div className="min-w-0">
                         <p className="text-xs font-semibold text-[#F1F3F5] truncate">
                           {blockedPlayer?.gamerTag || 'Usuario bloqueado'}

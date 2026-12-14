@@ -1084,6 +1084,13 @@ export async function syncProfileToServer(
       metaUpdate.gender = normalized.gender;
     }
     if (
+      normalized.avatarUrl &&
+      !normalized.avatarUrl.startsWith('data:') &&
+      meta.avatar_url !== normalized.avatarUrl
+    ) {
+      metaUpdate.avatar_url = normalized.avatarUrl;
+    }
+    if (
       normalized.isFounder &&
       normalized.founderFrameStyle &&
       meta.founder_frame_style !== normalized.founderFrameStyle

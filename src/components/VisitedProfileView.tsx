@@ -20,6 +20,7 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
+import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
 import { CODLINK_ASSETS } from '../data/assetRegistry';
 import { getGiftById } from '../data/gifts';
 import { RANKS_CATALOG, getRankById } from '../data/ranks';
@@ -147,6 +148,7 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
   onAddComment,
   onSharePost,
 }) => {
+  const { openPhotoViewer } = useProfilePhotoViewer();
   const [grantingVip, setGrantingVip] = useState(false);
   const [confirmVipModalOpen, setConfirmVipModalOpen] = useState(false);
   const [activatingPaidVip, setActivatingPaidVip] = useState(false);
@@ -301,18 +303,36 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
       <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6">
         <div className="flex items-start gap-4">
           <div className="relative shrink-0">
-            <OperatorAvatar
-              src={player.avatarUrl}
-              alt={player.gamerTag}
-              isVip={effectiveVip}
-              vipExpiresAt={player.vipExpiresAt}
-              isFounder={Boolean(player.isFounder)}
-              founderFrameStyle={player.founderFrameStyle}
-              gender={player.gender}
-              size="xl"
-            />
+            <button
+              type="button"
+              onClick={() =>
+                openPhotoViewer({
+                  imageUrl: player.avatarUrl,
+                  gamerTag: player.gamerTag,
+                  role: player.role,
+                  isVip: effectiveVip,
+                  isFounder: playerIsFounder,
+                  isVerifiedCreator: Boolean(player.isVerifiedCreator),
+                  gender: player.gender,
+                })
+              }
+              aria-label={`Ver foto de perfil de ${player.gamerTag}`}
+              title="Ver foto de perfil"
+              className="block rounded-2xl cursor-zoom-in hover:opacity-95 transition-opacity focus:outline-none focus:ring-2 focus:ring-[#E2A43B]/60"
+            >
+              <OperatorAvatar
+                src={player.avatarUrl}
+                alt={player.gamerTag}
+                isVip={effectiveVip}
+                vipExpiresAt={player.vipExpiresAt}
+                isFounder={Boolean(player.isFounder)}
+                founderFrameStyle={player.founderFrameStyle}
+                gender={player.gender}
+                size="xl"
+              />
+            </button>
             {canSeeRank && (
-              <div className="absolute -bottom-2 -right-2 z-20">
+              <div className="absolute -bottom-2 -right-2 z-20 pointer-events-none">
                 <RankEmblem rank={rank} size="md" />
               </div>
             )}

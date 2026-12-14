@@ -46,6 +46,7 @@ import { TopBar } from './components/TopBar';
 import { VerifiedCreatorBadge } from './components/VerifiedCreatorBadge';
 import { VisitedProfileView } from './components/VisitedProfileView';
 import { WelcomeTutorialModal } from './components/WelcomeTutorialModal';
+import { useProfilePhotoViewer } from './context/ProfilePhotoViewerContext';
 import { MEDIA_ASSETS } from './data/assetRegistry';
 import { getGiftById } from './data/gifts';
 import {
@@ -337,6 +338,7 @@ function saveReadNotificationIds(userId: string, ids: Set<string>): void {
 }
 
 export default function App() {
+  const { openPhotoViewer } = useProfilePhotoViewer();
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [authRestoring, setAuthRestoring] = useState<boolean>(true);
   const [posts, setPosts] = useState<FeedPost[]>([]);
@@ -391,6 +393,9 @@ export default function App() {
   >({});
 
   const [activeNav, setActiveNav] = useState<NavDestination>('feed');
+  const [refugioInitialTab, setRefugioInitialTab] = useState<
+    'social' | 'progresion' | 'monedero' | 'creador' | null
+  >(null);
   const [visitedPlayer, setVisitedPlayer] = useState<OtherPlayerProfile | null>(
     null
   );
@@ -2661,8 +2666,12 @@ export default function App() {
   const handleNavigate = (dest: NavDestination) => {
     if (dest === 'founder' && !isFounderAccount) {
       setVisitedPlayer(null);
+      setRefugioInitialTab(null);
       setActiveNav('feed');
       return;
+    }
+    if (dest !== 'refugio') {
+      setRefugioInitialTab(null);
     }
     setVisitedPlayer(null);
     setActiveNav(dest);
@@ -5890,20 +5899,41 @@ export default function App() {
           <aside className="hidden lg:block sticky top-[72px] space-y-4">
             <div className="bg-[#14171C] border border-[#232832] rounded-2xl p-4">
               <div className="flex items-center gap-3">
-                <OperatorAvatar
-                  src={profile.avatarUrl}
-                  alt={profile.gamerTag}
-                  isVip={isVipActive(
-                    profile.isVip,
-                    profile.vipExpiresAt,
-                    isFounderAccount
-                  )}
-                  vipExpiresAt={profile.vipExpiresAt}
-                  gender={profile.gender}
-                  isFounder={isFounderAccount}
-                  founderFrameStyle={profile.founderFrameStyle}
-                  size="lg"
-                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    openPhotoViewer({
+                      imageUrl: profile.avatarUrl,
+                      gamerTag: profile.gamerTag,
+                      role: profile.role,
+                      isVip: isVipActive(
+                        profile.isVip,
+                        profile.vipExpiresAt,
+                        isFounderAccount
+                      ),
+                      isFounder: isFounderAccount,
+                      isVerifiedCreator: Boolean(profile.isVerifiedCreator),
+                      gender: profile.gender,
+                    })
+                  }
+                  aria-label="Ver foto de perfil"
+                  className="shrink-0 rounded-xl cursor-zoom-in hover:opacity-95 transition-opacity"
+                >
+                  <OperatorAvatar
+                    src={profile.avatarUrl}
+                    alt={profile.gamerTag}
+                    isVip={isVipActive(
+                      profile.isVip,
+                      profile.vipExpiresAt,
+                      isFounderAccount
+                    )}
+                    vipExpiresAt={profile.vipExpiresAt}
+                    gender={profile.gender}
+                    isFounder={isFounderAccount}
+                    founderFrameStyle={profile.founderFrameStyle}
+                    size="lg"
+                  />
+                </button>
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <p className="text-sm font-semibold text-[#F1F3F5] truncate">
@@ -6197,7 +6227,10 @@ export default function App() {
                     onToggleJoinEvent={handleToggleJoinCreatorEvent}
                     onOpenRefugioEvents={
                       Boolean(profile.isVerifiedCreator) || isFounderAccount
-                        ? () => handleNavigate('refugio')
+                        ? () => {
+                            setRefugioInitialTab('creador');
+                            handleNavigate('refugio');
+                          }
                         : undefined
                     }
                     onToggleSupportVideo={handleToggleCreatorVideoSupport}
@@ -6218,6 +6251,7 @@ export default function App() {
                       pendingFriendIds: effectivePendingIds,
                       blockedIds: mutuallyBlockedIds,
                     }}
+                    initialSectionTab={refugioInitialTab}
                     onlineFriendsCount={visibleOnlineFriends.length}
                     walletTransactions={walletTransactions}
                     incomingPendingPlayers={incomingPendingPlayers}

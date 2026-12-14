@@ -26,6 +26,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
 import { getRankById } from '../data/ranks';
 import {
   isCreatorEventActive,
@@ -100,6 +101,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
   onOpenPrivateChat,
   onOpenSendGift,
 }) => {
+  const { openPhotoViewer } = useProfilePhotoViewer();
   const isFounder = isStrictFounderAccount(profile);
   const canUploadVideo = Boolean(profile.isVerifiedCreator) || isFounder;
 
@@ -720,16 +722,33 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                   }`}
                 >
                   <div className="flex items-start gap-3">
-                    <OperatorAvatar
-                      src={creator.avatarUrl}
-                      alt={creator.gamerTag}
-                      isVip={creatorIsVip}
-                      vipExpiresAt={creator.vipExpiresAt}
-                      isFounder={Boolean(creator.isFounder)}
-                      founderFrameStyle={creator.founderFrameStyle}
-                      gender={creator.gender}
-                      size="md"
-                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openPhotoViewer({
+                          imageUrl: creator.avatarUrl,
+                          gamerTag: creator.gamerTag,
+                          role: creator.role,
+                          isVip: creatorIsVip,
+                          isFounder: Boolean(creator.isFounder),
+                          isVerifiedCreator: Boolean(creator.isVerifiedCreator),
+                          gender: creator.gender,
+                        })
+                      }
+                      aria-label={`Ver foto de ${creator.gamerTag}`}
+                      className="shrink-0 rounded-xl cursor-zoom-in"
+                    >
+                      <OperatorAvatar
+                        src={creator.avatarUrl}
+                        alt={creator.gamerTag}
+                        isVip={creatorIsVip}
+                        vipExpiresAt={creator.vipExpiresAt}
+                        isFounder={Boolean(creator.isFounder)}
+                        founderFrameStyle={creator.founderFrameStyle}
+                        gender={creator.gender}
+                        size="md"
+                      />
+                    </button>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <button
@@ -1097,25 +1116,46 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                   )}
 
                   <div className="pt-2 border-t border-[#1D222C] flex flex-wrap items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      disabled={!actionPlayer}
-                      onClick={() => actionPlayer && onVisitPlayer(actionPlayer)}
-                      className={`flex items-center gap-2 min-w-0 text-left ${
-                        actionPlayer ? 'cursor-pointer group' : 'cursor-default'
-                      }`}
-                    >
-                      <OperatorAvatar
-                        src={creatorAvatar}
-                        alt={creatorName}
-                        isVip={creatorIsVip}
-                        vipExpiresAt={creatorVipExpiresAt}
-                        isFounder={creatorIsFounder}
-                        founderFrameStyle={creatorFounderFrame}
-                        gender={creatorGender}
-                        size="sm"
-                      />
-                      <div className="min-w-0">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openPhotoViewer({
+                            imageUrl: creatorAvatar,
+                            gamerTag: creatorName,
+                            role: actionPlayer?.role,
+                            isVip: creatorIsVip,
+                            isFounder: creatorIsFounder,
+                            isVerifiedCreator: Boolean(
+                              ev.creatorIsVerifiedCreator
+                            ),
+                            gender: creatorGender,
+                          })
+                        }
+                        aria-label={`Ver foto de ${creatorName}`}
+                        className="shrink-0 rounded-xl cursor-zoom-in"
+                      >
+                        <OperatorAvatar
+                          src={creatorAvatar}
+                          alt={creatorName}
+                          isVip={creatorIsVip}
+                          vipExpiresAt={creatorVipExpiresAt}
+                          isFounder={creatorIsFounder}
+                          founderFrameStyle={creatorFounderFrame}
+                          gender={creatorGender}
+                          size="sm"
+                        />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!actionPlayer}
+                        onClick={() =>
+                          actionPlayer && onVisitPlayer(actionPlayer)
+                        }
+                        className={`min-w-0 text-left ${
+                          actionPlayer ? 'cursor-pointer group' : 'cursor-default'
+                        }`}
+                      >
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="text-xs font-bold text-[#F1F3F5] group-hover:text-[#38BDF8] truncate">
                             {creatorName}
@@ -1124,8 +1164,8 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                             <VerifiedCreatorBadge size="xs" compact />
                           )}
                         </div>
-                      </div>
-                    </button>
+                      </button>
+                    </div>
 
                     {actionPlayer && (
                       <div className="flex items-center gap-1.5">
@@ -1284,30 +1324,49 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                 >
                   {/* Cabecera del creador */}
                   <div className="p-4 sm:p-5 flex items-start justify-between gap-3">
-                    <button
-                      type="button"
-                      disabled={!creatorPlayerForActions}
-                      onClick={() =>
-                        creatorPlayerForActions &&
-                        onVisitPlayer(creatorPlayerForActions)
-                      }
-                      className={`flex items-center gap-3 min-w-0 text-left ${
-                        creatorPlayerForActions
-                          ? 'cursor-pointer group'
-                          : 'cursor-default'
-                      }`}
-                    >
-                      <OperatorAvatar
-                        src={creatorAvatar}
-                        alt={creatorName}
-                        isVip={creatorIsVip}
-                        vipExpiresAt={creatorVipExpiresAt}
-                        isFounder={creatorIsFounder}
-                        founderFrameStyle={creatorFounderFrame}
-                        gender={creatorGender}
-                        size="md"
-                      />
-                      <div className="min-w-0">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openPhotoViewer({
+                            imageUrl: creatorAvatar,
+                            gamerTag: creatorName,
+                            role: creatorPlayerForActions?.role,
+                            isVip: creatorIsVip,
+                            isFounder: creatorIsFounder,
+                            isVerifiedCreator: Boolean(
+                              video.creatorIsVerifiedCreator
+                            ),
+                            gender: creatorGender,
+                          })
+                        }
+                        aria-label={`Ver foto de ${creatorName}`}
+                        className="shrink-0 rounded-xl cursor-zoom-in"
+                      >
+                        <OperatorAvatar
+                          src={creatorAvatar}
+                          alt={creatorName}
+                          isVip={creatorIsVip}
+                          vipExpiresAt={creatorVipExpiresAt}
+                          isFounder={creatorIsFounder}
+                          founderFrameStyle={creatorFounderFrame}
+                          gender={creatorGender}
+                          size="md"
+                        />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!creatorPlayerForActions}
+                        onClick={() =>
+                          creatorPlayerForActions &&
+                          onVisitPlayer(creatorPlayerForActions)
+                        }
+                        className={`min-w-0 text-left ${
+                          creatorPlayerForActions
+                            ? 'cursor-pointer group'
+                            : 'cursor-default'
+                        }`}
+                      >
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="text-sm font-bold text-[#F1F3F5] group-hover:text-[#38BDF8] transition-colors truncate">
                             {creatorName}
@@ -1329,8 +1388,8 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                             {playerInfo.providerLabel}
                           </span>
                         </p>
-                      </div>
-                    </button>
+                      </button>
+                    </div>
 
                     {canDelete && (
                       <div className="shrink-0">

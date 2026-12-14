@@ -14,6 +14,7 @@ import {
   PhoneOff,
   Video,
 } from 'lucide-react';
+import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
 import {
   FOUNDER_BADGE_LABEL,
   isFounderGamerTag,
@@ -156,6 +157,7 @@ export const PrivateCallPanel: React.FC<PrivateCallPanelProps> = ({
   onToggleCam,
   onHangup,
 }) => {
+  const { openPhotoViewer } = useProfilePhotoViewer();
   if (status === 'idle') return null;
 
   const targetIsFounder = Boolean(
@@ -251,16 +253,33 @@ export const PrivateCallPanel: React.FC<PrivateCallPanelProps> = ({
           {status === 'incoming' ? (
             <div className="p-3 rounded-xl bg-[#131922] border border-emerald-500/35 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
-                <OperatorAvatar
-                  src={targetPlayer.avatarUrl}
-                  alt={targetPlayer.gamerTag}
-                  isVip={targetIsVip}
-                  vipExpiresAt={targetPlayer.vipExpiresAt}
-                  gender={targetPlayer.gender}
-                  isFounder={targetIsFounder}
-                  founderFrameStyle={targetPlayer.founderFrameStyle}
-                  size="sm"
-                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    openPhotoViewer({
+                      imageUrl: targetPlayer.avatarUrl,
+                      gamerTag: targetPlayer.gamerTag,
+                      role: targetPlayer.role,
+                      isVip: targetIsVip,
+                      isFounder: targetIsFounder,
+                      isVerifiedCreator: Boolean(targetPlayer.isVerifiedCreator),
+                      gender: targetPlayer.gender,
+                    })
+                  }
+                  aria-label={`Ver foto de ${targetPlayer.gamerTag}`}
+                  className="shrink-0 rounded-xl cursor-zoom-in"
+                >
+                  <OperatorAvatar
+                    src={targetPlayer.avatarUrl}
+                    alt={targetPlayer.gamerTag}
+                    isVip={targetIsVip}
+                    vipExpiresAt={targetPlayer.vipExpiresAt}
+                    gender={targetPlayer.gender}
+                    isFounder={targetIsFounder}
+                    founderFrameStyle={targetPlayer.founderFrameStyle}
+                    size="sm"
+                  />
+                </button>
                 <div className="min-w-0">
                   <p className="text-xs font-bold text-[#F1F3F5] truncate">
                     {targetPlayer.gamerTag}
@@ -321,16 +340,33 @@ export const PrivateCallPanel: React.FC<PrivateCallPanelProps> = ({
                           : ''
                       }`}
                     >
-                      <OperatorAvatar
-                        src={targetPlayer.avatarUrl}
-                        alt={targetPlayer.gamerTag}
-                        isVip={targetIsVip}
-                        vipExpiresAt={targetPlayer.vipExpiresAt}
-                        gender={targetPlayer.gender}
-                        isFounder={targetIsFounder}
-                        founderFrameStyle={targetPlayer.founderFrameStyle}
-                        size="md"
-                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openPhotoViewer({
+                            imageUrl: targetPlayer.avatarUrl,
+                            gamerTag: targetPlayer.gamerTag,
+                            role: targetPlayer.role,
+                            isVip: targetIsVip,
+                            isFounder: targetIsFounder,
+                            isVerifiedCreator: Boolean(targetPlayer.isVerifiedCreator),
+                            gender: targetPlayer.gender,
+                          })
+                        }
+                        aria-label={`Ver foto de ${targetPlayer.gamerTag}`}
+                        className="rounded-2xl cursor-zoom-in block"
+                      >
+                        <OperatorAvatar
+                          src={targetPlayer.avatarUrl}
+                          alt={targetPlayer.gamerTag}
+                          isVip={targetIsVip}
+                          vipExpiresAt={targetPlayer.vipExpiresAt}
+                          gender={targetPlayer.gender}
+                          isFounder={targetIsFounder}
+                          founderFrameStyle={targetPlayer.founderFrameStyle}
+                          size="md"
+                        />
+                      </button>
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">

@@ -12,6 +12,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
 import { getRankById } from '../data/ranks';
 import { FOUNDER_BADGE_LABEL, isVipActive } from '../services/sessionService';
 import { OtherPlayerProfile } from '../types/codlink';
@@ -49,6 +50,7 @@ export const OnlineFriendsModal: React.FC<OnlineFriendsModalProps> = ({
   onVisitPlayer,
   onClose,
 }) => {
+  const { openPhotoViewer } = useProfilePhotoViewer();
   const [managingId, setManagingId] = useState<string | null>(null);
   const [showBlocked, setShowBlocked] = useState(false);
 
@@ -112,37 +114,60 @@ export const OnlineFriendsModal: React.FC<OnlineFriendsModalProps> = ({
                       key={reqPlayer.id}
                       className="p-2.5 rounded-xl bg-[#0F1216] border border-[#242A35] flex flex-wrap items-center justify-between gap-2"
                     >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onClose();
-                          onVisitPlayer(reqPlayer);
-                        }}
-                        className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
-                      >
-                        <OperatorAvatar
-                          src={reqPlayer.avatarUrl}
-                          alt={reqPlayer.gamerTag}
-                          isVip={isVipActive(
-                            reqPlayer.isVip,
-                            reqPlayer.vipExpiresAt,
-                            reqPlayer.isFounder
-                          )}
-                          vipExpiresAt={reqPlayer.vipExpiresAt}
-                          gender={reqPlayer.gender}
-                          isFounder={Boolean(reqPlayer.isFounder)}
-                          founderFrameStyle={reqPlayer.founderFrameStyle}
-                          size="sm"
-                        />
-                        <div className="min-w-0">
-                          <p className="text-xs font-semibold text-[#F1F3F5] truncate">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openPhotoViewer({
+                              imageUrl: reqPlayer.avatarUrl,
+                              gamerTag: reqPlayer.gamerTag,
+                              role: reqPlayer.role,
+                              isVip: isVipActive(
+                                reqPlayer.isVip,
+                                reqPlayer.vipExpiresAt,
+                                reqPlayer.isFounder
+                              ),
+                              isFounder: Boolean(reqPlayer.isFounder),
+                              isVerifiedCreator: Boolean(
+                                reqPlayer.isVerifiedCreator
+                              ),
+                              gender: reqPlayer.gender,
+                            })
+                          }
+                          aria-label={`Ver foto de ${reqPlayer.gamerTag}`}
+                          className="shrink-0 rounded-xl cursor-zoom-in"
+                        >
+                          <OperatorAvatar
+                            src={reqPlayer.avatarUrl}
+                            alt={reqPlayer.gamerTag}
+                            isVip={isVipActive(
+                              reqPlayer.isVip,
+                              reqPlayer.vipExpiresAt,
+                              reqPlayer.isFounder
+                            )}
+                            vipExpiresAt={reqPlayer.vipExpiresAt}
+                            gender={reqPlayer.gender}
+                            isFounder={Boolean(reqPlayer.isFounder)}
+                            founderFrameStyle={reqPlayer.founderFrameStyle}
+                            size="sm"
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onVisitPlayer(reqPlayer);
+                          }}
+                          className="min-w-0 text-left cursor-pointer group"
+                        >
+                          <p className="text-xs font-semibold text-[#F1F3F5] group-hover:text-[#E2A43B] truncate">
                             {reqPlayer.gamerTag}
                           </p>
                           <p className="text-[11px] text-[#9CA3AF]">
                             {reqPlayer.role} · {reqPlayer.isOnline ? 'En línea' : 'Desconectado'}
                           </p>
-                        </div>
-                      </button>
+                        </button>
+                      </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
@@ -196,15 +221,29 @@ export const OnlineFriendsModal: React.FC<OnlineFriendsModalProps> = ({
                   className="p-3.5 rounded-2xl bg-[#0F1216] border border-[#232934] space-y-3"
                 >
                   <div className="flex items-center justify-between gap-3">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        onVisitPlayer(friend);
-                      }}
-                      className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
-                    >
-                      <div className="relative shrink-0">
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openPhotoViewer({
+                            imageUrl: friend.avatarUrl,
+                            gamerTag: friend.gamerTag,
+                            role: friend.role,
+                            isVip: isVipActive(
+                              friend.isVip,
+                              friend.vipExpiresAt,
+                              friend.isFounder
+                            ),
+                            isFounder: Boolean(friend.isFounder),
+                            isVerifiedCreator: Boolean(
+                              friend.isVerifiedCreator
+                            ),
+                            gender: friend.gender,
+                          })
+                        }
+                        aria-label={`Ver foto de ${friend.gamerTag}`}
+                        className="relative shrink-0 rounded-xl cursor-zoom-in"
+                      >
                         <OperatorAvatar
                           src={friend.avatarUrl}
                           alt={friend.gamerTag}
@@ -223,9 +262,16 @@ export const OnlineFriendsModal: React.FC<OnlineFriendsModalProps> = ({
                           title="Amigo en línea"
                           className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-400 ring-2 ring-[#0F1216] shadow-[0_0_8px_rgba(52,211,153,0.8)]"
                         />
-                      </div>
+                      </button>
 
-                      <div className="min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onVisitPlayer(friend);
+                        }}
+                        className="min-w-0 text-left cursor-pointer group flex-1"
+                      >
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="text-sm font-semibold text-[#F1F3F5] group-hover:text-[#E2A43B] transition-colors truncate">
                             {friend.gamerTag}
@@ -244,8 +290,8 @@ export const OnlineFriendsModal: React.FC<OnlineFriendsModalProps> = ({
                           </span>{' '}
                           · {friend.role} · {rank.name}
                         </p>
-                      </div>
-                    </button>
+                      </button>
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[#1C212B]">

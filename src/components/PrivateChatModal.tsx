@@ -18,6 +18,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
 import { getRankById } from '../data/ranks';
 import { supabase } from '../lib/supabase';
 import { extractPurchaseRequestFromMessageText } from '../services/purchaseRequestsService';
@@ -147,6 +148,7 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
   onMarkMessagesAsRead,
   onClose,
 }) => {
+  const { openPhotoViewer } = useProfilePhotoViewer();
   const [draft, setDraft] = useState(initialDraft);
   const [expandedImageUrl, setExpandedImageUrl] = useState<string | null>(null);
   const [openReactionMsgId, setOpenReactionMsgId] = useState<string | null>(
@@ -1020,22 +1022,40 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
         <div className="w-full max-w-full sm:max-w-lg bg-[#14171C] border-t sm:border border-[#282E3A] rounded-t-3xl sm:rounded-2xl h-[85dvh] sm:h-[560px] flex flex-col overflow-hidden">
           {/* Cabecera del chat privado 1 a 1 */}
           <div className="px-4 sm:px-5 py-3.5 border-b border-[#222731] flex items-center justify-between gap-2 bg-[#101318]">
-            <button
-              type="button"
-              onClick={onVisitProfile}
-              className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
-            >
-              <OperatorAvatar
-                src={targetPlayer.avatarUrl}
-                alt={targetPlayer.gamerTag}
-                isVip={targetIsVip}
-                vipExpiresAt={targetPlayer.vipExpiresAt}
-                gender={targetPlayer.gender}
-                isFounder={Boolean(targetPlayer.isFounder)}
-                founderFrameStyle={targetPlayer.founderFrameStyle}
-                size="md"
-              />
-              <div className="min-w-0">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() =>
+                  openPhotoViewer({
+                    imageUrl: targetPlayer.avatarUrl,
+                    gamerTag: targetPlayer.gamerTag,
+                    role: targetPlayer.role,
+                    isVip: targetIsVip,
+                    isFounder: targetIsFounder,
+                    isVerifiedCreator: Boolean(targetPlayer.isVerifiedCreator),
+                    gender: targetPlayer.gender,
+                  })
+                }
+                aria-label={`Ver foto de perfil de ${targetPlayer.gamerTag}`}
+                title="Ver foto de perfil"
+                className="shrink-0 rounded-xl cursor-zoom-in hover:opacity-95 transition-opacity focus:outline-none focus:ring-2 focus:ring-[#E2A43B]/60"
+              >
+                <OperatorAvatar
+                  src={targetPlayer.avatarUrl}
+                  alt={targetPlayer.gamerTag}
+                  isVip={targetIsVip}
+                  vipExpiresAt={targetPlayer.vipExpiresAt}
+                  gender={targetPlayer.gender}
+                  isFounder={Boolean(targetPlayer.isFounder)}
+                  founderFrameStyle={targetPlayer.founderFrameStyle}
+                  size="md"
+                />
+              </button>
+              <button
+                type="button"
+                onClick={onVisitProfile}
+                className="min-w-0 text-left cursor-pointer group"
+              >
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <h2
                     id="private-chat-title"
@@ -1061,8 +1081,8 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                     {friendshipStatus === 'friends' ? 'Amigos' : targetPlayer.role}
                   </span>
                 </p>
-              </div>
-            </button>
+              </button>
+            </div>
 
             <div className="flex items-center gap-1 shrink-0">
               {!isPeerBlocked && (
@@ -1288,16 +1308,33 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                     }`}
                   >
                     {!isMine && (
-                      <OperatorAvatar
-                        src={targetPlayer.avatarUrl}
-                        alt={targetPlayer.gamerTag}
-                        isVip={targetIsVip}
-                        vipExpiresAt={targetPlayer.vipExpiresAt}
-                        gender={targetPlayer.gender}
-                        isFounder={Boolean(targetPlayer.isFounder)}
-                        founderFrameStyle={targetPlayer.founderFrameStyle}
-                        size="xs"
-                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openPhotoViewer({
+                            imageUrl: targetPlayer.avatarUrl,
+                            gamerTag: targetPlayer.gamerTag,
+                            role: targetPlayer.role,
+                            isVip: targetIsVip,
+                            isFounder: targetIsFounder,
+                            isVerifiedCreator: Boolean(targetPlayer.isVerifiedCreator),
+                            gender: targetPlayer.gender,
+                          })
+                        }
+                        aria-label={`Ver foto de ${targetPlayer.gamerTag}`}
+                        className="shrink-0 rounded-lg cursor-zoom-in"
+                      >
+                        <OperatorAvatar
+                          src={targetPlayer.avatarUrl}
+                          alt={targetPlayer.gamerTag}
+                          isVip={targetIsVip}
+                          vipExpiresAt={targetPlayer.vipExpiresAt}
+                          gender={targetPlayer.gender}
+                          isFounder={Boolean(targetPlayer.isFounder)}
+                          founderFrameStyle={targetPlayer.founderFrameStyle}
+                          size="xs"
+                        />
+                      </button>
                     )}
                     {isMine && onToggleMessageReaction && (
                       <div className="self-center">
@@ -1634,16 +1671,33 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                       </div>
                     )}
                     {isMine && (
-                      <OperatorAvatar
-                        src={currentUser.avatarUrl}
-                        alt={currentUser.gamerTag}
-                        isVip={currentIsVip}
-                        vipExpiresAt={currentUser.vipExpiresAt}
-                        gender={currentUser.gender}
-                        isFounder={currentIsFounder}
-                        founderFrameStyle={currentUser.founderFrameStyle}
-                        size="xs"
-                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openPhotoViewer({
+                            imageUrl: currentUser.avatarUrl,
+                            gamerTag: currentUser.gamerTag,
+                            role: currentUser.role,
+                            isVip: currentIsVip,
+                            isFounder: currentIsFounder,
+                            isVerifiedCreator: Boolean(currentUser.isVerifiedCreator),
+                            gender: currentUser.gender,
+                          })
+                        }
+                        aria-label={`Ver foto de ${currentUser.gamerTag}`}
+                        className="shrink-0 rounded-lg cursor-zoom-in"
+                      >
+                        <OperatorAvatar
+                          src={currentUser.avatarUrl}
+                          alt={currentUser.gamerTag}
+                          isVip={currentIsVip}
+                          vipExpiresAt={currentUser.vipExpiresAt}
+                          gender={currentUser.gender}
+                          isFounder={currentIsFounder}
+                          founderFrameStyle={currentUser.founderFrameStyle}
+                          size="xs"
+                        />
+                      </button>
                     )}
                   </div>
                 );

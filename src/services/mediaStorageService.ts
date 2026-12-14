@@ -53,6 +53,50 @@ async function requireAuthenticatedUserId(): Promise<string> {
   return uid;
 }
 
+const IMAGE_EXT_MIME: Record<string, { mime: string; ext: string }> = {
+  jpg: { mime: 'image/jpeg', ext: 'jpg' },
+  jpeg: { mime: 'image/jpeg', ext: 'jpg' },
+  png: { mime: 'image/png', ext: 'png' },
+  webp: { mime: 'image/webp', ext: 'webp' },
+  gif: { mime: 'image/gif', ext: 'gif' },
+  heic: { mime: 'image/heic', ext: 'heic' },
+  heif: { mime: 'image/heif', ext: 'heif' },
+  avif: { mime: 'image/avif', ext: 'avif' },
+  bmp: { mime: 'image/bmp', ext: 'bmp' },
+};
+
+function mapStorageUploadError(rawMessage?: string | null): string {
+  const msg = (rawMessage ?? '').trim();
+  const lower = msg.toLowerCase();
+  if (!msg) {
+    return 'No se pudo subir la imagen a Supabase Storage (codlink-media).';
+  }
+  if (lower.includes('bucket not found') || lower.includes('not found')) {
+    return 'El bucket de almacenamiento "codlink-media" no existe o no está accesible en Supabase Storage.';
+  }
+  if (
+    lower.includes('row-level security') ||
+    lower.includes('unauthorized') ||
+    lower.includes('not authorized') ||
+    lower.includes('permission') ||
+    lower.includes('403')
+  ) {
+    return 'El almacenamiento de Supabase tiene restricciones de permisos (RLS) para subir tu foto en este momento. Puedes elegir un operador rápido mientras se habilita.';
+  }
+  if (
+    lower.includes('payload too large') ||
+    lower.includes('maximum allowed size') ||
+    lower.includes('exceeded') ||
+    lower.includes('413')
+  ) {
+    return 'La imagen supera el tamaño máximo permitido por el servidor (5 MB). Prueba con otra foto.';
+  }
+  if (lower.includes('mime') || lower.includes('content type')) {
+    return 'El formato de imagen no está permitido por el bucket de almacenamiento. Usa JPG, PNG o WEBP.';
+  }
+  return msg;
+}
+
 async function uploadToCodlinkBucket(params: {
   path: string;
   file: Blob;
@@ -69,10 +113,7 @@ async function uploadToCodlinkBucket(params: {
     });
 
   if (error) {
-    throw new Error(
-      error.message ||
-        'No se pudo subir el archivo a Supabase Storage (codlink-media).'
-    );
+    throw new Error(mapStorageUploadError(error.message));
   }
 
   const { data } = supabase.storage
@@ -81,7 +122,7 @@ async function uploadToCodlinkBucket(params: {
 
   const publicUrl = (data?.publicUrl ?? '').trim();
   if (!publicUrl) {
-    throw new Error('No se pudo obtener la URL pública del archivo.');
+    throw new Error('No se pudo obtener la URL pública de la imagen.');
   }
 
   if (params.cacheBuster) {
@@ -93,7 +134,18 @@ async function uploadToCodlinkBucket(params: {
 
 function validateImageFile(file: File): { mime: string; ext: string } {
   const mime = normalizeMime(file.type);
-  const ext = IMAGE_MIME_EXT[mime];
+  let ext = IMAGE_MIME_EXT[mime];
+  let resolvedMime = mime;
+
+  if (!ext) {
+    const fileExt = file.name.split('.').pop()?.trim().toLowerCase() ?? '';
+    const fromExt = IMAGE_EXT_MIME[fileExt];
+    if (fromExt) {
+      ext = fromExt.ext;
+      resolvedMime = fromExt.mime;
+    }
+  }
+
   if (!ext) {
     throw new Error(
       'Formato de imagen no permitido. Usa JPG, PNG, WEBP o GIF.'
@@ -102,7 +154,85 @@ function validateImageFile(file: File): { mime: string; ext: string } {
   if (file.size <= 0 || file.size > MAX_MEDIA_BYTES) {
     throw new Error('La imagen debe pesar máximo 5 MB.');
   }
-  return { mime, ext };
+  return { mime: resolvedMime, ext };
+}
+
+async function prepareAvatarImageForUpload(file: File): Promise<{
+  blob: Blob;
+  mime: string;
+  ext: string;
+}> {
+  if (file.size <= 0) {
+    throw new Error('El archivo seleccionado está vacío.');
+  }
+
+  const rawMime = normalizeMime(file.type);
+  const fileExt = file.name.split('.').pop()?.trim().toLowerCase() ?? '';
+  const isGif = rawMime === 'image/gif' || fileExt === 'gif';
+  if (isGif && file.size <= MAX_MEDIA_BYTES) {
+    return { blob: file, mime: 'image/gif', ext: 'gif' };
+  }
+
+  // Intentar normalizar y optimizar fotos de cámara/teléfono en cliente
+  if (typeof document !== 'undefined' && typeof Image !== 'undefined') {
+    const objectUrl = URL.createObjectURL(file);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const imageEl = new Image();
+        imageEl.onload = () => resolve(imageEl);
+        imageEl.onerror = () => reject(new Error('decode_failed'));
+        imageEl.src = objectUrl;
+      });
+
+      const maxDim = 1024;
+      const srcW = img.naturalWidth || img.width;
+      const srcH = img.naturalHeight || img.height;
+      const shouldOptimize =
+        file.size > 1.2 * 1024 * 1024 ||
+        srcW > maxDim ||
+        srcH > maxDim ||
+        !IMAGE_MIME_EXT[rawMime];
+
+      if (shouldOptimize && srcW > 0 && srcH > 0) {
+        const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
+        const targetW = Math.max(1, Math.round(srcW * scale));
+        const targetH = Math.max(1, Math.round(srcH * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          const optimizedBlob = await new Promise<Blob | null>((resolve) =>
+            canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.88)
+          );
+          if (
+            optimizedBlob &&
+            optimizedBlob.size > 0 &&
+            optimizedBlob.size <= MAX_MEDIA_BYTES
+          ) {
+            return { blob: optimizedBlob, mime: 'image/jpeg', ext: 'jpg' };
+          }
+        }
+      }
+    } catch {
+      // Fall back to direct image validation below
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+
+  if (file.size > 25 * 1024 * 1024) {
+    throw new Error('La imagen seleccionada es demasiado pesada (máx. 5 MB).');
+  }
+
+  const { mime, ext } = validateImageFile(file);
+  if (!IMAGE_MIME_EXT[mime]) {
+    throw new Error(
+      'Tu navegador no pudo convertir esta imagen. Selecciona una foto JPG, PNG o WEBP.'
+    );
+  }
+  return { blob: file, mime, ext };
 }
 
 function validateAudioBlob(blob: Blob): { mime: string; ext: string } {
@@ -117,14 +247,53 @@ function validateAudioBlob(blob: Blob): { mime: string; ext: string } {
 
 export async function uploadAvatarMedia(file: File): Promise<string> {
   const authUid = await requireAuthenticatedUserId();
-  const { mime } = validateImageFile(file);
-  return uploadToCodlinkBucket({
-    path: `avatars/${authUid}`,
-    file,
-    contentType: mime,
-    upsert: true,
-    cacheBuster: true,
-  });
+  const { blob, mime, ext } = await prepareAvatarImageForUpload(file);
+
+  const candidateUploads = [
+    {
+      path: `avatars/${authUid}/${Date.now()}-${randomSuffix()}.${ext}`,
+      upsert: false,
+      cacheBuster: false,
+    },
+    {
+      path: `avatars/${authUid}.${ext}`,
+      upsert: true,
+      cacheBuster: true,
+    },
+    {
+      path: `avatars/${authUid}`,
+      upsert: true,
+      cacheBuster: true,
+    },
+  ];
+
+  let lastError: Error | null = null;
+  for (const candidate of candidateUploads) {
+    try {
+      return await uploadToCodlinkBucket({
+        path: candidate.path,
+        file: blob,
+        contentType: mime,
+        upsert: candidate.upsert,
+        cacheBuster: candidate.cacheBuster,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      lastError = err instanceof Error ? err : new Error(msg);
+      const isRlsOrPermission =
+        /restricciones de permisos|rls|row-level security|403|unauthorized/i.test(
+          msg
+        );
+      if (!isRlsOrPermission) {
+        throw lastError;
+      }
+    }
+  }
+
+  throw (
+    lastError ??
+    new Error('No se pudo subir la foto de perfil a Supabase Storage.')
+  );
 }
 
 export async function uploadPostImageMedia(file: File): Promise<string> {

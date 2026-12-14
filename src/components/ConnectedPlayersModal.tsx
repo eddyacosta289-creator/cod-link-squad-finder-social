@@ -14,6 +14,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
 import { getRankById } from '../data/ranks';
 import { FOUNDER_BADGE_LABEL } from '../services/sessionService';
 import { OtherPlayerProfile } from '../types/codlink';
@@ -57,6 +58,7 @@ export const ConnectedPlayersModal: React.FC<ConnectedPlayersModalProps> = ({
   onVisitPlayer,
   onClose,
 }) => {
+  const { openPhotoViewer } = useProfilePhotoViewer();
   const [query, setQuery] = useState('');
   const [showBlocked, setShowBlocked] = useState(false);
 
@@ -87,18 +89,23 @@ export const ConnectedPlayersModal: React.FC<ConnectedPlayersModalProps> = ({
         className="p-3.5 rounded-2xl bg-[#0F1216] border border-[#232934] space-y-3"
       >
         <div className="flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => {
-              if (isSelf) return;
-              onClose();
-              onVisitPlayer(player);
-            }}
-            className={`flex items-center gap-3 min-w-0 text-left flex-1 ${
-              isSelf ? 'cursor-default' : 'cursor-pointer group'
-            }`}
-          >
-            <div className="relative shrink-0">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={() =>
+                openPhotoViewer({
+                  imageUrl: player.avatarUrl,
+                  gamerTag: player.gamerTag,
+                  role: player.role,
+                  isVip: player.isVip,
+                  isFounder: Boolean(player.isFounder),
+                  isVerifiedCreator: Boolean(player.isVerifiedCreator),
+                  gender: player.gender,
+                })
+              }
+              aria-label={`Ver foto de ${player.gamerTag}`}
+              className="relative shrink-0 rounded-xl cursor-zoom-in"
+            >
               <OperatorAvatar
                 src={player.avatarUrl}
                 alt={player.gamerTag}
@@ -115,9 +122,19 @@ export const ConnectedPlayersModal: React.FC<ConnectedPlayersModalProps> = ({
                   className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-400 ring-2 ring-[#0F1216] shadow-[0_0_8px_rgba(52,211,153,0.8)]"
                 />
               )}
-            </div>
+            </button>
 
-            <div className="min-w-0">
+            <button
+              type="button"
+              onClick={() => {
+                if (isSelf) return;
+                onClose();
+                onVisitPlayer(player);
+              }}
+              className={`min-w-0 text-left flex-1 ${
+                isSelf ? 'cursor-default' : 'cursor-pointer group'
+              }`}
+            >
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="text-sm font-semibold text-[#F1F3F5] group-hover:text-[#E2A43B] transition-colors truncate">
                   {player.gamerTag}
@@ -147,8 +164,8 @@ export const ConnectedPlayersModal: React.FC<ConnectedPlayersModalProps> = ({
                 </span>{' '}
                 · {player.role} · Rango {rank.order}: {rank.name}
               </p>
-            </div>
-          </button>
+            </button>
+          </div>
         </div>
 
         {!isSelf && (

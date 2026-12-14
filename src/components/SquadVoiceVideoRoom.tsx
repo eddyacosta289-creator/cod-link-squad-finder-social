@@ -12,6 +12,7 @@ import {
   UserMinus,
   Users,
 } from 'lucide-react';
+import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
 import { CODLINK_ASSETS } from '../data/assetRegistry';
 import { supabase } from '../lib/supabase';
 import {
@@ -129,6 +130,7 @@ export const SquadVoiceVideoRoom: React.FC<SquadVoiceVideoRoomProps> = ({
   onVisitPlayer,
   onRemoveMember,
 }) => {
+  const { openPhotoViewer } = useProfilePhotoViewer();
   const myInitialMember = useMemo(
     () => squad.members.find((m) => m.userId === currentUser.id),
     [squad.members, currentUser.id]
@@ -970,24 +972,41 @@ export const SquadVoiceVideoRoom: React.FC<SquadVoiceVideoRoomProps> = ({
                         : ''
                     }`}
                   >
-                    <OperatorAvatar
-                      src={memberAvatar}
-                      alt={memberName}
-                      isVip={memberIsVip}
-                      vipExpiresAt={
-                        isSelf
-                          ? currentUser.vipExpiresAt
-                          : memberPlayer?.vipExpiresAt
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openPhotoViewer({
+                          imageUrl: memberAvatar,
+                          gamerTag: memberName,
+                          role: isSelf ? currentUser.role : memberPlayer?.role,
+                          isVip: memberIsVip,
+                          isFounder: memberIsFounder,
+                          isVerifiedCreator: memberIsVerifiedCreator,
+                          gender: memberGender,
+                        })
                       }
-                      gender={memberGender}
-                      isFounder={memberIsFounder}
-                      founderFrameStyle={
-                        isSelf
-                          ? currentUser.founderFrameStyle
-                          : memberPlayer?.founderFrameStyle
-                      }
-                      size="md"
-                    />
+                      aria-label={`Ver foto de ${memberName}`}
+                      className="rounded-xl cursor-zoom-in block"
+                    >
+                      <OperatorAvatar
+                        src={memberAvatar}
+                        alt={memberName}
+                        isVip={memberIsVip}
+                        vipExpiresAt={
+                          isSelf
+                            ? currentUser.vipExpiresAt
+                            : memberPlayer?.vipExpiresAt
+                        }
+                        gender={memberGender}
+                        isFounder={memberIsFounder}
+                        founderFrameStyle={
+                          isSelf
+                            ? currentUser.founderFrameStyle
+                            : memberPlayer?.founderFrameStyle
+                        }
+                        size="md"
+                      />
+                    </button>
                     {isSpeaking && (
                       <span
                         title="Hablando por micrófono"

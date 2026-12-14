@@ -10,6 +10,7 @@ import {
   Send,
   Share2,
 } from 'lucide-react';
+import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
 import { getRankById } from '../data/ranks';
 import {
   FOUNDER_BADGE_LABEL,
@@ -94,6 +95,7 @@ export const PostInteractionsBar: React.FC<PostInteractionsBarProps> = ({
   onAddComment,
   onShare,
 }) => {
+  const { openPhotoViewer } = useProfilePhotoViewer();
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [commentDraft, setCommentDraft] = useState('');
   const [shareMenuOpen, setShareMenuOpen] = useState(false);
@@ -384,17 +386,39 @@ export const PostInteractionsBar: React.FC<PostInteractionsBarProps> = ({
                     );
                 return (
                   <div key={comment.id} className="flex items-start gap-2.5">
-                    <OperatorAvatar
-                      src={cAvatar}
-                      alt={comment.authorName}
-                      isVip={cIsVip}
-                      vipExpiresAt={cVipExpiresAt}
-                      isFounder={cIsFounder}
-                      founderFrameStyle={cFounderFrame}
-                      gender={cGender}
-                      size="xs"
-                      className="mt-0.5"
-                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openPhotoViewer({
+                          imageUrl: cAvatar,
+                          gamerTag: isOwnComment
+                            ? profile.gamerTag
+                            : comment.authorName,
+                          role: isOwnComment
+                            ? profile.role
+                            : commentPlayer?.role,
+                          isVip: cIsVip,
+                          isFounder: cIsFounder,
+                          isVerifiedCreator: cIsVerifiedCreator,
+                          gender: cGender,
+                        })
+                      }
+                      aria-label={`Ver foto de ${
+                        isOwnComment ? profile.gamerTag : comment.authorName
+                      }`}
+                      className="mt-0.5 shrink-0 rounded-lg cursor-zoom-in"
+                    >
+                      <OperatorAvatar
+                        src={cAvatar}
+                        alt={comment.authorName}
+                        isVip={cIsVip}
+                        vipExpiresAt={cVipExpiresAt}
+                        isFounder={cIsFounder}
+                        founderFrameStyle={cFounderFrame}
+                        gender={cGender}
+                        size="xs"
+                      />
+                    </button>
                     <div className="flex-1 min-w-0 bg-[#161A21] border border-[#232934] rounded-xl px-3 py-2">
                       <div className="flex items-center gap-1.5 text-xs flex-wrap">
                         <span className="font-semibold text-[#F1F3F5]">

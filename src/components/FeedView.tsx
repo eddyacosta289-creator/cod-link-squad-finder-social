@@ -26,6 +26,7 @@ import {
   Video,
   X,
 } from 'lucide-react';
+import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
 import { MEDIA_ASSETS } from '../data/assetRegistry';
 import {
   FOUNDER_OFFICIAL_NEWS_ANNOUNCEMENT,
@@ -189,6 +190,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
   onTransferLinkCoins,
   onOpenTutorial,
 }) => {
+  const { openPhotoViewer } = useProfilePhotoViewer();
   const [activeFilter, setActiveFilter] = useState<FeedCategory>('Todo');
   const [composerOpen, setComposerOpen] = useState(false);
   const [newCategory, setNewCategory] = useState<PostCategory>('Comunidad');
@@ -446,16 +448,33 @@ export const FeedView: React.FC<FeedViewProps> = ({
         {!composerOpen ? (
           <div className="space-y-3">
             <div className="flex items-center gap-3">
-              <OperatorAvatar
-                src={profile.avatarUrl}
-                alt={profile.gamerTag}
-                isVip={Boolean(profile.isVip)}
-                vipExpiresAt={profile.vipExpiresAt}
-                isFounder={isCurrentUserFounder}
-                founderFrameStyle={profile.founderFrameStyle}
-                gender={profile.gender}
-                size="md"
-              />
+              <button
+                type="button"
+                onClick={() =>
+                  openPhotoViewer({
+                    imageUrl: profile.avatarUrl,
+                    gamerTag: profile.gamerTag,
+                    role: profile.role,
+                    isVip: Boolean(profile.isVip),
+                    isFounder: isCurrentUserFounder,
+                    isVerifiedCreator: Boolean(profile.isVerifiedCreator),
+                    gender: profile.gender,
+                  })
+                }
+                aria-label="Ver tu foto de perfil"
+                className="shrink-0 rounded-xl cursor-zoom-in"
+              >
+                <OperatorAvatar
+                  src={profile.avatarUrl}
+                  alt={profile.gamerTag}
+                  isVip={Boolean(profile.isVip)}
+                  vipExpiresAt={profile.vipExpiresAt}
+                  isFounder={isCurrentUserFounder}
+                  founderFrameStyle={profile.founderFrameStyle}
+                  gender={profile.gender}
+                  size="md"
+                />
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -492,16 +511,33 @@ export const FeedView: React.FC<FeedViewProps> = ({
           <form onSubmit={handlePublish} className="space-y-3.5">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
-                <OperatorAvatar
-                  src={profile.avatarUrl}
-                  alt={profile.gamerTag}
-                  isVip={Boolean(profile.isVip)}
-                  vipExpiresAt={profile.vipExpiresAt}
-                  isFounder={isCurrentUserFounder}
-                  founderFrameStyle={profile.founderFrameStyle}
-                  gender={profile.gender}
-                  size="sm"
-                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    openPhotoViewer({
+                      imageUrl: profile.avatarUrl,
+                      gamerTag: profile.gamerTag,
+                      role: profile.role,
+                      isVip: Boolean(profile.isVip),
+                      isFounder: isCurrentUserFounder,
+                      isVerifiedCreator: Boolean(profile.isVerifiedCreator),
+                      gender: profile.gender,
+                    })
+                  }
+                  aria-label="Ver tu foto de perfil"
+                  className="shrink-0 rounded-xl cursor-zoom-in"
+                >
+                  <OperatorAvatar
+                    src={profile.avatarUrl}
+                    alt={profile.gamerTag}
+                    isVip={Boolean(profile.isVip)}
+                    vipExpiresAt={profile.vipExpiresAt}
+                    isFounder={isCurrentUserFounder}
+                    founderFrameStyle={profile.founderFrameStyle}
+                    gender={profile.gender}
+                    size="sm"
+                  />
+                </button>
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="text-sm font-semibold text-[#F1F3F5] truncate">
@@ -822,29 +858,50 @@ export const FeedView: React.FC<FeedViewProps> = ({
             <div className="p-4 sm:p-5 space-y-3.5">
               <div className="flex items-center justify-between gap-3 flex-wrap">
                 <div className="flex items-center gap-3 min-w-0">
-                  <OperatorAvatar
-                    src={
-                      isCurrentUserFounder
-                        ? profile.avatarUrl
-                        : founderPlayerProfile?.avatarUrl ||
-                          MEDIA_ASSETS.avatarValkyrie
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openPhotoViewer({
+                        imageUrl: isCurrentUserFounder
+                          ? profile.avatarUrl
+                          : founderPlayerProfile?.avatarUrl ||
+                            MEDIA_ASSETS.avatarValkyrie,
+                        gamerTag: FOUNDER_GAMER_TAG,
+                        role: founderPlayerProfile?.role || 'Director Fundador',
+                        isVip: true,
+                        isFounder: true,
+                        gender: isCurrentUserFounder
+                          ? profile.gender
+                          : founderPlayerProfile?.gender ?? 'male',
+                      })
                     }
-                    alt={FOUNDER_GAMER_TAG}
-                    isVip={true}
-                    isFounder={true}
-                    founderFrameStyle={
-                      isCurrentUserFounder
-                        ? profile.founderFrameStyle
-                        : founderPlayerProfile?.founderFrameStyle ??
-                          'founder_png'
-                    }
-                    gender={
-                      isCurrentUserFounder
-                        ? profile.gender
-                        : founderPlayerProfile?.gender ?? 'male'
-                    }
-                    size="md"
-                  />
+                    aria-label={`Ver foto de ${FOUNDER_GAMER_TAG}`}
+                    className="shrink-0 rounded-xl cursor-zoom-in"
+                  >
+                    <OperatorAvatar
+                      src={
+                        isCurrentUserFounder
+                          ? profile.avatarUrl
+                          : founderPlayerProfile?.avatarUrl ||
+                            MEDIA_ASSETS.avatarValkyrie
+                      }
+                      alt={FOUNDER_GAMER_TAG}
+                      isVip={true}
+                      isFounder={true}
+                      founderFrameStyle={
+                        isCurrentUserFounder
+                          ? profile.founderFrameStyle
+                          : founderPlayerProfile?.founderFrameStyle ??
+                            'founder_png'
+                      }
+                      gender={
+                        isCurrentUserFounder
+                          ? profile.gender
+                          : founderPlayerProfile?.gender ?? 'male'
+                      }
+                      size="md"
+                    />
+                  </button>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       {founderPlayerProfile &&
@@ -1156,25 +1213,44 @@ export const FeedView: React.FC<FeedViewProps> = ({
               <div className="p-4 sm:p-5">
                 {/* Cabecera del autor */}
                 <div className="flex items-start justify-between gap-3">
-                  <button
-                    type="button"
-                    disabled={!otherPlayer}
-                    onClick={() => otherPlayer && onVisitPlayer(otherPlayer)}
-                    className={`flex items-center gap-3 min-w-0 text-left ${
-                      otherPlayer ? 'cursor-pointer group' : 'cursor-default'
-                    }`}
-                  >
-                    <OperatorAvatar
-                      src={displayAvatar}
-                      alt={displayName}
-                      isVip={displayVip}
-                      vipExpiresAt={displayVipExpiresAt}
-                      isFounder={displayFounder}
-                      founderFrameStyle={displayFounderFrame}
-                      gender={displayGender}
-                      size="md"
-                    />
-                    <div className="min-w-0">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openPhotoViewer({
+                          imageUrl: displayAvatar,
+                          gamerTag: displayName,
+                          role: isOwnPost
+                            ? profile.role
+                            : otherPlayer?.role,
+                          isVip: displayVip,
+                          isFounder: displayFounder,
+                          isVerifiedCreator: displayVerifiedCreator,
+                          gender: displayGender,
+                        })
+                      }
+                      aria-label={`Ver foto de ${displayName}`}
+                      className="shrink-0 rounded-xl cursor-zoom-in"
+                    >
+                      <OperatorAvatar
+                        src={displayAvatar}
+                        alt={displayName}
+                        isVip={displayVip}
+                        vipExpiresAt={displayVipExpiresAt}
+                        isFounder={displayFounder}
+                        founderFrameStyle={displayFounderFrame}
+                        gender={displayGender}
+                        size="md"
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!otherPlayer}
+                      onClick={() => otherPlayer && onVisitPlayer(otherPlayer)}
+                      className={`min-w-0 text-left ${
+                        otherPlayer ? 'cursor-pointer group' : 'cursor-default'
+                      }`}
+                    >
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="text-sm font-semibold text-[#F1F3F5] group-hover:text-[#E2A43B] transition-colors truncate">
                           {displayName}
@@ -1220,8 +1296,8 @@ export const FeedView: React.FC<FeedViewProps> = ({
                           </>
                         )}
                       </div>
-                    </div>
-                  </button>
+                    </button>
+                  </div>
                 </div>
 
                 {/* Contenido respetando privacidad de Muro */}

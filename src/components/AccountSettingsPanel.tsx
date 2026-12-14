@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  BookOpen,
   CheckCircle2,
   Database,
   Eye,
@@ -7,6 +8,7 @@ import {
   Globe,
   KeyRound,
   Lock,
+  LogOut,
   Mail,
   Phone,
   Save,
@@ -27,6 +29,9 @@ interface AccountSettingsPanelProps {
   profile: UserProfile;
   onUpdateProfile: (next: UserProfile) => void;
   onOpenPrivacy: () => void;
+  onOpenTutorial?: () => void;
+  onOpenCreatorTutorial?: () => void;
+  onResetSession?: () => void;
 }
 
 interface PasswordStrength {
@@ -87,6 +92,9 @@ export const AccountSettingsPanel: React.FC<AccountSettingsPanelProps> = ({
   profile,
   onUpdateProfile,
   onOpenPrivacy,
+  onOpenTutorial,
+  onOpenCreatorTutorial,
+  onResetSession,
 }) => {
   const [phoneInput, setPhoneInput] = useState(profile.phone ?? '');
   const [recoveryEmailInput, setRecoveryEmailInput] = useState(
@@ -630,7 +638,58 @@ export const AccountSettingsPanel: React.FC<AccountSettingsPanelProps> = ({
         </div>
       </form>
 
-      {/* 4. Persistencia en Supabase */}
+      {/* 4. Guías, Tutoriales y Sesión */}
+      {(onOpenTutorial || onOpenCreatorTutorial || onResetSession) && (
+        <div className="p-4 rounded-xl bg-[#0F1216] border border-[#222731] space-y-3">
+          <div>
+            <p className="text-sm font-semibold text-[#F1F3F5]">
+              Ayuda, tutorial y sesión de cuenta
+            </p>
+            <p className="text-xs text-[#8B93A1]">
+              {profile.email
+                ? `Sesión activa: ${profile.email}`
+                : 'Consulta la guía de la plataforma o administra tu sesión actual.'}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {onOpenTutorial && (
+              <button
+                type="button"
+                onClick={onOpenTutorial}
+                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#122030] hover:bg-[#192D44] border border-[#38BDF8]/45 text-xs font-semibold text-[#BAE6FD] inline-flex items-center gap-2 transition-colors cursor-pointer"
+              >
+                <BookOpen className="w-4 h-4 text-[#38BDF8]" aria-hidden="true" />
+                <span>Ver tutorial de la app</span>
+              </button>
+            )}
+
+            {onOpenCreatorTutorial && (
+              <button
+                type="button"
+                onClick={onOpenCreatorTutorial}
+                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#161E2B] hover:bg-[#1E2838] border border-[#38BDF8]/35 text-xs font-semibold text-[#BAE6FD] inline-flex items-center gap-2 transition-colors cursor-pointer"
+              >
+                <BookOpen className="w-4 h-4 text-[#38BDF8]" aria-hidden="true" />
+                <span>Guía del Creador</span>
+              </button>
+            )}
+
+            {onResetSession && (
+              <button
+                type="button"
+                onClick={onResetSession}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-[#1E1517] hover:bg-[#2A1B1E] border border-[#4A252B] text-xs font-semibold text-[#FCA5A5] inline-flex items-center gap-2 transition-colors cursor-pointer ml-auto"
+              >
+                <LogOut className="w-4 h-4" aria-hidden="true" />
+                <span>Cerrar sesión</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 5. Persistencia en Supabase */}
       <div className="pt-2 border-t border-[#20252E] flex items-center justify-between gap-2 text-xs text-[#8B93A1] flex-wrap">
         <span className="inline-flex items-center gap-1.5">
           <Database className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />

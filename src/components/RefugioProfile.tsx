@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowDownLeft,
+  ArrowLeft,
   ArrowUpRight,
   Award,
   BarChart3,
@@ -19,9 +20,7 @@ import {
   Gift,
   History,
   Lock,
-  LogOut,
   MessageCircle,
-  Phone,
   Plus,
   Search,
   Send,
@@ -46,6 +45,7 @@ import {
   getRankById,
 } from '../data/ranks';
 import { OPERATOR_AVATAR_PRESETS } from '../data/seedFeed';
+import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
 import {
   isCreatorEventActive,
   isCreatorEventClosed,
@@ -64,7 +64,6 @@ import {
   isStrictFounderAccount,
   isVipActive,
   normalizeCodUidDigits,
-  sanitizePhoneDisplay,
   validateFounderReservation,
 } from '../services/sessionService';
 import {
@@ -195,11 +194,13 @@ interface RefugioProfileProps {
   onOpenTutorial?: () => void;
   onOpenCreatorTutorial?: () => void;
   onResetSession: () => void;
+  initialSectionTab?: 'social' | 'progresion' | 'monedero' | 'creador' | null;
 }
 
 const ROLES: PlayerRole[] = ['Rusher', 'Sniper', 'IGL', 'Soporte', 'Flex'];
 
 type GiftTab = 'recibidos' | 'enviados' | 'catalogo' | 'vip';
+type RefugioSectionTab = 'social' | 'progresion' | 'monedero' | 'creador';
 
 const PRIVACY_LABEL = {
   todos: 'Todos',
@@ -253,7 +254,23 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   onOpenTutorial,
   onOpenCreatorTutorial,
   onResetSession,
+  initialSectionTab = null,
 }) => {
+  const { openPhotoViewer } = useProfilePhotoViewer();
+  const [refugioView, setRefugioView] = useState<'main' | 'settings'>('main');
+  const [sectionTab, setSectionTab] = useState<RefugioSectionTab>(
+    initialSectionTab ?? 'social'
+  );
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const photoPickerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (initialSectionTab) {
+      setRefugioView('main');
+      setSectionTab(initialSectionTab);
+    }
+  }, [initialSectionTab]);
+
   const [editingStatus, setEditingStatus] = useState(false);
   const [statusDraft, setStatusDraft] = useState(profile.statusText);
   const [editingTag, setEditingTag] = useState(false);
@@ -262,9 +279,6 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   const [editingUid, setEditingUid] = useState(false);
   const [uidDraft, setUidDraft] = useState(profile.codUid);
   const [uidError, setUidError] = useState('');
-  const [editingPhone, setEditingPhone] = useState(false);
-  const [phoneDraft, setPhoneDraft] = useState(profile.phone ?? '');
-  const [phoneError, setPhoneError] = useState('');
   const [copiedUid, setCopiedUid] = useState(false);
   const [giftTab, setGiftTab] = useState<GiftTab>('recibidos');
   const [photoPickerOpen, setPhotoPickerOpen] = useState(false);
@@ -439,24 +453,6 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     setEditingUid(false);
   };
 
-  const handleSavePhone = (e: React.FormEvent) => {
-    e.preventDefault();
-    setPhoneError('');
-    const trimmed = phoneDraft.trim();
-    if (!trimmed) {
-      onUpdateProfile({ ...profile, phone: undefined });
-      setEditingPhone(false);
-      return;
-    }
-    const clean = sanitizePhoneDisplay(trimmed);
-    if (!clean) {
-      setPhoneError('Ingresa un teléfono válido (7 a 15 dígitos).');
-      return;
-    }
-    onUpdateProfile({ ...profile, phone: clean });
-    setEditingPhone(false);
-  };
-
   const handleSaveStatus = (e: React.FormEvent) => {
     e.preventDefault();
     const nextText = statusDraft.trim() || 'En línea · Disponible para Ranked';
@@ -527,6 +523,23 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     }
   };
 
+  const handleOpenPhotoPicker = (toggleIfOpen = false) => {
+    setAvatarUploadError('');
+    setRefugioView('main');
+    setPhotoPickerOpen((prev) => {
+      const next = toggleIfOpen ? !prev : true;
+      if (next) {
+        window.setTimeout(() => {
+          photoPickerRef.current?.scrollIntoView({
+            behavior: 'smooth',
+            block: 'nearest',
+          });
+        }, 60);
+      }
+      return next;
+    });
+  };
+
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -538,7 +551,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
       onUpdateProfile({ ...profile, avatarUrl: publicUrl });
       setPhotoPickerOpen(false);
       setPhotoSavedHint(true);
-      setTimeout(() => setPhotoSavedHint(false), 2500);
+      setTimeout(() => setPhotoSavedHint(false), 2800);
     } catch (err) {
       setAvatarUploadError(
         err instanceof Error
@@ -551,10 +564,11 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   };
 
   const handleSelectPresetAvatar = (url: string) => {
+    setAvatarUploadError('');
     onUpdateProfile({ ...profile, avatarUrl: url });
     setPhotoPickerOpen(false);
     setPhotoSavedHint(true);
-    setTimeout(() => setPhotoSavedHint(false), 2500);
+    setTimeout(() => setPhotoSavedHint(false), 2800);
   };
 
   const canManageCreatorEvents = Boolean(profile.isVerifiedCreator) || isFounder;
@@ -893,6 +907,125 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     new Set(blockedByMeIds ?? profile.blockedIds ?? [])
   );
 
+  if (refugioView === 'settings') {
+    return (
+      <div className="space-y-6 max-w-full overflow-x-hidden">
+        <div className="bg-[#14171C] border border-[#232832] rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => setRefugioView('main')}
+            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-2 cursor-pointer transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+            <span>Volver al Refugio</span>
+          </button>
+
+          <div className="text-left sm:text-right">
+            <p className="text-xs font-semibold text-[#E2A43B]">
+              {profile.gamerTag}
+            </p>
+            <p className="text-[11px] text-[#8B93A1]">
+              Ajustes de cuenta, seguridad, tutorial y sesión
+            </p>
+          </div>
+        </div>
+
+        <AccountSettingsPanel
+          profile={profile}
+          onUpdateProfile={onUpdateProfile}
+          onOpenPrivacy={onOpenPrivacy}
+          onOpenTutorial={onOpenTutorial}
+          onOpenCreatorTutorial={
+            canManageCreatorEvents ? onOpenCreatorTutorial : undefined
+          }
+          onResetSession={onResetSession}
+        />
+
+        {/* Escudo Anti-Tóxicos: Lista de operadores bloqueados */}
+        <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ShieldAlert className="w-4 h-4 text-[#FCA5A5]" aria-hidden="true" />
+              <h2 className="font-display text-xl font-bold tracking-wide text-[#F1F3F5]">
+                Usuarios bloqueados
+              </h2>
+              <span className="px-2 py-0.5 rounded-lg bg-[#1E1316] border border-[#4A2227] text-xs font-mono-tabular font-semibold text-[#FCA5A5]">
+                {myBlockedIds.length}
+              </span>
+            </div>
+            <span className="text-xs text-[#8B93A1]">
+              Escudo Anti-Tóxicos
+            </span>
+          </div>
+
+          {myBlockedIds.length === 0 ? (
+            <p className="text-xs text-[#8B93A1]">
+              No tienes usuarios bloqueados. Si bloqueas o reportas a un usuario desde el chat o su perfil, sus mensajes y publicaciones quedarán ocultos aquí.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {myBlockedIds.map((blockedId) => {
+                const blockedPlayer = extraPlayersById[blockedId];
+                const reasonText = blockedReasonsById[blockedId];
+                return (
+                  <div
+                    key={blockedId}
+                    className="p-3 rounded-xl bg-[#0F1216] border border-[#3B2024] flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          blockedPlayer?.avatarUrl &&
+                          openPhotoViewer({
+                            imageUrl: blockedPlayer.avatarUrl,
+                            gamerTag:
+                              blockedPlayer.gamerTag || 'Operador bloqueado',
+                            role: blockedPlayer.role,
+                          })
+                        }
+                        aria-label={`Ver foto de ${
+                          blockedPlayer?.gamerTag || 'Operador bloqueado'
+                        }`}
+                        className="shrink-0 rounded-xl cursor-zoom-in"
+                      >
+                        <OperatorAvatar
+                          src={blockedPlayer?.avatarUrl || ''}
+                          alt={blockedPlayer?.gamerTag || 'Operador bloqueado'}
+                          isVip={false}
+                          size="sm"
+                        />
+                      </button>
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-[#F1F3F5] truncate">
+                          {blockedPlayer?.gamerTag || 'Operador bloqueado'}
+                        </p>
+                        <p className="text-[11px] text-[#9CA3AF] truncate">
+                          {reasonText || 'Bloqueado por comportamiento tóxico'}
+                        </p>
+                      </div>
+                    </div>
+
+                    {onUnblockPlayer && (
+                      <button
+                        type="button"
+                        onClick={() => onUnblockPlayer(blockedId)}
+                        className="min-h-[34px] px-3 py-1 rounded-lg bg-[#1A2420] hover:bg-[#23352D] border border-emerald-500/40 text-xs font-semibold text-[#6EE7B7] inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                      >
+                        <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Desbloquear</span>
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6 max-w-full overflow-x-hidden">
       {/* Tarjeta principal del Refugio */}
@@ -900,26 +1033,48 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
           <div className="flex items-start gap-4 min-w-0">
             <div className="relative shrink-0">
-              <OperatorAvatar
-                src={profile.avatarUrl}
-                alt={profile.gamerTag}
-                isVip={effectiveVip}
-                vipExpiresAt={profile.vipExpiresAt}
-                isFounder={isFounder}
-                founderFrameStyle={profile.founderFrameStyle}
-                gender={profile.gender}
-                size="profile"
-              />
+              <button
+                type="button"
+                onClick={() =>
+                  openPhotoViewer({
+                    imageUrl: profile.avatarUrl,
+                    gamerTag: profile.gamerTag,
+                    role: profile.role,
+                    isVip: effectiveVip,
+                    isFounder,
+                    isVerifiedCreator: Boolean(profile.isVerifiedCreator),
+                    gender: profile.gender,
+                    onRequestEdit: () => handleOpenPhotoPicker(false),
+                  })
+                }
+                aria-label="Ver foto de perfil en tamaño completo"
+                title="Ver foto de perfil"
+                className="block rounded-2xl cursor-zoom-in hover:opacity-95 transition-opacity focus:outline-none focus:ring-2 focus:ring-[#E2A43B]/60"
+              >
+                <OperatorAvatar
+                  src={profile.avatarUrl}
+                  alt={profile.gamerTag}
+                  isVip={effectiveVip}
+                  vipExpiresAt={profile.vipExpiresAt}
+                  isFounder={isFounder}
+                  founderFrameStyle={profile.founderFrameStyle}
+                  gender={profile.gender}
+                  size="profile"
+                />
+              </button>
               {/* Rango equipado sin fondo */}
-              <div className="absolute -bottom-2 -right-2">
+              <div className="absolute -bottom-2 -right-2 z-20 pointer-events-none">
                 <RankEmblem rank={equippedRank} size="md" />
               </div>
               <button
                 type="button"
-                onClick={() => setPhotoPickerOpen((v) => !v)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleOpenPhotoPicker(false);
+                }}
                 aria-label="Cambiar foto de perfil"
                 title="Cambiar foto de perfil"
-                className="absolute -top-2 -right-2 w-8 h-8 rounded-xl bg-[#1C222C] hover:bg-[#262E3B] border border-[#323A48] text-[#E2A43B] flex items-center justify-center shadow-md cursor-pointer"
+                className="absolute -top-2 -right-2 z-30 w-8 h-8 rounded-xl bg-[#1C222C] hover:bg-[#262E3B] border border-[#323A48] text-[#E2A43B] flex items-center justify-center shadow-md cursor-pointer transition-colors"
               >
                 <Camera className="w-4 h-4" />
               </button>
@@ -1095,70 +1250,6 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                 )}
               </div>
 
-              {/* Teléfono opcional para recuperación de contraseña */}
-              <div className="mt-1.5 flex items-center gap-2 text-xs text-[#9CA3AF] flex-wrap">
-                {!editingPhone ? (
-                  <>
-                    <span className="inline-flex items-center gap-1 text-[#9CA3AF]">
-                      <Phone className="w-3 h-3 text-[#E2A43B]" aria-hidden="true" />
-                      <span>
-                        {profile.phone
-                          ? `Tel. recuperación: ${profile.phone}`
-                          : 'Sin teléfono de recuperación'}
-                      </span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPhoneDraft(profile.phone ?? '');
-                        setPhoneError('');
-                        setEditingPhone(true);
-                      }}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-[11px] font-semibold text-[#E2A43B] cursor-pointer"
-                    >
-                      <Edit3 className="w-3 h-3" />
-                      <span>{profile.phone ? 'Editar tel.' : 'Agregar tel.'}</span>
-                    </button>
-                  </>
-                ) : (
-                  <form
-                    onSubmit={handleSavePhone}
-                    className="inline-flex flex-col gap-1"
-                  >
-                    <div className="inline-flex items-center gap-1.5 flex-wrap">
-                      <input
-                        type="tel"
-                        inputMode="tel"
-                        value={phoneDraft}
-                        onChange={(e) => setPhoneDraft(e.target.value)}
-                        placeholder="Ej. +52 55 1234 5678"
-                        maxLength={24}
-                        className="min-h-[34px] w-44 px-2.5 py-1 rounded-lg bg-[#0B0D10] border border-[#E2A43B] text-xs font-mono-tabular text-[#F1F3F5] focus:outline-none"
-                      />
-                      <button
-                        type="submit"
-                        className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#E2A43B] text-[#0B0D10] text-xs font-semibold cursor-pointer"
-                      >
-                        Guardar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingPhone(false);
-                          setPhoneError('');
-                        }}
-                        className="min-h-[34px] px-2 py-1 rounded-lg bg-[#1A1F28] text-[#9CA3AF] hover:text-[#F1F3F5] text-xs cursor-pointer"
-                      >
-                        Cancelar
-                      </button>
-                    </div>
-                    {phoneError && (
-                      <span className="text-[11px] text-[#FCA5A5]">{phoneError}</span>
-                    )}
-                  </form>
-                )}
-              </div>
-
               {/* Estado táctico editable */}
               <div className="mt-3">
                 {!editingStatus ? (
@@ -1203,28 +1294,15 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           </div>
         </div>
 
-        {/* Botones de Foto de perfil + Configuración de Privacidad */}
+        {/* Acciones principales del Refugio */}
         <div className="mt-4 flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            onClick={() => setPhotoPickerOpen((v) => !v)}
+            onClick={() => handleOpenPhotoPicker(true)}
             className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-2 transition-colors cursor-pointer"
           >
             <Camera className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
             <span>Cambiar foto de perfil</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              document
-                .getElementById('account-settings-section')
-                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            }}
-            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-2 transition-colors cursor-pointer"
-          >
-            <Settings className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
-            <span>Configuración de cuenta</span>
           </button>
 
           <button
@@ -1250,33 +1328,34 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={onOpenPrivacy}
-            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-2 transition-colors cursor-pointer"
-          >
-            <Lock className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
-            <span>Configuración de Privacidad</span>
-          </button>
-
-          {onOpenTutorial && (
+          {isFounder && onOpenFounderPanel && (
             <button
               type="button"
-              onClick={onOpenTutorial}
-              className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#122030] hover:bg-[#192D44] border border-[#38BDF8]/45 text-xs font-semibold text-[#BAE6FD] inline-flex items-center gap-2 transition-colors cursor-pointer"
+              onClick={onOpenFounderPanel}
+              className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#1E242E] hover:bg-[#28303D] border border-[#E2A43B]/50 text-[#FDE68A] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <BookOpen className="w-4 h-4 text-[#38BDF8]" aria-hidden="true" />
-              <span>Ver tutorial de la app</span>
+              <BarChart3 className="w-4 h-4 text-[#FBBF24]" aria-hidden="true" />
+              <span>Panel Fundador</span>
+              {pendingPurchaseRequestsCount > 0 && (
+                <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#EF4444] text-white text-[10px] font-bold font-mono-tabular inline-flex items-center justify-center leading-none">
+                  {pendingPurchaseRequestsCount > 99
+                    ? '99+'
+                    : pendingPurchaseRequestsCount}
+                </span>
+              )}
             </button>
           )}
 
           <button
             type="button"
-            onClick={onResetSession}
-            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#1E1517] hover:bg-[#2A1B1E] border border-[#4A252B] text-xs font-semibold text-[#FCA5A5] inline-flex items-center gap-2 transition-colors cursor-pointer"
+            onClick={() => {
+              setRefugioView('settings');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-2 transition-colors cursor-pointer"
           >
-            <LogOut className="w-4 h-4" aria-hidden="true" />
-            <span>Cerrar sesión</span>
+            <Settings className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+            <span>Configuración de cuenta</span>
           </button>
 
           {photoSavedHint && (
@@ -1288,7 +1367,11 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
 
         {/* Panel desplegable de cambio de foto */}
         {photoPickerOpen && (
-          <div className="mt-3 p-4 rounded-xl bg-[#0F1216] border border-[#252B36] space-y-3">
+          <div
+            ref={photoPickerRef}
+            id="avatar-picker-panel"
+            className="mt-3 p-4 rounded-xl bg-[#0F1216] border border-[#E2A43B]/40 space-y-3"
+          >
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs font-semibold text-[#F1F3F5]">
                 Personalizar foto de operador
@@ -1303,30 +1386,33 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
-              <label
-                className={`min-h-[42px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold inline-flex items-center gap-2 transition-colors ${
-                  avatarUploading ? 'opacity-60 pointer-events-none' : 'cursor-pointer'
-                }`}
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/*"
+                disabled={avatarUploading}
+                onChange={handleAvatarUpload}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={avatarUploading}
+                onClick={() => avatarInputRef.current?.click()}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-60 text-[#0B0D10] text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
               >
                 <Camera className="w-4 h-4" aria-hidden="true" />
                 <span>
                   {avatarUploading ? 'Subiendo foto...' : 'Subir imagen desde dispositivo'}
                 </span>
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp,image/gif"
-                  disabled={avatarUploading}
-                  onChange={handleAvatarUpload}
-                  className="sr-only"
-                />
-              </label>
+              </button>
 
               {OPERATOR_AVATAR_PRESETS.map((preset) => (
                 <button
                   key={preset.id}
                   type="button"
+                  disabled={avatarUploading}
                   onClick={() => handleSelectPresetAvatar(preset.url)}
-                  className="min-h-[42px] px-3 py-1.5 rounded-xl bg-[#161B22] hover:bg-[#1E242E] border border-[#2A313E] flex items-center gap-2 text-xs text-[#E5E7EB] cursor-pointer"
+                  className="min-h-[42px] px-3 py-1.5 rounded-xl bg-[#161B22] hover:bg-[#1E242E] disabled:opacity-60 border border-[#2A313E] flex items-center gap-2 text-xs text-[#E5E7EB] cursor-pointer"
                 >
                   <img
                     src={preset.url}
@@ -1483,10 +1569,77 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
             </button>
           </div>
         </div>
+      </section>
 
-        {/* Herramientas exclusivas del Director Fundador (Eddyboom28) */}
-        {isFounder && (
-          <div className="mt-3 space-y-3">
+      {/* Navegación ordenada por secciones dentro del Refugio */}
+      <nav
+        aria-label="Secciones del Refugio"
+        className="bg-[#14171C] border border-[#232832] rounded-2xl p-1.5 grid grid-cols-2 sm:grid-cols-4 gap-1.5"
+      >
+        {(
+          [
+            {
+              id: 'social',
+              label: 'Social y Muro',
+              icon: Users,
+              badge: incomingPendingPlayers.length,
+            },
+            {
+              id: 'progresion',
+              label: 'Rangos y Regalos',
+              icon: Gift,
+              badge: 0,
+            },
+            {
+              id: 'monedero',
+              label: 'Monedero LC',
+              icon: Wallet,
+              badge: 0,
+            },
+            {
+              id: 'creador',
+              label: isFounder ? 'Fundador y Eventos' : 'Creador y Eventos',
+              icon: Trophy,
+              badge: isCreatorRequestPending ? 1 : 0,
+            },
+          ] as {
+            id: RefugioSectionTab;
+            label: string;
+            icon: React.FC<{ className?: string }>;
+            badge: number;
+          }[]
+        ).map((tab) => {
+          const TabIcon = tab.icon;
+          const active = sectionTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setSectionTab(tab.id)}
+              className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                active
+                  ? 'bg-[#211B10] border border-[#E2A43B]/60 text-[#FBBF24]'
+                  : 'bg-[#0F1216] border border-transparent text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#191E26]'
+              }`}
+            >
+              <TabIcon className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{tab.label}</span>
+              {tab.badge > 0 && (
+                <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#FACC15] text-[#0B0D10] text-[10px] font-bold font-mono-tabular inline-flex items-center justify-center leading-none shrink-0">
+                  {tab.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* SECCIÓN CREADOR / FUNDADOR */}
+      {sectionTab === 'creador' && (
+        <div className="space-y-6">
+          {/* Herramientas exclusivas del Director Fundador (Eddyboom28) */}
+          {isFounder && (
+            <div className="space-y-3">
             {/* Selector de marco del Fundador */}
             <div className="p-3.5 sm:p-4 rounded-xl bg-[#16130D] border border-[#E2A43B]/40 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1791,7 +1944,6 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
             </div>
           </div>
         )}
-      </section>
 
       {/* SOLICITUD DE INSIGNIA DE CREADOR ($15 USD PAGO ÚNICO VITALICIO — SOLO USUARIOS NORMALES) */}
       {!canManageCreatorEvents && (
@@ -2590,16 +2742,34 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                                   className="p-2.5 rounded-xl bg-[#131822] border border-[#252E3D] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
                                 >
                                   <div className="flex items-start gap-2.5 min-w-0">
-                                    <OperatorAvatar
-                                      src={part.avatarUrl}
-                                      alt={part.gamerTag}
-                                      isVip={part.isVip}
-                                      vipExpiresAt={part.vipExpiresAt}
-                                      isFounder={part.isFounder}
-                                      founderFrameStyle={part.founderFrameStyle}
-                                      gender={part.gender}
-                                      size="xs"
-                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        openPhotoViewer({
+                                          imageUrl: part.avatarUrl,
+                                          gamerTag: part.gamerTag,
+                                          role: part.role,
+                                          isVip: part.isVip,
+                                          isFounder: part.isFounder,
+                                          isVerifiedCreator:
+                                            part.isVerifiedCreator,
+                                          gender: part.gender,
+                                        })
+                                      }
+                                      aria-label={`Ver foto de ${part.gamerTag}`}
+                                      className="shrink-0 rounded-lg cursor-zoom-in"
+                                    >
+                                      <OperatorAvatar
+                                        src={part.avatarUrl}
+                                        alt={part.gamerTag}
+                                        isVip={part.isVip}
+                                        vipExpiresAt={part.vipExpiresAt}
+                                        isFounder={part.isFounder}
+                                        founderFrameStyle={part.founderFrameStyle}
+                                        gender={part.gender}
+                                        size="xs"
+                                      />
+                                    </button>
                                     <div className="min-w-0 space-y-0.5">
                                       <div className="flex items-center gap-2 flex-wrap">
                                         <span className="text-xs font-bold text-[#F1F3F5]">
@@ -2762,7 +2932,13 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           )}
         </section>
       )}
+        </div>
+      )}
 
+      {/* SECCIÓN SOCIAL Y MURO */}
+      {sectionTab === 'social' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
       {/* Mis Escuadras Tácticas */}
       <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -2857,49 +3033,69 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                         const memberProf = isSelf
                           ? undefined
                           : member.profile ?? extraPlayersById[member.userId];
+                        const memberAvatar = isSelf
+                          ? profile.avatarUrl
+                          : memberProf?.avatarUrl ||
+                            CODLINK_ASSETS.monedaCalavera;
+                        const memberName = isSelf
+                          ? profile.gamerTag
+                          : memberProf?.gamerTag || 'Operador';
+                        const memberVip = isSelf
+                          ? effectiveVip
+                          : isVipActive(
+                              memberProf?.isVip,
+                              memberProf?.vipExpiresAt,
+                              memberProf?.isFounder
+                            );
                         return (
-                          <OperatorAvatar
+                          <button
                             key={member.userId}
-                            src={
-                              isSelf
-                                ? profile.avatarUrl
-                                : memberProf?.avatarUrl ||
-                                  CODLINK_ASSETS.monedaCalavera
+                            type="button"
+                            onClick={() =>
+                              openPhotoViewer({
+                                imageUrl: memberAvatar,
+                                gamerTag: memberName,
+                                role: isSelf ? profile.role : memberProf?.role,
+                                isVip: memberVip,
+                                isFounder: isSelf
+                                  ? isFounder
+                                  : Boolean(memberProf?.isFounder),
+                                isVerifiedCreator: isSelf
+                                  ? Boolean(profile.isVerifiedCreator)
+                                  : Boolean(memberProf?.isVerifiedCreator),
+                                gender: isSelf
+                                  ? profile.gender
+                                  : memberProf?.gender,
+                              })
                             }
-                            alt={
-                              isSelf
-                                ? profile.gamerTag
-                                : memberProf?.gamerTag || 'Operador'
-                            }
-                            isVip={
-                              isSelf
-                                ? effectiveVip
-                                : isVipActive(
-                                    memberProf?.isVip,
-                                    memberProf?.vipExpiresAt,
-                                    memberProf?.isFounder
-                                  )
-                            }
-                            vipExpiresAt={
-                              isSelf
-                                ? profile.vipExpiresAt
-                                : memberProf?.vipExpiresAt
-                            }
-                            isFounder={
-                              isSelf
-                                ? isFounder
-                                : Boolean(memberProf?.isFounder)
-                            }
-                            founderFrameStyle={
-                              isSelf
-                                ? profile.founderFrameStyle
-                                : memberProf?.founderFrameStyle
-                            }
-                            gender={
-                              isSelf ? profile.gender : memberProf?.gender
-                            }
-                            size="xs"
-                          />
+                            aria-label={`Ver foto de ${memberName}`}
+                            className="rounded-lg cursor-zoom-in"
+                          >
+                            <OperatorAvatar
+                              src={memberAvatar}
+                              alt={memberName}
+                              isVip={memberVip}
+                              vipExpiresAt={
+                                isSelf
+                                  ? profile.vipExpiresAt
+                                  : memberProf?.vipExpiresAt
+                              }
+                              isFounder={
+                                isSelf
+                                  ? isFounder
+                                  : Boolean(memberProf?.isFounder)
+                              }
+                              founderFrameStyle={
+                                isSelf
+                                  ? profile.founderFrameStyle
+                                  : memberProf?.founderFrameStyle
+                              }
+                              gender={
+                                isSelf ? profile.gender : memberProf?.gender
+                              }
+                              size="xs"
+                            />
+                          </button>
                         );
                       })}
                     </div>
@@ -2921,6 +3117,181 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           </div>
         )}
       </section>
+
+      {/* Amistades del Refugio (al lado de Escuadras en escritorio) */}
+      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div className="flex items-center gap-2">
+            <Users className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+            <h2 className="font-display text-xl font-bold tracking-wide text-[#F1F3F5]">
+              Amistades en COD LINK
+            </h2>
+            <span className="px-2 py-0.5 rounded-lg bg-[#1A2029] border border-[#2C3442] text-xs font-mono-tabular font-semibold text-[#E2A43B]">
+              {acceptedFriendsCount}{' '}
+              {acceptedFriendsCount === 1 ? 'amigo' : 'amigos'}
+            </span>
+          </div>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <button
+              type="button"
+              onClick={onOpenOnlineFriends}
+              className="min-h-[34px] px-3 py-1 rounded-lg bg-[#16231C] hover:bg-[#1C2D24] border border-emerald-500/40 text-xs font-semibold text-[#6EE7B7] inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <span className="w-2 h-2 rounded-full bg-emerald-400" />
+              <span>Amigos conectados ({onlineFriendsCount})</span>
+            </button>
+            <span className="text-xs text-[#9CA3AF]">
+              Visibilidad: {PRIVACY_LABEL[profile.privacy.friends]}
+            </span>
+          </div>
+        </div>
+
+        {incomingPendingPlayers.length > 0 && (
+          <div className="mb-4 p-3.5 rounded-xl bg-[#161922] border border-[#E2A43B]/40 space-y-2.5">
+            <p className="text-xs font-semibold text-[#FBBF24] flex items-center gap-2">
+              <span>Solicitudes de amistad recibidas</span>
+              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#FACC15] text-[#0B0D10] text-[10px] font-bold font-mono-tabular inline-flex items-center justify-center leading-none">
+                {incomingPendingPlayers.length}
+              </span>
+            </p>
+            <div className="space-y-2">
+              {incomingPendingPlayers.map((reqPlayer) => (
+                <div
+                  key={reqPlayer.id}
+                  className="p-2.5 rounded-xl bg-[#0F1216] border border-[#222731] flex flex-wrap items-center justify-between gap-2"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openPhotoViewer({
+                          imageUrl: reqPlayer.avatarUrl,
+                          gamerTag: reqPlayer.gamerTag,
+                          role: reqPlayer.role,
+                          isVip: reqPlayer.isVip,
+                          isFounder: Boolean(reqPlayer.isFounder),
+                          isVerifiedCreator: Boolean(reqPlayer.isVerifiedCreator),
+                          gender: reqPlayer.gender,
+                        })
+                      }
+                      aria-label={`Ver foto de ${reqPlayer.gamerTag}`}
+                      className="shrink-0 rounded-xl cursor-zoom-in"
+                    >
+                      <OperatorAvatar
+                        src={reqPlayer.avatarUrl}
+                        alt={reqPlayer.gamerTag}
+                        isVip={reqPlayer.isVip}
+                        vipExpiresAt={reqPlayer.vipExpiresAt}
+                        isFounder={Boolean(reqPlayer.isFounder)}
+                        founderFrameStyle={reqPlayer.founderFrameStyle}
+                        gender={reqPlayer.gender}
+                        size="sm"
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onVisitPlayer(reqPlayer)}
+                      className="min-w-0 text-left cursor-pointer group"
+                    >
+                      <p className="text-xs font-semibold text-[#F1F3F5] group-hover:text-[#E2A43B] truncate">
+                        {reqPlayer.gamerTag}
+                      </p>
+                      <p className="text-[11px] text-[#8B93A1] truncate">
+                        {reqPlayer.role}
+                      </p>
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onAcceptFriendRequest?.(reqPlayer.id)}
+                      className="min-h-[34px] px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Aceptar
+                    </button>
+                    {onRejectFriendRequest && (
+                      <button
+                        type="button"
+                        onClick={() => onRejectFriendRequest(reqPlayer.id)}
+                        className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-xs font-medium text-[#D1D5DB] cursor-pointer"
+                      >
+                        Rechazar
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {friendsProfiles.length === 0 ? (
+          <p className="text-xs text-[#8B93A1]">
+            Aún no tienes amigos agregados. Agrega operadores desde Conectados o el feed para verlos aquí.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {friendsProfiles.map((friend) => (
+              <div
+                key={friend.id}
+                className="p-3 rounded-xl bg-[#0F1216] border border-[#222731] flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openPhotoViewer({
+                        imageUrl: friend.avatarUrl,
+                        gamerTag: friend.gamerTag,
+                        role: friend.role,
+                        isVip: friend.isVip,
+                        isFounder: Boolean(friend.isFounder),
+                        isVerifiedCreator: Boolean(friend.isVerifiedCreator),
+                        gender: friend.gender,
+                      })
+                    }
+                    aria-label={`Ver foto de ${friend.gamerTag}`}
+                    className="shrink-0 rounded-xl cursor-zoom-in"
+                  >
+                    <OperatorAvatar
+                      src={friend.avatarUrl}
+                      alt={friend.gamerTag}
+                      isVip={friend.isVip}
+                      vipExpiresAt={friend.vipExpiresAt}
+                      isFounder={Boolean(friend.isFounder)}
+                      founderFrameStyle={friend.founderFrameStyle}
+                      gender={friend.gender}
+                      size="md"
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onVisitPlayer(friend)}
+                    className="min-w-0 text-left cursor-pointer group"
+                  >
+                    <p className="text-sm font-semibold text-[#F1F3F5] group-hover:text-[#E2A43B] truncate">
+                      {friend.gamerTag}
+                    </p>
+                    <p className="text-xs text-[#8B93A1] truncate">
+                      {friend.role}
+                    </p>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onOpenPrivateChat(friend)}
+                  aria-label={`Mensaje privado a ${friend.gamerTag}`}
+                  className="min-w-[40px] min-h-[40px] rounded-xl bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-[#E2A43B] flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+          </div>
 
       {/* Mis Armas Favoritas y Muro de Victorias */}
       <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6 space-y-4">
@@ -3094,148 +3465,11 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           </div>
         )}
       </section>
-
-      {/* Amistades del Refugio */}
-      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-          <div className="flex items-center gap-2">
-            <Users className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
-            <h2 className="font-display text-xl font-bold tracking-wide text-[#F1F3F5]">
-              Amistades en COD LINK
-            </h2>
-            <span className="px-2 py-0.5 rounded-lg bg-[#1A2029] border border-[#2C3442] text-xs font-mono-tabular font-semibold text-[#E2A43B]">
-              {acceptedFriendsCount}{' '}
-              {acceptedFriendsCount === 1 ? 'amigo' : 'amigos'}
-            </span>
-          </div>
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <button
-              type="button"
-              onClick={onOpenOnlineFriends}
-              className="min-h-[34px] px-3 py-1 rounded-lg bg-[#16231C] hover:bg-[#1C2D24] border border-emerald-500/40 text-xs font-semibold text-[#6EE7B7] inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <span className="w-2 h-2 rounded-full bg-emerald-400" />
-              <span>Amigos conectados ({onlineFriendsCount})</span>
-            </button>
-            <span className="text-xs text-[#9CA3AF]">
-              Visibilidad: {PRIVACY_LABEL[profile.privacy.friends]}
-            </span>
-          </div>
         </div>
+      )}
 
-        {incomingPendingPlayers.length > 0 && (
-          <div className="mb-4 p-3.5 rounded-xl bg-[#161922] border border-[#E2A43B]/40 space-y-2.5">
-            <p className="text-xs font-semibold text-[#FBBF24] flex items-center gap-2">
-              <span>Solicitudes de amistad recibidas</span>
-              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#FACC15] text-[#0B0D10] text-[10px] font-bold font-mono-tabular inline-flex items-center justify-center leading-none">
-                {incomingPendingPlayers.length}
-              </span>
-            </p>
-            <div className="space-y-2">
-              {incomingPendingPlayers.map((reqPlayer) => (
-                <div
-                  key={reqPlayer.id}
-                  className="p-2.5 rounded-xl bg-[#0F1216] border border-[#222731] flex flex-wrap items-center justify-between gap-2"
-                >
-                  <button
-                    type="button"
-                    onClick={() => onVisitPlayer(reqPlayer)}
-                    className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
-                  >
-                    <OperatorAvatar
-                      src={reqPlayer.avatarUrl}
-                      alt={reqPlayer.gamerTag}
-                      isVip={reqPlayer.isVip}
-                      vipExpiresAt={reqPlayer.vipExpiresAt}
-                      isFounder={Boolean(reqPlayer.isFounder)}
-                      founderFrameStyle={reqPlayer.founderFrameStyle}
-                      gender={reqPlayer.gender}
-                      size="sm"
-                    />
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-[#F1F3F5] truncate">
-                        {reqPlayer.gamerTag}
-                      </p>
-                      <p className="text-[11px] text-[#8B93A1] truncate">
-                        {reqPlayer.role}
-                      </p>
-                    </div>
-                  </button>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => onAcceptFriendRequest?.(reqPlayer.id)}
-                      className="min-h-[34px] px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer"
-                    >
-                      Aceptar
-                    </button>
-                    {onRejectFriendRequest && (
-                      <button
-                        type="button"
-                        onClick={() => onRejectFriendRequest(reqPlayer.id)}
-                        className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-xs font-medium text-[#D1D5DB] cursor-pointer"
-                      >
-                        Rechazar
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {friendsProfiles.length === 0 ? (
-          <p className="text-xs text-[#8B93A1]">
-            Aún no tienes amigos agregados. Agrega operadores desde Conectados o el feed para verlos aquí.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {friendsProfiles.map((friend) => (
-              <div
-                key={friend.id}
-                className="p-3 rounded-xl bg-[#0F1216] border border-[#222731] flex items-center justify-between gap-3"
-              >
-                <button
-                  type="button"
-                  onClick={() => onVisitPlayer(friend)}
-                  className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
-                >
-                  <OperatorAvatar
-                    src={friend.avatarUrl}
-                    alt={friend.gamerTag}
-                    isVip={friend.isVip}
-                    vipExpiresAt={friend.vipExpiresAt}
-                    isFounder={Boolean(friend.isFounder)}
-                    founderFrameStyle={friend.founderFrameStyle}
-                    gender={friend.gender}
-                    size="md"
-                  />
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-[#F1F3F5] group-hover:text-[#E2A43B] truncate">
-                      {friend.gamerTag}
-                    </p>
-                    <p className="text-xs text-[#8B93A1] truncate">
-                      {friend.role}
-                    </p>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onOpenPrivateChat(friend)}
-                  aria-label={`Mensaje privado a ${friend.gamerTag}`}
-                  className="min-w-[40px] min-h-[40px] rounded-xl bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-[#E2A43B] flex items-center justify-center shrink-0 cursor-pointer"
-                >
-                  <MessageCircle className="w-4 h-4" />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* TARJETA DESTACADA: MI MONEDERO DE LINK COINS */}
+      {/* SECCIÓN MONEDERO LC */}
+      {sectionTab === 'monedero' && (
       <section className="bg-gradient-to-br from-[#191610] via-[#14171C] to-[#11151B] border border-[#E2A43B]/45 rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -3388,7 +3622,11 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           )}
         </div>
       </section>
+      )}
 
+      {/* SECCIÓN RANGOS Y REGALOS */}
+      {sectionTab === 'progresion' && (
+        <div className="space-y-6">
       {/* VITRINA 1: PROGRESIÓN GRATUITA DE 12 RANGOS POR TAREAS (XP) */}
       <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
@@ -3842,91 +4080,8 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           </div>
         )}
       </section>
-
-      <AccountSettingsPanel
-        profile={profile}
-        onUpdateProfile={onUpdateProfile}
-        onOpenPrivacy={onOpenPrivacy}
-      />
-
-      {/* Escudo Anti-Tóxicos: Lista de operadores bloqueados */}
-      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <ShieldAlert className="w-4 h-4 text-[#FCA5A5]" aria-hidden="true" />
-            <h2 className="font-display text-xl font-bold tracking-wide text-[#F1F3F5]">
-              Usuarios bloqueados
-            </h2>
-            <span className="px-2 py-0.5 rounded-lg bg-[#1E1316] border border-[#4A2227] text-xs font-mono-tabular font-semibold text-[#FCA5A5]">
-              {myBlockedIds.length}
-            </span>
-          </div>
-          <span className="text-xs text-[#8B93A1]">
-            Escudo Anti-Tóxicos
-          </span>
         </div>
-
-        {myBlockedIds.length === 0 ? (
-          <p className="text-xs text-[#8B93A1]">
-            No tienes usuarios bloqueados. Si bloqueas o reportas a un usuario desde el chat o su perfil, sus mensajes y publicaciones quedarán ocultos aquí.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {myBlockedIds.map((blockedId) => {
-              const blockedPlayer = extraPlayersById[blockedId];
-              const reasonText = blockedReasonsById[blockedId];
-              return (
-                <div
-                  key={blockedId}
-                  className="p-3 rounded-xl bg-[#0F1216] border border-[#3B2024] flex items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <OperatorAvatar
-                      src={blockedPlayer?.avatarUrl || ''}
-                      alt={blockedPlayer?.gamerTag || 'Operador bloqueado'}
-                      isVip={false}
-                      size="sm"
-                    />
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-[#F1F3F5] truncate">
-                        {blockedPlayer?.gamerTag || 'Operador bloqueado'}
-                      </p>
-                      <p className="text-[11px] text-[#9CA3AF] truncate">
-                        {reasonText || 'Bloqueado por comportamiento tóxico'}
-                      </p>
-                    </div>
-                  </div>
-
-                  {onUnblockPlayer && (
-                    <button
-                      type="button"
-                      onClick={() => onUnblockPlayer(blockedId)}
-                      className="min-h-[34px] px-3 py-1 rounded-lg bg-[#1A2420] hover:bg-[#23352D] border border-emerald-500/40 text-xs font-semibold text-[#6EE7B7] inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
-                    >
-                      <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Desbloquear</span>
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#20252E]">
-        <p className="text-xs text-[#8B93A1]">
-          {profile.email ? `Sesión activa: ${profile.email}` : 'Sesión de operador activa'}
-        </p>
-        <button
-          type="button"
-          onClick={onResetSession}
-          className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1E1517] hover:bg-[#2A1B1E] border border-[#4A252B] text-xs font-semibold text-[#FCA5A5] flex items-center gap-2 transition-colors cursor-pointer"
-        >
-          <LogOut className="w-4 h-4" aria-hidden="true" />
-          <span>Cerrar sesión y cambiar de cuenta</span>
-        </button>
-      </div>
+      )}
 
       {confirmVipModalOpen && isFounder && selectedVipTarget && (
         <FounderVipConfirmModal
