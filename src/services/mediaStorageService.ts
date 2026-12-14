@@ -308,6 +308,25 @@ export async function uploadPostImageMedia(file: File): Promise<string> {
   });
 }
 
+export function validateEventCoverFile(file: File): {
+  mime: string;
+  ext: string;
+} {
+  return validateImageFile(file);
+}
+
+export async function uploadEventCoverMedia(file: File): Promise<string> {
+  const authUid = await requireAuthenticatedUserId();
+  const { mime, ext } = validateImageFile(file);
+  const path = `events/${authUid}/${Date.now()}-${randomSuffix()}.${ext}`;
+  return uploadToCodlinkBucket({
+    path,
+    file,
+    contentType: mime,
+    upsert: false,
+  });
+}
+
 export async function uploadArmoryImageMedia(file: File): Promise<string> {
   const authUid = await requireAuthenticatedUserId();
   const { mime, ext } = validateImageFile(file);

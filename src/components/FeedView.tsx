@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import {
   Award,
   BookOpen,
+  CalendarClock,
   Check,
   ChevronDown,
   ChevronUp,
@@ -9,6 +10,7 @@ import {
   Copy,
   Crosshair,
   Crown,
+  ExternalLink,
   Eye,
   Gift,
   ImagePlus,
@@ -113,6 +115,7 @@ interface FeedViewProps {
     amount: number
   ) => Promise<{ ok: boolean; message: string }>;
   onOpenTutorial?: () => void;
+  onOpenRefugioEvents?: () => void;
 }
 
 const FILTER_TABS: FeedCategory[] = [
@@ -189,6 +192,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
   onSendGiftDirect,
   onTransferLinkCoins,
   onOpenTutorial,
+  onOpenRefugioEvents,
 }) => {
   const { openPhotoViewer } = useProfilePhotoViewer();
   const [activeFilter, setActiveFilter] = useState<FeedCategory>('Todo');
@@ -1154,14 +1158,16 @@ export const FeedView: React.FC<FeedViewProps> = ({
 
           const imageFailed = Boolean(failedImages[post.id]);
           const isVictory = post.category === 'Victoria';
+          const officialEventMeta = post.eventMeta;
+          const isOfficialEvent = Boolean(officialEventMeta);
           const isArmeriaCopied = copiedCodeId === post.id;
 
           return (
             <article
               key={post.id}
               className={`bg-[#14171C] border rounded-2xl overflow-hidden ${
-                post.isPinned || isVictory
-                  ? 'border-[#E2A43B]/35'
+                post.isPinned || isVictory || isOfficialEvent
+                  ? 'border-[#E2A43B]/45'
                   : 'border-[#232832]'
               }`}
             >
@@ -1175,6 +1181,24 @@ export const FeedView: React.FC<FeedViewProps> = ({
                   <span className="text-[11px] text-[#D1D5DB]">
                     {FOUNDER_BADGE_LABEL}
                   </span>
+                </div>
+              )}
+
+              {/* Banner táctico para eventos oficiales publicados desde Refugio */}
+              {isOfficialEvent && officialEventMeta && wallAllowed && (
+                <div className="px-4 sm:px-5 py-2.5 bg-gradient-to-r from-[#221A0D] via-[#1B1710] to-[#14171C] border-b border-[#E2A43B]/35 flex items-center justify-between gap-2 flex-wrap">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-[#E2A43B]/20 border border-[#E2A43B]/55 text-xs font-bold tracking-wide text-[#FDE68A]">
+                    🏆 EVENTO OFICIAL
+                  </span>
+                  <div className="flex items-center gap-2 text-xs font-mono-tabular text-[#D1D5DB]">
+                    <span className="text-[#BAE6FD] font-semibold">
+                      {officialEventMeta.modalityLabel}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-[#FBBF24] font-semibold">
+                      {officialEventMeta.durationLabel}
+                    </span>
+                  </div>
                 </div>
               )}
 
@@ -1320,9 +1344,87 @@ export const FeedView: React.FC<FeedViewProps> = ({
                   </div>
                 ) : (
                   <>
-                    <p className="mt-3.5 text-sm sm:text-[15px] text-[#E5E7EB] leading-relaxed whitespace-pre-line">
-                      {post.content}
-                    </p>
+                    {isOfficialEvent && officialEventMeta ? (
+                      <div className="mt-3.5 p-4 rounded-xl bg-[#0F1216] border border-[#E2A43B]/35 space-y-3">
+                        <div className="space-y-1">
+                          <h3 className="font-display text-base sm:text-lg font-bold text-[#F1F3F5] leading-snug">
+                            {officialEventMeta.title}
+                          </h3>
+                          {officialEventMeta.rulesSummary && (
+                            <p className="text-xs sm:text-sm text-[#D1D5DB] leading-relaxed whitespace-pre-line">
+                              {officialEventMeta.rulesSummary}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                          <div className="p-2.5 rounded-lg bg-[#141820] border border-[#232A38] flex items-center gap-2">
+                            <Crosshair
+                              className="w-3.5 h-3.5 text-[#38BDF8] shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span className="text-[#9CA3AF]">Modalidad:</span>
+                            <span className="font-semibold text-[#BAE6FD] truncate">
+                              {officialEventMeta.modalityLabel} ·{' '}
+                              {officialEventMeta.durationLabel}
+                            </span>
+                          </div>
+
+                          <div className="p-2.5 rounded-lg bg-[#141820] border border-[#232A38] flex items-center gap-2">
+                            <CalendarClock
+                              className="w-3.5 h-3.5 text-[#E2A43B] shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span className="text-[#9CA3AF]">Inicio:</span>
+                            <span className="font-semibold text-[#F1F3F5] truncate">
+                              {officialEventMeta.startDateLabel}
+                            </span>
+                          </div>
+                        </div>
+
+                        {(officialEventMeta.rewardDetails ||
+                          officialEventMeta.entryFee) && (
+                          <div className="p-3 rounded-lg bg-[#16130D] border border-[#E2A43B]/30 space-y-1 text-xs">
+                            {officialEventMeta.rewardDetails && (
+                              <p className="text-[#FDE68A]">
+                                <strong className="text-[#9CA3AF] font-medium">
+                                  Premios:{' '}
+                                </strong>
+                                {officialEventMeta.rewardDetails}
+                              </p>
+                            )}
+                            {officialEventMeta.entryFee && (
+                              <p className="text-[#6EE7B7] font-mono-tabular">
+                                <strong className="text-[#9CA3AF] font-sans font-medium">
+                                  Inscripción:{' '}
+                                </strong>
+                                {officialEventMeta.entryFee}
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onOpenRefugioEvents
+                                ? onOpenRefugioEvents()
+                                : onNavigate('refugio')
+                            }
+                            className="min-h-[40px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            <Trophy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            <span>Ver en Refugio / Validar Pase</span>
+                            <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="mt-3.5 text-sm sm:text-[15px] text-[#E5E7EB] leading-relaxed whitespace-pre-line">
+                        {post.content}
+                      </p>
+                    )}
 
                     {/* Tarjeta embebida si la publicación proviene de Armería */}
                     {post.armeriaMeta && (
@@ -1510,7 +1612,9 @@ export const FeedView: React.FC<FeedViewProps> = ({
                     postId: post.id,
                     authorId: post.authorId,
                     authorName: displayName,
-                    title: post.armeriaMeta
+                    title: post.eventMeta
+                      ? `Evento Oficial: ${post.eventMeta.title}`
+                      : post.armeriaMeta
                       ? `Armería ${post.armeriaMeta.mode}: ${post.armeriaMeta.weaponName}`
                       : post.victoryMeta
                       ? `Victoria ${post.victoryMeta.mode}: ${post.victoryMeta.result}`

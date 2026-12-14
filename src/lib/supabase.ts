@@ -128,6 +128,7 @@ export interface SupabasePostRow {
   match_summary?: string | null;
   victory_meta?: unknown;
   armeria_meta?: unknown;
+  event_meta?: unknown;
   image_url?: string | null;
   image_alt?: string | null;
   is_pinned?: boolean | null;
@@ -381,6 +382,7 @@ export interface SupabaseCreatorEventRow {
   rules?: string | null;
   prize?: string | null;
   entry_fee?: string | null;
+  cover_image_url?: string | null;
   duration_days?: number | null;
   event_date?: string | null;
   scheduled_at?: string | null;

@@ -19,6 +19,7 @@ import {
   ExternalLink,
   Gift,
   History,
+  ImagePlus,
   Lock,
   MessageCircle,
   Plus,
@@ -52,7 +53,10 @@ import {
   isCreatorEventPendingPayment,
   isPaidEventEntry,
 } from '../services/creatorService';
-import { uploadAvatarMedia } from '../services/mediaStorageService';
+import {
+  uploadAvatarMedia,
+  validateEventCoverFile,
+} from '../services/mediaStorageService';
 import {
   CREATOR_ACTIVATION_PRICE_USD,
   CREATOR_EVENT_FEE_USD,
@@ -162,6 +166,7 @@ interface RefugioProfileProps {
     description: string;
     prizeOrRules: string;
     entryFee: string;
+    coverImageFile?: File | null;
     maxParticipants: number | null;
     eventDate: string;
     publishPaymentRef?: string;
@@ -175,6 +180,8 @@ interface RefugioProfileProps {
     description: string;
     prizeOrRules: string;
     entryFee: string;
+    coverImageFile?: File | null;
+    removeCoverImage?: boolean;
     maxParticipants: number | null;
     eventDate: string;
   }) => Promise<{ ok: boolean; errorMessage?: string }>;
@@ -263,6 +270,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   );
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const photoPickerRef = useRef<HTMLDivElement | null>(null);
+  const eventCoverInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (initialSectionTab) {
@@ -348,6 +356,10 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   const [eventDateDraft, setEventDateDraft] = useState('');
   const [eventPublishPaymentRefDraft, setEventPublishPaymentRefDraft] =
     useState('');
+  const [eventCoverFile, setEventCoverFile] = useState<File | null>(null);
+  const [eventCoverPreviewUrl, setEventCoverPreviewUrl] = useState('');
+  const [eventCoverRemoved, setEventCoverRemoved] = useState(false);
+  const [eventCoverError, setEventCoverError] = useState('');
   const [savingEvent, setSavingEvent] = useState(false);
   const [eventFormFeedback, setEventFormFeedback] = useState<{
     ok: boolean;
@@ -581,6 +593,69 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
       )
     : [];
 
+  const clearEventCoverSelection = (nextPreviewUrl = '') => {
+    setEventCoverPreviewUrl((prev) => {
+      if (prev && prev.startsWith('blob:')) {
+        URL.revokeObjectURL(prev);
+      }
+      return nextPreviewUrl;
+    });
+    setEventCoverFile(null);
+    setEventCoverRemoved(false);
+    setEventCoverError('');
+    if (eventCoverInputRef.current) {
+      eventCoverInputRef.current.value = '';
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (eventCoverPreviewUrl && eventCoverPreviewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(eventCoverPreviewUrl);
+      }
+    };
+  }, [eventCoverPreviewUrl]);
+
+  const handleEventCoverSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setEventCoverError('');
+    try {
+      validateEventCoverFile(file);
+      const nextBlobUrl = URL.createObjectURL(file);
+      setEventCoverPreviewUrl((prev) => {
+        if (prev && prev.startsWith('blob:')) {
+          URL.revokeObjectURL(prev);
+        }
+        return nextBlobUrl;
+      });
+      setEventCoverFile(file);
+      setEventCoverRemoved(false);
+    } catch (err) {
+      setEventCoverError(
+        err instanceof Error
+          ? err.message
+          : 'Selecciona una imagen válida (JPG, PNG, WEBP o GIF, máx. 5 MB).'
+      );
+    }
+  };
+
+  const handleRemoveEventCover = () => {
+    setEventCoverPreviewUrl((prev) => {
+      if (prev && prev.startsWith('blob:')) {
+        URL.revokeObjectURL(prev);
+      }
+      return '';
+    });
+    setEventCoverFile(null);
+    setEventCoverRemoved(Boolean(editingEventId));
+    setEventCoverError('');
+    if (eventCoverInputRef.current) {
+      eventCoverInputRef.current.value = '';
+    }
+  };
+
   const resetEventForm = () => {
     setEditingEventId(null);
     setEventTypeDraft('torneo');
@@ -593,6 +668,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     setEventMaxSlotsDraft('16');
     setEventDateDraft('');
     setEventPublishPaymentRefDraft('');
+    clearEventCoverSelection('');
   };
 
   const handleOpenCreateEventForm = () => {
@@ -628,6 +704,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
       setEventDateDraft(ev.eventDate);
     }
     setEventPublishPaymentRefDraft(ev.publishPaymentRef ?? '');
+    clearEventCoverSelection(ev.coverImageUrl ?? '');
     setEventFormFeedback(null);
     setEventCenterFormOpen(true);
   };
@@ -782,6 +859,8 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           description: eventDescDraft.trim(),
           prizeOrRules: eventPrizeDraft.trim(),
           entryFee: cleanEntryFee,
+          coverImageFile: eventCoverFile,
+          removeCoverImage: eventCoverRemoved,
           maxParticipants,
           eventDate: eventDateDraft.trim(),
         });
@@ -807,6 +886,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           description: eventDescDraft.trim(),
           prizeOrRules: eventPrizeDraft.trim(),
           entryFee: cleanEntryFee,
+          coverImageFile: eventCoverFile,
           maxParticipants,
           eventDate: eventDateDraft.trim(),
           publishPaymentRef: isFounder
@@ -2160,6 +2240,76 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
         </section>
       )}
 
+      {/* EVENTOS ACTIVOS EN LA COMUNIDAD (VISTA PARA USUARIOS NORMALES QUE LLEGAN DESDE INICIO) */}
+      {!canManageCreatorEvents &&
+        creatorEvents.some((ev) => isCreatorEventActive(ev)) && (
+          <section className="bg-[#14171C] border border-[#E2A43B]/35 rounded-2xl p-5 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Trophy className="w-4 h-4 text-[#FACC15]" aria-hidden="true" />
+                <h3 className="font-display text-lg font-bold text-[#F1F3F5]">
+                  Eventos Oficiales Activos
+                </h3>
+              </div>
+              {onOpenCreatorZone && (
+                <button
+                  type="button"
+                  onClick={onOpenCreatorZone}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Inscribirse / Validar Pase en Zona Creadores</span>
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {creatorEvents
+                .filter((ev) => isCreatorEventActive(ev))
+                .slice(0, 6)
+                .map((ev) => (
+                  <article
+                    key={ev.id}
+                    className="rounded-xl bg-[#0F1216] border border-[#252D3A] overflow-hidden flex flex-col"
+                  >
+                    {ev.coverImageUrl && (
+                      <img
+                        src={ev.coverImageUrl}
+                        alt={ev.title}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-36 object-cover border-b border-[#252D3A]"
+                      />
+                    )}
+                    <div className="p-3.5 space-y-1.5 flex-1">
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="font-bold text-[#E2A43B]">
+                          {ev.modality === 'internal'
+                            ? 'Interno'
+                            : 'Por Escuadras'}{' '}
+                          · {ev.durationDays} días
+                        </span>
+                        <span className="font-mono-tabular font-semibold text-[#6EE7B7]">
+                          {ev.entryFee}
+                        </span>
+                      </div>
+                      <h4 className="text-sm font-bold text-[#F1F3F5]">
+                        {ev.title}
+                      </h4>
+                      {ev.prizeOrRules && (
+                        <p className="text-xs text-[#FDE68A]">
+                          Premios: {ev.prizeOrRules}
+                        </p>
+                      )}
+                      <p className="text-[11px] text-[#9CA3AF]">
+                        Inicio: {ev.eventDateLabel} · Organiza {ev.creatorName}
+                      </p>
+                    </div>
+                  </article>
+                ))}
+            </div>
+          </section>
+        )}
+
       {/* CENTRO DE CREADOR Y COMPETENCIAS (SOLO CREADORES VERIFICADOS Y FUNDADOR) */}
       {canManageCreatorEvents && (
         <section
@@ -2420,6 +2570,91 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
 
                 <div>
                   <label
+                    htmlFor="refugio-event-cover-input"
+                    className="block text-xs font-semibold text-[#D1D5DB] mb-1"
+                  >
+                    Imagen / Flyer del evento (Opcional)
+                  </label>
+                  <input
+                    ref={eventCoverInputRef}
+                    id="refugio-event-cover-input"
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    onChange={handleEventCoverSelect}
+                    className="hidden"
+                  />
+
+                  {!eventCoverPreviewUrl ? (
+                    <button
+                      type="button"
+                      onClick={() => eventCoverInputRef.current?.click()}
+                      className="w-full p-3.5 sm:p-4 rounded-xl bg-[#090B0F] hover:bg-[#10141C] border border-dashed border-[#E2A43B]/45 hover:border-[#E2A43B] transition-colors flex flex-wrap items-center justify-between gap-3 text-left cursor-pointer"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-[#1A160D] border border-[#E2A43B]/45 flex items-center justify-center shrink-0">
+                          <ImagePlus
+                            className="w-5 h-5 text-[#E2A43B]"
+                            aria-hidden="true"
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs sm:text-sm font-semibold text-[#F1F3F5]">
+                            Subir flyer o imagen de portada
+                          </p>
+                          <p className="text-[11px] text-[#9CA3AF]">
+                            JPG, PNG, WEBP o GIF (máx. 5 MB) · Se mostrará en el feed de Inicio
+                          </p>
+                        </div>
+                      </div>
+                      <span className="px-3 py-1.5 rounded-lg bg-[#211B10] border border-[#E2A43B]/50 text-xs font-bold text-[#FDE68A] shrink-0">
+                        Elegir imagen
+                      </span>
+                    </button>
+                  ) : (
+                    <div className="rounded-xl overflow-hidden bg-[#090B0F] border-2 border-[#E2A43B]/65 shadow-[0_0_24px_rgba(226,164,59,0.12)]">
+                      <div className="px-3.5 py-2 bg-[#14171D] border-b border-[#E2A43B]/30 flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-[11px] font-bold text-[#FBBF24] inline-flex items-center gap-1.5">
+                          <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Vista previa del flyer</span>
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => eventCoverInputRef.current?.click()}
+                            className="px-2.5 py-1 rounded-lg bg-[#1C222D] hover:bg-[#252D3B] border border-[#323B4B] text-[11px] font-semibold text-[#F1F3F5] cursor-pointer"
+                          >
+                            Cambiar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleRemoveEventCover}
+                            className="px-2.5 py-1 rounded-lg bg-[#281517] hover:bg-[#381C20] border border-[#EF4444]/40 text-[11px] font-semibold text-[#FCA5A5] inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <X className="w-3 h-3" aria-hidden="true" />
+                            <span>Quitar</span>
+                          </button>
+                        </div>
+                      </div>
+                      <img
+                        src={eventCoverPreviewUrl}
+                        alt="Vista previa del flyer del evento"
+                        className="w-full max-h-56 object-cover bg-[#07090C]"
+                      />
+                    </div>
+                  )}
+
+                  {eventCoverError && (
+                    <p
+                      role="alert"
+                      className="mt-1.5 text-xs font-medium text-[#FCA5A5]"
+                    >
+                      {eventCoverError}
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label
                     htmlFor="refugio-event-desc"
                     className="block text-xs font-semibold text-[#D1D5DB] mb-1"
                   >
@@ -2577,7 +2812,9 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                   <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>
                     {savingEvent
-                      ? 'Guardando...'
+                      ? eventCoverFile
+                        ? 'Subiendo flyer y publicando...'
+                        : 'Guardando...'
                       : editingEventId
                       ? 'Guardar cambios'
                       : isFounder
@@ -2682,6 +2919,17 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                         <span className="font-mono-tabular font-bold">
                           {ev.publishPaymentRef}
                         </span>
+                      </div>
+                    )}
+
+                    {ev.coverImageUrl && (
+                      <div className="rounded-xl overflow-hidden border border-[#E2A43B]/35 bg-[#090B0F]">
+                        <img
+                          src={ev.coverImageUrl}
+                          alt={`Flyer de ${ev.title}`}
+                          referrerPolicy="no-referrer"
+                          className="w-full max-h-52 object-cover"
+                        />
                       </div>
                     )}
 

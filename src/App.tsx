@@ -4847,6 +4847,7 @@ export default function App() {
     description: string;
     prizeOrRules: string;
     entryFee: string;
+    coverImageFile?: File | null;
     maxParticipants: number | null;
     eventDate: string;
     publishPaymentRef?: string;
@@ -4863,6 +4864,7 @@ export default function App() {
       description: input.description,
       prizeOrRules: input.prizeOrRules,
       entryFee: input.entryFee,
+      coverImageFile: input.coverImageFile,
       maxParticipants: input.maxParticipants,
       eventDate: input.eventDate,
       publishPaymentRef: input.publishPaymentRef,
@@ -4870,9 +4872,62 @@ export default function App() {
       creatorPayoutInfo: profile.creatorPayoutInfo,
     });
     if (res.ok && res.event) {
+      const createdEvent = res.event;
       setCreatorEvents((prev) =>
-        prev.some((e) => e.id === res.event!.id) ? prev : [res.event!, ...prev]
+        prev.some((e) => e.id === createdEvent.id)
+          ? prev
+          : [createdEvent, ...prev]
       );
+
+      const modalityLabel =
+        createdEvent.modality === 'internal'
+          ? 'Interno / Solitario'
+          : 'Por Escuadras';
+      const durationLabel = `${createdEvent.durationDays} días`;
+      const rewardDetails =
+        createdEvent.rewardDetails || createdEvent.prizeOrRules;
+      const officialContent = [
+        '🏆 EVENTO OFICIAL',
+        `Título: ${createdEvent.title}`,
+        `Modalidad: ${modalityLabel}`,
+        `Duración: ${durationLabel}`,
+        `Inicio: ${createdEvent.eventDateLabel}`,
+        `Inscripción: ${createdEvent.entryFee}`,
+        `Premios: ${rewardDetails}`,
+        `Reglas: ${createdEvent.description}`,
+      ].join('\n');
+
+      try {
+        const savedFeedPost = await createPostInSupabase({
+          profile,
+          category: 'Anuncio',
+          matchSummary: '🏆 EVENTO OFICIAL',
+          content: officialContent,
+          imageUrl: createdEvent.coverImageUrl,
+          imageAlt: createdEvent.coverImageUrl
+            ? `Flyer oficial: ${createdEvent.title}`
+            : undefined,
+          isPinned: false,
+          eventMeta: {
+            eventId: createdEvent.id,
+            title: createdEvent.title,
+            modalityLabel,
+            durationLabel,
+            startDateLabel: createdEvent.eventDateLabel,
+            rewardDetails,
+            rulesSummary: createdEvent.description,
+            entryFee: createdEvent.entryFee,
+          },
+        });
+        setPosts((prev) =>
+          prev.some((p) => p.id === savedFeedPost.id)
+            ? prev
+            : [savedFeedPost, ...prev]
+        );
+      } catch {
+        // Event creation succeeds even if automatic feed post fails gracefully
+      }
+
       const isFounder = isStrictFounderAccount(profile);
       if (!isFounder) {
         const founderPlayer = Object.values(socialSnapshot.playersById).find(
@@ -4888,10 +4943,10 @@ export default function App() {
           }).catch(() => {});
         }
         showXpFeedback(
-          `Evento enviado. Se activará al confirmar $${CREATOR_EVENT_FEE_USD} USD.`
+          `Evento enviado y anunciado en Inicio. Se activará al confirmar $${CREATOR_EVENT_FEE_USD} USD.`
         );
       } else {
-        showXpFeedback('¡Evento publicado directamente en Zona Creadores!');
+        showXpFeedback('¡Evento publicado en Refugio e Inicio!');
       }
       refreshCreatorEventsNow().catch(() => {});
     }
@@ -4907,6 +4962,8 @@ export default function App() {
     description: string;
     prizeOrRules: string;
     entryFee: string;
+    coverImageFile?: File | null;
+    removeCoverImage?: boolean;
     maxParticipants: number | null;
     eventDate: string;
   }): Promise<{ ok: boolean; errorMessage?: string }> => {
@@ -4923,6 +4980,8 @@ export default function App() {
       description: input.description,
       prizeOrRules: input.prizeOrRules,
       entryFee: input.entryFee,
+      coverImageFile: input.coverImageFile,
+      removeCoverImage: input.removeCoverImage,
       maxParticipants: input.maxParticipants,
       eventDate: input.eventDate,
     });
@@ -6135,6 +6194,10 @@ export default function App() {
                     onSendGiftDirect={handleSendGiftToPlayer}
                     onTransferLinkCoins={handleTransferLinkCoinsToPlayer}
                     onOpenTutorial={() => setTutorialModalOpen(true)}
+                    onOpenRefugioEvents={() => {
+                      setRefugioInitialTab('creador');
+                      handleNavigate('refugio');
+                    }}
                   />
                 )}
 

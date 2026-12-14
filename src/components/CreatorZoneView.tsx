@@ -999,6 +999,17 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                     </div>
                   </div>
 
+                  {ev.coverImageUrl && (
+                    <div className="rounded-xl overflow-hidden border border-[#E2A43B]/35 bg-[#090B0F]">
+                      <img
+                        src={ev.coverImageUrl}
+                        alt={`Flyer de ${ev.title}`}
+                        referrerPolicy="no-referrer"
+                        className="w-full max-h-48 object-cover"
+                      />
+                    </div>
+                  )}
+
                   <div className="space-y-1">
                     <h3 className="text-sm sm:text-base font-bold text-[#F1F3F5]">
                       {ev.title}

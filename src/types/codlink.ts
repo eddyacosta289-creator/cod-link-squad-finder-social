@@ -207,6 +207,17 @@ export interface VictoryHighlight {
   isMvp: boolean;
 }
 
+export interface FeedEventMeta {
+  eventId?: string;
+  title: string;
+  modalityLabel: string;
+  durationLabel: string;
+  startDateLabel: string;
+  rewardDetails: string;
+  rulesSummary: string;
+  entryFee?: string;
+}
+
 export interface FeedPost {
   id: string;
   authorId: string;
@@ -232,6 +243,7 @@ export interface FeedPost {
     gunsmithCode: string;
     attachments: string[];
   };
+  eventMeta?: FeedEventMeta;
   createdAtLabel: string;
   reactions: Record<string, number>;
   userReactions: ReactionType[];
@@ -620,6 +632,7 @@ export interface CreatorEventRecord {
   prizeOrRules: string;
   rewardDetails: string;
   entryFee: string;
+  coverImageUrl?: string;
   eventDate: string;
   eventDateLabel: string;
   status: CreatorEventStatus;

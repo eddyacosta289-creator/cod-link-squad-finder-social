@@ -26,6 +26,7 @@ import { formatRelativeTimeLabel, sanitizeMediaUrl } from './feedService';
 import {
   deleteMediaFromCodlinkBucket,
   uploadCreatorVideoMedia,
+  uploadEventCoverMedia,
 } from './mediaStorageService';
 import { isSupabaseUuid } from './progressionService';
 import {
@@ -1825,6 +1826,7 @@ function mapCreatorEventRow(
     prizeOrRules: rewardDetails,
     rewardDetails,
     entryFee,
+    coverImageUrl: sanitizeMediaUrl(row.cover_image_url),
     eventDate,
     eventDateLabel: formatCreatorEventDateLabel(eventDate),
     status,
@@ -1941,6 +1943,8 @@ export async function createAutonomousCreatorEventInSupabase(input: {
   description: string;
   prizeOrRules: string;
   entryFee?: string;
+  coverImageUrl?: string;
+  coverImageFile?: File | null;
   maxParticipants?: number | null;
   eventDate: string;
   publishPaymentRef?: string;
@@ -2051,33 +2055,98 @@ export async function createAutonomousCreatorEventInSupabase(input: {
     };
   }
 
+  let uploadedCoverUrl: string | undefined;
+  let resolvedCoverUrl = sanitizeMediaUrl(input.coverImageUrl);
+  if (input.coverImageFile) {
+    try {
+      uploadedCoverUrl = await uploadEventCoverMedia(input.coverImageFile);
+      resolvedCoverUrl = sanitizeMediaUrl(uploadedCoverUrl);
+    } catch (err) {
+      return {
+        ok: false,
+        errorMessage:
+          err instanceof Error
+            ? err.message
+            : 'No se pudo subir la imagen de portada del evento.',
+      };
+    }
+  }
+
   const nowIso = new Date().toISOString();
   const primaryStatus = isFounder ? 'active' : 'pending_payment';
   const legacyStatus = isFounder ? 'aprobado' : 'pendiente';
   const feePaid = isFounder;
 
+  const fullModernPayload: Record<string, unknown> = {
+    creator_id: authUid,
+    creator_username: input.profile.gamerTag,
+    event_type: resolvedEventType,
+    modality: resolvedModality,
+    duration_days: resolvedDuration,
+    title: cleanTitle,
+    description: cleanDescription,
+    prize_rules: cleanPrizeOrRules,
+    reward_details: cleanPrizeOrRules,
+    entry_fee: cleanEntryFee,
+    cover_image_url: resolvedCoverUrl ?? null,
+    max_participants: cleanMaxParticipants,
+    event_date: cleanEventDate,
+    publish_payment_ref: isFounder ? 'FOUNDER_EXEMPT' : cleanPublishRef,
+    publish_fee_paid: feePaid,
+    creator_payment_method: resolvedPayoutMethod || null,
+    creator_payout_info: resolvedPayoutInfo || null,
+    status: primaryStatus,
+    is_closed: false,
+    created_at: nowIso,
+  };
+
+  const modernWithoutCoverPayload: Record<string, unknown> = {
+    creator_id: authUid,
+    creator_username: input.profile.gamerTag,
+    event_type: resolvedEventType,
+    modality: resolvedModality,
+    duration_days: resolvedDuration,
+    title: cleanTitle,
+    description: cleanDescription,
+    prize_rules: cleanPrizeOrRules,
+    reward_details: cleanPrizeOrRules,
+    entry_fee: cleanEntryFee,
+    max_participants: cleanMaxParticipants,
+    event_date: cleanEventDate,
+    publish_payment_ref: isFounder ? 'FOUNDER_EXEMPT' : cleanPublishRef,
+    publish_fee_paid: feePaid,
+    creator_payment_method: resolvedPayoutMethod || null,
+    creator_payout_info: resolvedPayoutInfo || null,
+    status: primaryStatus,
+    is_closed: false,
+    created_at: nowIso,
+  };
+
   const candidates: Record<string, unknown>[] = [
-    {
-      creator_id: authUid,
-      creator_username: input.profile.gamerTag,
-      event_type: resolvedEventType,
-      modality: resolvedModality,
-      duration_days: resolvedDuration,
-      title: cleanTitle,
-      description: cleanDescription,
-      prize_rules: cleanPrizeOrRules,
-      reward_details: cleanPrizeOrRules,
-      entry_fee: cleanEntryFee,
-      max_participants: cleanMaxParticipants,
-      event_date: cleanEventDate,
-      publish_payment_ref: isFounder ? 'FOUNDER_EXEMPT' : cleanPublishRef,
-      publish_fee_paid: feePaid,
-      creator_payment_method: resolvedPayoutMethod || null,
-      creator_payout_info: resolvedPayoutInfo || null,
-      status: primaryStatus,
-      is_closed: false,
-      created_at: nowIso,
-    },
+    fullModernPayload,
+    ...(resolvedCoverUrl
+      ? [
+          {
+            creator_id: authUid,
+            creator_username: input.profile.gamerTag,
+            event_type: resolvedEventType,
+            duration_days: resolvedDuration,
+            title: cleanTitle,
+            description: cleanDescription,
+            prize_rules: cleanPrizeOrRules,
+            entry_fee: cleanEntryFee,
+            cover_image_url: resolvedCoverUrl,
+            max_participants: cleanMaxParticipants,
+            event_date: cleanEventDate,
+            publish_payment_ref: isFounder ? 'FOUNDER_EXEMPT' : cleanPublishRef,
+            publish_fee_paid: feePaid,
+            status: legacyStatus,
+            is_closed: false,
+            created_at: nowIso,
+          },
+        ]
+      : []),
+    modernWithoutCoverPayload,
     {
       creator_id: authUid,
       creator_username: input.profile.gamerTag,
@@ -2169,6 +2238,7 @@ export async function createAutonomousCreatorEventInSupabase(input: {
             prizeOrRules: mapped.prizeOrRules || cleanPrizeOrRules,
             rewardDetails: mapped.rewardDetails || cleanPrizeOrRules,
             entryFee: mapped.entryFee || cleanEntryFee,
+            coverImageUrl: mapped.coverImageUrl || resolvedCoverUrl,
             maxParticipants: mapped.maxParticipants ?? cleanMaxParticipants,
             publishPaymentRef:
               mapped.publishPaymentRef ||
@@ -2201,6 +2271,10 @@ export async function createAutonomousCreatorEventInSupabase(input: {
     }
   }
 
+  if (uploadedCoverUrl) {
+    deleteMediaFromCodlinkBucket(uploadedCoverUrl).catch(() => {});
+  }
+
   return {
     ok: false,
     errorMessage: lastError,
@@ -2220,6 +2294,9 @@ export async function updateAutonomousCreatorEventInSupabase(input: {
   description: string;
   prizeOrRules: string;
   entryFee?: string;
+  coverImageUrl?: string | null;
+  coverImageFile?: File | null;
+  removeCoverImage?: boolean;
   maxParticipants?: number | null;
   eventDate: string;
 }): Promise<{ ok: boolean; errorMessage?: string }> {
@@ -2265,8 +2342,43 @@ export async function updateAutonomousCreatorEventInSupabase(input: {
     };
   }
 
+  let nextCoverUrl: string | null = input.event.coverImageUrl ?? null;
+  let uploadedCoverUrl: string | undefined;
+  if (input.coverImageFile) {
+    try {
+      uploadedCoverUrl = await uploadEventCoverMedia(input.coverImageFile);
+      nextCoverUrl = sanitizeMediaUrl(uploadedCoverUrl) ?? null;
+    } catch (err) {
+      return {
+        ok: false,
+        errorMessage:
+          err instanceof Error
+            ? err.message
+            : 'No se pudo subir la nueva imagen de portada.',
+      };
+    }
+  } else if (input.removeCoverImage) {
+    nextCoverUrl = null;
+  } else if (input.coverImageUrl !== undefined) {
+    nextCoverUrl = sanitizeMediaUrl(input.coverImageUrl) ?? null;
+  }
+
   const nowIso = new Date().toISOString();
   const payloads: Record<string, unknown>[] = [
+    {
+      event_type: input.eventType,
+      modality: resolvedModality,
+      duration_days: resolvedDuration,
+      title: cleanTitle,
+      description: cleanDescription,
+      prize_rules: cleanPrizeOrRules,
+      reward_details: cleanPrizeOrRules,
+      entry_fee: cleanEntryFee,
+      cover_image_url: nextCoverUrl,
+      max_participants: cleanMaxParticipants,
+      event_date: cleanEventDate,
+      updated_at: nowIso,
+    },
     {
       event_type: input.eventType,
       modality: resolvedModality,
@@ -2315,12 +2427,22 @@ export async function updateAutonomousCreatorEventInSupabase(input: {
       .maybeSingle();
 
     if (!res.error && res.data) {
+      if (
+        input.event.coverImageUrl &&
+        input.event.coverImageUrl !== nextCoverUrl
+      ) {
+        deleteMediaFromCodlinkBucket(input.event.coverImageUrl).catch(() => {});
+      }
       return { ok: true };
     }
     if (res.error) {
       lastError = res.error.message || lastError;
       if (!isSchemaQueryError(res.error)) break;
     }
+  }
+
+  if (uploadedCoverUrl) {
+    deleteMediaFromCodlinkBucket(uploadedCoverUrl).catch(() => {});
   }
 
   return { ok: false, errorMessage: lastError };
@@ -2526,6 +2648,10 @@ export async function deleteCreatorEventInSupabase(params: {
         message:
           error.message || 'No se pudo eliminar el evento en creator_events.',
       };
+    }
+
+    if (params.event.coverImageUrl) {
+      deleteMediaFromCodlinkBucket(params.event.coverImageUrl).catch(() => {});
     }
 
     return {

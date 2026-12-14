@@ -15,6 +15,7 @@ import {
 } from '../lib/supabase';
 import {
   FeedComment,
+  FeedEventMeta,
   FeedPost,
   FounderFrameStyle,
   OtherPlayerProfile,
@@ -197,6 +198,56 @@ function parseArmeriaMeta(raw: unknown): FeedPost['armeriaMeta'] | undefined {
     attachments: Array.isArray(obj.attachments)
       ? obj.attachments.map((a) => String(a))
       : [],
+  };
+}
+
+function parseEventMeta(
+  raw: unknown,
+  row?: SupabasePostRow
+): FeedEventMeta | undefined {
+  if (raw && typeof raw === 'object') {
+    const obj = raw as Record<string, unknown>;
+    const title = String(obj.title ?? '').trim();
+    if (title) {
+      return {
+        eventId: obj.eventId ? String(obj.eventId) : undefined,
+        title,
+        modalityLabel: String(obj.modalityLabel ?? 'Por Escuadras'),
+        durationLabel: String(obj.durationLabel ?? '2 días'),
+        startDateLabel: String(obj.startDateLabel ?? 'Por confirmar'),
+        rewardDetails: String(obj.rewardDetails ?? ''),
+        rulesSummary: String(obj.rulesSummary ?? ''),
+        entryFee: obj.entryFee ? String(obj.entryFee) : undefined,
+      };
+    }
+  }
+
+  const content = String(row?.content ?? '').trim();
+  const matchSummary = String(row?.match_summary ?? '').trim();
+  const isOfficialMarker =
+    matchSummary === '🏆 EVENTO OFICIAL' ||
+    content.startsWith('🏆 EVENTO OFICIAL');
+
+  if (!isOfficialMarker || !content) return undefined;
+
+  const extractField = (label: string): string => {
+    const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(`^${escaped}\\s*(.+)$`, 'im');
+    const match = content.match(regex);
+    return match?.[1]?.trim() ?? '';
+  };
+
+  const title = extractField('Título:') || extractField('🏆 Título:');
+  if (!title) return undefined;
+
+  return {
+    title,
+    modalityLabel: extractField('Modalidad:') || 'Por Escuadras',
+    durationLabel: extractField('Duración:') || '2 días',
+    startDateLabel: extractField('Inicio:') || 'Por confirmar',
+    rewardDetails: extractField('Premios:'),
+    rulesSummary: extractField('Reglas:') || extractField('Descripción:'),
+    entryFee: extractField('Inscripción:') || undefined,
   };
 }
 
@@ -402,6 +453,7 @@ function mapPostRow(
     matchSummary: row.match_summary ?? undefined,
     victoryMeta: parseVictoryMeta(row.victory_meta),
     armeriaMeta: parseArmeriaMeta(row.armeria_meta),
+    eventMeta: parseEventMeta(row.event_meta, row),
     createdAtLabel: formatRelativeTimeLabel(row.created_at),
     reactions,
     userReactions,
@@ -563,6 +615,7 @@ export async function createPostInSupabase(input: {
   matchSummary?: string;
   victoryMeta?: VictoryHighlight;
   armeriaMeta?: FeedPost['armeriaMeta'];
+  eventMeta?: FeedEventMeta;
   imageUrl?: string;
   imageAlt?: string;
   isPinned?: boolean;
@@ -588,7 +641,7 @@ export async function createPostInSupabase(input: {
         }
       : undefined);
 
-  const fullPayload = {
+  const payloadWithoutEventMeta = {
     author_id: authUid,
     category: input.category,
     content: input.content.trim(),
@@ -599,6 +652,11 @@ export async function createPostInSupabase(input: {
     image_alt: input.imageAlt ?? null,
     is_pinned: Boolean(input.isPinned),
     reactions: { like: 0, dislike: 0, fire: 0, heart: 0 },
+  };
+
+  const fullPayload = {
+    ...payloadWithoutEventMeta,
+    event_meta: input.eventMeta ?? null,
   };
 
   let insertedRow: SupabasePostRow | null = null;
@@ -613,35 +671,51 @@ export async function createPostInSupabase(input: {
   if (!firstRes.error && firstRes.data) {
     insertedRow = firstRes.data as SupabasePostRow;
   } else if (isSchemaQueryError(firstRes.error)) {
-    const minimalPayload: Record<string, unknown> = {
-      author_id: authUid,
-      category: input.category,
-      content: input.content.trim(),
-    };
-    if (input.matchSummary) minimalPayload.match_summary = input.matchSummary;
-    if (safeImageUrl) minimalPayload.image_url = safeImageUrl;
-
-    const retry = await supabase
+    const secondRes = await supabase
       .from('posts')
-      .insert(minimalPayload)
-      .select('*')
+      .insert(payloadWithoutEventMeta)
+      .select(
+        '*, profiles:author_id(id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, vip_expires_at, gender, is_founder)'
+      )
       .single();
 
-    if (retry.error) {
-      const bareRetry = await supabase
+    if (!secondRes.error && secondRes.data) {
+      insertedRow = secondRes.data as SupabasePostRow;
+    } else if (isSchemaQueryError(secondRes.error)) {
+      const minimalPayload: Record<string, unknown> = {
+        author_id: authUid,
+        category: input.category,
+        content: input.content.trim(),
+      };
+      if (input.matchSummary) minimalPayload.match_summary = input.matchSummary;
+      if (safeImageUrl) minimalPayload.image_url = safeImageUrl;
+
+      const retry = await supabase
         .from('posts')
-        .insert({
-          author_id: authUid,
-          content: input.content.trim(),
-        })
+        .insert(minimalPayload)
         .select('*')
         .single();
-      if (bareRetry.error || !bareRetry.data) {
-        throw new Error('No se pudo guardar la publicación en Supabase.');
+
+      if (retry.error) {
+        const bareRetry = await supabase
+          .from('posts')
+          .insert({
+            author_id: authUid,
+            content: input.content.trim(),
+          })
+          .select('*')
+          .single();
+        if (bareRetry.error || !bareRetry.data) {
+          throw new Error('No se pudo guardar la publicación en Supabase.');
+        }
+        insertedRow = bareRetry.data as SupabasePostRow;
+      } else if (retry.data) {
+        insertedRow = retry.data as SupabasePostRow;
       }
-      insertedRow = bareRetry.data as SupabasePostRow;
-    } else if (retry.data) {
-      insertedRow = retry.data as SupabasePostRow;
+    } else {
+      throw new Error(
+        secondRes.error?.message || 'No se pudo publicar en Supabase.'
+      );
     }
   } else {
     throw new Error(
@@ -682,6 +756,7 @@ export async function createPostInSupabase(input: {
     matchSummary: insertedRow.match_summary ?? input.matchSummary,
     victoryMeta: parseVictoryMeta(insertedRow.victory_meta) ?? victoryMeta,
     armeriaMeta: parseArmeriaMeta(insertedRow.armeria_meta) ?? input.armeriaMeta,
+    eventMeta: parseEventMeta(insertedRow.event_meta, insertedRow) ?? input.eventMeta,
     createdAtLabel: 'Ahora mismo',
     reactions: parseReactions(insertedRow.reactions),
     userReactions: [],
