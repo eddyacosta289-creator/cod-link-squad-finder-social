@@ -1,4 +1,4 @@
-const CACHE_NAME = 'codlink-pwa-v1';
+const CACHE_NAME = 'codlink-pwa-v2';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -31,6 +31,27 @@ self.addEventListener('activate', (event) => {
       )
       .then(() => self.clients.claim())
   );
+});
+
+self.addEventListener('message', (event) => {
+  const type = event.data && event.data.type;
+  if (type === 'SKIP_WAITING') {
+    self.skipWaiting();
+    return;
+  }
+  if (type === 'CLEAR_CACHES') {
+    event.waitUntil(
+      caches
+        .keys()
+        .then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
+        .then(() => {
+          if (event.ports && event.ports[0]) {
+            event.ports[0].postMessage({ cleared: true });
+          }
+        })
+        .catch(() => {})
+    );
+  }
 });
 
 self.addEventListener('fetch', (event) => {

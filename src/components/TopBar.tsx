@@ -1,5 +1,5 @@
 import React from 'react';
-import { Award, Bell, Coins, Crown, Search } from 'lucide-react';
+import { Award, Bell, Coins, Crown, RefreshCw, Search } from 'lucide-react';
 import {
   isStrictFounderAccount,
   isVipActive as checkVipActive,
@@ -17,6 +17,9 @@ interface TopBarProps {
   pendingFriendRequestsCount?: number;
   pendingPurchaseRequestsCount?: number;
   onlinePlayersCount: number;
+  hasAppUpdate?: boolean;
+  isUpdatingApp?: boolean;
+  onUpdateApp?: () => void;
   onNavigate: (dest: NavDestination) => void;
   onOpenEconomy: (focus?: 'coins' | 'vip' | 'wallet' | 'send' | 'history') => void;
   onOpenNotifications: () => void;
@@ -41,6 +44,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   pendingFriendRequestsCount = 0,
   pendingPurchaseRequestsCount = 0,
   onlinePlayersCount,
+  hasAppUpdate = false,
+  isUpdatingApp = false,
+  onUpdateApp,
   onNavigate,
   onOpenEconomy,
   onOpenNotifications,
@@ -143,6 +149,44 @@ export const TopBar: React.FC<TopBarProps> = ({
           </div>
 
           <PWAInstallButton />
+
+          {onUpdateApp && (
+            <button
+              type="button"
+              onClick={onUpdateApp}
+              disabled={isUpdatingApp}
+              aria-label={
+                hasAppUpdate
+                  ? 'Nueva versión disponible: actualizar app y limpiar caché'
+                  : 'Actualizar app y limpiar caché'
+              }
+              title={
+                hasAppUpdate
+                  ? 'Nueva versión detectada · Toca para actualizar y limpiar cachés'
+                  : 'Actualizar app y limpiar cachés viejas'
+              }
+              className={`relative min-h-[34px] sm:min-h-[36px] rounded-full border flex items-center justify-center gap-1 transition-colors shrink-0 cursor-pointer disabled:opacity-60 ${
+                hasAppUpdate
+                  ? 'px-2 sm:px-2.5 bg-[#211B10] hover:bg-[#2C2314] border-[#E2A43B]/65 text-[#FDE68A]'
+                  : 'w-[34px] sm:w-[36px] bg-[#181C23] hover:bg-[#212733] border-[#2B313C] text-[#9CA3AF] hover:text-[#F1F3F5]'
+              }`}
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  isUpdatingApp ? 'animate-spin text-[#E2A43B]' : ''
+                }`}
+                aria-hidden="true"
+              />
+              {hasAppUpdate && (
+                <>
+                  <span className="hidden md:inline text-[11px] font-semibold">
+                    {isUpdatingApp ? 'Actualizando...' : 'Actualizar'}
+                  </span>
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#FBBF24] animate-pulse md:hidden" />
+                </>
+              )}
+            </button>
+          )}
 
           <button
             type="button"

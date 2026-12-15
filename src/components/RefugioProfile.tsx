@@ -139,6 +139,9 @@ interface RefugioProfileProps {
   blockedReasonsById?: Record<string, string>;
   onUnblockPlayer?: (playerId: string) => void;
   onOpenTutorial?: () => void;
+  hasAppUpdate?: boolean;
+  isUpdatingApp?: boolean;
+  onUpdateApp?: () => void;
   onResetSession: () => void;
   initialSectionTab?: 'social' | 'progresion' | 'monedero' | 'creador' | null;
 }
@@ -199,6 +202,9 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   blockedReasonsById = {},
   onUnblockPlayer,
   onOpenTutorial,
+  hasAppUpdate = false,
+  isUpdatingApp = false,
+  onUpdateApp,
   onResetSession,
   initialSectionTab = null,
 }) => {
@@ -580,6 +586,9 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           onUpdateProfile={onUpdateProfile}
           onOpenPrivacy={onOpenPrivacy}
           onOpenTutorial={onOpenTutorial}
+          hasAppUpdate={hasAppUpdate}
+          isUpdatingApp={isUpdatingApp}
+          onUpdateApp={onUpdateApp}
           onResetSession={onResetSession}
         />
 

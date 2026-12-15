@@ -66,6 +66,10 @@ import {
   supabase,
 } from './lib/supabase';
 import {
+  applyAppUpdateAndClearCaches,
+  subscribeAppUpdate,
+} from './services/appUpdateService';
+import {
   fetchArmoryLoadoutsFromSupabase,
   fetchArmoryVictoriesFromSupabase,
   createArmoryLoadoutInSupabase,
@@ -386,6 +390,8 @@ export default function App() {
   const [createSquadOpen, setCreateSquadOpen] = useState(false);
   const [tutorialModalOpen, setTutorialModalOpen] = useState(false);
   const [creatorTutorialOpen, setCreatorTutorialOpen] = useState(false);
+  const [hasAppUpdate, setHasAppUpdate] = useState(false);
+  const [isUpdatingApp, setIsUpdatingApp] = useState(false);
   const [creatingSquad, setCreatingSquad] = useState(false);
   const [createSquadError, setCreateSquadError] = useState('');
   const [purchaseRequests, setPurchaseRequests] = useState<
@@ -564,6 +570,19 @@ export default function App() {
       unsubscribe();
     };
   }, [profile?.id]);
+
+  useEffect(() => {
+    return subscribeAppUpdate(setHasAppUpdate);
+  }, []);
+
+  const handleUpdateApp = () => {
+    if (isUpdatingApp) return;
+    setIsUpdatingApp(true);
+    applyAppUpdateAndClearCaches().catch(() => {
+      setIsUpdatingApp(false);
+      window.location.reload();
+    });
+  };
 
   const selectedSquadChannelIdRef = useRef<string | null>(
     selectedSquadChannelId
@@ -6034,6 +6053,9 @@ export default function App() {
         pendingFriendRequestsCount={pendingFriendRequestsCount}
         pendingPurchaseRequestsCount={pendingPurchaseRequestsCount}
         onlinePlayersCount={visibleOnlinePublicPlayers.length}
+        hasAppUpdate={hasAppUpdate}
+        isUpdatingApp={isUpdatingApp}
+        onUpdateApp={handleUpdateApp}
         onNavigate={handleNavigate}
         onOpenEconomy={(focus) => openEconomy(focus)}
         onOpenNotifications={handleOpenNotifications}
@@ -6623,6 +6645,9 @@ export default function App() {
                     blockedReasonsById={socialSnapshot.blockedReasonsById}
                     onUnblockPlayer={handleUnblockPlayer}
                     onOpenTutorial={() => setTutorialModalOpen(true)}
+                    hasAppUpdate={hasAppUpdate}
+                    isUpdatingApp={isUpdatingApp}
+                    onUpdateApp={handleUpdateApp}
                     onResetSession={handleResetSession}
                   />
                 )}

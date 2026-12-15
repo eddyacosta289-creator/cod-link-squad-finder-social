@@ -674,7 +674,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
       setEventCoverError(
         err instanceof Error
           ? err.message
-          : 'Selecciona una imagen válida (JPG, PNG, WEBP o GIF, máx. 5 MB).'
+          : 'Selecciona una imagen válida para el flyer.'
       );
     }
   };
@@ -1771,7 +1771,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                     ref={eventCoverInputRef}
                     id="cz-event-cover-input"
                     type="file"
-                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    accept="image/*"
                     onChange={handleEventCoverSelect}
                     className="hidden"
                   />
@@ -1794,7 +1794,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                             Subir flyer o imagen de portada
                           </p>
                           <p className="text-[11px] text-[#9CA3AF]">
-                            JPG, PNG, WEBP o GIF (máx. 5 MB) · Se mostrará en el feed de Inicio
+                            Se optimiza automáticamente para móvil (&lt; 400 KB) · Se mostrará en Inicio
                           </p>
                         </div>
                       </div>

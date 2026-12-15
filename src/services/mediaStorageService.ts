@@ -312,22 +312,206 @@ export async function uploadPostImageMedia(file: File): Promise<string> {
   });
 }
 
+const MAX_EVENT_COVER_RAW_BYTES = 25 * 1024 * 1024; // 25 MB antes de comprimir
+const TARGET_EVENT_COVER_MAX_BYTES = 400 * 1024; // < 400 KB
+const EVENT_COVER_MAX_WIDTH = 1200;
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (typeof FileReader === 'undefined') {
+      reject(new Error('FileReader_unavailable'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string' && reader.result.length > 0) {
+        resolve(reader.result);
+      } else {
+        reject(new Error('empty_data_url'));
+      }
+    };
+    reader.onerror = () => reject(new Error('file_read_error'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function loadImageElement(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('image_decode_failed'));
+    img.src = src;
+  });
+}
+
+function encodeCanvasBlob(
+  canvas: HTMLCanvasElement,
+  mime: string,
+  quality: number
+): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    try {
+      canvas.toBlob((blob) => resolve(blob), mime, quality);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+function validateRawImageSelection(
+  file: File,
+  maxBytes: number,
+  maxLabel: string
+): { mime: string; ext: string } {
+  if (!file || file.size <= 0) {
+    throw new Error('El archivo seleccionado está vacío.');
+  }
+
+  const mime = normalizeMime(file.type);
+  let ext = IMAGE_MIME_EXT[mime];
+  let resolvedMime = mime;
+
+  if (!ext) {
+    const fileExt = file.name.split('.').pop()?.trim().toLowerCase() ?? '';
+    const fromExt = IMAGE_EXT_MIME[fileExt];
+    if (fromExt) {
+      ext = fromExt.ext;
+      resolvedMime = fromExt.mime;
+    } else if (mime.startsWith('image/')) {
+      ext = mime.replace('image/', '') || 'jpg';
+      resolvedMime = mime;
+    }
+  }
+
+  if (!ext) {
+    throw new Error(
+      'Formato de imagen no permitido. Usa una foto o imagen de tu galería.'
+    );
+  }
+  if (file.size > maxBytes) {
+    throw new Error(`La imagen supera el máximo permitido (${maxLabel}).`);
+  }
+  return { mime: resolvedMime, ext };
+}
+
 export function validateEventCoverFile(file: File): {
   mime: string;
   ext: string;
 } {
-  return validateImageFile(file);
+  return validateRawImageSelection(file, MAX_EVENT_COVER_RAW_BYTES, '25 MB');
+}
+
+async function prepareEventCoverForUpload(file: File): Promise<{
+  blob: Blob;
+  mime: string;
+  ext: string;
+}> {
+  const { mime: initialMime, ext: initialExt } = validateEventCoverFile(file);
+
+  if (
+    typeof document === 'undefined' ||
+    typeof Image === 'undefined'
+  ) {
+    if (file.size < TARGET_EVENT_COVER_MAX_BYTES && IMAGE_MIME_EXT[initialMime]) {
+      return { blob: file, mime: initialMime, ext: initialExt };
+    }
+    throw new Error(
+      'Tu navegador no permite optimizar la imagen antes de subirla.'
+    );
+  }
+
+  let objectUrl: string | null = null;
+  let img: HTMLImageElement;
+
+  try {
+    const dataUrl = await readFileAsDataUrl(file);
+    img = await loadImageElement(dataUrl);
+  } catch {
+    objectUrl = URL.createObjectURL(file);
+    try {
+      img = await loadImageElement(objectUrl);
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+      objectUrl = null;
+    }
+  }
+
+  const srcW = img.naturalWidth || img.width;
+  const srcH = img.naturalHeight || img.height;
+  if (srcW <= 0 || srcH <= 0) {
+    throw new Error('No se pudieron leer las dimensiones de la imagen.');
+  }
+
+  const maxWidths = [EVENT_COVER_MAX_WIDTH, 1000, 840, 720, 600];
+  const qualities = [0.82, 0.72, 0.62, 0.5, 0.4];
+  const preferredFormats: Array<{ mime: string; ext: string }> = [
+    { mime: 'image/webp', ext: 'webp' },
+    { mime: 'image/jpeg', ext: 'jpg' },
+  ];
+
+  let smallestFallback: { blob: Blob; mime: string; ext: string } | null = null;
+
+  for (const maxW of maxWidths) {
+    const scale = srcW > maxW ? maxW / srcW : 1;
+    const targetW = Math.max(1, Math.round(srcW * scale));
+    const targetH = Math.max(1, Math.round(srcH * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('No se pudo inicializar el lienzo de compresión.');
+    }
+
+    ctx.fillStyle = '#0B0D10';
+    ctx.fillRect(0, 0, targetW, targetH);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+
+    for (const quality of qualities) {
+      const candidates: Array<{ blob: Blob; mime: string; ext: string }> = [];
+
+      for (const fmt of preferredFormats) {
+        const blob = await encodeCanvasBlob(canvas, fmt.mime, quality);
+        if (blob && blob.size > 0 && blob.type === fmt.mime) {
+          candidates.push({ blob, mime: fmt.mime, ext: fmt.ext });
+        }
+      }
+
+      candidates.sort((a, b) => a.blob.size - b.blob.size);
+
+      if (candidates.length > 0) {
+        const best = candidates[0];
+        if (!smallestFallback || best.blob.size < smallestFallback.blob.size) {
+          smallestFallback = best;
+        }
+        if (best.blob.size < TARGET_EVENT_COVER_MAX_BYTES) {
+          return best;
+        }
+      }
+    }
+  }
+
+  if (smallestFallback && smallestFallback.blob.size < TARGET_EVENT_COVER_MAX_BYTES) {
+    return smallestFallback;
+  }
+
+  throw new Error(
+    'No se pudo comprimir el flyer por debajo de 400 KB. Prueba con otra imagen.'
+  );
 }
 
 export async function uploadEventCoverMedia(file: File): Promise<string> {
   const authUid = await requireAuthenticatedUserId();
-  const { mime, ext } = validateImageFile(file);
+  const { blob, mime, ext } = await prepareEventCoverForUpload(file);
   const filePath = `${authUid}/${Date.now()}-${randomSuffix()}.${ext}`;
 
   try {
     const { error } = await supabase.storage
       .from(EVENTS_MEDIA_BUCKET)
-      .upload(filePath, file, {
+      .upload(filePath, blob, {
         contentType: mime,
         upsert: false,
         cacheControl: '3600',

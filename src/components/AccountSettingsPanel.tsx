@@ -11,6 +11,7 @@ import {
   LogOut,
   Mail,
   Phone,
+  RefreshCw,
   Save,
   Shield,
   SlidersHorizontal,
@@ -31,6 +32,9 @@ interface AccountSettingsPanelProps {
   onOpenPrivacy: () => void;
   onOpenTutorial?: () => void;
   onOpenCreatorTutorial?: () => void;
+  hasAppUpdate?: boolean;
+  isUpdatingApp?: boolean;
+  onUpdateApp?: () => void;
   onResetSession?: () => void;
 }
 
@@ -94,6 +98,9 @@ export const AccountSettingsPanel: React.FC<AccountSettingsPanelProps> = ({
   onOpenPrivacy,
   onOpenTutorial,
   onOpenCreatorTutorial,
+  hasAppUpdate = false,
+  isUpdatingApp = false,
+  onUpdateApp,
   onResetSession,
 }) => {
   const [phoneInput, setPhoneInput] = useState(profile.phone ?? '');
@@ -639,7 +646,7 @@ export const AccountSettingsPanel: React.FC<AccountSettingsPanelProps> = ({
       </form>
 
       {/* 4. Guías, Tutoriales y Sesión */}
-      {(onOpenTutorial || onOpenCreatorTutorial || onResetSession) && (
+      {(onOpenTutorial || onOpenCreatorTutorial || onUpdateApp || onResetSession) && (
         <div className="p-4 rounded-xl bg-[#0F1216] border border-[#222731] space-y-3">
           <div>
             <p className="text-sm font-semibold text-[#F1F3F5]">
@@ -672,6 +679,38 @@ export const AccountSettingsPanel: React.FC<AccountSettingsPanelProps> = ({
               >
                 <BookOpen className="w-4 h-4 text-[#38BDF8]" aria-hidden="true" />
                 <span>Guía del Creador</span>
+              </button>
+            )}
+
+            {onUpdateApp && (
+              <button
+                type="button"
+                onClick={onUpdateApp}
+                disabled={isUpdatingApp}
+                title="Limpia cachés antiguas del navegador y recarga la última versión de COD LINK"
+                className={`min-h-[40px] px-3.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-60 ${
+                  hasAppUpdate
+                    ? 'bg-[#211B10] hover:bg-[#2C2314] border-[#E2A43B]/60 text-[#FDE68A]'
+                    : 'bg-[#171B22] hover:bg-[#202631] border-[#2C3340] text-[#D1D5DB]'
+                }`}
+              >
+                <RefreshCw
+                  className={`w-4 h-4 ${
+                    isUpdatingApp
+                      ? 'animate-spin text-[#E2A43B]'
+                      : hasAppUpdate
+                      ? 'text-[#FBBF24]'
+                      : 'text-[#9CA3AF]'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>
+                  {isUpdatingApp
+                    ? 'Limpiando caché...'
+                    : hasAppUpdate
+                    ? 'Actualizar app (Nueva versión)'
+                    : 'Actualizar app'}
+                </span>
               </button>
             )}
 
