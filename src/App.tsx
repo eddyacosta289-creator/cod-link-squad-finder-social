@@ -5306,6 +5306,7 @@ export default function App() {
     saveAsDraft?: boolean;
   }): Promise<{
     ok: boolean;
+    event?: CreatorEventRecord;
     errorMessage?: string;
     coverUploadError?: string;
   }> => {
@@ -5364,8 +5365,8 @@ export default function App() {
         if (isDraft) {
           showXpFeedback(
             res.coverUploadError
-              ? `Borrador guardado, pero falló el flyer: ${res.coverUploadError}`
-              : 'Borrador guardado en Zona Creadores.'
+              ? 'Borrador guardado en Zona Creadores → Borradores (sin flyer). Puedes editarlo para subir otra imagen.'
+              : 'Borrador guardado en Zona Creadores → Borradores.'
           );
         } else if (!isFounder) {
           const founderPlayer = Object.values(socialSnapshot.playersById).find(
@@ -5398,6 +5399,7 @@ export default function App() {
       }
       return {
         ok: res.ok,
+        event: res.event,
         errorMessage: res.errorMessage,
         coverUploadError: res.coverUploadError,
       };
@@ -5428,6 +5430,7 @@ export default function App() {
     publishToFeed?: boolean;
   }): Promise<{
     ok: boolean;
+    event?: CreatorEventRecord;
     errorMessage?: string;
     coverUploadError?: string;
   }> => {
@@ -5486,8 +5489,8 @@ export default function App() {
         if (input.saveAsDraft) {
           showXpFeedback(
             res.coverUploadError
-              ? `Borrador guardado, pero falló el flyer: ${res.coverUploadError}`
-              : 'Borrador actualizado en Zona Creadores.'
+              ? 'Borrador guardado en Zona Creadores → Borradores (sin flyer). Puedes editarlo para subir otra imagen.'
+              : 'Borrador actualizado en Zona Creadores → Borradores.'
           );
         } else if (updatedEvent && isCreatorEventApproved(updatedEvent)) {
           showXpFeedback(
@@ -5505,6 +5508,7 @@ export default function App() {
       }
       return {
         ok: res.ok,
+        event: res.event,
         errorMessage: res.errorMessage,
         coverUploadError: res.coverUploadError,
       };

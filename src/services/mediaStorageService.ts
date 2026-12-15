@@ -421,25 +421,49 @@ async function prepareEventCoverForUpload(file: File): Promise<{
   }
 
   let objectUrl: string | null = null;
-  let img: HTMLImageElement;
+  let drawSource: HTMLImageElement | ImageBitmap;
+  let srcW = 0;
+  let srcH = 0;
 
   try {
-    const dataUrl = await readFileAsDataUrl(file);
-    img = await loadImageElement(dataUrl);
-  } catch {
-    objectUrl = URL.createObjectURL(file);
     try {
-      img = await loadImageElement(objectUrl);
-    } finally {
-      URL.revokeObjectURL(objectUrl);
-      objectUrl = null;
+      const dataUrl = await readFileAsDataUrl(file);
+      const img = await loadImageElement(dataUrl);
+      drawSource = img;
+      srcW = img.naturalWidth || img.width;
+      srcH = img.naturalHeight || img.height;
+    } catch {
+      try {
+        objectUrl = URL.createObjectURL(file);
+        const img = await loadImageElement(objectUrl);
+        drawSource = img;
+        srcW = img.naturalWidth || img.width;
+        srcH = img.naturalHeight || img.height;
+      } catch {
+        if (typeof createImageBitmap === 'function') {
+          const bitmap = await createImageBitmap(file);
+          drawSource = bitmap;
+          srcW = bitmap.width;
+          srcH = bitmap.height;
+        } else {
+          throw new Error('image_decode_failed');
+        }
+      } finally {
+        if (objectUrl) {
+          URL.revokeObjectURL(objectUrl);
+          objectUrl = null;
+        }
+      }
     }
+  } catch {
+    throw new Error('image_decode_failed');
   }
 
-  const srcW = img.naturalWidth || img.width;
-  const srcH = img.naturalHeight || img.height;
   if (srcW <= 0 || srcH <= 0) {
-    throw new Error('No se pudieron leer las dimensiones de la imagen.');
+    if ('close' in drawSource && typeof drawSource.close === 'function') {
+      drawSource.close();
+    }
+    throw new Error('image_decode_failed');
   }
 
   const maxWidths = [EVENT_COVER_MAX_WIDTH, 1000, 840, 720, 600];
@@ -451,56 +475,62 @@ async function prepareEventCoverForUpload(file: File): Promise<{
 
   let smallestFallback: { blob: Blob; mime: string; ext: string } | null = null;
 
-  for (const maxW of maxWidths) {
-    const scale = srcW > maxW ? maxW / srcW : 1;
-    const targetW = Math.max(1, Math.round(srcW * scale));
-    const targetH = Math.max(1, Math.round(srcH * scale));
+  try {
+    for (const maxW of maxWidths) {
+      const scale = srcW > maxW ? maxW / srcW : 1;
+      const targetW = Math.max(1, Math.round(srcW * scale));
+      const targetH = Math.max(1, Math.round(srcH * scale));
 
-    const canvas = document.createElement('canvas');
-    canvas.width = targetW;
-    canvas.height = targetH;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('No se pudo inicializar el lienzo de compresión.');
-    }
-
-    ctx.fillStyle = '#0B0D10';
-    ctx.fillRect(0, 0, targetW, targetH);
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(img, 0, 0, targetW, targetH);
-
-    for (const quality of qualities) {
-      const candidates: Array<{ blob: Blob; mime: string; ext: string }> = [];
-
-      for (const fmt of preferredFormats) {
-        const blob = await encodeCanvasBlob(canvas, fmt.mime, quality);
-        if (blob && blob.size > 0 && blob.type === fmt.mime) {
-          candidates.push({ blob, mime: fmt.mime, ext: fmt.ext });
-        }
+      const canvas = document.createElement('canvas');
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        throw new Error('No se pudo inicializar el lienzo de compresión.');
       }
 
-      candidates.sort((a, b) => a.blob.size - b.blob.size);
+      ctx.fillStyle = '#0B0D10';
+      ctx.fillRect(0, 0, targetW, targetH);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(drawSource, 0, 0, targetW, targetH);
 
-      if (candidates.length > 0) {
-        const best = candidates[0];
-        if (!smallestFallback || best.blob.size < smallestFallback.blob.size) {
-          smallestFallback = best;
+      for (const quality of qualities) {
+        const candidates: Array<{ blob: Blob; mime: string; ext: string }> = [];
+
+        for (const fmt of preferredFormats) {
+          const blob = await encodeCanvasBlob(canvas, fmt.mime, quality);
+          if (blob && blob.size > 0 && blob.type === fmt.mime) {
+            candidates.push({ blob, mime: fmt.mime, ext: fmt.ext });
+          }
         }
-        if (best.blob.size < TARGET_EVENT_COVER_MAX_BYTES) {
-          return best;
+
+        candidates.sort((a, b) => a.blob.size - b.blob.size);
+
+        if (candidates.length > 0) {
+          const best = candidates[0];
+          if (!smallestFallback || best.blob.size < smallestFallback.blob.size) {
+            smallestFallback = best;
+          }
+          if (best.blob.size < TARGET_EVENT_COVER_MAX_BYTES) {
+            return best;
+          }
         }
       }
     }
-  }
 
-  if (smallestFallback && smallestFallback.blob.size < TARGET_EVENT_COVER_MAX_BYTES) {
-    return smallestFallback;
-  }
+    if (smallestFallback && smallestFallback.blob.size < TARGET_EVENT_COVER_MAX_BYTES) {
+      return smallestFallback;
+    }
 
-  throw new Error(
-    'No se pudo comprimir el flyer por debajo de 400 KB. Prueba con otra imagen.'
-  );
+    throw new Error(
+      'No se pudo comprimir el flyer por debajo de 400 KB. Prueba con otra imagen.'
+    );
+  } finally {
+    if ('close' in drawSource && typeof drawSource.close === 'function') {
+      drawSource.close();
+    }
+  }
 }
 
 export async function uploadEventCoverMedia(file: File): Promise<string> {

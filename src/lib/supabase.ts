@@ -479,6 +479,7 @@ export interface SupabaseCreatorVideoRow {
 export interface SupabaseCreatorEventRow {
   id: string;
   creator_id?: string | null;
+  creator_user_id?: string | null;
   user_id?: string | null;
   author_id?: string | null;
   creator_username?: string | null;
@@ -495,6 +496,7 @@ export interface SupabaseCreatorEventRow {
   prize?: string | null;
   entry_fee?: string | null;
   cover_image_url?: string | null;
+  flyer_url?: string | null;
   duration_days?: number | null;
   event_date?: string | null;
   scheduled_at?: string | null;

@@ -125,6 +125,7 @@ interface CreatorZoneViewProps {
     saveAsDraft?: boolean;
   }) => Promise<{
     ok: boolean;
+    event?: CreatorEventRecord;
     errorMessage?: string;
     coverUploadError?: string;
   }>;
@@ -147,6 +148,7 @@ interface CreatorZoneViewProps {
     publishToFeed?: boolean;
   }) => Promise<{
     ok: boolean;
+    event?: CreatorEventRecord;
     errorMessage?: string;
     coverUploadError?: string;
   }>;
@@ -299,16 +301,17 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
   const [eventFormFeedback, setEventFormFeedback] = useState<{
     ok: boolean;
     message: string;
+    savedDraftEvent?: CreatorEventRecord;
   } | null>(null);
+  const [eventManagerFilter, setEventManagerFilter] = useState<
+    'all' | 'draft' | 'pending_review' | 'approved' | 'rejected'
+  >('all');
   const [eventActionBusyId, setEventActionBusyId] = useState<string | null>(
     null
   );
   const [publishingFeedEventId, setPublishingFeedEventId] = useState<
     string | null
   >(null);
-  const [openEditMenuEventId, setOpenEditMenuEventId] = useState<string | null>(
-    null
-  );
   const [confirmDeleteEventId, setConfirmDeleteEventId] = useState<
     string | null
   >(null);
@@ -358,9 +361,45 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
         ? events.filter((ev) =>
             isFounder ? true : ev.creatorId === profile.id
           )
-        : [],
+        : events.filter((ev) => ev.creatorId === profile.id),
     [canUploadVideo, events, isFounder, profile.id]
   );
+
+  const eventManagerCounts = useMemo(() => {
+    let draft = 0;
+    let pending_review = 0;
+    let approved = 0;
+    let rejected = 0;
+    for (const ev of myManagedEvents) {
+      if (isCreatorEventDraft(ev)) draft += 1;
+      else if (isCreatorEventPendingReview(ev)) pending_review += 1;
+      else if (isCreatorEventApproved(ev)) approved += 1;
+      else if (isCreatorEventRejected(ev)) rejected += 1;
+    }
+    return {
+      all: myManagedEvents.length,
+      draft,
+      pending_review,
+      approved,
+      rejected,
+    };
+  }, [myManagedEvents]);
+
+  const filteredManagedEvents = useMemo(() => {
+    if (eventManagerFilter === 'draft') {
+      return myManagedEvents.filter((ev) => isCreatorEventDraft(ev));
+    }
+    if (eventManagerFilter === 'pending_review') {
+      return myManagedEvents.filter((ev) => isCreatorEventPendingReview(ev));
+    }
+    if (eventManagerFilter === 'approved') {
+      return myManagedEvents.filter((ev) => isCreatorEventApproved(ev));
+    }
+    if (eventManagerFilter === 'rejected') {
+      return myManagedEvents.filter((ev) => isCreatorEventRejected(ev));
+    }
+    return myManagedEvents;
+  }, [myManagedEvents, eventManagerFilter]);
 
   useEffect(() => {
     if (!focusedEventId) return;
@@ -684,7 +723,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
       };
       reader.onerror = () => {
         setEventCoverError(
-          'No se pudo cargar la vista previa local de la imagen en este dispositivo.'
+          'No se pudo cargar la vista previa de esta imagen en tu dispositivo (image_decode_failed). Puedes guardar el borrador igual o elegir otra imagen JPG/PNG.'
         );
       };
       reader.readAsDataURL(file);
@@ -751,8 +790,11 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
     setEventModalityDraft(ev.modality ?? 'squads');
     setEventDurationDraft(ev.durationDays ?? 2);
     setEventTitleDraft(ev.title);
-    setEventDescDraft(ev.description);
-    setEventPrizeDraft(ev.rewardDetails || ev.prizeOrRules);
+    setEventDescDraft(
+      ev.description === 'Borrador en preparación' ? '' : ev.description
+    );
+    const rawPrize = ev.rewardDetails || ev.prizeOrRules;
+    setEventPrizeDraft(rawPrize === 'Por definir' ? '' : rawPrize);
     setEventEntryFeeDraft(ev.entryFee || 'Gratis');
     setEventMaxSlotsDraft(
       ev.maxParticipants && ev.maxParticipants > 0
@@ -760,7 +802,9 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
         : ''
     );
     const parsed = Date.parse(ev.eventDate);
-    if (Number.isFinite(parsed) && ev.eventDate.includes('T')) {
+    if (ev.eventDate === 'Por confirmar') {
+      setEventDateDraft('');
+    } else if (Number.isFinite(parsed) && ev.eventDate.includes('T')) {
       setEventDateDraft(ev.eventDate.slice(0, 16));
     } else if (Number.isFinite(parsed)) {
       const dt = new Date(parsed);
@@ -777,7 +821,6 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
     setEventFormFeedback(null);
     setEventManagerOpen(true);
     setEventCenterFormOpen(true);
-    setOpenEditMenuEventId(null);
     scrollToEventsManager();
   };
 
@@ -963,18 +1006,33 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
           return;
         }
         const autoPosted = eventPublishToFeed;
+        const savedEv = res.event ?? targetEdit;
         resetEventForm();
         setEventCenterFormOpen(false);
+        setEventManagerOpen(true);
+        if (isDraftMode) {
+          setEventManagerFilter('draft');
+          setHighlightedEventId(savedEv.id);
+          window.setTimeout(() => {
+            document
+              .getElementById(`creator-managed-event-${savedEv.id}`)
+              ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }, 120);
+        }
         setEventFormFeedback(
           res.coverUploadError
             ? {
-                ok: false,
-                message: `Evento guardado, pero falló la subida del flyer al bucket "events": ${res.coverUploadError}`,
+                ok: isDraftMode,
+                savedDraftEvent: isDraftMode ? savedEv : undefined,
+                message: isDraftMode
+                  ? `✅ Borrador guardado en Zona Creadores → Borradores (sin flyer: ${res.coverUploadError}). Puedes pulsar "✏️ Editar" para intentar con otra imagen.`
+                  : `Evento guardado, pero falló la subida del flyer al bucket "events": ${res.coverUploadError}`,
               }
             : {
                 ok: true,
+                savedDraftEvent: isDraftMode ? savedEv : undefined,
                 message: isDraftMode
-                  ? 'Borrador guardado en Zona Creadores (oculto del feed público).'
+                  ? '✅ Borrador guardado en Zona Creadores → Eventos Creados y Administración → Borradores (oculto del Feed de Inicio). Pulsa "✏️ Editar" cuando quieras retomarlo o publicarlo.'
                   : isFounder
                   ? autoPosted
                     ? '¡Evento aprobado y publicado en Zona Creadores e Inicio!'
@@ -1008,18 +1066,33 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
           return;
         }
         const autoPosted = eventPublishToFeed;
+        const savedEv = res.event;
         resetEventForm();
         setEventCenterFormOpen(false);
+        setEventManagerOpen(true);
+        if (isDraftMode && savedEv) {
+          setEventManagerFilter('draft');
+          setHighlightedEventId(savedEv.id);
+          window.setTimeout(() => {
+            document
+              .getElementById(`creator-managed-event-${savedEv.id}`)
+              ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }, 120);
+        }
         setEventFormFeedback(
           res.coverUploadError
             ? {
-                ok: false,
-                message: `Evento guardado en Zona Creadores, pero falló la subida del flyer al bucket "events": ${res.coverUploadError}`,
+                ok: isDraftMode,
+                savedDraftEvent: isDraftMode ? savedEv : undefined,
+                message: isDraftMode
+                  ? `✅ Borrador guardado en Zona Creadores → Borradores (sin flyer: ${res.coverUploadError}). Puedes pulsar "✏️ Editar" para intentar con otra imagen.`
+                  : `Evento guardado en Zona Creadores, pero falló la subida del flyer al bucket "events": ${res.coverUploadError}`,
               }
             : {
                 ok: true,
+                savedDraftEvent: isDraftMode ? savedEv : undefined,
                 message: isDraftMode
-                  ? 'Borrador guardado en Zona Creadores (oculto del feed público).'
+                  ? '✅ Borrador guardado en Zona Creadores → Eventos Creados y Administración → Borradores (oculto del Feed de Inicio). Pulsa "✏️ Editar" cuando quieras retomarlo o publicarlo.'
                   : isFounder
                   ? autoPosted
                     ? '¡Evento aprobado y publicado en Zona Creadores e Inicio!'
@@ -1115,7 +1188,6 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
       setEventFormFeedback(res);
       if (res.ok) {
         setConfirmDeleteEventId(null);
-        setOpenEditMenuEventId(null);
       }
     } finally {
       setEventActionBusyId(null);
@@ -1711,13 +1783,25 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
           {eventFormFeedback && !eventCenterFormOpen && (
             <div
               role="status"
-              className={`p-3 rounded-xl border text-xs font-medium ${
+              className={`p-3 rounded-xl border text-xs font-medium flex flex-wrap items-center justify-between gap-2 ${
                 eventFormFeedback.ok
                   ? 'bg-[#15291E] border-emerald-500/40 text-[#6EE7B7]'
                   : 'bg-[#2C1618] border-[#5B2228] text-[#FCA5A5]'
               }`}
             >
-              {eventFormFeedback.message}
+              <span>{eventFormFeedback.message}</span>
+              {eventFormFeedback.savedDraftEvent && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleStartEditEvent(eventFormFeedback.savedDraftEvent!)
+                  }
+                  className="px-3 py-1.5 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>✏️ Editar borrador</span>
+                </button>
+              )}
             </div>
           )}
 
@@ -1889,6 +1973,13 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                       <img
                         src={eventCoverPreviewUrl}
                         alt="Vista previa del flyer del evento"
+                        onError={() => {
+                          setEventCoverPreviewUrl('');
+                          setEventCoverFile(null);
+                          setEventCoverError(
+                            'No se pudo decodificar esta imagen en tu dispositivo (image_decode_failed). Puedes guardar el borrador sin flyer o intentar con otra imagen JPG/PNG.'
+                          );
+                        }}
                         className="w-full max-h-56 object-cover bg-[#07090C]"
                       />
                     </div>
@@ -2115,15 +2206,96 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                 </h3>
               </div>
 
-              {myManagedEvents.length === 0 ? (
+              <div
+                className="flex flex-wrap items-center gap-1.5"
+                role="tablist"
+                aria-label="Filtrar eventos por estado"
+              >
+                {(
+                  [
+                    {
+                      id: 'all',
+                      label: 'Todos',
+                      count: eventManagerCounts.all,
+                    },
+                    {
+                      id: 'draft',
+                      label: 'Borradores',
+                      count: eventManagerCounts.draft,
+                    },
+                    {
+                      id: 'pending_review',
+                      label: 'En revisión',
+                      count: eventManagerCounts.pending_review,
+                    },
+                    {
+                      id: 'approved',
+                      label: 'Aprobados',
+                      count: eventManagerCounts.approved,
+                    },
+                    {
+                      id: 'rejected',
+                      label: 'Rechazados',
+                      count: eventManagerCounts.rejected,
+                    },
+                  ] as const
+                ).map((tab) => {
+                  const activeTab = eventManagerFilter === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={activeTab}
+                      onClick={() => setEventManagerFilter(tab.id)}
+                      className={`min-h-[34px] px-3 py-1 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        activeTab
+                          ? 'bg-[#E2A43B] border-[#E2A43B] text-[#0B0D10]'
+                          : 'bg-[#12161F] hover:bg-[#191F2B] border-[#252E3D] text-[#D1D5DB]'
+                      }`}
+                    >
+                      <span>{tab.label}</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono-tabular ${
+                          activeTab
+                            ? 'bg-[#0B0D10]/20 text-[#0B0D10]'
+                            : 'bg-[#1D2430] text-[#9CA3AF]'
+                        }`}
+                      >
+                        {tab.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {filteredManagedEvents.length === 0 ? (
                 <div className="p-4 rounded-xl bg-[#0F1216] border border-[#222731] text-xs text-[#9CA3AF]">
-                  Aún no has creado competencias. Pulsa{' '}
-                  <strong className="text-[#FDE68A]">Crear Evento Aquí</strong>{' '}
-                  para organizar un torneo por escuadras o interno de 2, 3 o 4 días directamente en Zona Creadores.
+                  {myManagedEvents.length === 0 ? (
+                    <>
+                      Aún no has creado competencias. Pulsa{' '}
+                      <strong className="text-[#FDE68A]">Crear Evento Aquí</strong>{' '}
+                      para organizar un torneo por escuadras o interno de 2, 3 o 4 días directamente en Zona Creadores.
+                    </>
+                  ) : (
+                    <>
+                      No hay eventos en esta categoría (
+                      <strong className="text-[#FDE68A]">
+                        {eventManagerFilter === 'draft'
+                          ? 'Borradores'
+                          : eventManagerFilter === 'pending_review'
+                          ? 'En revisión'
+                          : eventManagerFilter === 'approved'
+                          ? 'Aprobados'
+                          : 'Rechazados'}
+                      </strong>
+                      ).
+                    </>
+                  )}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-                  {myManagedEvents.map((ev) => {
+                  {filteredManagedEvents.map((ev) => {
                     const isDraftEv = isCreatorEventDraft(ev);
                     const isPendingPay = isCreatorEventPendingPayment(ev);
                     const isPendingReviewEv = isCreatorEventPendingReview(ev);
@@ -2136,7 +2308,6 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                         : 'Por Escuadras';
                     const participantsExpanded =
                       expandedParticipantsEventId === ev.id;
-                    const editMenuExpanded = openEditMenuEventId === ev.id;
                     const isHighlighted = highlightedEventId === ev.id;
                     const statusBadgeLabel = getCreatorEventStatusLabel(ev);
                     const statusColorClass = isDraftEv
@@ -2358,21 +2529,46 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                               </button>
                             )}
 
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setOpenEditMenuEventId((prev) =>
-                                  prev === ev.id ? null : ev.id
-                                )
-                              }
-                              className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                                editMenuExpanded
-                                  ? 'bg-[#232A38] border-[#E2A43B]/65 text-[#FBBF24]'
-                                  : 'bg-[#181E28] hover:bg-[#222A38] border-[#2D3646] text-[#F1F3F5]'
-                              }`}
-                            >
-                              <span>✏️ Editar / Cerrar Cupos</span>
-                            </button>
+                            {(isFounder || ev.creatorId === profile.id) && (
+                              <button
+                                type="button"
+                                onClick={() => handleStartEditEvent(ev)}
+                                className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                                  isDraftEv
+                                    ? 'bg-[#251E10] hover:bg-[#332915] border-[#E2A43B]/65 text-[#FDE68A]'
+                                    : 'bg-[#181E28] hover:bg-[#222A38] border-[#2D3646] text-[#F1F3F5]'
+                                }`}
+                              >
+                                <Edit3 className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+                                <span>✏️ Editar</span>
+                              </button>
+                            )}
+
+                            {isApprovedEv && onToggleCloseCreatorEvent && (
+                              <button
+                                type="button"
+                                disabled={Boolean(eventActionBusyId)}
+                                onClick={() => handleToggleCloseEvent(ev)}
+                                className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                                  isClosedEv
+                                    ? 'bg-[#15291E] hover:bg-[#1B3527] border-emerald-500/45 text-[#6EE7B7]'
+                                    : 'bg-[#261D12] hover:bg-[#332617] border-[#E2A43B]/45 text-[#FDE68A]'
+                                }`}
+                              >
+                                {isClosedEv ? (
+                                  <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
+                                ) : (
+                                  <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                                )}
+                                <span>
+                                  {eventActionBusyId === `${ev.id}-close`
+                                    ? 'Actualizando...'
+                                    : isClosedEv
+                                    ? 'Reabrir cupos'
+                                    : 'Cerrar cupos'}
+                                </span>
+                              </button>
+                            )}
 
                             {onDeleteCreatorEvent && (
                               confirmDeleteEventId === ev.id ? (
@@ -2412,45 +2608,6 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                               )
                             )}
                           </div>
-
-                          {editMenuExpanded && (
-                            <div className="p-3 rounded-xl bg-[#0B0D11] border border-[#252D3A] flex flex-wrap items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => handleStartEditEvent(ev)}
-                                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#181E28] hover:bg-[#222A38] border border-[#2D3646] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-1.5 cursor-pointer"
-                              >
-                                <Edit3 className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
-                                <span>Editar evento y flyer</span>
-                              </button>
-
-                              {isApprovedEv && onToggleCloseCreatorEvent && (
-                                <button
-                                  type="button"
-                                  disabled={Boolean(eventActionBusyId)}
-                                  onClick={() => handleToggleCloseEvent(ev)}
-                                  className={`min-h-[36px] px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
-                                    isClosedEv
-                                      ? 'bg-[#15291E] hover:bg-[#1B3527] border-emerald-500/45 text-[#6EE7B7]'
-                                      : 'bg-[#261D12] hover:bg-[#332617] border-[#E2A43B]/45 text-[#FDE68A]'
-                                  }`}
-                                >
-                                  {isClosedEv ? (
-                                    <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
-                                  ) : (
-                                    <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                                  )}
-                                  <span>
-                                    {eventActionBusyId === `${ev.id}-close`
-                                      ? 'Actualizando...'
-                                      : isClosedEv
-                                      ? 'Reabrir cupos'
-                                      : 'Cerrar cupos / Finalizar'}
-                                  </span>
-                                </button>
-                              )}
-                            </div>
-                          )}
 
                           {participantsExpanded && (
                             <div className="p-3 rounded-xl bg-[#0B0D11] border border-[#202734] space-y-2.5">
