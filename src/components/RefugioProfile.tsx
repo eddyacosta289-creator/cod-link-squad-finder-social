@@ -371,11 +371,29 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   };
 
   const handleRoleChange = (role: PlayerRole) => {
-    onUpdateProfile({ ...profile, role });
+    const hasCompletedFields =
+      Boolean(profile.profileCompleted) ||
+      (Boolean(profile.gender) && profile.codUid.trim().length >= 4);
+    onUpdateProfile({
+      ...profile,
+      role,
+      ...(hasCompletedFields
+        ? { profileCompleted: true, onboardingCompleted: true }
+        : {}),
+    });
   };
 
   const handleGenderChange = (gender: PlayerGender) => {
-    onUpdateProfile({ ...profile, gender });
+    const hasCompletedFields =
+      Boolean(profile.profileCompleted) ||
+      profile.codUid.trim().length >= 4;
+    onUpdateProfile({
+      ...profile,
+      gender,
+      ...(hasCompletedFields
+        ? { profileCompleted: true, onboardingCompleted: true }
+        : {}),
+    });
   };
 
   const handleFounderFrameChange = (style: FounderFrameStyle) => {

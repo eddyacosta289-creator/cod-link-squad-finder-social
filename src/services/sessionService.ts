@@ -226,6 +226,132 @@ export function saveHasSeenCreatorOnboardingFlag(
   }
 }
 
+function loadStringArrayFlag(storageKey: string): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      .map((item) => item.trim());
+  } catch {
+    return [];
+  }
+}
+
+function saveStringArrayFlag(storageKey: string, values: string[], maxItems = 300): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const deduped = Array.from(
+      new Set(
+        values
+          .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+          .map((item) => item.trim())
+      )
+    ).slice(-maxItems);
+    window.localStorage.setItem(storageKey, JSON.stringify(deduped));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadAwardedFriendXpIds(userId: string | undefined): string[] {
+  if (!userId) return [];
+  return loadStringArrayFlag(`codlink-awarded-friend-xp-${userId}`);
+}
+
+export function saveAwardedFriendXpIds(
+  userId: string | undefined,
+  ids: string[]
+): void {
+  if (!userId) return;
+  saveStringArrayFlag(`codlink-awarded-friend-xp-${userId}`, ids, 300);
+}
+
+export function loadLikedPostXpIds(userId: string | undefined): string[] {
+  if (!userId) return [];
+  return loadStringArrayFlag(`codlink-liked-post-xp-${userId}`);
+}
+
+export function saveLikedPostXpIds(
+  userId: string | undefined,
+  ids: string[]
+): void {
+  if (!userId) return;
+  saveStringArrayFlag(`codlink-liked-post-xp-${userId}`, ids, 300);
+}
+
+export interface CachedProfileSetupState {
+  gender?: PlayerGender | null;
+  role?: PlayerRole;
+  codUid?: string;
+  profileCompleted?: boolean;
+}
+
+const VALID_ROLES: PlayerRole[] = ['Rusher', 'Sniper', 'IGL', 'Soporte', 'Flex'];
+
+export function loadCachedProfileSetupState(
+  userId: string | undefined
+): CachedProfileSetupState | null {
+  if (!userId || typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(`codlink-profile-setup-${userId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    const gender =
+      typeof parsed.gender === 'string' ? normalizePlayerGender(parsed.gender) : null;
+    const role =
+      typeof parsed.role === 'string' && VALID_ROLES.includes(parsed.role as PlayerRole)
+        ? (parsed.role as PlayerRole)
+        : undefined;
+    const codUid =
+      typeof parsed.codUid === 'string' ? parsed.codUid.trim() : undefined;
+    const profileCompleted =
+      typeof parsed.profileCompleted === 'boolean' ? parsed.profileCompleted : undefined;
+    return { gender, role, codUid, profileCompleted };
+  } catch {
+    return null;
+  }
+}
+
+export function saveCachedProfileSetupState(
+  userId: string | undefined,
+  state: CachedProfileSetupState
+): void {
+  if (!userId || typeof window === 'undefined') return;
+  try {
+    const prev = loadCachedProfileSetupState(userId);
+    const nextGender = normalizePlayerGender(state.gender) ?? prev?.gender ?? null;
+    const nextRole =
+      state.role && VALID_ROLES.includes(state.role)
+        ? state.role
+        : prev?.role;
+    const nextUid =
+      typeof state.codUid === 'string' && state.codUid.trim().length >= 4
+        ? state.codUid.trim()
+        : prev?.codUid;
+    const nextCompleted = Boolean(
+      state.profileCompleted ||
+        prev?.profileCompleted ||
+        (nextGender !== null && (nextUid?.length ?? 0) >= 4)
+    );
+    window.localStorage.setItem(
+      `codlink-profile-setup-${userId}`,
+      JSON.stringify({
+        gender: nextGender,
+        role: nextRole,
+        codUid: nextUid,
+        profileCompleted: nextCompleted,
+      })
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function isVipActive(
   isVip?: boolean | null,
   vipExpiresAt?: string | null,
@@ -244,12 +370,13 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
   const cleanEmail = raw.email?.trim().toLowerCase();
   const isFounder = Boolean(cleanEmail === FOUNDER_EMAIL);
   const rawPrivacy = raw.privacy ?? DEFAULT_PRIVACY;
+  const cachedSetup = loadCachedProfileSetupState(raw.id);
   const completedTaskIds = Array.isArray(raw.completedTaskIds)
     ? [...raw.completedTaskIds]
     : [];
 
   let safeTag = raw.gamerTag?.trim() || 'Operador';
-  let safeUid = (raw.codUid ?? '').trim();
+  let safeUid = (raw.codUid ?? '').trim() || cachedSetup?.codUid || '';
 
   if (isFounder) {
     safeTag = FOUNDER_GAMER_TAG;
@@ -288,7 +415,14 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
     ? raw.equippedRankId
     : progress.currentRank.id;
 
-  const normalizedGender = normalizePlayerGender(raw.gender);
+  const normalizedGender =
+    normalizePlayerGender(raw.gender) ?? cachedSetup?.gender ?? null;
+  const resolvedRole: PlayerRole = VALID_ROLES.includes(raw.role)
+    ? raw.role
+    : cachedSetup?.role && VALID_ROLES.includes(cachedSetup.role)
+    ? cachedSetup.role
+    : 'Rusher';
+
   const resolvedFounderFrame = isFounder
     ? normalizeFounderFrameStyle(
         raw.founderFrameStyle ?? loadCachedFounderFrameStyle(raw.id)
@@ -296,10 +430,17 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
     : 'founder_png';
   const vipExpiresAt = isFounder ? null : raw.vipExpiresAt ?? null;
   const activeVip = isVipActive(raw.isVip, vipExpiresAt, isFounder);
+  const hasCompleteGenderAndUid =
+    Boolean(safeTag) && safeUid.length >= 4 && normalizedGender !== null;
   const profileCompleted =
-    typeof raw.profileCompleted === 'boolean'
+    isFounder ||
+    raw.profileCompleted === true ||
+    cachedSetup?.profileCompleted === true ||
+    hasCompleteGenderAndUid
+      ? true
+      : typeof raw.profileCompleted === 'boolean'
       ? raw.profileCompleted
-      : isFounder || (Boolean(safeTag) && safeUid.length >= 4);
+      : Boolean(safeTag) && safeUid.length >= 4;
 
   const isVerifiedCreator = Boolean(raw.isVerifiedCreator);
   const creatorStatus = normalizeCreatorApplicationStatus(
@@ -329,12 +470,26 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
       ? raw.creatorPaymentMethod.trim()
       : undefined;
 
+  const mergedAwardedFriendXpIds = Array.from(
+    new Set([
+      ...(Array.isArray(raw.awardedFriendXpIds) ? raw.awardedFriendXpIds : []),
+      ...loadAwardedFriendXpIds(raw.id),
+    ])
+  );
+  const mergedLikedPostXpIds = Array.from(
+    new Set([
+      ...(Array.isArray(raw.likedPostXpIds) ? raw.likedPostXpIds : []),
+      ...loadLikedPostXpIds(raw.id),
+    ])
+  );
+
   return {
     ...raw,
     id: raw.id?.trim() || '',
     email: cleanEmail,
     gamerTag: safeTag,
     codUid: safeUid,
+    role: resolvedRole,
     gender: normalizedGender ?? (isFounder ? 'male' : null),
     isFounder,
     isVerifiedCreator,
@@ -354,10 +509,8 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
     xp,
     rankLevel: isFounder ? 12 : progress.rankLevel,
     completedTaskIds,
-    likedPostXpIds: Array.isArray(raw.likedPostXpIds) ? raw.likedPostXpIds : [],
-    awardedFriendXpIds: Array.isArray(raw.awardedFriendXpIds)
-      ? raw.awardedFriendXpIds
-      : [],
+    likedPostXpIds: mergedLikedPostXpIds,
+    awardedFriendXpIds: mergedAwardedFriendXpIds,
     syncedGiftLogIds: Array.isArray(raw.syncedGiftLogIds)
       ? raw.syncedGiftLogIds
       : [],

@@ -28,9 +28,12 @@ import {
   createOneTimeProfile,
   isFounderEmail,
   isVipActive,
+  loadAwardedFriendXpIds,
   loadCachedFounderFrameStyle,
+  loadCachedProfileSetupState,
   loadHasSeenCreatorOnboardingFlag,
   loadHasSeenOnboardingFlag,
+  loadLikedPostXpIds,
   maskEmail,
   normalizeCodUidDigits,
   normalizeCreatorApplicationStatus,
@@ -39,9 +42,12 @@ import {
   normalizePlayerGender,
   normalizeUserProfile,
   sanitizePhoneDisplay,
+  saveAwardedFriendXpIds,
   saveCachedFounderFrameStyle,
+  saveCachedProfileSetupState,
   saveHasSeenCreatorOnboardingFlag,
   saveHasSeenOnboardingFlag,
+  saveLikedPostXpIds,
   validateFounderReservation,
 } from './sessionService';
 import {
@@ -192,6 +198,7 @@ function buildUserProfileFromSupabase(
     }
   }
 
+  const cachedSetup = loadCachedProfileSetupState(supaUser.id);
   const validRoles: PlayerRole[] = [
     'Rusher',
     'Sniper',
@@ -200,11 +207,19 @@ function buildUserProfileFromSupabase(
     'Flex',
   ];
   const rawRole = String(
-    row?.role || meta.role || fallbackProfile?.role || 'Rusher'
+    row?.role ||
+      meta.role ||
+      fallbackProfile?.role ||
+      cachedSetup?.role ||
+      'Rusher'
   );
   const role: PlayerRole = validRoles.includes(rawRole as PlayerRole)
     ? (rawRole as PlayerRole)
     : 'Rusher';
+
+  if (!isFounder && !resolvedUid && cachedSetup?.codUid) {
+    resolvedUid = cachedSetup.codUid;
+  }
 
   const rawProvider = String(supaUser.app_metadata?.provider || '').toLowerCase();
   const authProvider: UserProfile['authProvider'] =
@@ -218,7 +233,8 @@ function buildUserProfileFromSupabase(
     normalizePlayerGender(
       row?.gender ??
         (typeof meta.gender === 'string' ? meta.gender : undefined) ??
-        fallbackProfile?.gender
+        fallbackProfile?.gender ??
+        cachedSetup?.gender
     ) ?? (isFounder ? 'male' : null);
 
   const resolvedFounderFrame = isFounder
@@ -241,8 +257,19 @@ function buildUserProfileFromSupabase(
     isFounder
   );
 
+  const hasGenderAndUid =
+    resolvedUid.trim().length >= 4 && resolvedGender !== null;
+
   let profileCompleted: boolean;
   if (isFounder) {
+    profileCompleted = true;
+  } else if (
+    fallbackProfile?.profileCompleted === true ||
+    row?.profile_completed === true ||
+    meta.profile_completed === true ||
+    cachedSetup?.profileCompleted === true ||
+    hasGenderAndUid
+  ) {
     profileCompleted = true;
   } else if (typeof fallbackProfile?.profileCompleted === 'boolean') {
     profileCompleted = fallbackProfile.profileCompleted;
@@ -251,8 +278,35 @@ function buildUserProfileFromSupabase(
   } else if (typeof meta.profile_completed === 'boolean') {
     profileCompleted = meta.profile_completed;
   } else {
-    profileCompleted =
-      resolvedUid.trim().length >= 4 && resolvedGender !== null;
+    profileCompleted = false;
+  }
+
+  if (profileCompleted && (resolvedGender !== null || isFounder)) {
+    saveCachedProfileSetupState(supaUser.id, {
+      gender: resolvedGender,
+      role,
+      codUid: resolvedUid,
+      profileCompleted: true,
+    });
+  }
+
+  if (
+    row &&
+    !isFounder &&
+    profileCompleted &&
+    (row.profile_completed !== true ||
+      (resolvedGender !== null && normalizePlayerGender(row.gender) !== resolvedGender) ||
+      row.role !== role)
+  ) {
+    supabase
+      .from('profiles')
+      .update({
+        profile_completed: true,
+        ...(resolvedGender !== null ? { gender: resolvedGender } : {}),
+        role,
+      })
+      .eq('id', supaUser.id)
+      .then(() => undefined, () => undefined);
   }
 
   const base = createOneTimeProfile({
@@ -327,6 +381,37 @@ function buildUserProfileFromSupabase(
       ? false
       : undefined;
 
+  const metaAwardedFriends = Array.isArray(meta.awarded_friend_xp_ids)
+    ? meta.awarded_friend_xp_ids.filter(
+        (id): id is string => typeof id === 'string' && id.trim().length > 0
+      )
+    : [];
+  const metaLikedPosts = Array.isArray(meta.liked_post_xp_ids)
+    ? meta.liked_post_xp_ids.filter(
+        (id): id is string => typeof id === 'string' && id.trim().length > 0
+      )
+    : [];
+  const combinedAwardedFriendXpIds = Array.from(
+    new Set([
+      ...(fallbackProfile?.awardedFriendXpIds ?? []),
+      ...metaAwardedFriends,
+      ...loadAwardedFriendXpIds(supaUser.id),
+    ])
+  );
+  const combinedLikedPostXpIds = Array.from(
+    new Set([
+      ...(fallbackProfile?.likedPostXpIds ?? []),
+      ...metaLikedPosts,
+      ...loadLikedPostXpIds(supaUser.id),
+    ])
+  );
+  if (combinedAwardedFriendXpIds.length > 0) {
+    saveAwardedFriendXpIds(supaUser.id, combinedAwardedFriendXpIds);
+  }
+  if (combinedLikedPostXpIds.length > 0) {
+    saveLikedPostXpIds(supaUser.id, combinedLikedPostXpIds);
+  }
+
   return normalizeUserProfile({
     ...base,
     ...fallbackProfile,
@@ -349,6 +434,8 @@ function buildUserProfileFromSupabase(
     xp: rawXp,
     rankLevel: isFounder ? 12 : rankProgress.rankLevel,
     completedTaskIds,
+    likedPostXpIds: combinedLikedPostXpIds,
+    awardedFriendXpIds: combinedAwardedFriendXpIds,
     unlockedRankIds: isFounder
       ? RANKS_CATALOG.map((r) => r.id)
       : rankProgress.unlockedRankIds,
@@ -1001,6 +1088,13 @@ export async function completeOneTimeProfileSetup(input: {
     hasSeenOnboarding: alreadySeen,
   });
 
+  saveCachedProfileSetupState(updated.id, {
+    gender: updated.gender ?? null,
+    role: updated.role,
+    codUid: updated.codUid,
+    profileCompleted: true,
+  });
+
   await supabase.auth
     .updateUser({
       data: {
@@ -1073,6 +1167,19 @@ export async function syncProfileToServer(
   if (normalized.isFounder && normalized.founderFrameStyle) {
     saveCachedFounderFrameStyle(normalized.id, normalized.founderFrameStyle);
   }
+  saveAwardedFriendXpIds(normalized.id, normalized.awardedFriendXpIds ?? []);
+  saveLikedPostXpIds(normalized.id, normalized.likedPostXpIds ?? []);
+  if (
+    normalized.profileCompleted === true ||
+    (normalized.gender && normalized.codUid.trim().length >= 4)
+  ) {
+    saveCachedProfileSetupState(normalized.id, {
+      gender: normalized.gender ?? null,
+      role: normalized.role,
+      codUid: normalized.codUid,
+      profileCompleted: true,
+    });
+  }
 
   try {
     const {
@@ -1082,6 +1189,19 @@ export async function syncProfileToServer(
     const metaUpdate: Record<string, unknown> = {};
     if (normalized.gender && meta.gender !== normalized.gender) {
       metaUpdate.gender = normalized.gender;
+    }
+    if (normalized.role && meta.role !== normalized.role) {
+      metaUpdate.role = normalized.role;
+    }
+    if (normalized.codUid && meta.cod_uid !== normalized.codUid) {
+      metaUpdate.cod_uid = normalized.codUid;
+    }
+    if (normalized.gamerTag && meta.username !== normalized.gamerTag) {
+      metaUpdate.username = normalized.gamerTag;
+      metaUpdate.gamer_tag = normalized.gamerTag;
+    }
+    if (normalized.profileCompleted === true && meta.profile_completed !== true) {
+      metaUpdate.profile_completed = true;
     }
     if (
       normalized.avatarUrl &&
@@ -1096,6 +1216,26 @@ export async function syncProfileToServer(
       meta.founder_frame_style !== normalized.founderFrameStyle
     ) {
       metaUpdate.founder_frame_style = normalized.founderFrameStyle;
+    }
+    const nextAwardedFriends = (normalized.awardedFriendXpIds ?? []).slice(-200);
+    const prevMetaFriends = Array.isArray(meta.awarded_friend_xp_ids)
+      ? meta.awarded_friend_xp_ids
+      : [];
+    if (
+      nextAwardedFriends.length > 0 &&
+      JSON.stringify(prevMetaFriends) !== JSON.stringify(nextAwardedFriends)
+    ) {
+      metaUpdate.awarded_friend_xp_ids = nextAwardedFriends;
+    }
+    const nextLikedPosts = (normalized.likedPostXpIds ?? []).slice(-200);
+    const prevMetaLikes = Array.isArray(meta.liked_post_xp_ids)
+      ? meta.liked_post_xp_ids
+      : [];
+    if (
+      nextLikedPosts.length > 0 &&
+      JSON.stringify(prevMetaLikes) !== JSON.stringify(nextLikedPosts)
+    ) {
+      metaUpdate.liked_post_xp_ids = nextLikedPosts;
     }
     if (Object.keys(metaUpdate).length > 0) {
       await supabase.auth.updateUser({ data: metaUpdate }).catch(() => {});

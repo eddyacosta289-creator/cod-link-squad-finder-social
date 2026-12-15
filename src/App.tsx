@@ -170,10 +170,13 @@ import {
   isFounderGamerTag,
   isStrictFounderAccount,
   isVipActive,
+  loadAwardedFriendXpIds,
+  loadHasSeenCreatorOnboardingFlag,
   normalizeCreatorApplicationStatus,
   normalizeFounderFrameStyle,
   normalizePlayerGender,
   normalizeUserProfile,
+  saveAwardedFriendXpIds,
   toggleReactionOnPost,
   validateFounderReservation,
 } from './services/sessionService';
@@ -597,6 +600,26 @@ export default function App() {
   const prevIncomingPendingIdsRef = useRef<Set<string> | null>(null);
   const readNotifIdsRef = useRef<Set<string>>(new Set());
   const purchaseStatusMapRef = useRef<Map<string, string>>(new Map());
+  const awardedFriendXpLockRef = useRef<{
+    userId: string | null;
+    ids: Set<string>;
+  }>({ userId: null, ids: new Set() });
+
+  useEffect(() => {
+    const uid = profile?.id ?? null;
+    if (!uid) {
+      awardedFriendXpLockRef.current = { userId: null, ids: new Set() };
+      return;
+    }
+    const mergedIds = new Set<string>([
+      ...(awardedFriendXpLockRef.current.userId === uid
+        ? Array.from(awardedFriendXpLockRef.current.ids)
+        : []),
+      ...(profile?.awardedFriendXpIds ?? []),
+      ...loadAwardedFriendXpIds(uid),
+    ]);
+    awardedFriendXpLockRef.current = { userId: uid, ids: mergedIds };
+  }, [profile?.id, profile?.awardedFriendXpIds]);
 
   const persistNotifAsRead = (userId: string, notifIds: string[]) => {
     if (!userId || notifIds.length === 0) return;
@@ -887,46 +910,101 @@ export default function App() {
       if (event === 'PASSWORD_RECOVERY') {
         setPasswordRecoveryModalOpen(true);
       } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+        const isTokenRefresh = event === 'TOKEN_REFRESHED';
         restoreSupabaseSession()
           .then((supaProfile) => {
-            if (active && supaProfile) {
-              setProfile((current) => {
-                if (current && current.id === supaProfile.id) {
-                  return normalizeUserProfile({
-                    ...current,
-                    ...supaProfile,
-                    receivedGifts:
-                      current.receivedGifts.length > 0
-                        ? current.receivedGifts
-                        : supaProfile.receivedGifts,
-                    sentGifts:
-                      current.sentGifts.length > 0
-                        ? current.sentGifts
-                        : supaProfile.sentGifts,
-                    friendIds:
-                      current.friendIds.length > 0
-                        ? current.friendIds
-                        : supaProfile.friendIds,
-                    awardedFriendXpIds: current.awardedFriendXpIds,
-                    syncedGiftLogIds: current.syncedGiftLogIds,
-                  });
-                }
-                return supaProfile;
-              });
-              setAuthRestoring(false);
-              if (
-                supaProfile.profileCompleted !== false &&
-                !isStrictFounderAccount(supaProfile)
+            if (!active || !supaProfile) return;
+            const prevUser = profileRef.current;
+            const isSameActiveUser = Boolean(
+              prevUser && prevUser.id === supaProfile.id
+            );
+
+            setProfile((current) => {
+              if (current && current.id === supaProfile.id) {
+                const preservedGender =
+                  current.gender ?? supaProfile.gender ?? null;
+                const preservedRole = current.role || supaProfile.role;
+                const preservedUid = current.codUid || supaProfile.codUid;
+                const preservedCompleted = Boolean(
+                  current.profileCompleted ||
+                    supaProfile.profileCompleted ||
+                    (preservedGender !== null &&
+                      preservedUid.trim().length >= 4)
+                );
+                return normalizeUserProfile({
+                  ...current,
+                  ...supaProfile,
+                  gamerTag: current.gamerTag || supaProfile.gamerTag,
+                  codUid: preservedUid,
+                  role: preservedRole,
+                  gender: preservedGender,
+                  profileCompleted: preservedCompleted,
+                  onboardingCompleted: preservedCompleted,
+                  hasSeenOnboarding:
+                    typeof current.hasSeenOnboarding === 'boolean'
+                      ? current.hasSeenOnboarding
+                      : supaProfile.hasSeenOnboarding,
+                  hasSeenCreatorOnboarding:
+                    typeof current.hasSeenCreatorOnboarding === 'boolean'
+                      ? current.hasSeenCreatorOnboarding
+                      : supaProfile.hasSeenCreatorOnboarding,
+                  xp: Math.max(current.xp ?? 0, supaProfile.xp ?? 0),
+                  receivedGifts:
+                    current.receivedGifts.length > 0
+                      ? current.receivedGifts
+                      : supaProfile.receivedGifts,
+                  sentGifts:
+                    current.sentGifts.length > 0
+                      ? current.sentGifts
+                      : supaProfile.sentGifts,
+                  friendIds:
+                    current.friendIds.length > 0
+                      ? current.friendIds
+                      : supaProfile.friendIds,
+                  completedTaskIds: Array.from(
+                    new Set([
+                      ...(current.completedTaskIds ?? []),
+                      ...(supaProfile.completedTaskIds ?? []),
+                    ])
+                  ),
+                  likedPostXpIds: Array.from(
+                    new Set([
+                      ...(current.likedPostXpIds ?? []),
+                      ...(supaProfile.likedPostXpIds ?? []),
+                    ])
+                  ),
+                  awardedFriendXpIds: Array.from(
+                    new Set([
+                      ...(current.awardedFriendXpIds ?? []),
+                      ...(supaProfile.awardedFriendXpIds ?? []),
+                      ...loadAwardedFriendXpIds(supaProfile.id),
+                    ])
+                  ),
+                  syncedGiftLogIds: Array.from(
+                    new Set([
+                      ...(current.syncedGiftLogIds ?? []),
+                      ...(supaProfile.syncedGiftLogIds ?? []),
+                    ])
+                  ),
+                });
+              }
+              return supaProfile;
+            });
+            setAuthRestoring(false);
+            if (
+              !isTokenRefresh &&
+              !isSameActiveUser &&
+              supaProfile.profileCompleted !== false &&
+              !isStrictFounderAccount(supaProfile)
+            ) {
+              if (supaProfile.hasSeenOnboarding === false) {
+                setTutorialModalOpen(true);
+              } else if (
+                supaProfile.isVerifiedCreator &&
+                supaProfile.creatorStatus === 'approved' &&
+                supaProfile.hasSeenCreatorOnboarding !== true
               ) {
-                if (supaProfile.hasSeenOnboarding === false) {
-                  setTutorialModalOpen(true);
-                } else if (
-                  supaProfile.isVerifiedCreator &&
-                  supaProfile.creatorStatus === 'approved' &&
-                  supaProfile.hasSeenCreatorOnboarding !== true
-                ) {
-                  setCreatorTutorialOpen(true);
-                }
+                setCreatorTutorialOpen(true);
               }
             }
           })
@@ -1333,6 +1411,67 @@ export default function App() {
       });
     };
 
+    const mergeRestoredOntoCurrent = (
+      current: UserProfile | null,
+      updated: UserProfile
+    ): UserProfile => {
+      if (!current || current.id !== updated.id) return updated;
+      const preservedGender = current.gender ?? updated.gender ?? null;
+      const preservedRole = current.role || updated.role;
+      const preservedUid = current.codUid || updated.codUid;
+      const preservedCompleted = Boolean(
+        current.profileCompleted ||
+          updated.profileCompleted ||
+          (preservedGender !== null && preservedUid.trim().length >= 4)
+      );
+      return normalizeUserProfile({
+        ...current,
+        ...updated,
+        gamerTag: current.gamerTag || updated.gamerTag,
+        codUid: preservedUid,
+        role: preservedRole,
+        gender: preservedGender,
+        profileCompleted: preservedCompleted,
+        onboardingCompleted: preservedCompleted,
+        xp: Math.max(current.xp ?? 0, updated.xp ?? 0),
+        receivedGifts:
+          current.receivedGifts.length > 0
+            ? current.receivedGifts
+            : updated.receivedGifts,
+        sentGifts:
+          current.sentGifts.length > 0
+            ? current.sentGifts
+            : updated.sentGifts,
+        friendIds:
+          current.friendIds.length > 0 ? current.friendIds : updated.friendIds,
+        completedTaskIds: Array.from(
+          new Set([
+            ...(current.completedTaskIds ?? []),
+            ...(updated.completedTaskIds ?? []),
+          ])
+        ),
+        likedPostXpIds: Array.from(
+          new Set([
+            ...(current.likedPostXpIds ?? []),
+            ...(updated.likedPostXpIds ?? []),
+          ])
+        ),
+        awardedFriendXpIds: Array.from(
+          new Set([
+            ...(current.awardedFriendXpIds ?? []),
+            ...(updated.awardedFriendXpIds ?? []),
+            ...loadAwardedFriendXpIds(updated.id),
+          ])
+        ),
+        syncedGiftLogIds: Array.from(
+          new Set([
+            ...(current.syncedGiftLogIds ?? []),
+            ...(updated.syncedGiftLogIds ?? []),
+          ])
+        ),
+      });
+    };
+
     const refreshOwnWalletAndProfileFromDb = async (uid: string) => {
       if (!uid || !active) return;
       try {
@@ -1372,10 +1511,13 @@ export default function App() {
             typedRow.creator_status,
             Boolean(typedRow.is_verified_creator)
           );
+          const localSeenCreator = loadHasSeenCreatorOnboardingFlag(uid);
           if (
             Boolean(typedRow.is_verified_creator) &&
             normalizedRowCreatorStatus === 'approved' &&
             typedRow.has_seen_creator_onboarding !== true &&
+            localSeenCreator !== true &&
+            profileRef.current?.hasSeenCreatorOnboarding !== true &&
             !isStrictFounderAccount(profileRef.current)
           ) {
             setCreatorTutorialOpen(true);
@@ -1432,7 +1574,9 @@ export default function App() {
                   ? typedRow.creator_payment_method
                   : current.creatorPaymentMethod,
               hasSeenCreatorOnboarding:
-                typeof typedRow.has_seen_creator_onboarding === 'boolean'
+                typeof current.hasSeenCreatorOnboarding === 'boolean'
+                  ? current.hasSeenCreatorOnboarding
+                  : typeof typedRow.has_seen_creator_onboarding === 'boolean'
                   ? typedRow.has_seen_creator_onboarding
                   : current.hasSeenCreatorOnboarding,
               xp: nextXp,
@@ -1449,12 +1593,12 @@ export default function App() {
 
         const updated = await restoreSupabaseSession();
         if (active && updated) {
-          setProfile(updated);
+          setProfile((current) => mergeRestoredOntoCurrent(current, updated));
         }
       } catch {
         const updated = await restoreSupabaseSession().catch(() => null);
         if (active && updated) {
-          setProfile(updated);
+          setProfile((current) => mergeRestoredOntoCurrent(current, updated));
         }
       }
     };
@@ -1574,6 +1718,38 @@ export default function App() {
 
       setSocialSnapshot(snap);
       setNotifications((prev) => mergeIncomingFriendNotifications(snap, prev));
+
+      if (snap.acceptedFriendIds.length > 0) {
+        const currentLockSet =
+          awardedFriendXpLockRef.current.userId === uid
+            ? awardedFriendXpLockRef.current.ids
+            : new Set<string>(loadAwardedFriendXpIds(uid));
+        let addedAny = false;
+        for (const fid of snap.acceptedFriendIds) {
+          if (fid && !currentLockSet.has(fid)) {
+            currentLockSet.add(fid);
+            addedAny = true;
+          }
+        }
+        awardedFriendXpLockRef.current = { userId: uid, ids: currentLockSet };
+        if (addedAny) {
+          const syncedFriendIds = Array.from(currentLockSet);
+          saveAwardedFriendXpIds(uid, syncedFriendIds);
+          setProfile((current) =>
+            current && current.id === uid
+              ? {
+                  ...current,
+                  awardedFriendXpIds: Array.from(
+                    new Set([
+                      ...(current.awardedFriendXpIds ?? []),
+                      ...syncedFriendIds,
+                    ])
+                  ),
+                }
+              : current
+          );
+        }
+      }
 
       const latestUser = profileRef.current;
       const nameById = buildNameById(snap.playersById, latestUser);
@@ -2273,13 +2449,12 @@ export default function App() {
                   ? ownRow.vip_expires_at
                   : current.vipExpiresAt;
               const nextGender =
-                ownRow.gender !== undefined
-                  ? normalizePlayerGender(ownRow.gender)
-                  : current.gender;
-              const nextProfileCompleted =
-                typeof ownRow.profile_completed === 'boolean'
-                  ? ownRow.profile_completed
-                  : current.profileCompleted;
+                normalizePlayerGender(ownRow.gender) ?? current.gender;
+              const nextProfileCompleted = Boolean(
+                current.profileCompleted ||
+                  ownRow.profile_completed === true ||
+                  (nextGender !== null && current.codUid.trim().length >= 4)
+              );
               const nextFounderFrameStyle =
                 ownRow.founder_frame_style !== undefined
                   ? normalizeFounderFrameStyle(ownRow.founder_frame_style)
@@ -2303,6 +2478,7 @@ export default function App() {
                     : current.isVerifiedCreator,
                 gender: nextGender,
                 profileCompleted: nextProfileCompleted,
+                onboardingCompleted: nextProfileCompleted,
                 founderFrameStyle: nextFounderFrameStyle,
                 xp: nextXp,
                 rankLevel:
@@ -2742,33 +2918,6 @@ export default function App() {
     };
   }, [visitedPlayer?.id]);
 
-  // Otorga +30 XP una sola vez cuando se acepta un nuevo amigo (local o en tiempo real)
-  useEffect(() => {
-    if (!profile || socialSnapshot.acceptedFriendIds.length === 0) return;
-    const alreadyAwarded = new Set(profile.awardedFriendXpIds ?? []);
-    const pendingFriendAwards = socialSnapshot.acceptedFriendIds.filter(
-      (fid) => !alreadyAwarded.has(fid)
-    );
-    if (pendingFriendAwards.length === 0) return;
-
-    const totalXpDelta = pendingFriendAwards.length * XP_REWARDS.FRIEND_ACCEPTED;
-    const withIds: UserProfile = {
-      ...profile,
-      awardedFriendXpIds: [...alreadyAwarded, ...pendingFriendAwards],
-    };
-    const applied = applyXpGainToProfile(withIds, totalXpDelta);
-    setProfile(applied.profile);
-    syncProfileToServer(applied.profile).catch(() => {});
-    if (applied.rankedUp) {
-      showXpFeedback(
-        `¡Subiste a Rango ${applied.newRank.order}: ${applied.newRank.name}! (+${totalXpDelta} XP · Nuevo amigo)`,
-        true
-      );
-    } else {
-      showXpFeedback(`+${totalXpDelta} XP · Nuevo amigo aceptado`);
-    }
-  }, [socialSnapshot.acceptedFriendIds, profile?.id]);
-
   const isFounderAccount = isStrictFounderAccount(profile);
 
   const openEconomy = (
@@ -2876,20 +3025,49 @@ export default function App() {
       .then((saved) => {
         setProfile((current) => {
           if (!current || current.id !== saved.id) return saved;
-          if ((current.xp ?? 0) > (saved.xp ?? 0)) {
-            return {
-              ...saved,
-              xp: current.xp,
-              rankLevel: current.rankLevel,
-              unlockedRankIds: current.unlockedRankIds,
-              equippedRankId: current.equippedRankId,
-              completedTaskIds: current.completedTaskIds,
-              likedPostXpIds: current.likedPostXpIds,
-              awardedFriendXpIds: current.awardedFriendXpIds,
-              syncedGiftLogIds: current.syncedGiftLogIds,
-            };
-          }
-          return saved;
+          const keepCurrentXp = (current.xp ?? 0) > (saved.xp ?? 0);
+          const mergedCompleted = Boolean(
+            current.profileCompleted || saved.profileCompleted
+          );
+          return {
+            ...saved,
+            gender: saved.gender ?? current.gender ?? null,
+            role: saved.role || current.role,
+            profileCompleted: mergedCompleted,
+            onboardingCompleted: mergedCompleted,
+            xp: keepCurrentXp ? current.xp : saved.xp,
+            rankLevel: keepCurrentXp ? current.rankLevel : saved.rankLevel,
+            unlockedRankIds: keepCurrentXp
+              ? current.unlockedRankIds
+              : saved.unlockedRankIds,
+            equippedRankId: keepCurrentXp
+              ? current.equippedRankId
+              : saved.equippedRankId,
+            completedTaskIds: Array.from(
+              new Set([
+                ...(current.completedTaskIds ?? []),
+                ...(saved.completedTaskIds ?? []),
+              ])
+            ),
+            likedPostXpIds: Array.from(
+              new Set([
+                ...(current.likedPostXpIds ?? []),
+                ...(saved.likedPostXpIds ?? []),
+              ])
+            ),
+            awardedFriendXpIds: Array.from(
+              new Set([
+                ...(current.awardedFriendXpIds ?? []),
+                ...(saved.awardedFriendXpIds ?? []),
+              ])
+            ),
+            syncedGiftLogIds: Array.from(
+              new Set([
+                ...(current.syncedGiftLogIds ?? []),
+                ...(saved.syncedGiftLogIds ?? []),
+              ])
+            ),
+          };
         });
       })
       .catch(() => {});
@@ -2917,15 +3095,31 @@ export default function App() {
     baseProfile: UserProfile,
     friendId: string
   ): UserProfile => {
-    const awarded = baseProfile.awardedFriendXpIds ?? [];
-    if (awarded.includes(friendId)) {
-      handleUpdateProfile(baseProfile);
-      return baseProfile;
+    const uid = baseProfile.id;
+    const lockedIds =
+      awardedFriendXpLockRef.current.userId === uid
+        ? awardedFriendXpLockRef.current.ids
+        : new Set<string>(loadAwardedFriendXpIds(uid));
+    const persistedIds = loadAwardedFriendXpIds(uid);
+    const awardedSet = new Set([
+      ...(baseProfile.awardedFriendXpIds ?? []),
+      ...persistedIds,
+      ...Array.from(lockedIds),
+    ]);
+    if (awardedSet.has(friendId)) {
+      const mergedIds = Array.from(awardedSet);
+      const nextBase = { ...baseProfile, awardedFriendXpIds: mergedIds };
+      handleUpdateProfile(nextBase);
+      return nextBase;
     }
+    awardedSet.add(friendId);
+    const mergedIds = Array.from(awardedSet);
+    awardedFriendXpLockRef.current = { userId: uid, ids: awardedSet };
+    saveAwardedFriendXpIds(uid, mergedIds);
     return awardXpToCurrentProfile(
       {
         ...baseProfile,
-        awardedFriendXpIds: [...awarded, friendId],
+        awardedFriendXpIds: mergedIds,
       },
       XP_REWARDS.FRIEND_ACCEPTED,
       'Nuevo amigo aceptado'

@@ -50,6 +50,41 @@ function isMissingColumnOrSchemaError(err: { code?: string; message?: string } |
   );
 }
 
+function extractMissingColumnName(
+  err: { code?: string; message?: string } | null
+): string | null {
+  const msg = err?.message ?? '';
+  const pgrstMatch = msg.match(/Could not find the '([^']+)' column/i);
+  if (pgrstMatch?.[1]) return pgrstMatch[1];
+  const pgMatch = msg.match(/column "?([a-zA-Z0-9_]+)"? (?:of relation "[^"]+" )?does not exist/i);
+  if (pgMatch?.[1]) return pgMatch[1];
+  return null;
+}
+
+async function patchOptionalSetupColumns(
+  userId: string,
+  profile: UserProfile
+): Promise<void> {
+  const entries: Array<[string, unknown]> = [
+    ['role', profile.role],
+    ['gender', profile.gender ?? null],
+    [
+      'profile_completed',
+      typeof profile.profileCompleted === 'boolean'
+        ? profile.profileCompleted
+        : true,
+    ],
+  ];
+  for (const [col, val] of entries) {
+    if (val === undefined) continue;
+    await supabase
+      .from('profiles')
+      .update({ [col]: val })
+      .eq('id', userId)
+      .then(() => undefined, () => undefined);
+  }
+}
+
 export async function upsertProfileRowInSupabase(
   userId: string,
   profile: UserProfile
@@ -107,31 +142,42 @@ export async function upsertProfileRowInSupabase(
     updated_at: nowIso,
   };
 
-  const fullPayloadWithFrame: SupabaseProfileRow = founderFrame
+  const fullPayloadWithFrame: Record<string, unknown> = founderFrame
     ? { ...baseFullPayload, founder_frame_style: founderFrame }
-    : baseFullPayload;
+    : { ...baseFullPayload };
 
-  const { error } = await supabase
-    .from('profiles')
-    .upsert(fullPayloadWithFrame, { onConflict: 'id' });
+  const dynamicPayload: Record<string, unknown> = { ...fullPayloadWithFrame };
+  let lastError: { code?: string; message?: string } | null = null;
 
-  if (!error) return true;
-
-  // Respaldo compatible si la tabla `profiles` aún no tiene `founder_frame_style` o usa esquema mínimo
-  if (isMissingColumnOrSchemaError(error)) {
-    if (founderFrame) {
-      const retryBaseFull = await supabase
-        .from('profiles')
-        .upsert(baseFullPayload, { onConflict: 'id' });
-      if (!retryBaseFull.error) return true;
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const { error } = await supabase
+      .from('profiles')
+      .upsert(dynamicPayload, { onConflict: 'id' });
+    if (!error) return true;
+    lastError = error;
+    if (!isMissingColumnOrSchemaError(error)) {
+      return false;
     }
+    const missingCol = extractMissingColumnName(error);
+    if (!missingCol || missingCol === 'id' || !(missingCol in dynamicPayload)) {
+      break;
+    }
+    delete dynamicPayload[missingCol];
+  }
 
+  // Respaldo compatible si el error de esquema no especificó el nombre exacto de columna
+  if (isMissingColumnOrSchemaError(lastError)) {
     const legacyFullPayload: SupabaseProfileRow = {
       id: userId,
       email: profile.email ?? null,
       username: safeUsername,
       cod_uid: safeCodUid,
       role: profile.role,
+      gender: profile.gender ?? null,
+      profile_completed:
+        typeof profile.profileCompleted === 'boolean'
+          ? profile.profileCompleted
+          : true,
       avatar_url: profile.avatarUrl,
       status_text: profile.statusText,
       equipped_rank_id: profile.equippedRankId,
@@ -157,6 +203,7 @@ export async function upsertProfileRowInSupabase(
       email: profile.email ?? null,
       username: safeUsername,
       cod_uid: safeCodUid,
+      role: profile.role,
       xp: Math.max(0, Math.floor(profile.xp ?? 0)),
       rank_level: Math.max(1, Math.min(12, Math.floor(profile.rankLevel ?? 1))),
       link_coins: profile.linkCoins,
@@ -168,7 +215,10 @@ export async function upsertProfileRowInSupabase(
     const retryProgress = await supabase
       .from('profiles')
       .upsert(coreWithProgress, { onConflict: 'id' });
-    if (!retryProgress.error) return true;
+    if (!retryProgress.error) {
+      await patchOptionalSetupColumns(userId, profile);
+      return true;
+    }
 
     const corePayload = {
       id: userId,
@@ -183,7 +233,10 @@ export async function upsertProfileRowInSupabase(
     const retryCore = await supabase
       .from('profiles')
       .upsert(corePayload, { onConflict: 'id' });
-    if (!retryCore.error) return true;
+    if (!retryCore.error) {
+      await patchOptionalSetupColumns(userId, profile);
+      return true;
+    }
 
     const altPayload = {
       id: userId,
@@ -197,7 +250,11 @@ export async function upsertProfileRowInSupabase(
     const retryAlt = await supabase
       .from('profiles')
       .upsert(altPayload, { onConflict: 'id' });
-    return !retryAlt.error;
+    if (!retryAlt.error) {
+      await patchOptionalSetupColumns(userId, profile);
+      return true;
+    }
+    return false;
   }
 
   return false;
