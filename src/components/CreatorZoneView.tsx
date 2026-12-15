@@ -21,6 +21,8 @@ import {
   Play,
   Plus,
   RefreshCw,
+  Save,
+  Search,
   Send,
   Sparkles,
   Star,
@@ -32,13 +34,19 @@ import {
   Video,
   Wallet,
   X,
+  XCircle,
 } from 'lucide-react';
 import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
 import { getRankById } from '../data/ranks';
 import {
+  getCreatorEventStatusLabel,
   isCreatorEventActive,
+  isCreatorEventApproved,
   isCreatorEventClosed,
+  isCreatorEventDraft,
   isCreatorEventPendingPayment,
+  isCreatorEventPendingReview,
+  isCreatorEventRejected,
   isPaidEventEntry,
   resolveCreatorVideoPlayer,
 } from '../services/creatorService';
@@ -114,6 +122,7 @@ interface CreatorZoneViewProps {
     eventDate: string;
     publishPaymentRef?: string;
     publishToFeed?: boolean;
+    saveAsDraft?: boolean;
   }) => Promise<{
     ok: boolean;
     errorMessage?: string;
@@ -132,6 +141,10 @@ interface CreatorZoneViewProps {
     removeCoverImage?: boolean;
     maxParticipants: number | null;
     eventDate: string;
+    publishPaymentRef?: string;
+    saveAsDraft?: boolean;
+    publishNow?: boolean;
+    publishToFeed?: boolean;
   }) => Promise<{
     ok: boolean;
     errorMessage?: string;
@@ -148,6 +161,10 @@ interface CreatorZoneViewProps {
   onToggleCloseCreatorEvent?: (
     ev: CreatorEventRecord,
     close: boolean
+  ) => Promise<{ ok: boolean; message: string }>;
+  onModerateCreatorEvent?: (
+    ev: CreatorEventRecord,
+    nextStatus: 'approved' | 'pending_review' | 'rejected'
   ) => Promise<{ ok: boolean; message: string }>;
   onDeleteCreatorEvent?: (
     ev: CreatorEventRecord
@@ -184,6 +201,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
   onPublishEventToFeed,
   onConfirmEventParticipantPayment,
   onToggleCloseCreatorEvent,
+  onModerateCreatorEvent,
   onDeleteCreatorEvent,
   onOpenCreatorTutorial,
   onToggleSupportVideo,
@@ -754,6 +772,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
       setEventDateDraft(ev.eventDate);
     }
     setEventPublishPaymentRefDraft(ev.publishPaymentRef ?? '');
+    setEventPublishToFeed(ev.publishedToFeed ?? true);
     clearEventCoverSelection(ev.coverImageUrl ?? '');
     setEventFormFeedback(null);
     setEventManagerOpen(true);
@@ -840,10 +859,10 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
     }
   };
 
-  const handleSaveAutonomousEvent = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitAutonomousEvent = async (mode: 'draft' | 'publish') => {
     if (!canUploadVideo || savingEvent) return;
     setEventFormFeedback(null);
+    const isDraftMode = mode === 'draft';
 
     if (eventTitleDraft.trim().length < 3) {
       setEventFormFeedback({
@@ -852,26 +871,29 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
       });
       return;
     }
-    if (eventDescDraft.trim().length < 5) {
-      setEventFormFeedback({
-        ok: false,
-        message: 'Agrega una descripción clara de tu evento o competencia.',
-      });
-      return;
-    }
-    if (eventPrizeDraft.trim().length < 3) {
-      setEventFormFeedback({
-        ok: false,
-        message: 'Indica los premios, reglas o formato de competencia.',
-      });
-      return;
-    }
-    if (!eventDateDraft.trim()) {
-      setEventFormFeedback({
-        ok: false,
-        message: 'Selecciona la fecha y hora de inicio.',
-      });
-      return;
+
+    if (!isDraftMode) {
+      if (eventDescDraft.trim().length < 5) {
+        setEventFormFeedback({
+          ok: false,
+          message: 'Agrega una descripción clara de tu evento o competencia.',
+        });
+        return;
+      }
+      if (eventPrizeDraft.trim().length < 3) {
+        setEventFormFeedback({
+          ok: false,
+          message: 'Indica los premios, reglas o formato de competencia.',
+        });
+        return;
+      }
+      if (!eventDateDraft.trim()) {
+        setEventFormFeedback({
+          ok: false,
+          message: 'Selecciona la fecha y hora de inicio.',
+        });
+        return;
+      }
     }
 
     const parsedSlots = Number(eventMaxSlotsDraft.trim());
@@ -888,13 +910,14 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
       : undefined;
 
     if (
-      !targetEdit &&
+      !isDraftMode &&
       !isFounder &&
+      (!targetEdit || !targetEdit.publishFeePaid) &&
       eventPublishPaymentRefDraft.trim().length < 4
     ) {
       setEventFormFeedback({
         ok: false,
-        message: `Ingresa la referencia de tu pago de $${CREATOR_EVENT_FEE_USD} USD para enviar el evento a activación.`,
+        message: `Ingresa la referencia de tu pago de $${CREATOR_EVENT_FEE_USD} USD para enviar el evento a revisión.`,
       });
       return;
     }
@@ -925,6 +948,12 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
           removeCoverImage: eventCoverRemoved,
           maxParticipants,
           eventDate: eventDateDraft.trim(),
+          publishPaymentRef: isFounder
+            ? 'EXENTO-FUNDADOR'
+            : eventPublishPaymentRefDraft.trim() || undefined,
+          saveAsDraft: isDraftMode,
+          publishNow: !isDraftMode,
+          publishToFeed: eventPublishToFeed,
         });
         if (!res.ok) {
           setEventFormFeedback({
@@ -933,17 +962,24 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
           });
           return;
         }
+        const autoPosted = eventPublishToFeed;
         resetEventForm();
         setEventCenterFormOpen(false);
         setEventFormFeedback(
           res.coverUploadError
             ? {
                 ok: false,
-                message: `Evento actualizado, pero la subida del flyer al bucket "events" falló: ${res.coverUploadError}`,
+                message: `Evento guardado, pero falló la subida del flyer al bucket "events": ${res.coverUploadError}`,
               }
             : {
                 ok: true,
-                message: 'Evento actualizado correctamente.',
+                message: isDraftMode
+                  ? 'Borrador guardado en Zona Creadores (oculto del feed público).'
+                  : isFounder
+                  ? autoPosted
+                    ? '¡Evento aprobado y publicado en Zona Creadores e Inicio!'
+                    : '¡Evento aprobado y guardado en Zona Creadores!'
+                  : 'Evento enviado a revisión. Se mostrará en Inicio cuando Eddyboom28 lo apruebe.',
               }
         );
       } else if (onCreateAutonomousEvent) {
@@ -960,8 +996,9 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
           eventDate: eventDateDraft.trim(),
           publishPaymentRef: isFounder
             ? 'EXENTO-FUNDADOR'
-            : eventPublishPaymentRefDraft.trim(),
+            : eventPublishPaymentRefDraft.trim() || undefined,
           publishToFeed: eventPublishToFeed,
+          saveAsDraft: isDraftMode,
         });
         if (!res.ok) {
           setEventFormFeedback({
@@ -981,11 +1018,13 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
               }
             : {
                 ok: true,
-                message: isFounder
+                message: isDraftMode
+                  ? 'Borrador guardado en Zona Creadores (oculto del feed público).'
+                  : isFounder
                   ? autoPosted
-                    ? '¡Evento publicado aquí en Zona Creadores y anunciado en Inicio!'
-                    : '¡Evento publicado directamente en Zona Creadores!'
-                  : `Evento enviado con tu referencia de $${CREATOR_EVENT_FEE_USD} USD. Quedará visible al público en cuanto ${FOUNDER_GAMER_TAG} confirme el pago.`,
+                    ? '¡Evento aprobado y publicado en Zona Creadores e Inicio!'
+                    : '¡Evento aprobado directamente en Zona Creadores!'
+                  : `Evento enviado en estado "En revisión" con tu referencia de $${CREATOR_EVENT_FEE_USD} USD. Solo aparecerá en Inicio cuando ${FOUNDER_GAMER_TAG} lo apruebe.`,
               }
         );
       }
@@ -997,6 +1036,11 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
     } finally {
       setSavingEvent(false);
     }
+  };
+
+  const handleSaveAutonomousEvent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitAutonomousEvent('publish');
   };
 
   const handleConfirmParticipantPayment = async (
@@ -1030,6 +1074,21 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
       setEventFormFeedback(res);
     } finally {
       setPublishingFeedEventId(null);
+    }
+  };
+
+  const handleModerateEvent = async (
+    ev: CreatorEventRecord,
+    nextStatus: 'approved' | 'pending_review' | 'rejected'
+  ) => {
+    if (!isFounder || !onModerateCreatorEvent || eventActionBusyId) return;
+    setEventActionBusyId(`${ev.id}-${nextStatus}`);
+    setEventFormFeedback(null);
+    try {
+      const res = await onModerateCreatorEvent(ev, nextStatus);
+      setEventFormFeedback(res);
+    } finally {
+      setEventActionBusyId(null);
     }
   };
 
@@ -1938,57 +1997,60 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                   </div>
                 </div>
 
-                {!editingEventId && (
-                  <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#12161E] border border-[#E2A43B]/35 cursor-pointer">
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-[#FDE68A]">
-                        Publicar automáticamente en el Feed Principal (Inicio)
-                      </p>
-                      <p className="text-[11px] text-[#9CA3AF]">
-                        Genera una tarjeta destacada de Evento Oficial para toda la comunidad al guardar.
-                      </p>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={eventPublishToFeed}
-                      onChange={(e) => setEventPublishToFeed(e.target.checked)}
-                      className="w-4 h-4 accent-[#E2A43B] rounded cursor-pointer shrink-0"
-                    />
-                  </label>
-                )}
+                <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#12161E] border border-[#E2A43B]/35 cursor-pointer">
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-[#FDE68A]">
+                      Publicar automáticamente en el Feed Principal (Inicio)
+                    </p>
+                    <p className="text-[11px] text-[#9CA3AF]">
+                      {isFounder
+                        ? 'Al pulsar "Publicar evento ahora", se mostrará de inmediato en Inicio.'
+                        : 'Solo aparecerá en Inicio cuando el evento quede Aprobado por Eddyboom28. Los borradores nunca salen en Inicio.'}
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={eventPublishToFeed}
+                    onChange={(e) => setEventPublishToFeed(e.target.checked)}
+                    className="w-4 h-4 accent-[#E2A43B] rounded cursor-pointer shrink-0"
+                  />
+                </label>
               </div>
 
-              {!isFounder && !editingEventId && (
-                <div className="space-y-3 pt-2 border-t border-[#222B38]">
-                  <FounderPaymentMethodsCard
-                    amountUsd={CREATOR_EVENT_FEE_USD}
-                    conceptLabel={`Publicación Evento ${eventDurationDraft} días (${profile.gamerTag})`}
-                    gamerTag={profile.gamerTag}
-                    codUid={profile.codUid}
-                    helperText={`Para activar este evento en Zona Creadores, envía $${CREATOR_EVENT_FEE_USD} USD al Fundador y anota tu referencia de pago.`}
-                  />
-
-                  <div>
-                    <label
-                      htmlFor="cz-event-publish-ref"
-                      className="block text-xs font-semibold text-[#FDE68A] mb-1"
-                    >
-                      Referencia de pago al Fundador (${CREATOR_EVENT_FEE_USD} USD) *
-                    </label>
-                    <input
-                      id="cz-event-publish-ref"
-                      type="text"
-                      maxLength={120}
-                      value={eventPublishPaymentRefDraft}
-                      onChange={(e) =>
-                        setEventPublishPaymentRefDraft(e.target.value)
-                      }
-                      placeholder="Ej. PayPal ID 4TY90... o Binance Pay Order #..."
-                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#E2A43B]/55 text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+              {!isFounder &&
+                (!editingEventId ||
+                  !myManagedEvents.find((ev) => ev.id === editingEventId)
+                    ?.publishFeePaid) && (
+                  <div className="space-y-3 pt-2 border-t border-[#222B38]">
+                    <FounderPaymentMethodsCard
+                      amountUsd={CREATOR_EVENT_FEE_USD}
+                      conceptLabel={`Publicación Evento ${eventDurationDraft} días (${profile.gamerTag})`}
+                      gamerTag={profile.gamerTag}
+                      codUid={profile.codUid}
+                      helperText={`Para publicar este evento (quedará En revisión), envía $${CREATOR_EVENT_FEE_USD} USD al Fundador y anota tu referencia de pago. Si solo quieres guardar borrador, puedes dejarla vacía.`}
                     />
+
+                    <div>
+                      <label
+                        htmlFor="cz-event-publish-ref"
+                        className="block text-xs font-semibold text-[#FDE68A] mb-1"
+                      >
+                        Referencia de pago al Fundador (${CREATOR_EVENT_FEE_USD} USD) *
+                      </label>
+                      <input
+                        id="cz-event-publish-ref"
+                        type="text"
+                        maxLength={120}
+                        value={eventPublishPaymentRefDraft}
+                        onChange={(e) =>
+                          setEventPublishPaymentRefDraft(e.target.value)
+                        }
+                        placeholder="Ej. PayPal ID 4TY90... o Binance Pay Order #..."
+                        className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#E2A43B]/55 text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                      />
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
 
               {eventFormFeedback && (
                 <div
@@ -2016,21 +2078,28 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                   Cancelar
                 </button>
                 <button
+                  type="button"
+                  disabled={savingEvent}
+                  onClick={() => submitAutonomousEvent('draft')}
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#1B212D] hover:bg-[#252D3D] disabled:opacity-55 border border-[#64748B]/55 text-xs font-bold text-[#E2E8F0] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Save className="w-3.5 h-3.5 text-[#94A3B8]" aria-hidden="true" />
+                  <span>
+                    {savingEvent ? 'Guardando...' : '💾 Guardar borrador'}
+                  </span>
+                </button>
+                <button
                   type="submit"
                   disabled={savingEvent}
-                  className="min-h-[42px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-55 text-xs font-bold text-[#0B0D10] inline-flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[42px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-55 text-xs font-bold text-[#0B0D10] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>
                     {savingEvent
                       ? eventCoverFile
                         ? 'Subiendo flyer y publicando...'
-                        : 'Guardando...'
-                      : editingEventId
-                      ? 'Guardar cambios'
-                      : isFounder
-                      ? 'Publicar evento ahora'
-                      : `Enviar evento ($${CREATOR_EVENT_FEE_USD} USD)`}
+                        : 'Publicando...'
+                      : '🏆 Publicar evento ahora'}
                   </span>
                 </button>
               </div>
@@ -2055,9 +2124,12 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
               ) : (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
                   {myManagedEvents.map((ev) => {
+                    const isDraftEv = isCreatorEventDraft(ev);
                     const isPendingPay = isCreatorEventPendingPayment(ev);
+                    const isPendingReviewEv = isCreatorEventPendingReview(ev);
+                    const isApprovedEv = isCreatorEventApproved(ev);
+                    const isRejectedEv = isCreatorEventRejected(ev);
                     const isClosedEv = isCreatorEventClosed(ev);
-                    const isActiveEv = isCreatorEventActive(ev);
                     const modalityLabel =
                       ev.modality === 'internal'
                         ? 'Solitario / Interno'
@@ -2066,20 +2138,16 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                       expandedParticipantsEventId === ev.id;
                     const editMenuExpanded = openEditMenuEventId === ev.id;
                     const isHighlighted = highlightedEventId === ev.id;
-                    const statusBadgeLabel = isPendingPay
-                      ? `Esperando confirmación ($${CREATOR_EVENT_FEE_USD} USD)`
-                      : isClosedEv
-                      ? 'Cerrado'
-                      : isActiveEv
-                      ? 'Activo'
-                      : 'Rechazado';
-                    const statusColorClass = isPendingPay
-                      ? 'bg-[#2B2212] border-[#E2A43B]/45 text-[#FDE68A]'
-                      : isClosedEv
-                      ? 'bg-[#281517] border-[#EF4444]/40 text-[#FCA5A5]'
-                      : isActiveEv
-                      ? 'bg-[#15291E] border-emerald-500/45 text-[#6EE7B7]'
-                      : 'bg-[#2B1618] border-[#7F2932] text-[#F87171]';
+                    const statusBadgeLabel = getCreatorEventStatusLabel(ev);
+                    const statusColorClass = isDraftEv
+                      ? 'bg-[#1B212D] border-[#64748B]/55 text-[#CBD5E1]'
+                      : isPendingReviewEv
+                      ? 'bg-[#2B2212] border-[#E2A43B]/55 text-[#FDE68A]'
+                      : isApprovedEv
+                      ? 'bg-[#15291E] border-emerald-500/50 text-[#6EE7B7]'
+                      : isRejectedEv
+                      ? 'bg-[#2B1618] border-[#EF4444]/50 text-[#FCA5A5]'
+                      : 'bg-[#281517] border-[#EF4444]/40 text-[#FCA5A5]';
 
                     return (
                       <article
@@ -2088,6 +2156,8 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                         className={`rounded-xl bg-[#0F1216] border overflow-hidden flex flex-col transition-all ${
                           isHighlighted
                             ? 'border-[#E2A43B] ring-2 ring-[#E2A43B]/40'
+                            : isPendingReviewEv
+                            ? 'border-[#E2A43B]/45'
                             : 'border-[#252D3A]'
                         }`}
                       >
@@ -2116,6 +2186,11 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                               >
                                 {statusBadgeLabel}
                               </span>
+                              {isClosedEv && isApprovedEv && (
+                                <span className="px-2 py-0.5 rounded-md bg-[#281517] border border-[#EF4444]/40 text-[10px] font-bold text-[#FCA5A5]">
+                                  Cupos cerrados
+                                </span>
+                              )}
                             </div>
 
                             <span className="px-2.5 py-0.5 rounded-lg bg-[#161C25] border border-[#2B3444] text-xs font-mono-tabular font-bold text-[#BAE6FD] inline-flex items-center gap-1.5">
@@ -2129,6 +2204,11 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                           </div>
 
                           <div className="space-y-1">
+                            {isFounder && ev.creatorId !== profile.id && (
+                              <p className="text-[11px] font-semibold text-[#7DD3FC]">
+                                Organizador: {ev.creatorName}
+                              </p>
+                            )}
                             <h4 className="text-sm sm:text-base font-bold text-[#F1F3F5]">
                               {ev.title}
                             </h4>
@@ -2171,7 +2251,72 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                             </div>
                           )}
 
-                          {/* 3 botones de gestión directa */}
+                          {/* Controles de moderación del Fundador (Eddyboom28) */}
+                          {isFounder && onModerateCreatorEvent && (
+                            <div className="p-2.5 rounded-xl bg-[#11151E] border border-[#E2A43B]/35 space-y-2">
+                              <p className="text-[11px] font-bold uppercase tracking-wider text-[#FDE68A]">
+                                Moderación Fundador
+                              </p>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={
+                                    Boolean(eventActionBusyId) || isApprovedEv
+                                  }
+                                  onClick={() =>
+                                    handleModerateEvent(ev, 'approved')
+                                  }
+                                  className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#15291E] hover:bg-[#1C3829] disabled:opacity-45 border border-emerald-500/50 text-[#6EE7B7] text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>
+                                    {eventActionBusyId === `${ev.id}-approved`
+                                      ? 'Aprobando...'
+                                      : '✅ Aprobar'}
+                                  </span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  disabled={
+                                    Boolean(eventActionBusyId) || isPendingReviewEv
+                                  }
+                                  onClick={() =>
+                                    handleModerateEvent(ev, 'pending_review')
+                                  }
+                                  className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#2B2212] hover:bg-[#3A2E17] disabled:opacity-45 border border-[#E2A43B]/50 text-[#FDE68A] text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                                >
+                                  <Search className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>
+                                    {eventActionBusyId ===
+                                    `${ev.id}-pending_review`
+                                      ? 'Actualizando...'
+                                      : '🔍 En revisión'}
+                                  </span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  disabled={
+                                    Boolean(eventActionBusyId) || isRejectedEv
+                                  }
+                                  onClick={() =>
+                                    handleModerateEvent(ev, 'rejected')
+                                  }
+                                  className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#2C1618] hover:bg-[#3D1D20] disabled:opacity-45 border border-[#EF4444]/45 text-[#FCA5A5] text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                                >
+                                  <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>
+                                    {eventActionBusyId === `${ev.id}-rejected`
+                                      ? 'Rechazando...'
+                                      : '❌ Rechazar'}
+                                  </span>
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Botones de gestión directa */}
                           <div className="pt-2 border-t border-[#1D222C] flex flex-wrap items-center gap-2 mt-auto">
                             <button
                               type="button"
@@ -2193,7 +2338,13 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                               <button
                                 type="button"
                                 disabled={
-                                  publishingFeedEventId === ev.id || isPendingPay
+                                  publishingFeedEventId === ev.id ||
+                                  !isApprovedEv
+                                }
+                                title={
+                                  !isApprovedEv
+                                    ? 'Solo los eventos Aprobados pueden publicarse en el Feed Principal'
+                                    : 'Publicar tarjeta en el Feed Principal (Inicio)'
                                 }
                                 onClick={() => handlePublishToFeedFromManager(ev)}
                                 className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#211B10] hover:bg-[#2E2515] disabled:opacity-45 border border-[#E2A43B]/55 text-xs font-bold text-[#FDE68A] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
@@ -2222,6 +2373,44 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                             >
                               <span>✏️ Editar / Cerrar Cupos</span>
                             </button>
+
+                            {onDeleteCreatorEvent && (
+                              confirmDeleteEventId === ev.id ? (
+                                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#231214] border border-[#EF4444]/50 ml-auto">
+                                  <span className="text-[11px] font-medium text-[#FECACA]">
+                                    ¿Eliminar?
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(eventActionBusyId)}
+                                    onClick={() => handleConfirmDeleteEvent(ev)}
+                                    className="min-h-[30px] px-2.5 py-0.5 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer"
+                                  >
+                                    {eventActionBusyId === `${ev.id}-delete`
+                                      ? 'Borrando...'
+                                      : 'Sí'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(eventActionBusyId)}
+                                    onClick={() => setConfirmDeleteEventId(null)}
+                                    className="min-h-[30px] px-2 py-0.5 rounded-lg bg-[#181C24] text-[#D1D5DB] text-[11px] cursor-pointer"
+                                  >
+                                    No
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={Boolean(eventActionBusyId)}
+                                  onClick={() => setConfirmDeleteEventId(ev.id)}
+                                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#1A1113] hover:bg-[#2C1618] border border-[#EF4444]/40 text-[#F87171] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ml-auto transition-colors"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>🗑️ Eliminar</span>
+                                </button>
+                              )
+                            )}
                           </div>
 
                           {editMenuExpanded && (
@@ -2235,7 +2424,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                                 <span>Editar evento y flyer</span>
                               </button>
 
-                              {!isPendingPay && onToggleCloseCreatorEvent && (
+                              {isApprovedEv && onToggleCloseCreatorEvent && (
                                 <button
                                   type="button"
                                   disabled={Boolean(eventActionBusyId)}
@@ -2259,41 +2448,6 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                                       : 'Cerrar cupos / Finalizar'}
                                   </span>
                                 </button>
-                              )}
-
-                              {onDeleteCreatorEvent && (
-                                confirmDeleteEventId === ev.id ? (
-                                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#231214] border border-[#EF4444]/50 ml-auto">
-                                    <span className="text-[11px] text-[#FECACA]">
-                                      ¿Eliminar?
-                                    </span>
-                                    <button
-                                      type="button"
-                                      disabled={Boolean(eventActionBusyId)}
-                                      onClick={() => handleConfirmDeleteEvent(ev)}
-                                      className="min-h-[28px] px-2.5 py-0.5 rounded bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[11px] font-bold cursor-pointer"
-                                    >
-                                      Sí
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setConfirmDeleteEventId(null)}
-                                      className="min-h-[28px] px-2 py-0.5 rounded bg-[#181C24] text-[#D1D5DB] text-[11px] cursor-pointer"
-                                    >
-                                      No
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    disabled={Boolean(eventActionBusyId)}
-                                    onClick={() => setConfirmDeleteEventId(ev.id)}
-                                    className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#1A1113] hover:bg-[#2C1618] border border-[#EF4444]/35 text-[#F87171] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ml-auto"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                    <span>Eliminar</span>
-                                  </button>
-                                )
                               )}
                             </div>
                           )}

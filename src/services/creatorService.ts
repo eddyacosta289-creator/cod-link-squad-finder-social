@@ -1515,41 +1515,98 @@ function normalizeCreatorEventDurationDays(
   return 2;
 }
 
+export function isCreatorEventDraft(ev: {
+  status: CreatorEventStatus;
+}): boolean {
+  return ev.status === 'draft';
+}
+
+export function isCreatorEventApproved(ev: {
+  status: CreatorEventStatus;
+}): boolean {
+  return (
+    ev.status === 'approved' ||
+    ev.status === 'active' ||
+    ev.status === 'aprobado'
+  );
+}
+
 export function isCreatorEventActive(ev: {
   status: CreatorEventStatus;
   isClosed?: boolean;
 }): boolean {
-  return !ev.isClosed && (ev.status === 'active' || ev.status === 'aprobado');
+  return !ev.isClosed && isCreatorEventApproved(ev);
 }
 
 export function isCreatorEventPendingPayment(ev: {
   status: CreatorEventStatus;
 }): boolean {
-  return ev.status === 'pending_payment' || ev.status === 'pendiente';
+  return (
+    ev.status === 'pending_review' ||
+    ev.status === 'pending_payment' ||
+    ev.status === 'pendiente'
+  );
+}
+
+export const isCreatorEventPendingReview = isCreatorEventPendingPayment;
+
+export function isCreatorEventRejected(ev: {
+  status: CreatorEventStatus;
+}): boolean {
+  return ev.status === 'rejected' || ev.status === 'rechazado';
 }
 
 export function isCreatorEventClosed(ev: {
   status: CreatorEventStatus;
   isClosed?: boolean;
 }): boolean {
-  return Boolean(ev.isClosed) || ev.status === 'closed' || ev.status === 'cerrado';
+  return (
+    Boolean(ev.isClosed) || ev.status === 'closed' || ev.status === 'cerrado'
+  );
+}
+
+export function getCreatorEventStatusLabel(ev: {
+  status: CreatorEventStatus;
+  isClosed?: boolean;
+}): string {
+  if (isCreatorEventDraft(ev)) return 'Borrador';
+  if (isCreatorEventPendingReview(ev)) return 'En revisión';
+  if (isCreatorEventRejected(ev)) return 'Rechazado';
+  if (isCreatorEventApproved(ev)) return 'Aprobado';
+  if (isCreatorEventClosed(ev)) return 'Cerrado';
+  return 'En revisión';
 }
 
 function normalizeCreatorEventStatus(
   raw: string | null | undefined,
   isClosedFlag?: boolean | null
 ): CreatorEventStatus {
-  if (isClosedFlag) return 'closed';
   const clean = String(raw ?? '').trim().toLowerCase();
+  if (clean === 'draft' || clean === 'borrador') {
+    return 'draft';
+  }
   if (
+    clean === 'pending_review' ||
+    clean === 'in_review' ||
+    clean === 'en_revision' ||
+    clean === 'pending_payment' ||
+    clean === 'pendiente' ||
+    clean === 'pending'
+  ) {
+    return 'pending_review';
+  }
+  if (clean === 'rechazado' || clean === 'rejected') {
+    return 'rejected';
+  }
+  if (
+    clean === 'approved' ||
+    clean === 'aprobado' ||
     clean === 'active' ||
     clean === 'activo' ||
-    clean === 'aprobado' ||
-    clean === 'approved' ||
     clean === 'publicado' ||
     clean === 'published'
   ) {
-    return 'active';
+    return 'approved';
   }
   if (
     clean === 'closed' ||
@@ -1559,8 +1616,8 @@ function normalizeCreatorEventStatus(
   ) {
     return 'closed';
   }
-  if (clean === 'rechazado' || clean === 'rejected') return 'rejected';
-  return 'pending_payment';
+  if (isClosedFlag) return 'closed';
+  return 'pending_review';
 }
 
 function normalizeParticipantPaymentStatus(
@@ -1833,6 +1890,10 @@ function mapCreatorEventRow(
     eventDateLabel: formatCreatorEventDateLabel(eventDate),
     status,
     isClosed,
+    publishedToFeed:
+      typeof row.published_to_feed === 'boolean'
+        ? row.published_to_feed
+        : true,
     maxParticipants:
       typeof row.max_participants === 'number' &&
       Number.isFinite(row.max_participants) &&
@@ -1847,7 +1908,7 @@ function mapCreatorEventRow(
     publishFeePaid:
       typeof row.publish_fee_paid === 'boolean'
         ? row.publish_fee_paid
-        : isFounder || status === 'active',
+        : isFounder || status === 'approved',
     creatorPaymentMethod,
     creatorPayoutInfo,
     participantsCount: participants.length,
@@ -1952,6 +2013,8 @@ export async function createAutonomousCreatorEventInSupabase(input: {
   publishPaymentRef?: string;
   creatorPaymentMethod?: string;
   creatorPayoutInfo?: string;
+  saveAsDraft?: boolean;
+  publishToFeed?: boolean;
 }): Promise<{
   ok: boolean;
   event?: CreatorEventRecord;
@@ -1968,6 +2031,7 @@ export async function createAutonomousCreatorEventInSupabase(input: {
     };
   }
 
+  const isDraft = Boolean(input.saveAsDraft);
   const cleanTitle = input.title.trim();
   const cleanDescription = input.description.trim();
   const cleanPrizeOrRules = input.prizeOrRules.trim();
@@ -2009,42 +2073,45 @@ export async function createAutonomousCreatorEventInSupabase(input: {
       errorMessage: 'Ingresa un título de al menos 3 caracteres.',
     };
   }
-  if (cleanDescription.length < 5) {
-    return {
-      ok: false,
-      errorMessage: 'Describe brevemente de qué trata tu evento o dinámica.',
-    };
-  }
-  if (cleanPrizeOrRules.length < 3) {
-    return {
-      ok: false,
-      errorMessage: 'Indica los premios, reglas o formato del evento.',
-    };
-  }
-  if (!cleanEventDate) {
-    return {
-      ok: false,
-      errorMessage: 'Selecciona o escribe la fecha y hora de inicio del evento.',
-    };
-  }
-  if (!isFounder && cleanPublishRef.length < 4) {
-    return {
-      ok: false,
-      errorMessage:
-        'Ingresa tu referencia del pago de $10 USD al Fundador para publicar el evento.',
-    };
-  }
 
-  const isPaidEntry =
-    cleanEntryFee.toLowerCase() !== 'gratis' &&
-    cleanEntryFee !== '0' &&
-    cleanEntryFee !== '$0';
-  if (isPaidEntry && resolvedPayoutInfo.length < 4) {
-    return {
-      ok: false,
-      errorMessage:
-        'Configura primero tus datos de cobro propios para recibir el pago de inscripción de los jugadores.',
-    };
+  if (!isDraft) {
+    if (cleanDescription.length < 5) {
+      return {
+        ok: false,
+        errorMessage: 'Describe brevemente de qué trata tu evento o dinámica.',
+      };
+    }
+    if (cleanPrizeOrRules.length < 3) {
+      return {
+        ok: false,
+        errorMessage: 'Indica los premios, reglas o formato del evento.',
+      };
+    }
+    if (!cleanEventDate) {
+      return {
+        ok: false,
+        errorMessage: 'Selecciona o escribe la fecha y hora de inicio del evento.',
+      };
+    }
+    if (!isFounder && cleanPublishRef.length < 4) {
+      return {
+        ok: false,
+        errorMessage:
+          'Ingresa tu referencia del pago de $10 USD al Fundador para publicar el evento.',
+      };
+    }
+
+    const isPaidEntry =
+      cleanEntryFee.toLowerCase() !== 'gratis' &&
+      cleanEntryFee !== '0' &&
+      cleanEntryFee !== '$0';
+    if (isPaidEntry && resolvedPayoutInfo.length < 4) {
+      return {
+        ok: false,
+        errorMessage:
+          'Configura primero tus datos de cobro propios para recibir el pago de inscripción de los jugadores.',
+      };
+    }
   }
 
   const sessionCheck = await ensureActiveSupabaseSession();
@@ -2058,7 +2125,7 @@ export async function createAutonomousCreatorEventInSupabase(input: {
   if (!isSupabaseUuid(authUid)) {
     return {
       ok: false,
-      errorMessage: 'Inicia sesión para publicar tu evento.',
+      errorMessage: 'Inicia sesión para guardar tu evento.',
     };
   }
 
@@ -2075,9 +2142,24 @@ export async function createAutonomousCreatorEventInSupabase(input: {
   }
 
   const nowIso = new Date().toISOString();
-  const primaryStatus = isFounder ? 'active' : 'pending_payment';
-  const legacyStatus = isFounder ? 'aprobado' : 'pendiente';
-  const feePaid = isFounder;
+  const primaryStatus: CreatorEventStatus = isDraft
+    ? 'draft'
+    : isFounder
+    ? 'approved'
+    : 'pending_review';
+  const legacyStatus = isDraft
+    ? 'pendiente'
+    : isFounder
+    ? 'aprobado'
+    : 'pendiente';
+  const feePaid = !isDraft && isFounder;
+  const publishedToFeedFlag = input.publishToFeed !== false;
+
+  const storedDescription =
+    cleanDescription || (isDraft ? 'Borrador en preparación' : '');
+  const storedPrizeOrRules =
+    cleanPrizeOrRules || (isDraft ? 'Por definir' : '');
+  const storedEventDate = cleanEventDate || (isDraft ? 'Por confirmar' : '');
 
   const fullModernPayload: Record<string, unknown> = {
     creator_id: authUid,
@@ -2086,14 +2168,42 @@ export async function createAutonomousCreatorEventInSupabase(input: {
     modality: resolvedModality,
     duration_days: resolvedDuration,
     title: cleanTitle,
-    description: cleanDescription,
-    prize_rules: cleanPrizeOrRules,
-    reward_details: cleanPrizeOrRules,
+    description: storedDescription,
+    prize_rules: storedPrizeOrRules,
+    reward_details: storedPrizeOrRules,
     entry_fee: cleanEntryFee,
     cover_image_url: resolvedCoverUrl ?? null,
     max_participants: cleanMaxParticipants,
-    event_date: cleanEventDate,
-    publish_payment_ref: isFounder ? 'FOUNDER_EXEMPT' : cleanPublishRef,
+    event_date: storedEventDate,
+    publish_payment_ref: isFounder
+      ? 'FOUNDER_EXEMPT'
+      : cleanPublishRef || null,
+    publish_fee_paid: feePaid,
+    creator_payment_method: resolvedPayoutMethod || null,
+    creator_payout_info: resolvedPayoutInfo || null,
+    published_to_feed: publishedToFeedFlag,
+    status: primaryStatus,
+    is_closed: false,
+    created_at: nowIso,
+  };
+
+  const modernWithoutPublishedFlagPayload: Record<string, unknown> = {
+    creator_id: authUid,
+    creator_username: input.profile.gamerTag,
+    event_type: resolvedEventType,
+    modality: resolvedModality,
+    duration_days: resolvedDuration,
+    title: cleanTitle,
+    description: storedDescription,
+    prize_rules: storedPrizeOrRules,
+    reward_details: storedPrizeOrRules,
+    entry_fee: cleanEntryFee,
+    cover_image_url: resolvedCoverUrl ?? null,
+    max_participants: cleanMaxParticipants,
+    event_date: storedEventDate,
+    publish_payment_ref: isFounder
+      ? 'FOUNDER_EXEMPT'
+      : cleanPublishRef || null,
     publish_fee_paid: feePaid,
     creator_payment_method: resolvedPayoutMethod || null,
     creator_payout_info: resolvedPayoutInfo || null,
@@ -2109,13 +2219,15 @@ export async function createAutonomousCreatorEventInSupabase(input: {
     modality: resolvedModality,
     duration_days: resolvedDuration,
     title: cleanTitle,
-    description: cleanDescription,
-    prize_rules: cleanPrizeOrRules,
-    reward_details: cleanPrizeOrRules,
+    description: storedDescription,
+    prize_rules: storedPrizeOrRules,
+    reward_details: storedPrizeOrRules,
     entry_fee: cleanEntryFee,
     max_participants: cleanMaxParticipants,
-    event_date: cleanEventDate,
-    publish_payment_ref: isFounder ? 'FOUNDER_EXEMPT' : cleanPublishRef,
+    event_date: storedEventDate,
+    publish_payment_ref: isFounder
+      ? 'FOUNDER_EXEMPT'
+      : cleanPublishRef || null,
     publish_fee_paid: feePaid,
     creator_payment_method: resolvedPayoutMethod || null,
     creator_payout_info: resolvedPayoutInfo || null,
@@ -2126,6 +2238,7 @@ export async function createAutonomousCreatorEventInSupabase(input: {
 
   const candidates: Record<string, unknown>[] = [
     fullModernPayload,
+    modernWithoutPublishedFlagPayload,
     ...(resolvedCoverUrl
       ? [
           {
@@ -2134,13 +2247,15 @@ export async function createAutonomousCreatorEventInSupabase(input: {
             event_type: resolvedEventType,
             duration_days: resolvedDuration,
             title: cleanTitle,
-            description: cleanDescription,
-            prize_rules: cleanPrizeOrRules,
+            description: storedDescription,
+            prize_rules: storedPrizeOrRules,
             entry_fee: cleanEntryFee,
             cover_image_url: resolvedCoverUrl,
             max_participants: cleanMaxParticipants,
-            event_date: cleanEventDate,
-            publish_payment_ref: isFounder ? 'FOUNDER_EXEMPT' : cleanPublishRef,
+            event_date: storedEventDate,
+            publish_payment_ref: isFounder
+              ? 'FOUNDER_EXEMPT'
+              : cleanPublishRef || null,
             publish_fee_paid: feePaid,
             status: legacyStatus,
             is_closed: false,
@@ -2155,12 +2270,14 @@ export async function createAutonomousCreatorEventInSupabase(input: {
       event_type: resolvedEventType,
       duration_days: resolvedDuration,
       title: cleanTitle,
-      description: cleanDescription,
-      prize_rules: cleanPrizeOrRules,
+      description: storedDescription,
+      prize_rules: storedPrizeOrRules,
       entry_fee: cleanEntryFee,
       max_participants: cleanMaxParticipants,
-      event_date: cleanEventDate,
-      publish_payment_ref: isFounder ? 'FOUNDER_EXEMPT' : cleanPublishRef,
+      event_date: storedEventDate,
+      publish_payment_ref: isFounder
+        ? 'FOUNDER_EXEMPT'
+        : cleanPublishRef || null,
       publish_fee_paid: feePaid,
       status: legacyStatus,
       is_closed: false,
@@ -2171,11 +2288,11 @@ export async function createAutonomousCreatorEventInSupabase(input: {
       creator_username: input.profile.gamerTag,
       event_type: resolvedEventType,
       title: cleanTitle,
-      description: cleanDescription,
-      prize_rules: `${cleanPrizeOrRules}\n[Duración: ${resolvedDuration} días · Entrada: ${cleanEntryFee}${
+      description: storedDescription,
+      prize_rules: `${storedPrizeOrRules}\n[Duración: ${resolvedDuration} días · Entrada: ${cleanEntryFee}${
         !isFounder && cleanPublishRef ? ` · Ref $10 USD: ${cleanPublishRef}` : ''
       }]`,
-      event_date: cleanEventDate,
+      event_date: storedEventDate,
       max_participants: cleanMaxParticipants,
       status: legacyStatus,
       is_closed: false,
@@ -2185,18 +2302,18 @@ export async function createAutonomousCreatorEventInSupabase(input: {
       creator_id: authUid,
       event_type: resolvedEventType,
       title: cleanTitle,
-      description: cleanDescription,
-      prize_or_rules: cleanPrizeOrRules,
-      event_date: cleanEventDate,
+      description: storedDescription,
+      prize_or_rules: storedPrizeOrRules,
+      event_date: storedEventDate,
       status: legacyStatus,
     },
     {
       user_id: authUid,
       event_type: resolvedEventType,
       title: cleanTitle,
-      description: cleanDescription,
-      prize_rules: cleanPrizeOrRules,
-      event_date: cleanEventDate,
+      description: storedDescription,
+      prize_rules: storedPrizeOrRules,
+      event_date: storedEventDate,
       status: legacyStatus,
     },
   ];
@@ -2239,24 +2356,25 @@ export async function createAutonomousCreatorEventInSupabase(input: {
               creatorFounderFrameStyle: input.profile.founderFrameStyle ?? null,
               modality: resolvedModality,
               durationDays: resolvedDuration,
-              prizeOrRules: mapped.prizeOrRules || cleanPrizeOrRules,
-              rewardDetails: mapped.rewardDetails || cleanPrizeOrRules,
+              prizeOrRules: mapped.prizeOrRules || storedPrizeOrRules,
+              rewardDetails: mapped.rewardDetails || storedPrizeOrRules,
               entryFee: mapped.entryFee || cleanEntryFee,
               coverImageUrl: mapped.coverImageUrl || resolvedCoverUrl,
+              publishedToFeed: publishedToFeedFlag,
               maxParticipants: mapped.maxParticipants ?? cleanMaxParticipants,
               publishPaymentRef:
                 mapped.publishPaymentRef ||
-                (isFounder ? undefined : cleanPublishRef),
-              publishFeePaid: isFounder,
+                (isFounder ? undefined : cleanPublishRef || undefined),
+              publishFeePaid: feePaid,
               creatorPaymentMethod:
                 mapped.creatorPaymentMethod || resolvedPayoutMethod || undefined,
               creatorPayoutInfo:
                 mapped.creatorPayoutInfo || resolvedPayoutInfo || undefined,
-              eventDate: mapped.eventDate || cleanEventDate,
+              eventDate: mapped.eventDate || storedEventDate,
               eventDateLabel: formatCreatorEventDateLabel(
-                mapped.eventDate || cleanEventDate
+                mapped.eventDate || storedEventDate
               ),
-              status: isFounder ? 'active' : 'pending_payment',
+              status: primaryStatus,
               isClosed: false,
               participantsCount: 0,
               isParticipating: false,
@@ -2315,7 +2433,16 @@ export async function updateAutonomousCreatorEventInSupabase(input: {
   removeCoverImage?: boolean;
   maxParticipants?: number | null;
   eventDate: string;
-}): Promise<{ ok: boolean; errorMessage?: string; coverUploadError?: string }> {
+  publishPaymentRef?: string;
+  saveAsDraft?: boolean;
+  publishNow?: boolean;
+  publishToFeed?: boolean;
+}): Promise<{
+  ok: boolean;
+  event?: CreatorEventRecord;
+  errorMessage?: string;
+  coverUploadError?: string;
+}> {
   const isFounder = isStrictFounderAccount(input.profile);
   const canEdit =
     isFounder ||
@@ -2337,12 +2464,19 @@ export async function updateAutonomousCreatorEventInSupabase(input: {
     };
   }
 
+  const isDraftSave = Boolean(input.saveAsDraft);
+  const isPublishNow = Boolean(input.publishNow);
   const cleanTitle = input.title.trim();
   const cleanDescription = input.description.trim();
   const cleanPrizeOrRules = input.prizeOrRules.trim();
   const cleanEventDate = input.eventDate.trim();
   const cleanEntryFee =
     (input.entryFee ?? input.event.entryFee ?? '').trim() || 'Gratis';
+  const cleanPublishRef = (
+    input.publishPaymentRef ??
+    input.event.publishPaymentRef ??
+    ''
+  ).trim();
   const resolvedDuration = normalizeCreatorEventDurationDays(
     input.durationDays ?? input.event.durationDays
   );
@@ -2359,11 +2493,44 @@ export async function updateAutonomousCreatorEventInSupabase(input: {
       ? null
       : input.event.maxParticipants ?? null;
 
-  if (cleanTitle.length < 3 || cleanDescription.length < 5 || !cleanEventDate) {
+  if (cleanTitle.length < 3) {
     return {
       ok: false,
-      errorMessage: 'Completa título, descripción y fecha del evento.',
+      errorMessage: 'Ingresa un título de al menos 3 caracteres.',
     };
+  }
+
+  if (!isDraftSave) {
+    if (cleanDescription.length < 5) {
+      return {
+        ok: false,
+        errorMessage: 'Agrega una descripción clara de tu evento o competencia.',
+      };
+    }
+    if (cleanPrizeOrRules.length < 3) {
+      return {
+        ok: false,
+        errorMessage: 'Indica los premios, reglas o formato del evento.',
+      };
+    }
+    if (!cleanEventDate) {
+      return {
+        ok: false,
+        errorMessage: 'Selecciona o escribe la fecha y hora de inicio.',
+      };
+    }
+    if (
+      isPublishNow &&
+      !isFounder &&
+      !input.event.publishFeePaid &&
+      cleanPublishRef.length < 4
+    ) {
+      return {
+        ok: false,
+        errorMessage:
+          'Ingresa tu referencia del pago de $10 USD al Fundador para publicar el evento.',
+      };
+    }
   }
 
   let nextCoverUrl: string | null = input.event.coverImageUrl ?? null;
@@ -2382,6 +2549,33 @@ export async function updateAutonomousCreatorEventInSupabase(input: {
     nextCoverUrl = sanitizeMediaUrl(input.coverImageUrl) ?? null;
   }
 
+  const nextStatus: CreatorEventStatus = isDraftSave
+    ? 'draft'
+    : isPublishNow
+    ? isFounder
+      ? 'approved'
+      : 'pending_review'
+    : input.event.status;
+  const legacyStatus =
+    nextStatus === 'approved'
+      ? 'aprobado'
+      : nextStatus === 'rejected'
+      ? 'rechazado'
+      : nextStatus === 'closed'
+      ? 'cerrado'
+      : 'pendiente';
+  const nextFeePaid =
+    isPublishNow && isFounder ? true : input.event.publishFeePaid;
+  const nextPublishedToFeed =
+    input.publishToFeed ?? input.event.publishedToFeed ?? true;
+
+  const storedDescription =
+    cleanDescription || (isDraftSave ? 'Borrador en preparación' : '');
+  const storedPrizeOrRules =
+    cleanPrizeOrRules || (isDraftSave ? 'Por definir' : '');
+  const storedEventDate =
+    cleanEventDate || (isDraftSave ? 'Por confirmar' : '');
+
   const nowIso = new Date().toISOString();
   const payloads: Record<string, unknown>[] = [
     {
@@ -2389,13 +2583,20 @@ export async function updateAutonomousCreatorEventInSupabase(input: {
       modality: resolvedModality,
       duration_days: resolvedDuration,
       title: cleanTitle,
-      description: cleanDescription,
-      prize_rules: cleanPrizeOrRules,
-      reward_details: cleanPrizeOrRules,
+      description: storedDescription,
+      prize_rules: storedPrizeOrRules,
+      reward_details: storedPrizeOrRules,
       entry_fee: cleanEntryFee,
       cover_image_url: nextCoverUrl,
       max_participants: cleanMaxParticipants,
-      event_date: cleanEventDate,
+      event_date: storedEventDate,
+      publish_payment_ref: isFounder
+        ? 'FOUNDER_EXEMPT'
+        : cleanPublishRef || null,
+      publish_fee_paid: nextFeePaid,
+      published_to_feed: nextPublishedToFeed,
+      status: nextStatus,
+      is_closed: nextStatus === 'draft' ? false : input.event.isClosed,
       updated_at: nowIso,
     },
     {
@@ -2403,36 +2604,56 @@ export async function updateAutonomousCreatorEventInSupabase(input: {
       modality: resolvedModality,
       duration_days: resolvedDuration,
       title: cleanTitle,
-      description: cleanDescription,
-      prize_rules: cleanPrizeOrRules,
-      reward_details: cleanPrizeOrRules,
+      description: storedDescription,
+      prize_rules: storedPrizeOrRules,
+      reward_details: storedPrizeOrRules,
+      entry_fee: cleanEntryFee,
+      cover_image_url: nextCoverUrl,
+      max_participants: cleanMaxParticipants,
+      event_date: storedEventDate,
+      status: nextStatus,
+      is_closed: nextStatus === 'draft' ? false : input.event.isClosed,
+      updated_at: nowIso,
+    },
+    {
+      event_type: input.eventType,
+      modality: resolvedModality,
+      duration_days: resolvedDuration,
+      title: cleanTitle,
+      description: storedDescription,
+      prize_rules: storedPrizeOrRules,
+      reward_details: storedPrizeOrRules,
       entry_fee: cleanEntryFee,
       max_participants: cleanMaxParticipants,
-      event_date: cleanEventDate,
+      event_date: storedEventDate,
+      status: legacyStatus,
       updated_at: nowIso,
     },
     {
       event_type: input.eventType,
       title: cleanTitle,
-      description: cleanDescription,
-      prize_rules: cleanPrizeOrRules,
+      description: storedDescription,
+      prize_rules: storedPrizeOrRules,
       max_participants: cleanMaxParticipants,
-      event_date: cleanEventDate,
+      event_date: storedEventDate,
+      status: legacyStatus,
       updated_at: nowIso,
     },
     {
       event_type: input.eventType,
       title: cleanTitle,
-      description: cleanDescription,
-      prize_or_rules: cleanPrizeOrRules,
-      event_date: cleanEventDate,
+      description: storedDescription,
+      prize_or_rules: storedPrizeOrRules,
+      event_date: storedEventDate,
+      status: legacyStatus,
     },
     {
       type: input.eventType,
       title: cleanTitle,
-      description: cleanDescription,
-      rules: cleanPrizeOrRules,
-      event_date: cleanEventDate,
+      description: storedDescription,
+      rules: storedPrizeOrRules,
+      event_date: storedEventDate,
+      status: legacyStatus,
     },
   ];
 
@@ -2443,7 +2664,7 @@ export async function updateAutonomousCreatorEventInSupabase(input: {
         .from('creator_events')
         .update(payload)
         .eq('id', input.event.id)
-        .select('id')
+        .select('*')
         .maybeSingle();
 
       if (!res.error && res.data) {
@@ -2453,7 +2674,42 @@ export async function updateAutonomousCreatorEventInSupabase(input: {
         ) {
           deleteMediaFromCodlinkBucket(input.event.coverImageUrl).catch(() => {});
         }
-        return { ok: true, coverUploadError };
+        const mapped = mapCreatorEventRow(
+          res.data as SupabaseCreatorEventRow,
+          {},
+          undefined,
+          input.profile.id
+        );
+        return {
+          ok: true,
+          coverUploadError,
+          event: {
+            ...(mapped ?? input.event),
+            eventType: input.eventType,
+            modality: resolvedModality,
+            durationDays: resolvedDuration,
+            title: cleanTitle,
+            description: storedDescription,
+            prizeOrRules: storedPrizeOrRules,
+            rewardDetails: storedPrizeOrRules,
+            entryFee: cleanEntryFee,
+            coverImageUrl: nextCoverUrl ?? undefined,
+            publishedToFeed: nextPublishedToFeed,
+            maxParticipants: cleanMaxParticipants,
+            publishPaymentRef: isFounder
+              ? undefined
+              : cleanPublishRef || input.event.publishPaymentRef,
+            publishFeePaid: nextFeePaid,
+            eventDate: storedEventDate,
+            eventDateLabel: formatCreatorEventDateLabel(storedEventDate),
+            status: nextStatus,
+            isClosed: nextStatus === 'draft' ? false : input.event.isClosed,
+            participantsCount: input.event.participantsCount,
+            isParticipating: input.event.isParticipating,
+            myParticipation: input.event.myParticipation,
+            participants: input.event.participants,
+          },
+        };
       }
       if (res.error) {
         lastError = formatSupabaseError(res.error);
@@ -2512,7 +2768,7 @@ export async function setCreatorEventClosedInSupabase(params: {
     };
   }
 
-  const nextCanonical = params.close ? 'closed' : 'active';
+  const nextCanonical = params.close ? 'closed' : 'approved';
   const nextLegacy = params.close ? 'cerrado' : 'aprobado';
   const nowIso = new Date().toISOString();
   const payloads: Record<string, unknown>[] = [
@@ -2564,7 +2820,16 @@ export async function setCreatorEventClosedInSupabase(params: {
 
 export async function updateCreatorEventStatusAsFounder(params: {
   event: CreatorEventRecord;
-  nextStatus: 'active' | 'closed' | 'rejected' | 'aprobado' | 'cerrado' | 'rechazado';
+  nextStatus:
+    | 'draft'
+    | 'pending_review'
+    | 'approved'
+    | 'rejected'
+    | 'active'
+    | 'closed'
+    | 'aprobado'
+    | 'cerrado'
+    | 'rechazado';
   currentUser: UserProfile | null;
 }): Promise<{ ok: boolean; message: string }> {
   if (!isStrictFounderAccount(params.currentUser)) {
@@ -2575,12 +2840,28 @@ export async function updateCreatorEventStatusAsFounder(params: {
     };
   }
 
-  const isApprove =
-    params.nextStatus === 'active' || params.nextStatus === 'aprobado';
-  const isClose =
-    params.nextStatus === 'closed' || params.nextStatus === 'cerrado';
-  const canonical = isApprove ? 'active' : isClose ? 'closed' : 'rejected';
-  const legacy = isApprove ? 'aprobado' : isClose ? 'cerrado' : 'rechazado';
+  const normalizedTarget = normalizeCreatorEventStatus(params.nextStatus);
+  const isApprove = normalizedTarget === 'approved';
+  const isReview = normalizedTarget === 'pending_review';
+  const isDraft = normalizedTarget === 'draft';
+  const isClose = normalizedTarget === 'closed';
+
+  const canonical = isApprove
+    ? 'approved'
+    : isReview
+    ? 'pending_review'
+    : isDraft
+    ? 'draft'
+    : isClose
+    ? 'closed'
+    : 'rejected';
+  const legacy = isApprove
+    ? 'aprobado'
+    : isClose
+    ? 'cerrado'
+    : isReview || isDraft
+    ? 'pendiente'
+    : 'rechazado';
 
   const nowIso = new Date().toISOString();
   const payloads: Record<string, unknown>[] = [
@@ -2624,10 +2905,14 @@ export async function updateCreatorEventStatusAsFounder(params: {
       return {
         ok: true,
         message: isApprove
-          ? 'Pago de $10 USD confirmado: evento activo y publicado.'
+          ? 'Evento aprobado y visible para toda la comunidad.'
+          : isReview
+          ? 'Evento marcado En revisión.'
+          : isDraft
+          ? 'Evento guardado como Borrador.'
           : isClose
           ? 'Evento marcado como cerrado.'
-          : 'Evento marcado como rechazado.',
+          : 'Evento marcado como Rechazado.',
       };
     }
 
@@ -2683,6 +2968,15 @@ export async function deleteCreatorEventInSupabase(params: {
         message:
           error.message || 'No se pudo eliminar el evento en creator_events.',
       };
+    }
+
+    try {
+      await supabase
+        .from('posts')
+        .delete()
+        .contains('event_meta', { eventId: params.event.id });
+    } catch {
+      // ignore optional feed post cleanup if event_meta column or RLS differs
     }
 
     if (params.event.coverImageUrl) {

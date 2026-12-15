@@ -24,9 +24,14 @@ import {
   deleteCreatorEventAsFounder,
   fetchCreatorEventsFromSupabase,
   fetchPendingCreatorRequestsForFounder,
+  getCreatorEventStatusLabel,
   isCreatorEventActive,
+  isCreatorEventApproved,
   isCreatorEventClosed,
+  isCreatorEventDraft,
   isCreatorEventPendingPayment,
+  isCreatorEventPendingReview,
+  isCreatorEventRejected,
   reviewCreatorRequestAsFounder,
   searchProfilesForCreatorBadgeAsFounder,
   setUserVerifiedCreatorStatusAsFounder,
@@ -515,14 +520,16 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
 
   const handleCreatorEventAction = async (
     ev: CreatorEventRecord,
-    action: 'approve' | 'close' | 'reject'
+    action: 'approve' | 'review' | 'close' | 'reject'
   ) => {
     if (!isStrictFounder || eventBusyId) return;
     setEventBusyId(`${ev.id}-${action}`);
     try {
       const nextStatus =
         action === 'approve'
-          ? 'active'
+          ? 'approved'
+          : action === 'review'
+          ? 'pending_review'
           : action === 'close'
           ? 'closed'
           : 'rejected';
@@ -552,23 +559,31 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                   status: nextStatus,
                   isClosed: nextStatus === 'closed',
                   publishFeePaid:
-                    nextStatus === 'active' ? true : item.publishFeePaid,
+                    nextStatus === 'approved' ? true : item.publishFeePaid,
                 }
               : item
           )
         );
-        if (ev.creatorId !== profile.id && (action === 'approve' || action === 'reject')) {
+        if (
+          !handler &&
+          ev.creatorId !== profile.id &&
+          (action === 'approve' || action === 'review' || action === 'reject')
+        ) {
           sendNotificationToRecipientsInSupabase({
             recipientIds: [ev.creatorId],
             senderId: profile.id,
             type: 'creator_status',
             title:
               action === 'approve'
-                ? `Evento "${ev.title}" activado ($${CREATOR_EVENT_FEE_USD} USD confirmados)`
-                : `Evento "${ev.title}" rechazado`,
+                ? `Evento aprobado · ${ev.title}`
+                : action === 'review'
+                ? `Evento en revisión · ${ev.title}`
+                : `Evento rechazado · ${ev.title}`,
             message:
               action === 'approve'
-                ? 'Eddyboom28 confirmó tu pago de publicación y tu competencia ya está visible en Zona Creadores.'
+                ? 'Eddyboom28 aprobó tu evento y ya es visible para toda la comunidad.'
+                : action === 'review'
+                ? 'Tu evento fue marcado En revisión por Eddyboom28.'
                 : 'Tu evento no pudo confirmarse. Revisa la referencia de pago con el Fundador.',
           }).catch(() => {});
         }
@@ -1567,16 +1582,21 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                     {visibleEvents.map((ev) => {
                       const cachedCreator = extraPlayersById[ev.creatorId];
                       const feedback = eventActionMsgById[ev.id];
+                      const isDraftEv = isCreatorEventDraft(ev);
                       const isPendingPay = isCreatorEventPendingPayment(ev);
+                      const isPendingReviewEv = isCreatorEventPendingReview(ev);
+                      const isApprovedEv = isCreatorEventApproved(ev);
+                      const isRejectedEv = isCreatorEventRejected(ev);
                       const isActiveEv = isCreatorEventActive(ev);
                       const isClosedEv = isCreatorEventClosed(ev);
+                      const statusLabel = getCreatorEventStatusLabel(ev);
                       const modalityLabel =
                         ev.modality === 'internal' ? 'Interno' : 'Por Escuadras';
                       return (
                         <div
                           key={ev.id}
                           className={`p-4 rounded-xl bg-[#0E1116] border space-y-3 ${
-                            isPendingPay
+                            isPendingReviewEv
                               ? 'border-[#FACC15]/45'
                               : 'border-[#252B36]'
                           }`}
@@ -1628,22 +1648,18 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
 
                             <span
                               className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold border ${
-                                isActiveEv
+                                isDraftEv
+                                  ? 'bg-[#1B212D] border-[#64748B]/55 text-[#CBD5E1]'
+                                  : isApprovedEv
                                   ? 'bg-[#15291E] border-emerald-500/45 text-[#6EE7B7]'
-                                  : isPendingPay
+                                  : isPendingReviewEv
                                   ? 'bg-[#2B2212] border-amber-500/45 text-[#FDE68A]'
                                   : isClosedEv
                                   ? 'bg-[#1E242E] border-[#333C4A] text-[#CBD5E1]'
                                   : 'bg-[#2B1618] border-[#7F2932] text-[#FCA5A5]'
                               }`}
                             >
-                              {isPendingPay
-                                ? `Pago $${CREATOR_EVENT_FEE_USD} USD pendiente`
-                                : isActiveEv
-                                ? 'Activo'
-                                : isClosedEv
-                                ? 'Cerrado'
-                                : 'Rechazado'}
+                              {statusLabel}
                             </span>
                           </div>
 
@@ -1700,15 +1716,31 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                                 <Check className="w-3.5 h-3.5" aria-hidden="true" />
                                 <span>
                                   {eventBusyId === `${ev.id}-approve`
-                                    ? 'Activando...'
-                                    : isPendingPay
-                                    ? `Confirmar $${CREATOR_EVENT_FEE_USD} USD y Activar`
-                                    : 'Activar / Reabrir'}
+                                    ? 'Aprobando...'
+                                    : '✅ Aprobar'}
                                 </span>
                               </button>
                             )}
 
-                            {isPendingPay && (
+                            {!isPendingReviewEv && (
+                              <button
+                                type="button"
+                                disabled={Boolean(eventBusyId)}
+                                onClick={() =>
+                                  handleCreatorEventAction(ev, 'review')
+                                }
+                                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#2B2212] hover:bg-[#3A2E17] disabled:opacity-45 border border-[#E2A43B]/45 text-[#FDE68A] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                              >
+                                <Search className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>
+                                  {eventBusyId === `${ev.id}-review`
+                                    ? 'Actualizando...'
+                                    : '🔍 En revisión'}
+                                </span>
+                              </button>
+                            )}
+
+                            {!isRejectedEv && (
                               <button
                                 type="button"
                                 disabled={Boolean(eventBusyId)}
@@ -1718,7 +1750,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                                 className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#2C1618] hover:bg-[#3D1D20] disabled:opacity-45 border border-[#EF4444]/45 text-[#FCA5A5] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                               >
                                 <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                                <span>Rechazar</span>
+                                <span>❌ Rechazar</span>
                               </button>
                             )}
 

@@ -500,6 +500,7 @@ export interface SupabaseCreatorEventRow {
   scheduled_at?: string | null;
   status?: string | null;
   is_closed?: boolean | null;
+  published_to_feed?: boolean | null;
   max_participants?: number | null;
   publish_payment_ref?: string | null;
   publish_fee_paid?: boolean | null;

@@ -68,6 +68,7 @@ interface AccountsStore {
 }
 
 const FOUNDER_GAMER_TAG = 'Eddyboom28';
+const FOUNDER_EMAIL = 'eddy.acosta289@gmail.com';
 const SESSION_COOKIE_NAME = 'codlink_session';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const SESSION_SECRET =
@@ -89,6 +90,10 @@ const DEFAULT_AVATARS = new Set<string>([
   '/src/assets/images/operator_avatar_ghost_1795576668165.jpg',
   '/src/assets/images/operator_avatar_valkyrie_1795576668685.jpg',
 ]);
+
+function isFounderEmail(email: string): boolean {
+  return email.trim().toLowerCase() === FOUNDER_EMAIL;
+}
 
 function isFounderTag(tag: string): boolean {
   return tag.trim().toLowerCase() === FOUNDER_GAMER_TAG.toLowerCase();
@@ -447,7 +452,8 @@ function buildInitialProfile(params: {
   role: PlayerRole;
   avatarUrl: string;
 }): UserProfile {
-  const isFounder = isFounderTag(params.gamerTag);
+  const isFounder =
+    isFounderEmail(params.email) || isFounderTag(params.gamerTag);
   return {
     id: params.id,
     email: params.email,
@@ -603,8 +609,9 @@ async function startServer() {
 
     const store = readAccountsStore();
     const tagLower = gamerTag.toLowerCase();
+    const isFounderIdentity = isFounderEmail(email) || isFounderTag(gamerTag);
     const existingByEmailIdx = store.accounts.findIndex((a) => a.email === email);
-    if (existingByEmailIdx >= 0 && !isFounderTag(gamerTag)) {
+    if (existingByEmailIdx >= 0 && !isFounderIdentity) {
       res.status(409).json({
         error:
           'Este correo ya está registrado. Cambia a "Entrar" para iniciar sesión.',
@@ -615,7 +622,7 @@ async function startServer() {
     const existingByTagIdx = store.accounts.findIndex(
       (a) => a.gamerTagLower === tagLower
     );
-    if (existingByTagIdx >= 0 && !isFounderTag(gamerTag)) {
+    if (existingByTagIdx >= 0 && !isFounderIdentity) {
       res.status(409).json({
         error: 'Ese nombre de jugador ya está en uso. Elige otro o inicia sesión.',
       });
@@ -627,7 +634,7 @@ async function startServer() {
 
     const founderMatchIdx =
       existingByTagIdx >= 0 ? existingByTagIdx : existingByEmailIdx;
-    if (isFounderTag(gamerTag) && founderMatchIdx >= 0) {
+    if (isFounderIdentity && founderMatchIdx >= 0) {
       const existing = store.accounts[founderMatchIdx];
       existing.email = email;
       existing.gamerTagLower = FOUNDER_GAMER_TAG.toLowerCase();
@@ -706,11 +713,15 @@ async function startServer() {
       (a) => a.email === identifier || a.gamerTagLower === identifier
     );
 
-    if (!account && isFounderTag(identifier) && password.length >= 8) {
+    if (
+      !account &&
+      (isFounderEmail(identifier) || isFounderTag(identifier)) &&
+      password.length >= 8
+    ) {
       const id = `usr-${crypto.randomUUID()}`;
       const salt = crypto.randomBytes(16).toString('hex');
       const hash = hashPassword(password, salt);
-      const founderEmail = 'contacto.codlink.83@gmail.com';
+      const founderEmail = FOUNDER_EMAIL;
       const profile = buildInitialProfile({
         id,
         email: founderEmail,

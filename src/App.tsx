@@ -97,6 +97,7 @@ import {
   deleteCreatorVideoInSupabase,
   fetchCreatorEventsFromSupabase,
   fetchCreatorVideosFromSupabase,
+  isCreatorEventApproved,
   setCreatorEventClosedInSupabase,
   submitCreatorVerificationRequestInSupabase,
   subscribeToCreatorEvents,
@@ -365,6 +366,8 @@ export default function App() {
     useState<boolean>(false);
   const [creatorVideosError, setCreatorVideosError] = useState<string>('');
   const [creatorEvents, setCreatorEvents] = useState<CreatorEventRecord[]>([]);
+  const [creatorEventsLoadedOnce, setCreatorEventsLoadedOnce] =
+    useState<boolean>(false);
   const [creatorEventsLoading, setCreatorEventsLoading] =
     useState<boolean>(false);
   const [creatorEventsError, setCreatorEventsError] = useState<string>('');
@@ -1249,6 +1252,7 @@ export default function App() {
       if (!active) return;
       if (res.ok) {
         setCreatorEvents(res.events);
+        setCreatorEventsLoadedOnce(true);
         setCreatorEventsError('');
       } else if (res.errorMessage) {
         setCreatorEventsError(res.errorMessage);
@@ -4910,6 +4914,7 @@ export default function App() {
     );
     if (res.ok) {
       setCreatorEvents(res.events);
+      setCreatorEventsLoadedOnce(true);
       setCreatorEventsError('');
     } else if (res.errorMessage) {
       setCreatorEventsError(res.errorMessage);
@@ -5035,11 +5040,36 @@ export default function App() {
     };
   };
 
+  const hasFeedPostForEvent = (ev: CreatorEventRecord): boolean => {
+    const cleanTitle = ev.title.trim().toLowerCase();
+    return posts.some((p) => {
+      if (!p.eventMeta) return false;
+      if (p.eventMeta.eventId && p.eventMeta.eventId === ev.id) return true;
+      return (
+        p.authorId === ev.creatorId &&
+        p.eventMeta.title.trim().toLowerCase() === cleanTitle
+      );
+    });
+  };
+
   const handlePublishEventToFeed = async (
     ev: CreatorEventRecord
   ): Promise<{ ok: boolean; message: string }> => {
     if (!profile) {
       return { ok: false, message: 'Debes iniciar sesión primero.' };
+    }
+    if (!isCreatorEventApproved(ev)) {
+      return {
+        ok: false,
+        message:
+          'Solo los eventos aprobados pueden publicarse en el Feed Principal (Inicio).',
+      };
+    }
+    if (hasFeedPostForEvent(ev)) {
+      return {
+        ok: true,
+        message: 'Este evento ya está publicado en el Feed Principal (Inicio).',
+      };
     }
     try {
       const savedFeedPost = await createPostInSupabase(
@@ -5079,6 +5109,7 @@ export default function App() {
     eventDate: string;
     publishPaymentRef?: string;
     publishToFeed?: boolean;
+    saveAsDraft?: boolean;
   }): Promise<{
     ok: boolean;
     errorMessage?: string;
@@ -5103,6 +5134,8 @@ export default function App() {
         publishPaymentRef: input.publishPaymentRef,
         creatorPaymentMethod: profile.creatorPaymentMethod,
         creatorPayoutInfo: profile.creatorPayoutInfo,
+        saveAsDraft: input.saveAsDraft,
+        publishToFeed: input.publishToFeed,
       });
       if (res.ok && res.event) {
         const createdEvent = res.event;
@@ -5111,8 +5144,13 @@ export default function App() {
             ? prev
             : [createdEvent, ...prev]
         );
+        setCreatorEventsLoadedOnce(true);
 
-        const shouldPublishToFeed = input.publishToFeed !== false;
+        const isDraft = Boolean(input.saveAsDraft);
+        const isApproved = isCreatorEventApproved(createdEvent);
+        const shouldPublishToFeed =
+          !isDraft && isApproved && input.publishToFeed !== false;
+
         if (shouldPublishToFeed) {
           try {
             const savedFeedPost = await createPostInSupabase(
@@ -5129,7 +5167,13 @@ export default function App() {
         }
 
         const isFounder = isStrictFounderAccount(profile);
-        if (!isFounder) {
+        if (isDraft) {
+          showXpFeedback(
+            res.coverUploadError
+              ? `Borrador guardado, pero falló el flyer: ${res.coverUploadError}`
+              : 'Borrador guardado en Zona Creadores.'
+          );
+        } else if (!isFounder) {
           const founderPlayer = Object.values(socialSnapshot.playersById).find(
             (p) => Boolean(p.isFounder) || isFounderGamerTag(p.gamerTag)
           );
@@ -5138,24 +5182,22 @@ export default function App() {
               recipientIds: [founderPlayer.id],
               senderId: profile.id,
               type: 'creator_request',
-              title: `Nuevo evento ($${CREATOR_EVENT_FEE_USD} USD por confirmar)`,
-              message: `${profile.gamerTag} creó "${input.title}" (${input.durationDays} días) con ref. "${input.publishPaymentRef || 'sin ref'}".`,
+              title: `Nuevo evento en revisión ($${CREATOR_EVENT_FEE_USD} USD)`,
+              message: `${profile.gamerTag} envió "${input.title}" (${input.durationDays} días) con ref. "${input.publishPaymentRef || 'sin ref'}".`,
             }).catch(() => {});
           }
           showXpFeedback(
             res.coverUploadError
-              ? `Evento guardado, pero falló el flyer: ${res.coverUploadError}`
-              : shouldPublishToFeed
-              ? `Evento enviado y anunciado en Inicio. Se activará al confirmar $${CREATOR_EVENT_FEE_USD} USD.`
-              : `Evento enviado a Zona Creadores. Se activará al confirmar $${CREATOR_EVENT_FEE_USD} USD.`
+              ? `Evento enviado a revisión, pero falló el flyer: ${res.coverUploadError}`
+              : 'Evento enviado a revisión. Se mostrará en Inicio cuando Eddyboom28 lo apruebe.'
           );
         } else {
           showXpFeedback(
             res.coverUploadError
-              ? `Evento guardado, pero falló el flyer: ${res.coverUploadError}`
+              ? `Evento aprobado, pero falló el flyer: ${res.coverUploadError}`
               : shouldPublishToFeed
-              ? '¡Evento publicado en Zona Creadores e Inicio!'
-              : '¡Evento publicado en Zona Creadores!'
+              ? '¡Evento aprobado y publicado en Zona Creadores e Inicio!'
+              : '¡Evento aprobado en Zona Creadores!'
           );
         }
         refreshCreatorEventsNow().catch(() => {});
@@ -5186,6 +5228,10 @@ export default function App() {
     removeCoverImage?: boolean;
     maxParticipants: number | null;
     eventDate: string;
+    publishPaymentRef?: string;
+    saveAsDraft?: boolean;
+    publishNow?: boolean;
+    publishToFeed?: boolean;
   }): Promise<{
     ok: boolean;
     errorMessage?: string;
@@ -5209,16 +5255,65 @@ export default function App() {
         removeCoverImage: input.removeCoverImage,
         maxParticipants: input.maxParticipants,
         eventDate: input.eventDate,
+        publishPaymentRef: input.publishPaymentRef,
+        saveAsDraft: input.saveAsDraft,
+        publishNow: input.publishNow,
+        publishToFeed: input.publishToFeed,
       });
       if (res.ok) {
+        const updatedEvent = res.event;
+        if (updatedEvent) {
+          setCreatorEvents((prev) =>
+            prev.map((item) =>
+              item.id === updatedEvent.id ? updatedEvent : item
+            )
+          );
+          if (
+            !input.saveAsDraft &&
+            isCreatorEventApproved(updatedEvent) &&
+            updatedEvent.publishedToFeed !== false &&
+            !hasFeedPostForEvent(updatedEvent)
+          ) {
+            try {
+              const savedFeedPost = await createPostInSupabase(
+                buildOfficialEventFeedPayload(updatedEvent, profile)
+              );
+              setPosts((prev) =>
+                prev.some((p) => p.id === savedFeedPost.id)
+                  ? prev
+                  : [savedFeedPost, ...prev]
+              );
+            } catch {
+              // Event update succeeds even if feed post fails gracefully
+            }
+          }
+        }
         await refreshCreatorEventsNow();
-        showXpFeedback(
-          res.coverUploadError
-            ? `Evento actualizado, pero falló el flyer: ${res.coverUploadError}`
-            : '¡Evento actualizado correctamente!'
-        );
+        if (input.saveAsDraft) {
+          showXpFeedback(
+            res.coverUploadError
+              ? `Borrador guardado, pero falló el flyer: ${res.coverUploadError}`
+              : 'Borrador actualizado en Zona Creadores.'
+          );
+        } else if (updatedEvent && isCreatorEventApproved(updatedEvent)) {
+          showXpFeedback(
+            res.coverUploadError
+              ? `Evento aprobado, pero falló el flyer: ${res.coverUploadError}`
+              : '¡Evento aprobado y actualizado correctamente!'
+          );
+        } else {
+          showXpFeedback(
+            res.coverUploadError
+              ? `Evento en revisión, pero falló el flyer: ${res.coverUploadError}`
+              : 'Evento actualizado y enviado a revisión.'
+          );
+        }
       }
-      return res;
+      return {
+        ok: res.ok,
+        errorMessage: res.errorMessage,
+        coverUploadError: res.coverUploadError,
+      };
     } catch (err) {
       return {
         ok: false,
@@ -5287,7 +5382,7 @@ export default function App() {
           item.id === ev.id
             ? {
                 ...item,
-                status: close ? 'closed' : 'active',
+                status: close ? 'closed' : 'approved',
                 isClosed: close,
               }
             : item
@@ -5299,35 +5394,66 @@ export default function App() {
     return res;
   };
 
-  const handleApproveCreatorEvent = async (
-    ev: CreatorEventRecord
+  const handleModerateCreatorEvent = async (
+    ev: CreatorEventRecord,
+    nextStatus: 'approved' | 'pending_review' | 'rejected'
   ): Promise<{ ok: boolean; message: string }> => {
     const res = await updateCreatorEventStatusAsFounder({
       event: ev,
-      nextStatus: 'active',
+      nextStatus,
       currentUser: profile,
     });
     if (res.ok) {
+      const approvedSnapshot: CreatorEventRecord = {
+        ...ev,
+        status: nextStatus,
+        isClosed: false,
+        publishFeePaid:
+          nextStatus === 'approved' ? true : ev.publishFeePaid,
+      };
       setCreatorEvents((prev) =>
-        prev.map((item) =>
-          item.id === ev.id
-            ? {
-                ...item,
-                status: 'active',
-                isClosed: false,
-                publishFeePaid: true,
-              }
-            : item
-        )
+        prev.map((item) => (item.id === ev.id ? approvedSnapshot : item))
       );
+
+      if (
+        nextStatus === 'approved' &&
+        ev.publishedToFeed !== false &&
+        profile &&
+        !hasFeedPostForEvent(ev)
+      ) {
+        try {
+          const savedFeedPost = await createPostInSupabase(
+            buildOfficialEventFeedPayload(approvedSnapshot, profile)
+          );
+          setPosts((prev) =>
+            prev.some((p) => p.id === savedFeedPost.id)
+              ? prev
+              : [savedFeedPost, ...prev]
+          );
+        } catch {
+          // Approval succeeds even if feed post auto-creation fails gracefully
+        }
+      }
+
       await refreshCreatorEventsNow();
+
       if (profile && ev.creatorId && ev.creatorId !== profile.id) {
         sendNotificationToRecipientsInSupabase({
           recipientIds: [ev.creatorId],
           senderId: profile.id,
           type: 'creator_status',
-          title: `Evento activado ($${CREATOR_EVENT_FEE_USD} USD confirmados)`,
-          message: `Tu evento "${ev.title}" fue confirmado por Eddyboom28 y ya es visible en Zona Creadores.`,
+          title:
+            nextStatus === 'approved'
+              ? `Evento aprobado · ${ev.title}`
+              : nextStatus === 'pending_review'
+              ? `Evento en revisión · ${ev.title}`
+              : `Evento rechazado · ${ev.title}`,
+          message:
+            nextStatus === 'approved'
+              ? `Tu evento "${ev.title}" fue aprobado por Eddyboom28 y ya es visible para la comunidad.`
+              : nextStatus === 'pending_review'
+              ? `Tu evento "${ev.title}" fue puesto en revisión por Eddyboom28.`
+              : `Tu evento "${ev.title}" fue rechazado en moderación. Revisa los detalles con Eddyboom28.`,
         }).catch(() => {});
       }
     }
@@ -5335,34 +5461,11 @@ export default function App() {
     return res;
   };
 
-  const handleRejectCreatorEvent = async (
-    ev: CreatorEventRecord
-  ): Promise<{ ok: boolean; message: string }> => {
-    const res = await updateCreatorEventStatusAsFounder({
-      event: ev,
-      nextStatus: 'rejected',
-      currentUser: profile,
-    });
-    if (res.ok) {
-      setCreatorEvents((prev) =>
-        prev.map((item) =>
-          item.id === ev.id ? { ...item, status: 'rejected' } : item
-        )
-      );
-      await refreshCreatorEventsNow();
-      if (profile && ev.creatorId && ev.creatorId !== profile.id) {
-        sendNotificationToRecipientsInSupabase({
-          recipientIds: [ev.creatorId],
-          senderId: profile.id,
-          type: 'creator_status',
-          title: 'Evento rechazado en moderación',
-          message: `Tu evento "${ev.title}" no pudo confirmarse. Revisa tu referencia de pago con Eddyboom28.`,
-        }).catch(() => {});
-      }
-    }
-    showXpFeedback(res.message);
-    return res;
-  };
+  const handleApproveCreatorEvent = (ev: CreatorEventRecord) =>
+    handleModerateCreatorEvent(ev, 'approved');
+
+  const handleRejectCreatorEvent = (ev: CreatorEventRecord) =>
+    handleModerateCreatorEvent(ev, 'rejected');
 
   const handleDeleteCreatorEvent = async (
     ev: CreatorEventRecord
@@ -5372,7 +5475,21 @@ export default function App() {
       currentUser: profile,
     });
     if (res.ok) {
+      const cleanTitle = ev.title.trim().toLowerCase();
       setCreatorEvents((prev) => prev.filter((item) => item.id !== ev.id));
+      setPosts((prev) =>
+        prev.filter((p) => {
+          if (!p.eventMeta) return true;
+          if (p.eventMeta.eventId && p.eventMeta.eventId === ev.id) return false;
+          if (
+            p.authorId === ev.creatorId &&
+            p.eventMeta.title.trim().toLowerCase() === cleanTitle
+          ) {
+            return false;
+          }
+          return true;
+        })
+      );
       await refreshCreatorEventsNow();
     }
     showXpFeedback(res.message);
@@ -5867,6 +5984,8 @@ export default function App() {
     setSelectedSquadChannelId(null);
     setProfile(null);
     setPosts([]);
+    setCreatorEvents([]);
+    setCreatorEventsLoadedOnce(false);
     setExtraInteractionsById({});
     setLoadouts([]);
     setArmoryVictories([]);
@@ -6407,7 +6526,29 @@ export default function App() {
                       pendingFriendIds: effectivePendingIds,
                       blockedIds: mutuallyBlockedIds,
                     }}
-                    posts={posts}
+                    posts={posts.filter((post) => {
+                      if (!post.eventMeta) return true;
+                      if (!creatorEventsLoadedOnce) return false;
+                      const linkedEvent = creatorEvents.find((ev) => {
+                        if (
+                          post.eventMeta?.eventId &&
+                          post.eventMeta.eventId === ev.id
+                        ) {
+                          return true;
+                        }
+                        return (
+                          ev.title.trim().toLowerCase() ===
+                            post.eventMeta!.title.trim().toLowerCase() &&
+                          (ev.creatorId === post.authorId ||
+                            isFounderGamerTag(post.authorName))
+                        );
+                      });
+                      return Boolean(
+                        linkedEvent &&
+                          isCreatorEventApproved(linkedEvent) &&
+                          linkedEvent.publishedToFeed !== false
+                      );
+                    })}
                     onlinePlayersCount={visibleOnlinePublicPlayers.length}
                     blockedIds={mutuallyBlockedIds}
                     incomingPendingIds={socialSnapshot.incomingPendingIds}
@@ -6539,6 +6680,9 @@ export default function App() {
                       handleConfirmEventParticipantPayment
                     }
                     onToggleCloseCreatorEvent={handleToggleCloseCreatorEvent}
+                    onModerateCreatorEvent={
+                      isFounderAccount ? handleModerateCreatorEvent : undefined
+                    }
                     onDeleteCreatorEvent={handleDeleteCreatorEvent}
                     onOpenCreatorTutorial={() => setCreatorTutorialOpen(true)}
                     onToggleSupportVideo={handleToggleCreatorVideoSupport}

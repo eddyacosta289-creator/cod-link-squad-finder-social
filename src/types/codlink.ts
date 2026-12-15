@@ -578,10 +578,13 @@ export type CreatorEventDurationDays = 2 | 3 | 4;
 export type CreatorEventModality = 'squads' | 'internal';
 
 export type CreatorEventStatus =
+  | 'draft'
+  | 'pending_review'
+  | 'approved'
+  | 'rejected'
   | 'pending_payment'
   | 'active'
   | 'closed'
-  | 'rejected'
   | 'pendiente'
   | 'aprobado'
   | 'cerrado'
@@ -637,6 +640,7 @@ export interface CreatorEventRecord {
   eventDateLabel: string;
   status: CreatorEventStatus;
   isClosed: boolean;
+  publishedToFeed?: boolean;
   maxParticipants?: number | null;
   publishPaymentRef?: string;
   publishFeePaid: boolean;

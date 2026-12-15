@@ -422,9 +422,7 @@ export function createOneTimeProfile(input: {
 }): UserProfile {
   const cleanEmail = input.email?.trim().toLowerCase();
   const rawInputTag = input.gamerTag.trim();
-  const isFounder =
-    cleanEmail === FOUNDER_EMAIL &&
-    (rawInputTag === '' || rawInputTag === FOUNDER_GAMER_TAG);
+  const isFounder = cleanEmail === FOUNDER_EMAIL;
 
   let cleanTag = isFounder ? FOUNDER_GAMER_TAG : rawInputTag;
   let cleanUid = isFounder ? FOUNDER_COD_UID : input.codUid.trim();
