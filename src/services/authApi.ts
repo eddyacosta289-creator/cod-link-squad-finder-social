@@ -37,10 +37,12 @@ import {
   maskEmail,
   normalizeCodUidDigits,
   normalizeCreatorApplicationStatus,
+  normalizeCreatorPlatform,
   normalizeFounderFrameStyle,
   normalizePhoneDigits,
   normalizePlayerGender,
   normalizeUserProfile,
+  sanitizeCreatorPlatformUrl,
   sanitizePhoneDisplay,
   sanitizeSocialProfileUrl,
   saveAwardedFriendXpIds,
@@ -467,12 +469,52 @@ function buildUserProfileFromSupabase(
           fallbackProfile?.isVerifiedCreator
       )
     ),
+    creatorPlatform:
+      normalizeCreatorPlatform(
+        row?.creator_platform ?? fallbackProfile?.creatorPlatform
+      ) ??
+      (typeof row?.creator_platform === 'string' && row.creator_platform.trim()
+        ? row.creator_platform.trim()
+        : fallbackProfile?.creatorPlatform),
+    creatorDisplayName:
+      typeof row?.creator_display_name === 'string' &&
+      row.creator_display_name.trim()
+        ? row.creator_display_name.trim()
+        : fallbackProfile?.creatorDisplayName,
+    creatorChannelUrl: (() => {
+      const plat = normalizeCreatorPlatform(
+        row?.creator_platform ?? fallbackProfile?.creatorPlatform
+      );
+      if (row?.creator_channel_url && plat) {
+        return (
+          sanitizeCreatorPlatformUrl(plat, row.creator_channel_url) ??
+          fallbackProfile?.creatorChannelUrl
+        );
+      }
+      if (plat === 'TikTok') {
+        return (
+          sanitizeSocialProfileUrl('tiktok', row?.tiktok_url) ??
+          fallbackProfile?.tiktokUrl ??
+          fallbackProfile?.creatorChannelUrl
+        );
+      }
+      if (plat === 'Facebook') {
+        return (
+          sanitizeSocialProfileUrl('facebook', row?.facebook_url) ??
+          fallbackProfile?.facebookUrl ??
+          fallbackProfile?.creatorChannelUrl
+        );
+      }
+      return fallbackProfile?.creatorChannelUrl;
+    })(),
     creatorBio:
       typeof row?.creator_bio === 'string' && row.creator_bio.trim()
         ? row.creator_bio.trim()
         : fallbackProfile?.creatorBio,
     creatorRequestedAt:
       row?.creator_requested_at ?? fallbackProfile?.creatorRequestedAt ?? null,
+    creatorActivatedAt:
+      row?.creator_activated_at ?? fallbackProfile?.creatorActivatedAt ?? null,
     creatorPaymentRef:
       typeof row?.creator_payment_ref === 'string' &&
       row.creator_payment_ref.trim()

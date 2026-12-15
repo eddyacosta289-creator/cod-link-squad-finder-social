@@ -52,21 +52,26 @@ import {
 } from '../services/creatorService';
 import { validateEventCoverFile } from '../services/mediaStorageService';
 import {
-  CREATOR_ACTIVATION_PRICE_USD,
   CREATOR_EVENT_FEE_USD,
+  CREATOR_PLATFORM_OPTIONS,
+  FOUNDER_ACTIVATION_SCHEDULE_NOTICE,
   FOUNDER_BADGE_LABEL,
   FOUNDER_GAMER_TAG,
   isStrictFounderAccount,
   isVipActive,
+  normalizeCreatorPlatform,
 } from '../services/sessionService';
+import { FounderScheduleNotice } from './FounderScheduleNotice';
 import {
   CreatorEventDurationDays,
   CreatorEventModality,
   CreatorEventParticipantRecord,
   CreatorEventRecord,
   CreatorEventType,
+  CreatorMainPlatform,
   CreatorVideoRecord,
   CreatorVideoSourceType,
+  FounderCreatorAccountRecord,
   OtherPlayerProfile,
   UserProfile,
 } from '../types/codlink';
@@ -104,11 +109,24 @@ interface CreatorZoneViewProps {
   focusedEventId?: string | null;
   onClearFocusedEvent?: () => void;
   onSubmitCreatorRequest?: (input: {
+    creatorPlatform: CreatorMainPlatform;
+    channelUrl: string;
+    whatsappInput?: string;
+    creatorDisplayName: string;
     creatorBio: string;
-    creatorPaymentRef: string;
-    creatorPayoutInfo: string;
-    creatorPaymentMethod?: string;
   }) => Promise<{ ok: boolean; message: string }>;
+  onUpdateSocialLinks?: (input: {
+    whatsappInput: string;
+    tiktokInput: string;
+    facebookInput: string;
+  }) => Promise<{ ok: boolean; message: string }>;
+  pendingCreatorRequests?: FounderCreatorAccountRecord[];
+  pendingCreatorRequestsLoading?: boolean;
+  onRefreshPendingCreatorRequests?: () => Promise<void> | void;
+  onReviewPendingCreatorRequest?: (
+    account: FounderCreatorAccountRecord,
+    decision: 'approved' | 'rejected'
+  ) => Promise<{ ok: boolean; message: string }>;
   onSaveCreatorPayout?: (input: {
     paymentMethod: string;
     payoutInfo: string;
@@ -201,6 +219,11 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
   focusedEventId = null,
   onClearFocusedEvent,
   onSubmitCreatorRequest,
+  onUpdateSocialLinks,
+  pendingCreatorRequests = [],
+  pendingCreatorRequestsLoading = false,
+  onRefreshPendingCreatorRequests,
+  onReviewPendingCreatorRequest,
   onSaveCreatorPayout,
   onCreateAutonomousEvent,
   onUpdateAutonomousEvent,
@@ -222,6 +245,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
     Boolean(profile.isCreator || profile.isVerifiedCreator) || isFounder;
   const isCreatorRequestPending =
     profile.creatorStatus === 'pending' || profile.creatorStatus === 'in_review';
+  const isCreatorRequestRejected = profile.creatorStatus === 'rejected';
 
   const eventsManagerSectionRef = useRef<HTMLElement | null>(null);
   const eventCoverInputRef = useRef<HTMLInputElement | null>(null);
@@ -246,25 +270,56 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
     null
   );
 
-  // Solicitud de Creador ($15 USD) para usuarios normales
-  const [creatorReqFormOpen, setCreatorReqFormOpen] = useState(false);
+  // Solicitud rápida de Creador de Contenido (4 campos) para usuarios con is_creator = false
+  const [creatorPlatformDraft, setCreatorPlatformDraft] =
+    useState<CreatorMainPlatform>(
+      normalizeCreatorPlatform(profile.creatorPlatform) ?? 'TikTok'
+    );
+  const [creatorChannelUrlDraft, setCreatorChannelUrlDraft] = useState(
+    profile.creatorChannelUrl ??
+      profile.tiktokUrl ??
+      profile.facebookUrl ??
+      ''
+  );
+  const [creatorWhatsappDraft, setCreatorWhatsappDraft] = useState(
+    profile.whatsappUrl ?? ''
+  );
+  const [creatorDisplayNameDraft, setCreatorDisplayNameDraft] = useState(
+    profile.creatorDisplayName ?? profile.gamerTag ?? ''
+  );
   const [creatorBioDraft, setCreatorBioDraft] = useState(
-    profile.creatorBio ?? ''
-  );
-  const [creatorPaymentRefDraft, setCreatorPaymentRefDraft] = useState(
-    profile.creatorPaymentRef ?? ''
-  );
-  const [creatorPayoutMethodDraft, setCreatorPayoutMethodDraft] = useState(
-    profile.creatorPaymentMethod ?? 'PayPal / Binance Pay'
-  );
-  const [creatorPayoutInfoDraft, setCreatorPayoutInfoDraft] = useState(
-    profile.creatorPayoutInfo ?? ''
+    (profile.creatorBio ?? '').slice(0, 140)
   );
   const [submittingCreatorReq, setSubmittingCreatorReq] = useState(false);
   const [creatorReqFeedback, setCreatorReqFeedback] = useState<{
     ok: boolean;
     message: string;
   } | null>(null);
+
+  // Editor compacto de enlaces sociales mientras espera aprobación
+  const [pendingSocialEditorOpen, setPendingSocialEditorOpen] = useState(false);
+  const [pendingTiktokDraft, setPendingTiktokDraft] = useState(
+    profile.tiktokUrl ?? ''
+  );
+  const [pendingFacebookDraft, setPendingFacebookDraft] = useState(
+    profile.facebookUrl ?? ''
+  );
+  const [pendingWhatsappDraft, setPendingWhatsappDraft] = useState(
+    profile.whatsappUrl ?? ''
+  );
+  const [savingPendingSocials, setSavingPendingSocials] = useState(false);
+  const [pendingSocialsFeedback, setPendingSocialsFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+
+  // Revisión rápida de solicitudes pendientes por el Fundador dentro de Zona Creadores
+  const [pendingReviewBusyId, setPendingReviewBusyId] = useState<string | null>(
+    null
+  );
+  const [pendingReviewFeedbackById, setPendingReviewFeedbackById] = useState<
+    Record<string, { ok: boolean; message: string }>
+  >({});
 
   // Configuración de cobro propio del Creador / Fundador
   const [payoutMethodDraft, setPayoutMethodDraft] = useState(
@@ -856,16 +911,21 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
       return;
     }
     setCreatorReqFeedback(null);
-    const cleanBio = creatorBioDraft.trim();
-    const cleanPaymentRef = creatorPaymentRefDraft.trim();
-    const cleanPayoutInfo = creatorPayoutInfoDraft.trim();
-    const cleanPayoutMethod =
-      creatorPayoutMethodDraft.trim() || 'PayPal / Binance Pay';
+    const cleanChannel = creatorChannelUrlDraft.trim();
+    const cleanDisplayName = creatorDisplayNameDraft.trim();
+    const cleanBio = creatorBioDraft.trim().slice(0, 140);
 
-    if (cleanPaymentRef.length < 4) {
+    if (!cleanChannel) {
       setCreatorReqFeedback({
         ok: false,
-        message: `Ingresa la referencia o comprobante de tu pago único de $${CREATOR_ACTIVATION_PRICE_USD} USD.`,
+        message: `Ingresa el enlace o usuario de tu canal en ${creatorPlatformDraft}.`,
+      });
+      return;
+    }
+    if (cleanDisplayName.length < 2) {
+      setCreatorReqFeedback({
+        ok: false,
+        message: 'Escribe tu nombre de creador o comunidad (mínimo 2 caracteres).',
       });
       return;
     }
@@ -873,32 +933,69 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
       setCreatorReqFeedback({
         ok: false,
         message:
-          'Escribe brevemente tu canal o red social (mínimo 5 caracteres).',
+          'Cuéntanos brevemente qué eventos o contenido traerás (mínimo 5 caracteres).',
       });
       return;
     }
-    if (cleanPayoutInfo.length < 5) {
-      setCreatorReqFeedback({
-        ok: false,
-        message:
-          'Indica tu dato de cobro propio (PayPal, Binance Pay o transferencia) para tus futuros eventos.',
-      });
-      return;
-    }
+
     setSubmittingCreatorReq(true);
     try {
       const res = await onSubmitCreatorRequest({
+        creatorPlatform: creatorPlatformDraft,
+        channelUrl: cleanChannel,
+        whatsappInput: creatorWhatsappDraft.trim() || undefined,
+        creatorDisplayName: cleanDisplayName,
         creatorBio: cleanBio,
-        creatorPaymentRef: cleanPaymentRef,
-        creatorPayoutInfo: cleanPayoutInfo,
-        creatorPaymentMethod: cleanPayoutMethod,
       });
-      setCreatorReqFeedback(res);
-      if (res.ok) {
-        setCreatorReqFormOpen(false);
-      }
+      setCreatorReqFeedback(
+        res.ok && !res.message.includes('9:00 p. m.')
+          ? {
+              ...res,
+              message: `${res.message}\n\n${FOUNDER_ACTIVATION_SCHEDULE_NOTICE}`,
+            }
+          : res
+      );
     } finally {
       setSubmittingCreatorReq(false);
+    }
+  };
+
+  const handleSavePendingSocialLinks = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onUpdateSocialLinks || savingPendingSocials) return;
+    setPendingSocialsFeedback(null);
+    setSavingPendingSocials(true);
+    try {
+      const res = await onUpdateSocialLinks({
+        whatsappInput: pendingWhatsappDraft,
+        tiktokInput: pendingTiktokDraft,
+        facebookInput: pendingFacebookDraft,
+      });
+      setPendingSocialsFeedback(res);
+      if (res.ok) {
+        setPendingSocialEditorOpen(false);
+      }
+    } finally {
+      setSavingPendingSocials(false);
+    }
+  };
+
+  const handleFounderPendingDecision = async (
+    account: FounderCreatorAccountRecord,
+    decision: 'approved' | 'rejected'
+  ) => {
+    if (!isFounder || !onReviewPendingCreatorRequest || pendingReviewBusyId) {
+      return;
+    }
+    setPendingReviewBusyId(`${account.id}-${decision}`);
+    try {
+      const res = await onReviewPendingCreatorRequest(account, decision);
+      setPendingReviewFeedbackById((prev) => ({
+        ...prev,
+        [account.id]: res,
+      }));
+    } finally {
+      setPendingReviewBusyId(null);
     }
   };
 
@@ -1684,6 +1781,212 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
           </div>
         )}
       </section>
+
+      {/* PANEL DE REVISIÓN EXCLUSIVO PARA EL FUNDADOR: Solicitudes de Creadores Pendientes */}
+      {isFounder && (
+        <section
+          id="cz-founder-pending-creators"
+          className="bg-gradient-to-br from-[#1B160D] via-[#14171C] to-[#0E1824] border border-[#E2A43B]/55 rounded-2xl p-3.5 sm:p-5 space-y-3.5 min-w-0"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-2 flex-wrap min-w-0">
+              <Sparkles className="w-4 h-4 text-[#FACC15] shrink-0" aria-hidden="true" />
+              <h2 className="font-display text-base sm:text-lg font-bold tracking-wide text-[#F1F3F5]">
+                Solicitudes de Creadores Pendientes
+              </h2>
+              <span
+                aria-label={`${pendingCreatorRequests.length} solicitudes pendientes`}
+                className="px-2 py-0.5 rounded-md bg-[#2D220F] border border-[#E2A43B]/65 text-xs font-mono-tabular tabular-nums font-bold text-[#FDE68A]"
+              >
+                {pendingCreatorRequests.length}
+              </span>
+            </div>
+
+            {onRefreshPendingCreatorRequests && (
+              <button
+                type="button"
+                disabled={pendingCreatorRequestsLoading}
+                onClick={() => onRefreshPendingCreatorRequests()}
+                className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#1A2029] hover:bg-[#232B38] border border-[#2F394A] text-[11px] font-semibold text-[#BAE6FD] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 text-[#38BDF8] ${
+                    pendingCreatorRequestsLoading ? 'animate-spin' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>Actualizar</span>
+              </button>
+            )}
+          </div>
+
+          {pendingCreatorRequestsLoading && pendingCreatorRequests.length === 0 ? (
+            <div className="p-3.5 rounded-xl bg-[#0D1015] border border-[#232934] text-xs text-[#9CA3AF]">
+              Cargando solicitudes de creadores pendientes...
+            </div>
+          ) : pendingCreatorRequests.length === 0 ? (
+            <div className="p-3.5 rounded-xl bg-[#0D1015] border border-[#232934] text-xs text-[#9CA3AF]">
+              No hay solicitudes de Creadores pendientes en este momento.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {pendingCreatorRequests.map((reqUser) => {
+                const displayPlatform =
+                  reqUser.creatorPlatform ||
+                  (reqUser.tiktokUrl
+                    ? 'TikTok'
+                    : reqUser.facebookUrl
+                    ? 'Facebook'
+                    : 'Creador');
+                const otherChannelUrl =
+                  reqUser.creatorChannelUrl &&
+                  reqUser.creatorChannelUrl !== reqUser.tiktokUrl &&
+                  reqUser.creatorChannelUrl !== reqUser.facebookUrl
+                    ? reqUser.creatorChannelUrl
+                    : undefined;
+                const reqFeedback = pendingReviewFeedbackById[reqUser.id];
+                const isBusyThis =
+                  pendingReviewBusyId?.startsWith(`${reqUser.id}-`) ?? false;
+
+                return (
+                  <article
+                    key={reqUser.id}
+                    className="p-3.5 rounded-xl bg-[#0C1016] border border-[#E2A43B]/40 space-y-2.5 min-w-0"
+                  >
+                    <div className="flex items-start justify-between gap-2 min-w-0">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <OperatorAvatar
+                          src={reqUser.avatarUrl}
+                          alt={reqUser.gamerTag}
+                          isVip={reqUser.isVip}
+                          vipExpiresAt={reqUser.vipExpiresAt}
+                          isFounder={reqUser.isFounder}
+                          founderFrameStyle={reqUser.founderFrameStyle}
+                          gender={reqUser.gender}
+                          size="sm"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-xs sm:text-sm font-bold text-[#F1F3F5] truncate">
+                            {reqUser.creatorDisplayName
+                              ? `${reqUser.creatorDisplayName} · @${reqUser.gamerTag}`
+                              : reqUser.gamerTag}
+                          </p>
+                          <p className="text-[11px] text-[#9CA3AF] truncate">
+                            @{reqUser.gamerTag} · {reqUser.role}
+                          </p>
+                        </div>
+                      </div>
+
+                      <span className="px-2 py-0.5 rounded-md bg-[#0F233A] border border-[#38BDF8]/50 text-[10px] font-bold text-[#7DD3FC] shrink-0">
+                        {displayPlatform}
+                      </span>
+                    </div>
+
+                    {reqUser.creatorBio && (
+                      <p className="p-2.5 rounded-lg bg-[#121720] border border-[#222A38] text-xs text-[#E5E7EB] break-words">
+                        {reqUser.creatorBio}
+                      </p>
+                    )}
+
+                    {/* Enlaces directos pequeños en pestaña nueva */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {reqUser.tiktokUrl && (
+                        <a
+                          href={reqUser.tiktokUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#161B24] hover:bg-[#1E2532] border border-[#38BDF8]/45 text-[11px] font-semibold text-[#BAE6FD] inline-flex items-center gap-1"
+                        >
+                          <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>TikTok</span>
+                        </a>
+                      )}
+                      {reqUser.facebookUrl && (
+                        <a
+                          href={reqUser.facebookUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#111D30] hover:bg-[#182942] border border-[#3B82F6]/45 text-[11px] font-semibold text-[#93C5FD] inline-flex items-center gap-1"
+                        >
+                          <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>Facebook</span>
+                        </a>
+                      )}
+                      {reqUser.whatsappUrl && (
+                        <a
+                          href={reqUser.whatsappUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#12261C] hover:bg-[#183326] border border-[#22C55E]/45 text-[11px] font-semibold text-[#86EFAC] inline-flex items-center gap-1"
+                        >
+                          <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>WhatsApp</span>
+                        </a>
+                      )}
+                      {otherChannelUrl && (
+                        <a
+                          href={otherChannelUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#1C1826] hover:bg-[#262034] border border-[#A855F7]/45 text-[11px] font-semibold text-[#E9D5FF] inline-flex items-center gap-1"
+                        >
+                          <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>{displayPlatform}</span>
+                        </a>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[#1D232E]">
+                      <button
+                        type="button"
+                        disabled={Boolean(pendingReviewBusyId)}
+                        onClick={() =>
+                          handleFounderPendingDecision(reqUser, 'approved')
+                        }
+                        className="min-h-[34px] px-3 py-1 rounded-lg bg-[#15291E] hover:bg-[#1D3829] disabled:opacity-50 border border-emerald-500/55 text-[#6EE7B7] text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>
+                          {pendingReviewBusyId === `${reqUser.id}-approved`
+                            ? 'Activando...'
+                            : '✅ Activar Creador'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={Boolean(pendingReviewBusyId)}
+                        onClick={() =>
+                          handleFounderPendingDecision(reqUser, 'rejected')
+                        }
+                        className="min-h-[34px] px-3 py-1 rounded-lg bg-[#2C1618] hover:bg-[#3D1D20] disabled:opacity-50 border border-[#EF4444]/45 text-[#FCA5A5] text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                      >
+                        <XCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>
+                          {pendingReviewBusyId === `${reqUser.id}-rejected`
+                            ? 'Rechazando...'
+                            : '❌ Rechazar'}
+                        </span>
+                      </button>
+                    </div>
+
+                    {reqFeedback && !isBusyThis && (
+                      <p
+                        role="status"
+                        className={`text-[11px] font-medium ${
+                          reqFeedback.ok ? 'text-[#6EE7B7]' : 'text-[#FCA5A5]'
+                        }`}
+                      >
+                        {reqFeedback.message}
+                      </p>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* PANEL COMPLETO DE CREACIÓN Y GESTIÓN DE EVENTOS DENTRO DE ZONA CREADORES */}
       {canUploadVideo && (
@@ -2822,155 +3125,294 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
         </section>
       )}
 
-      {/* SOLICITUD DE INSIGNIA DE CREADOR ($15 USD) DIRECTAMENTE EN ZONA CREADORES */}
+      {/* SOLICITUD RÁPIDA DE CREADOR DE CONTENIDO DENTRO DE ZONA CREADORES (is_creator = false) */}
       {!canUploadVideo && onSubmitCreatorRequest && (
-        <section className="bg-[#14171C] border border-[#38BDF8]/35 rounded-2xl p-5 space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <Video className="w-4 h-4 text-[#38BDF8]" aria-hidden="true" />
-                <h2 className="font-display text-lg sm:text-xl font-bold tracking-wide text-[#F1F3F5]">
-                  Programa de Creadores de Contenido
-                </h2>
-                <span className="px-2.5 py-0.5 rounded-md bg-[#241C0F] border border-[#E2A43B]/55 text-[11px] font-mono-tabular font-bold text-[#FDE68A] tabular-nums">
-                  ${CREATOR_ACTIVATION_PRICE_USD} USD · Pago único vitalicio
-                </span>
-              </div>
-              <p className="mt-1 text-xs sm:text-sm text-[#9CA3AF]">
-                Obtén tu insignia oficial de Creador Verificado por un pago único de{' '}
-                <strong className="text-[#FDE68A]">
-                  ${CREATOR_ACTIVATION_PRICE_USD} USD
-                </strong>{' '}
-                al Fundador para subir clips aquí, configurar tu propio método de cobro y organizar torneos o eventos de 2 a 4 días.
-              </p>
-            </div>
-          </div>
-
+        <section
+          id="cz-creator-application-card"
+          className="bg-gradient-to-br from-[#101A29] via-[#14171C] to-[#1A160E] border border-[#38BDF8]/40 rounded-2xl p-4 sm:p-5 space-y-3.5 min-w-0"
+        >
           {isCreatorRequestPending ? (
-            <div className="p-4 rounded-xl bg-[#1A160D] border border-[#E2A43B]/45 space-y-2">
-              <div className="flex items-center gap-2 text-sm font-bold text-[#FDE68A]">
-                <Clock className="w-4 h-4 text-[#FACC15] shrink-0" aria-hidden="true" />
-                <span>Solicitud enviada - En revisión por el Fundador</span>
+            <div className="space-y-3">
+              <div className="p-3.5 sm:p-4 rounded-xl bg-[#241C0B] border border-[#E2A43B]/60 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <Clock
+                      className="w-4 h-4 text-[#FACC15] shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <p className="text-xs sm:text-sm font-bold text-[#FDE68A] leading-snug">
+                      ⏳ Tu solicitud de Creador está en revisión por el equipo fundador. Te notificaremos al activarse.
+                    </p>
+                  </div>
+                </div>
+
+                {(profile.tiktokUrl ||
+                  profile.facebookUrl ||
+                  profile.whatsappUrl) && (
+                  <div className="pt-1">
+                    <SocialShortcutChips
+                      whatsappUrl={profile.whatsappUrl}
+                      tiktokUrl={profile.tiktokUrl}
+                      facebookUrl={profile.facebookUrl}
+                      compact
+                    />
+                  </div>
+                )}
+
+                <FounderScheduleNotice compact />
+
+                {onUpdateSocialLinks && (
+                  <div className="pt-1 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPendingSocialsFeedback(null);
+                        setPendingTiktokDraft(profile.tiktokUrl ?? '');
+                        setPendingFacebookDraft(profile.facebookUrl ?? '');
+                        setPendingWhatsappDraft(profile.whatsappUrl ?? '');
+                        setPendingSocialEditorOpen((v) => !v);
+                      }}
+                      className="min-h-[34px] px-3 py-1 rounded-lg bg-[#181E28] hover:bg-[#222A38] border border-[#E2A43B]/45 text-[11px] sm:text-xs font-semibold text-[#FDE68A] inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Edit3 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>
+                        {pendingSocialEditorOpen
+                          ? 'Cerrar edición de enlaces'
+                          : 'Editar enlaces sociales mientras esperas'}
+                      </span>
+                    </button>
+                  </div>
+                )}
               </div>
-              <p className="text-xs text-[#D1D5DB]">
-                Tu comprobante de{' '}
-                <strong className="text-[#FDE68A]">
-                  ${CREATOR_ACTIVATION_PRICE_USD} USD
-                </strong>{' '}
-                y solicitud están siendo revisados por{' '}
-                <strong className="text-[#F1F3F5]">{FOUNDER_GAMER_TAG}</strong>.
-              </p>
+
+              {pendingSocialEditorOpen && onUpdateSocialLinks && (
+                <form
+                  onSubmit={handleSavePendingSocialLinks}
+                  className="p-3.5 rounded-xl bg-[#0D1016] border border-[#273040] space-y-2.5"
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label
+                        htmlFor="cz-pending-tiktok"
+                        className="block text-[11px] font-semibold text-[#D1D5DB] mb-1"
+                      >
+                        TikTok
+                      </label>
+                      <input
+                        id="cz-pending-tiktok"
+                        type="text"
+                        value={pendingTiktokDraft}
+                        onChange={(e) => setPendingTiktokDraft(e.target.value)}
+                        placeholder="https://www.tiktok.com/@tuusuario"
+                        className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg bg-[#090B0F] border border-[#2A3342] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="cz-pending-facebook"
+                        className="block text-[11px] font-semibold text-[#D1D5DB] mb-1"
+                      >
+                        Facebook
+                      </label>
+                      <input
+                        id="cz-pending-facebook"
+                        type="text"
+                        value={pendingFacebookDraft}
+                        onChange={(e) => setPendingFacebookDraft(e.target.value)}
+                        placeholder="https://www.facebook.com/tupagina"
+                        className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg bg-[#090B0F] border border-[#2A3342] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="cz-pending-whatsapp"
+                        className="block text-[11px] font-semibold text-[#D1D5DB] mb-1"
+                      >
+                        WhatsApp (opcional)
+                      </label>
+                      <input
+                        id="cz-pending-whatsapp"
+                        type="text"
+                        value={pendingWhatsappDraft}
+                        onChange={(e) => setPendingWhatsappDraft(e.target.value)}
+                        placeholder="https://wa.me/..."
+                        className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg bg-[#090B0F] border border-[#2A3342] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#22C55E]"
+                      />
+                    </div>
+                  </div>
+
+                  {pendingSocialsFeedback && (
+                    <p
+                      role="status"
+                      className={`text-xs font-medium ${
+                        pendingSocialsFeedback.ok
+                          ? 'text-[#6EE7B7]'
+                          : 'text-[#FCA5A5]'
+                      }`}
+                    >
+                      {pendingSocialsFeedback.message}
+                    </p>
+                  )}
+
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="submit"
+                      disabled={savingPendingSocials}
+                      className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-55 text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Save className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>
+                        {savingPendingSocials
+                          ? 'Guardando...'
+                          : 'Guardar enlaces'}
+                      </span>
+                    </button>
+                  </div>
+                </form>
+              )}
             </div>
-          ) : !creatorReqFormOpen ? (
-            <button
-              type="button"
-              onClick={() => {
-                setCreatorReqFeedback(null);
-                setCreatorBioDraft(profile.creatorBio ?? '');
-                setCreatorPaymentRefDraft(profile.creatorPaymentRef ?? '');
-                setCreatorPayoutMethodDraft(
-                  profile.creatorPaymentMethod ?? 'PayPal / Binance Pay'
-                );
-                setCreatorPayoutInfoDraft(profile.creatorPayoutInfo ?? '');
-                setCreatorReqFormOpen(true);
-              }}
-              className="min-h-[42px] px-4 py-2 rounded-xl bg-gradient-to-r from-[#0284C7] to-[#2563EB] hover:brightness-110 border border-[#38BDF8]/60 text-xs sm:text-sm font-bold text-white inline-flex items-center gap-2 cursor-pointer transition-all"
-            >
-              <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>
-                Solicitar Insignia de Creador (${CREATOR_ACTIVATION_PRICE_USD} USD único)
-              </span>
-            </button>
           ) : (
             <form
               onSubmit={handleSubmitCreatorRequestForm}
-              className="p-4 sm:p-5 rounded-xl bg-[#0F1216] border border-[#252E3C] space-y-4"
+              className="space-y-3.5"
             >
-              <FounderPaymentMethodsCard
-                amountUsd={CREATOR_ACTIVATION_PRICE_USD}
-                conceptLabel={`Activación Insignia Creador Verificado (${profile.gamerTag}) · Pago único vitalicio`}
-                gamerTag={profile.gamerTag}
-                codUid={profile.codUid}
-                helperText={`Paso 1: Realiza el pago único de $${CREATOR_ACTIVATION_PRICE_USD} USD al Fundador y pega abajo tu referencia o comprobante.`}
-              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Sparkles
+                    className="w-4 h-4 text-[#38BDF8] shrink-0"
+                    aria-hidden="true"
+                  />
+                  <h2 className="font-display text-base sm:text-lg font-bold tracking-wide text-[#F1F3F5]">
+                    Solicitar activación como Creador de Contenido
+                  </h2>
+                </div>
+                {isCreatorRequestRejected && (
+                  <span className="px-2 py-0.5 rounded-md bg-[#2C1618] border border-[#EF4444]/45 text-[11px] font-semibold text-[#FCA5A5]">
+                    Solicitud anterior rechazada · Puedes reenviar
+                  </span>
+                )}
+              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label
-                    htmlFor="cz-creator-payment-ref"
-                    className="block text-xs font-semibold text-[#E5E7EB] mb-1.5"
+                    htmlFor="cz-creator-platform"
+                    className="block text-xs font-semibold text-[#E5E7EB] mb-1"
                   >
-                    Referencia o comprobante (${CREATOR_ACTIVATION_PRICE_USD} USD) *
+                    1. Plataforma principal *
                   </label>
-                  <input
-                    id="cz-creator-payment-ref"
-                    type="text"
-                    maxLength={120}
-                    value={creatorPaymentRefDraft}
-                    onChange={(e) => setCreatorPaymentRefDraft(e.target.value)}
-                    placeholder="Ej. PayPal ID 8XK9210... o Binance Order #..."
-                    className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#2A3342] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
-                  />
+                  <select
+                    id="cz-creator-platform"
+                    value={creatorPlatformDraft}
+                    onChange={(e) =>
+                      setCreatorPlatformDraft(
+                        e.target.value as CreatorMainPlatform
+                      )
+                    }
+                    className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#2A3342] text-xs sm:text-sm text-[#F1F3F5] focus:outline-none focus:border-[#38BDF8]"
+                  >
+                    {CREATOR_PLATFORM_OPTIONS.map((plat) => (
+                      <option key={plat} value={plat}>
+                        {plat}
+                      </option>
+                    ))}
+                  </select>
                 </div>
+
                 <div>
                   <label
-                    htmlFor="cz-creator-payout-method"
-                    className="block text-xs font-semibold text-[#E5E7EB] mb-1.5"
+                    htmlFor="cz-creator-display-name"
+                    className="block text-xs font-semibold text-[#E5E7EB] mb-1"
                   >
-                    Tu método de cobro propio *
+                    3. Nombre de creador o comunidad *
                   </label>
                   <input
-                    id="cz-creator-payout-method"
+                    id="cz-creator-display-name"
                     type="text"
                     maxLength={60}
-                    value={creatorPayoutMethodDraft}
-                    onChange={(e) => setCreatorPayoutMethodDraft(e.target.value)}
-                    placeholder="PayPal, Binance Pay, Zelle, Nequi..."
-                    className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#2A3342] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
+                    value={creatorDisplayNameDraft}
+                    onChange={(e) => setCreatorDisplayNameDraft(e.target.value)}
+                    placeholder="Ej. EddyGaming LATAM"
+                    className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#2A3342] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="cz-creator-channel-url"
+                    className="block text-xs font-semibold text-[#E5E7EB] mb-1"
+                  >
+                    2. Enlace a tu canal / perfil de {creatorPlatformDraft} *
+                  </label>
+                  <input
+                    id="cz-creator-channel-url"
+                    type="text"
+                    value={creatorChannelUrlDraft}
+                    onChange={(e) => setCreatorChannelUrlDraft(e.target.value)}
+                    placeholder={
+                      creatorPlatformDraft === 'TikTok'
+                        ? 'https://www.tiktok.com/@tuusuario o @usuario'
+                        : creatorPlatformDraft === 'Facebook'
+                        ? 'https://www.facebook.com/tupagina'
+                        : creatorPlatformDraft === 'Instagram'
+                        ? 'https://www.instagram.com/tuusuario'
+                        : creatorPlatformDraft === 'YouTube'
+                        ? 'https://www.youtube.com/@tucanal'
+                        : 'https://kick.com/tucanal'
+                    }
+                    className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#2A3342] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="cz-creator-whatsapp"
+                    className="block text-xs font-semibold text-[#E5E7EB] mb-1"
+                  >
+                    WhatsApp (opcional)
+                  </label>
+                  <input
+                    id="cz-creator-whatsapp"
+                    type="text"
+                    value={creatorWhatsappDraft}
+                    onChange={(e) => setCreatorWhatsappDraft(e.target.value)}
+                    placeholder="https://wa.me/521..."
+                    className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#2A3342] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#22C55E]"
                   />
                 </div>
               </div>
 
               <div>
-                <label
-                  htmlFor="cz-creator-payout-info"
-                  className="block text-xs font-semibold text-[#E5E7EB] mb-1.5"
-                >
-                  Tus datos de cobro para recibir pagos de tus futuros eventos *
-                </label>
-                <input
-                  id="cz-creator-payout-info"
-                  type="text"
-                  maxLength={160}
-                  value={creatorPayoutInfoDraft}
-                  onChange={(e) => setCreatorPayoutInfoDraft(e.target.value)}
-                  placeholder="Ej. PayPal: micorreo@gmail.com / Binance Pay ID: 123456789"
-                  className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#2A3342] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="cz-creator-bio"
-                  className="block text-xs font-semibold text-[#E5E7EB] mb-1.5"
-                >
-                  Tu canal o red social (YouTube, TikTok, Twitch, Kick, etc.) *
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label
+                    htmlFor="cz-creator-bio"
+                    className="block text-xs font-semibold text-[#E5E7EB]"
+                  >
+                    4. ¿Qué eventos o contenido quieres traer a COD LINK? *
+                  </label>
+                  <span className="text-[11px] font-mono-tabular text-[#8B93A1]">
+                    {creatorBioDraft.length}/140
+                  </span>
+                </div>
                 <textarea
                   id="cz-creator-bio"
                   rows={2}
-                  maxLength={320}
+                  maxLength={140}
                   value={creatorBioDraft}
-                  onChange={(e) => setCreatorBioDraft(e.target.value)}
-                  placeholder="Ej. YouTube @MiCanalCODM (3.2k subs) · Directos de Ranked y BR."
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#090B0F] border border-[#2A3342] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
+                  onChange={(e) =>
+                    setCreatorBioDraft(e.target.value.slice(0, 140))
+                  }
+                  placeholder="Ej. Torneos nocturnos de BR y clips de clases meta cada semana."
+                  className="w-full px-3 py-2 rounded-xl bg-[#090B0F] border border-[#2A3342] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
                 />
               </div>
 
               {creatorReqFeedback && (
                 <div
                   role="status"
-                  className={`p-3 rounded-xl border text-xs ${
+                  className={`p-3 rounded-xl border text-xs whitespace-pre-line leading-relaxed ${
                     creatorReqFeedback.ok
                       ? 'bg-[#15291E] border-emerald-500/40 text-[#6EE7B7]'
                       : 'bg-[#2C1618] border-[#5B2228] text-[#FCA5A5]'
@@ -2980,25 +3422,19 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <button
-                  type="button"
-                  disabled={submittingCreatorReq}
-                  onClick={() => setCreatorReqFormOpen(false)}
-                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#1A1F28] hover:bg-[#232A36] text-xs font-semibold text-[#D1D5DB] cursor-pointer"
-                >
-                  Cancelar
-                </button>
+              <FounderScheduleNotice compact />
+
+              <div className="flex justify-end">
                 <button
                   type="submit"
                   disabled={submittingCreatorReq}
-                  className="min-h-[42px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-55 text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[40px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-55 text-[#0B0D10] text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <Send className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>
                     {submittingCreatorReq
                       ? 'Enviando solicitud...'
-                      : `Enviar solicitud ($${CREATOR_ACTIVATION_PRICE_USD} USD)`}
+                      : '🚀 Enviar solicitud de creador'}
                   </span>
                 </button>
               </div>

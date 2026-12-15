@@ -41,6 +41,7 @@ import {
 } from '../services/mediaStorageService';
 import { searchPlayersInSupabase } from '../services/presenceService';
 import {
+  FOUNDER_ACTIVATION_SCHEDULE_NOTICE,
   FOUNDER_BADGE_LABEL,
   isStrictFounderAccount,
   isVipActive,
@@ -58,6 +59,7 @@ import {
   UserProfile,
   WalletTransactionRecord,
 } from '../types/codlink';
+import { FounderScheduleNotice } from './FounderScheduleNotice';
 import { GiftArtwork } from './GiftArtwork';
 import { OperatorAvatar } from './OperatorAvatar';
 
@@ -395,10 +397,10 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
               2
             )} USD) por +${totalCoins.toLocaleString(
               'es-ES'
-            )} LC con tu comprobante adjunto. Eddyboom28 recibió la captura. Estado: Pendiente.`
+            )} LC con tu comprobante adjunto. Eddyboom28 recibió la captura. Estado: Pendiente.\n\n${FOUNDER_ACTIVATION_SCHEDULE_NOTICE}`
           : `Solicitud VIP enviada vía ${methodLabel} ($${usdAmount.toFixed(
               2
-            )} USD) con tu comprobante adjunto. Eddyboom28 recibió la captura. Estado: Pendiente.`
+            )} USD) con tu comprobante adjunto. Eddyboom28 recibió la captura. Estado: Pendiente.\n\n${FOUNDER_ACTIVATION_SCHEDULE_NOTICE}`
       );
       clearSelectedReceipt();
       setCheckout(null);
@@ -605,7 +607,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
         {feedback && (
           <div className="mt-3 p-3 rounded-xl bg-[#1A241E] border border-[#2B4736] text-xs text-[#A7F3D0] flex items-start gap-2">
             <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#34D399]" />
-            <span>{feedback}</span>
+            <span className="whitespace-pre-line leading-relaxed">{feedback}</span>
           </div>
         )}
 
@@ -950,6 +952,8 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
               </p>
             )}
 
+            <FounderScheduleNotice compact />
+
             {/* Acciones finales del comprobante */}
             <div className="space-y-2 pt-1">
               <div className="flex items-center gap-2.5">
@@ -1036,6 +1040,8 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                   </div>
                 ))}
               </div>
+
+              <FounderScheduleNotice compact className="mt-3" />
             </div>
 
             {/* Suscripción VIP ($5) */}
@@ -1097,6 +1103,8 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                     </li>
                   </ul>
                 </div>
+
+                <FounderScheduleNotice compact />
 
                 <div className="pt-3 border-t border-[#E2A43B]/20 space-y-2.5">
                   <div className="flex items-center justify-between gap-2 flex-wrap">

@@ -5,6 +5,7 @@ import {
 } from '../data/ranks';
 import {
   CreatorApplicationStatus,
+  CreatorMainPlatform,
   FeedPost,
   FounderFrameStyle,
   PlayerGender,
@@ -20,12 +21,127 @@ export const FOUNDER_COD_UID = '7452208116296253444';
 export const FOUNDER_BADGE_LABEL = 'Director Fundador · Creador Oficial';
 export const FOUNDER_RESERVED_ERROR =
   'Este usuario e ID están reservados exclusivamente para el Director Fundador';
+export const FOUNDER_ACTIVATION_SCHEDULE_NOTICE =
+  '🕒 Horario de activación del Fundador: Puedes realizar tu compra o solicitud a cualquier hora del día. Las activaciones manuales de Link Coins, membresías/insignias VIP y cuentas de Creadores se procesan en el horario oficial de 9:00 p. m. a 10:00 p. m. (si el Fundador está disponible antes, se activará más temprano).';
 export const CREATOR_ACTIVATION_PRICE_USD = 15;
 export const CREATOR_EVENT_FEE_USD = 10;
 export const CODLINK_INVITE_URL =
   'https://cod-link-squad-finder-social.vercel.app/';
 
 export type SocialPlatformKind = 'whatsapp' | 'tiktok' | 'facebook';
+
+export const CREATOR_PLATFORM_OPTIONS: CreatorMainPlatform[] = [
+  'TikTok',
+  'Facebook',
+  'Instagram',
+  'YouTube',
+  'Kick',
+];
+
+export function normalizeCreatorPlatform(
+  raw: unknown
+): CreatorMainPlatform | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const clean = raw.trim().toLowerCase();
+  if (!clean) return undefined;
+  if (clean === 'tiktok') return 'TikTok';
+  if (clean === 'facebook') return 'Facebook';
+  if (clean === 'instagram') return 'Instagram';
+  if (clean === 'youtube') return 'YouTube';
+  if (clean === 'kick') return 'Kick';
+  return undefined;
+}
+
+export function sanitizeCreatorPlatformUrl(
+  platform: CreatorMainPlatform,
+  raw: string | null | undefined
+): string | undefined {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return undefined;
+  if (/^(javascript|data|vbscript|file):/i.test(trimmed)) {
+    return undefined;
+  }
+
+  if (platform === 'TikTok') {
+    return sanitizeSocialProfileUrl('tiktok', trimmed);
+  }
+  if (platform === 'Facebook') {
+    return sanitizeSocialProfileUrl('facebook', trimmed);
+  }
+
+  let candidate = trimmed;
+  if (platform === 'Instagram') {
+    if (trimmed.startsWith('@') && !trimmed.includes(' ')) {
+      const handle = trimmed.replace(/^@+/, '').replace(/[^a-zA-Z0-9._]/g, '');
+      return handle ? `https://www.instagram.com/${handle}` : undefined;
+    }
+    if (
+      !/^https?:\/\//i.test(trimmed) &&
+      !/instagram\.com/i.test(trimmed) &&
+      /^[a-zA-Z0-9._]{2,40}$/.test(trimmed)
+    ) {
+      return `https://www.instagram.com/${trimmed}`;
+    }
+    if (/^(www\.|m\.)?instagram\.com\//i.test(trimmed)) {
+      candidate = `https://${trimmed}`;
+    }
+  } else if (platform === 'YouTube') {
+    if (trimmed.startsWith('@') && !trimmed.includes(' ')) {
+      const handle = trimmed.replace(/^@+/, '').replace(/[^a-zA-Z0-9._-]/g, '');
+      return handle ? `https://www.youtube.com/@${handle}` : undefined;
+    }
+    if (/^(www\.|m\.)?(youtube\.com|youtu\.be)\//i.test(trimmed)) {
+      candidate = `https://${trimmed}`;
+    }
+  } else if (platform === 'Kick') {
+    if (trimmed.startsWith('@') && !trimmed.includes(' ')) {
+      const handle = trimmed.replace(/^@+/, '').replace(/[^a-zA-Z0-9_-]/g, '');
+      return handle ? `https://kick.com/${handle}` : undefined;
+    }
+    if (
+      !/^https?:\/\//i.test(trimmed) &&
+      !/kick\.com/i.test(trimmed) &&
+      /^[a-zA-Z0-9_-]{2,40}$/.test(trimmed)
+    ) {
+      return `https://kick.com/${trimmed}`;
+    }
+    if (/^(www\.)?kick\.com\//i.test(trimmed)) {
+      candidate = `https://${trimmed}`;
+    }
+  }
+
+  if (!/^https?:\/\//i.test(candidate)) {
+    return undefined;
+  }
+
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return undefined;
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (platform === 'Instagram') {
+      if (host !== 'instagram.com' && !host.endsWith('.instagram.com')) {
+        return undefined;
+      }
+    } else if (platform === 'YouTube') {
+      if (
+        host !== 'youtube.com' &&
+        !host.endsWith('.youtube.com') &&
+        host !== 'youtu.be'
+      ) {
+        return undefined;
+      }
+    } else if (platform === 'Kick') {
+      if (host !== 'kick.com' && !host.endsWith('.kick.com')) {
+        return undefined;
+      }
+    }
+    return parsed.toString();
+  } catch {
+    return undefined;
+  }
+}
 
 export function sanitizeSocialProfileUrl(
   platform: SocialPlatformKind,
@@ -594,9 +710,22 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
     typeof raw.creatorBio === 'string' && raw.creatorBio.trim()
       ? raw.creatorBio.trim()
       : undefined;
+  const creatorPlatform =
+    normalizeCreatorPlatform(raw.creatorPlatform) ??
+    (typeof raw.creatorPlatform === 'string' && raw.creatorPlatform.trim()
+      ? raw.creatorPlatform.trim()
+      : undefined);
+  const creatorDisplayName =
+    typeof raw.creatorDisplayName === 'string' && raw.creatorDisplayName.trim()
+      ? raw.creatorDisplayName.trim()
+      : undefined;
   const creatorRequestedAt =
     typeof raw.creatorRequestedAt === 'string' && raw.creatorRequestedAt.trim()
       ? raw.creatorRequestedAt.trim()
+      : null;
+  const creatorActivatedAt =
+    typeof raw.creatorActivatedAt === 'string' && raw.creatorActivatedAt.trim()
+      ? raw.creatorActivatedAt.trim()
       : null;
   const creatorPaymentRef =
     typeof raw.creatorPaymentRef === 'string' && raw.creatorPaymentRef.trim()
@@ -615,6 +744,19 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
   const whatsappUrl = sanitizeSocialProfileUrl('whatsapp', raw.whatsappUrl);
   const tiktokUrl = sanitizeSocialProfileUrl('tiktok', raw.tiktokUrl);
   const facebookUrl = sanitizeSocialProfileUrl('facebook', raw.facebookUrl);
+  const creatorChannelUrl =
+    creatorPlatform === 'TikTok'
+      ? tiktokUrl
+      : creatorPlatform === 'Facebook'
+      ? facebookUrl
+      : creatorPlatform === 'Instagram' ||
+        creatorPlatform === 'YouTube' ||
+        creatorPlatform === 'Kick'
+      ? sanitizeCreatorPlatformUrl(creatorPlatform, raw.creatorChannelUrl)
+      : typeof raw.creatorChannelUrl === 'string' &&
+        /^https?:\/\//i.test(raw.creatorChannelUrl.trim())
+      ? raw.creatorChannelUrl.trim()
+      : undefined;
 
   const mergedAwardedFriendXpIds = Array.from(
     new Set([
@@ -641,8 +783,12 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
     isCreator,
     isVerifiedCreator,
     creatorStatus,
+    creatorPlatform,
+    creatorDisplayName,
+    creatorChannelUrl,
     creatorBio,
     creatorRequestedAt,
+    creatorActivatedAt,
     creatorPaymentRef,
     creatorFeePaid,
     creatorPayoutInfo,

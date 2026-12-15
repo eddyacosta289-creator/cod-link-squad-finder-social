@@ -53,6 +53,7 @@ interface NotificationsModalProps {
   onOpenRefugioFromNotif: (notif: NotificationItem) => void;
   onOpenFounderPanelFromNotif?: (notif: NotificationItem) => void;
   onOpenEconomyFromNotif?: (notif: NotificationItem) => void;
+  onOpenCreatorZoneFromNotif?: (notif: NotificationItem) => void;
   onClose: () => void;
 }
 
@@ -83,6 +84,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   onOpenRefugioFromNotif,
   onOpenFounderPanelFromNotif,
   onOpenEconomyFromNotif,
+  onOpenCreatorZoneFromNotif,
   onClose,
 }) => {
   const [activeTab, setActiveTab] = useState<NotificationCategory>('todas');
@@ -548,7 +550,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                         </p>
                       )}
                       {notif.preview && (
-                        <p className="mt-0.5 text-xs text-[#B4BCC8] leading-relaxed break-words">
+                        <p className="mt-0.5 text-xs text-[#B4BCC8] leading-relaxed break-words whitespace-pre-line">
                           {notif.preview}
                         </p>
                       )}
@@ -722,12 +724,20 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              onOpenRefugioFromNotif(notif);
+                              if (onOpenCreatorZoneFromNotif) {
+                                onOpenCreatorZoneFromNotif(notif);
+                              } else {
+                                onOpenRefugioFromNotif(notif);
+                              }
                             }}
                             className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#0F233A] hover:bg-[#173353] border border-[#38BDF8]/55 text-[#BAE6FD] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                           >
                             <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                            <span>Abrir mi Refugio</span>
+                            <span>
+                              {onOpenCreatorZoneFromNotif
+                                ? 'Ir a Zona Creadores'
+                                : 'Abrir mi Refugio'}
+                            </span>
                           </button>
                         )}
 

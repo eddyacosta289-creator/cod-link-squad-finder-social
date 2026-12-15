@@ -24,8 +24,10 @@ import {
   isFounderGamerTag,
   isVipActive,
   normalizeCreatorApplicationStatus,
+  normalizeCreatorPlatform,
   normalizeFounderFrameStyle,
   normalizePlayerGender,
+  sanitizeCreatorPlatformUrl,
   sanitizeSocialProfileUrl,
 } from './sessionService';
 import { fromSupabaseVisibility } from './storageAdapter';
@@ -140,6 +142,25 @@ export function mapSupabaseRowToOtherPlayer(
       row.creator_status,
       Boolean(row.is_creator || row.is_verified_creator)
     ),
+    creatorPlatform:
+      normalizeCreatorPlatform(row.creator_platform) ??
+      (typeof row.creator_platform === 'string' && row.creator_platform.trim()
+        ? row.creator_platform.trim()
+        : undefined),
+    creatorDisplayName:
+      typeof row.creator_display_name === 'string' &&
+      row.creator_display_name.trim()
+        ? row.creator_display_name.trim()
+        : undefined,
+    creatorChannelUrl: (() => {
+      const plat = normalizeCreatorPlatform(row.creator_platform);
+      if (row.creator_channel_url && plat) {
+        return sanitizeCreatorPlatformUrl(plat, row.creator_channel_url);
+      }
+      if (plat === 'TikTok') return sanitizeSocialProfileUrl('tiktok', row.tiktok_url);
+      if (plat === 'Facebook') return sanitizeSocialProfileUrl('facebook', row.facebook_url);
+      return undefined;
+    })(),
     creatorBio:
       typeof row.creator_bio === 'string' && row.creator_bio.trim()
         ? row.creator_bio.trim()

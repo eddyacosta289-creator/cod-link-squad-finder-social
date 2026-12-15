@@ -424,19 +424,22 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
             prev.filter((item) => item.id !== account.id)
           );
         }
-        if (decision === 'approved' || decision === 'rejected') {
+        if (
+          account.id !== profile.id &&
+          (decision === 'approved' || decision === 'rejected')
+        ) {
           sendNotificationToRecipientsInSupabase({
             recipientIds: [account.id],
             senderId: profile.id,
             type: 'creator_status',
             title:
               decision === 'approved'
-                ? `¡Pago de $${CREATOR_ACTIVATION_PRICE_USD} USD confirmado · Creador Verificado!`
+                ? '¡Cuenta de Creador activada!'
                 : 'Solicitud de Creador revisada',
             message:
               decision === 'approved'
-                ? 'Eddyboom28 confirmó tu pago y activó tu insignia de Creador Verificado. Ya puedes publicar videos y eventos en tu Centro de Creador.'
-                : 'Tu solicitud de Creador de Contenido fue rechazada en esta revisión.',
+                ? 'Eddyboom28 activó tu cuenta como Creador de Contenido en COD LINK. Ya puedes publicar videos y eventos en Zona Creadores.'
+                : 'Tu solicitud de Creador de Contenido fue rechazada en esta revisión. Puedes actualizar tus enlaces y volver a enviarla en Zona Creadores.',
           }).catch(() => {});
         }
         if (onCreatorVerificationChanged) {
@@ -514,6 +517,19 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
         setCreatorRequests((prev) =>
           prev.filter((item) => item.id !== account.id)
         );
+        if (account.id !== profile.id) {
+          sendNotificationToRecipientsInSupabase({
+            recipientIds: [account.id],
+            senderId: profile.id,
+            type: 'creator_status',
+            title: nextVerified
+              ? '¡Cuenta de Creador activada!'
+              : 'Rol de Creador actualizado',
+            message: nextVerified
+              ? 'Eddyboom28 activó tu cuenta como Creador de Contenido en COD LINK. Ya tienes acceso completo en Zona Creadores.'
+              : 'Eddyboom28 desactivó tu estado de Creador de Contenido en COD LINK.',
+          }).catch(() => {});
+        }
         if (onCreatorVerificationChanged) {
           await onCreatorVerificationChanged();
         }
@@ -571,6 +587,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
         );
         if (
           !handler &&
+          Boolean(ev.creatorId) &&
           ev.creatorId !== profile.id &&
           (action === 'approve' || action === 'review' || action === 'reject')
         ) {
@@ -1188,27 +1205,39 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                       </span>
                     </div>
 
-                    <div className="p-3 rounded-lg bg-[#12161E] border border-[#222A38] space-y-1.5 text-xs text-[#E5E7EB]">
+                    <div className="p-3 rounded-lg bg-[#12161E] border border-[#222A38] space-y-2 text-xs text-[#E5E7EB]">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-semibold text-[#FDE68A] font-mono-tabular">
-                          Pago único: ${CREATOR_ACTIVATION_PRICE_USD} USD
+                        <span className="font-semibold text-[#7DD3FC]">
+                          Plataforma:{' '}
+                          <strong className="text-[#F1F3F5]">
+                            {reqUser.creatorPlatform || 'Por definir'}
+                          </strong>
+                          {reqUser.creatorDisplayName
+                            ? ` · ${reqUser.creatorDisplayName}`
+                            : ''}
                         </span>
-                        {reqUser.creatorPaymentRef ? (
+                        {reqUser.creatorPaymentRef && (
                           <span className="px-2 py-0.5 rounded bg-[#15291E] border border-emerald-500/40 text-[11px] font-mono-tabular font-semibold text-[#6EE7B7]">
                             Ref: {reqUser.creatorPaymentRef}
-                          </span>
-                        ) : (
-                          <span className="text-[11px] text-[#FCA5A5]">
-                            Sin referencia de pago adjunta
                           </span>
                         )}
                       </div>
                       <p>
                         <span className="font-semibold text-[#9CA3AF]">
-                          Canal / Red social:{' '}
+                          Propuesta / Nota:{' '}
                         </span>
                         {reqUser.creatorBio || 'Sin descripción adicional.'}
                       </p>
+                      {(reqUser.whatsappUrl ||
+                        reqUser.tiktokUrl ||
+                        reqUser.facebookUrl) && (
+                        <SocialShortcutChips
+                          whatsappUrl={reqUser.whatsappUrl}
+                          tiktokUrl={reqUser.tiktokUrl}
+                          facebookUrl={reqUser.facebookUrl}
+                          compact
+                        />
+                      )}
                       {reqUser.creatorPayoutInfo && (
                         <p>
                           <span className="font-semibold text-[#9CA3AF]">
@@ -1237,7 +1266,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                         <span>
                           {creatorRequestBusyId === `${reqUser.id}-approved`
                             ? 'Activando...'
-                            : `Confirmar $${CREATOR_ACTIVATION_PRICE_USD} USD y Activar`}
+                            : '✅ Activar Creador'}
                         </span>
                       </button>
 

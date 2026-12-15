@@ -58,6 +58,7 @@ import {
   normalizeCodUidDigits,
   validateFounderReservation,
 } from '../services/sessionService';
+import { FounderScheduleNotice } from './FounderScheduleNotice';
 import {
   ArmeriaLoadout,
   ArmoryVictoryRecord,
@@ -1415,6 +1416,8 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
             </button>
           </div>
         </div>
+
+        {!isFounder && <FounderScheduleNotice compact className="mt-3" />}
       </section>
 
       {/* Navegación ordenada por secciones dentro del Refugio */}

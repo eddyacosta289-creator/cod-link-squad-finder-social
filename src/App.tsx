@@ -97,7 +97,9 @@ import {
   deleteCreatorVideoInSupabase,
   fetchCreatorEventsFromSupabase,
   fetchCreatorVideosFromSupabase,
+  fetchPendingCreatorRequestsForFounder,
   isCreatorEventApproved,
+  reviewCreatorRequestAsFounder,
   setCreatorEventClosedInSupabase,
   setUserVerifiedCreatorStatusAsFounder,
   submitCreatorVerificationRequestInSupabase,
@@ -109,6 +111,7 @@ import {
   updateCreatorEventStatusAsFounder,
   updateCreatorPayoutSettingsInSupabase,
   updateEventParticipantPaymentStatusInSupabase,
+  updateSocialLinksInSupabase,
 } from './services/creatorService';
 import {
   deleteDirectMessageInSupabase,
@@ -160,10 +163,12 @@ import {
   fetchFounderPurchaseRequestsSnapshot,
   fetchOwnPurchaseRequests,
   markPurchaseRequestPendingAsFounder,
+  resolveFounderUserId,
   subscribeToPurchaseRequests,
 } from './services/purchaseRequestsService';
 import {
   CREATOR_EVENT_FEE_USD,
+  FOUNDER_ACTIVATION_SCHEDULE_NOTICE,
   FOUNDER_BADGE_LABEL,
   FOUNDER_COD_UID,
   FOUNDER_GAMER_TAG,
@@ -174,9 +179,12 @@ import {
   loadAwardedFriendXpIds,
   loadHasSeenCreatorOnboardingFlag,
   normalizeCreatorApplicationStatus,
+  normalizeCreatorPlatform,
   normalizeFounderFrameStyle,
   normalizePlayerGender,
   normalizeUserProfile,
+  sanitizeCreatorPlatformUrl,
+  sanitizeSocialProfileUrl,
   saveAwardedFriendXpIds,
   toggleReactionOnPost,
   validateFounderReservation,
@@ -248,9 +256,11 @@ import {
   CreatorEventParticipantRecord,
   CreatorEventRecord,
   CreatorEventType,
+  CreatorMainPlatform,
   CreatorVideoRecord,
   CreatorVideoSourceType,
   FeedPost,
+  FounderCreatorAccountRecord,
   FriendshipStatus,
   GiftItem,
   IncomingPrivateCall,
@@ -350,6 +360,40 @@ function saveReadNotificationIds(userId: string, ids: Set<string>): void {
   }
 }
 
+function loadUserConfirmNotifications(userId: string): NotificationItem[] {
+  if (!userId || typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(
+      `codlink-user-confirm-notifs-${userId}`
+    );
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? (parsed.filter(
+          (item): item is NotificationItem =>
+            Boolean(item) && typeof item.id === 'string'
+        ) as NotificationItem[])
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveUserConfirmNotifications(
+  userId: string,
+  items: NotificationItem[]
+): void {
+  if (!userId || typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      `codlink-user-confirm-notifs-${userId}`,
+      JSON.stringify(items.slice(0, 25))
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export default function App() {
   const { openPhotoViewer } = useProfilePhotoViewer();
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -375,6 +419,11 @@ export default function App() {
   const [creatorEventsLoading, setCreatorEventsLoading] =
     useState<boolean>(false);
   const [creatorEventsError, setCreatorEventsError] = useState<string>('');
+  const [pendingCreatorRequests, setPendingCreatorRequests] = useState<
+    FounderCreatorAccountRecord[]
+  >([]);
+  const [pendingCreatorRequestsLoading, setPendingCreatorRequestsLoading] =
+    useState<boolean>(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [visitedReceivedGifts, setVisitedReceivedGifts] = useState<
     UserGiftRecord[]
@@ -633,6 +682,61 @@ export default function App() {
     }
     if (changed) {
       saveReadNotificationIds(userId, readNotifIdsRef.current);
+    }
+    const existingLocalConfirms = loadUserConfirmNotifications(userId);
+    if (existingLocalConfirms.length > 0) {
+      const idSet = new Set(notifIds);
+      let localChanged = false;
+      const updatedLocals = existingLocalConfirms.map((item) => {
+        if (idSet.has(item.id) && !item.read) {
+          localChanged = true;
+          return { ...item, read: true };
+        }
+        return item;
+      });
+      if (localChanged) {
+        saveUserConfirmNotifications(userId, updatedLocals);
+      }
+    }
+  };
+
+  const enqueueUserConfirmNotification = (
+    targetUserId: string,
+    input: {
+      id: string;
+      subtype: 'purchase_status' | 'creator_status';
+      title: string;
+      preview: string;
+    }
+  ) => {
+    if (!targetUserId) return;
+    const founderPlayer = Object.values(playersByIdRef.current).find(
+      (p) => Boolean(p.isFounder) || isFounderGamerTag(p.gamerTag)
+    );
+    const notif: NotificationItem = {
+      id: input.id,
+      category: 'actividad',
+      subtype: input.subtype,
+      actorId: founderPlayer?.id || 'founder-schedule',
+      actorName: FOUNDER_GAMER_TAG,
+      actorAvatar: founderPlayer?.avatarUrl || MEDIA_ASSETS.avatarValkyrie,
+      actorIsVip: true,
+      actorIsFounder: true,
+      actorFounderFrameStyle:
+        founderPlayer?.founderFrameStyle ?? 'founder_png',
+      title: input.title,
+      preview: input.preview,
+      createdAtLabel: nowTimeLabel(),
+      read: readNotifIdsRef.current.has(input.id),
+    };
+    const existing = loadUserConfirmNotifications(targetUserId);
+    const merged = [notif, ...existing.filter((n) => n.id !== notif.id)];
+    saveUserConfirmNotifications(targetUserId, merged);
+    if (profileRef.current?.id === targetUserId) {
+      setNotifications((prev) => [
+        notif,
+        ...prev.filter((n) => n.id !== notif.id),
+      ]);
     }
   };
 
@@ -1480,7 +1584,7 @@ export default function App() {
           const primary = await supabase
             .from('profiles')
             .select(
-              'link_coins, is_vip, vip_expires_at, xp, rank_level, equipped_rank_id, is_creator, is_verified_creator, creator_status, creator_fee_paid, creator_payout_info, creator_payment_method, whatsapp_url, tiktok_url, facebook_url, has_seen_creator_onboarding'
+              'link_coins, is_vip, vip_expires_at, xp, rank_level, equipped_rank_id, is_creator, is_verified_creator, creator_status, creator_platform, creator_display_name, creator_channel_url, creator_bio, creator_requested_at, creator_activated_at, creator_fee_paid, creator_payout_info, creator_payment_method, whatsapp_url, tiktok_url, facebook_url, has_seen_creator_onboarding'
             )
             .eq('id', uid)
             .maybeSingle();
@@ -1515,6 +1619,12 @@ export default function App() {
             is_creator?: boolean | null;
             is_verified_creator?: boolean | null;
             creator_status?: string | null;
+            creator_platform?: string | null;
+            creator_display_name?: string | null;
+            creator_channel_url?: string | null;
+            creator_bio?: string | null;
+            creator_requested_at?: string | null;
+            creator_activated_at?: string | null;
             creator_fee_paid?: boolean | null;
             creator_payout_info?: string | null;
             creator_payment_method?: string | null;
@@ -1583,6 +1693,31 @@ export default function App() {
                     nextIsVerifiedCreator
                   )
                 : current.creatorStatus,
+              creatorPlatform:
+                typedRow.creator_platform !== undefined
+                  ? normalizeCreatorPlatform(typedRow.creator_platform) ??
+                    (typedRow.creator_platform || undefined)
+                  : current.creatorPlatform,
+              creatorDisplayName:
+                typedRow.creator_display_name !== undefined
+                  ? typedRow.creator_display_name ?? undefined
+                  : current.creatorDisplayName,
+              creatorChannelUrl:
+                typedRow.creator_channel_url !== undefined
+                  ? typedRow.creator_channel_url ?? undefined
+                  : current.creatorChannelUrl,
+              creatorBio:
+                typedRow.creator_bio !== undefined
+                  ? typedRow.creator_bio ?? undefined
+                  : current.creatorBio,
+              creatorRequestedAt:
+                typedRow.creator_requested_at !== undefined
+                  ? typedRow.creator_requested_at ?? null
+                  : current.creatorRequestedAt,
+              creatorActivatedAt:
+                typedRow.creator_activated_at !== undefined
+                  ? typedRow.creator_activated_at ?? null
+                  : current.creatorActivatedAt,
               creatorFeePaid:
                 typeof typedRow.creator_fee_paid === 'boolean'
                   ? typedRow.creator_fee_paid
@@ -1916,6 +2051,21 @@ export default function App() {
         supabaseUserId = session.user.id;
         supabaseAccessToken = session.access_token ?? '';
         readNotifIdsRef.current = loadReadNotificationIds(supabaseUserId);
+        const savedUserConfirmNotifs = loadUserConfirmNotifications(
+          supabaseUserId
+        ).map((item) => ({
+          ...item,
+          read: item.read || readNotifIdsRef.current.has(item.id),
+        }));
+        if (savedUserConfirmNotifs.length > 0) {
+          setNotifications((prev) => {
+            const existingIds = new Set(prev.map((n) => n.id));
+            const additions = savedUserConfirmNotifs.filter(
+              (n) => !existingIds.has(n.id)
+            );
+            return additions.length > 0 ? [...prev, ...additions] : prev;
+          });
+        }
         const currentPerm = getNotificationPermissionState();
         setNotifPermission(currentPerm);
         const currentProf = profileRef.current;
@@ -2513,6 +2663,37 @@ export default function App() {
                 vipExpiresAt: nextVipExpiresAt,
                 isCreator: nextCreatorFlag,
                 isVerifiedCreator: nextCreatorFlag,
+                creatorStatus: ownRow.creator_status
+                  ? normalizeCreatorApplicationStatus(
+                      ownRow.creator_status,
+                      nextCreatorFlag
+                    )
+                  : current.creatorStatus,
+                creatorPlatform:
+                  ownRow.creator_platform !== undefined
+                    ? normalizeCreatorPlatform(ownRow.creator_platform) ??
+                      (ownRow.creator_platform || undefined)
+                    : current.creatorPlatform,
+                creatorDisplayName:
+                  ownRow.creator_display_name !== undefined
+                    ? ownRow.creator_display_name ?? undefined
+                    : current.creatorDisplayName,
+                creatorChannelUrl:
+                  ownRow.creator_channel_url !== undefined
+                    ? ownRow.creator_channel_url ?? undefined
+                    : current.creatorChannelUrl,
+                creatorBio:
+                  ownRow.creator_bio !== undefined
+                    ? ownRow.creator_bio ?? undefined
+                    : current.creatorBio,
+                creatorRequestedAt:
+                  ownRow.creator_requested_at !== undefined
+                    ? ownRow.creator_requested_at ?? null
+                    : current.creatorRequestedAt,
+                creatorActivatedAt:
+                  ownRow.creator_activated_at !== undefined
+                    ? ownRow.creator_activated_at ?? null
+                    : current.creatorActivatedAt,
                 whatsappUrl:
                   ownRow.whatsapp_url !== undefined
                     ? ownRow.whatsapp_url ?? undefined
@@ -2776,6 +2957,7 @@ export default function App() {
       const currentView = activeNavRef.current;
 
       if (currentView === 'creadores') {
+        refreshOwnWalletAndProfileFromDb(supabaseUserId).catch(() => {});
         refreshCreatorEventsFromDb(
           playersByIdRef.current,
           profileRef.current
@@ -2783,6 +2965,21 @@ export default function App() {
         refreshCreatorVideosFromDb(playersByIdRef.current, supabaseUserId).catch(
           () => {}
         );
+        if (isStrictFounderAccount(profileRef.current)) {
+          fetchPendingCreatorRequestsForFounder(profileRef.current)
+            .then((res) => {
+              if (active && res.ok) {
+                setPendingCreatorRequests(
+                  res.requests.filter(
+                    (r) =>
+                      r.creatorStatus === 'pending' ||
+                      r.creatorStatus === 'in_review'
+                  )
+                );
+              }
+            })
+            .catch(() => {});
+        }
       } else if (currentView === 'feed') {
         refreshFeedFromDb(playersByIdRef.current, supabaseUserId).catch(
           () => {}
@@ -4820,6 +5017,18 @@ export default function App() {
       } catch {
         // ignore if RLS blocks updating another user's coins directly
       }
+
+      if (recipient.id !== profile.id) {
+        sendNotificationToRecipientsInSupabase({
+          recipientIds: [recipient.id],
+          senderId: profile.id,
+          type: 'coins',
+          title: `+${cleanAmount.toLocaleString('es-ES')} Link Coins acreditados`,
+          message: `${FOUNDER_GAMER_TAG} acreditó +${cleanAmount.toLocaleString(
+            'es-ES'
+          )} Link Coins en tu monedero${note ? ` (${note})` : ''}.`,
+        }).catch(() => {});
+      }
     }
   };
 
@@ -4972,6 +5181,20 @@ export default function App() {
     fetchDirectMessagesForUser(profile, socialSnapshot.playersById)
       .then(setPrivateChats)
       .catch(() => {});
+    const methodLabel =
+      input.paymentMethod === 'binance_pay' ? 'Binance Pay' : 'PayPal';
+    const requestTitle =
+      input.requestType === 'vip'
+        ? 'Solicitud de Suscripción VIP recibida'
+        : `Solicitud de +${input.coinsAmount.toLocaleString('es-ES')} Link Coins recibida`;
+    enqueueUserConfirmNotification(profile.id, {
+      id: `confirm-purchase-${created.id}`,
+      subtype: 'purchase_status',
+      title: requestTitle,
+      preview: `Recibimos tu comprobante (${input.packageName} · $${input.usdAmount.toFixed(
+        2
+      )} USD vía ${methodLabel}).\n${FOUNDER_ACTIVATION_SCHEDULE_NOTICE}`,
+    });
     showXpFeedback(
       'Comprobante enviado al Director Fundador (Eddyboom28). Estado: Pendiente.',
       true
@@ -5183,11 +5406,38 @@ export default function App() {
     setCreatorEventsLoading(false);
   };
 
+  const refreshPendingCreatorRequestsNow = async (
+    targetFounder: UserProfile | null = profileRef.current
+  ) => {
+    if (!isStrictFounderAccount(targetFounder)) return;
+    setPendingCreatorRequestsLoading(true);
+    try {
+      const res = await fetchPendingCreatorRequestsForFounder(targetFounder);
+      if (res.ok) {
+        setPendingCreatorRequests(
+          res.requests.filter(
+            (r) =>
+              r.creatorStatus === 'pending' || r.creatorStatus === 'in_review'
+          )
+        );
+      }
+    } finally {
+      setPendingCreatorRequestsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeNav === 'creadores' && isFounderAccount && profile) {
+      refreshPendingCreatorRequestsNow(profile).catch(() => {});
+    }
+  }, [activeNav, isFounderAccount, profile?.id]);
+
   const handleSubmitCreatorRequest = async (input: {
+    creatorPlatform: CreatorMainPlatform;
+    channelUrl: string;
+    whatsappInput?: string;
+    creatorDisplayName: string;
     creatorBio: string;
-    creatorPaymentRef: string;
-    creatorPayoutInfo: string;
-    creatorPaymentMethod?: string;
   }): Promise<{ ok: boolean; message: string }> => {
     if (!profile) {
       return { ok: false, message: 'Debes iniciar sesión primero.' };
@@ -5199,37 +5449,138 @@ export default function App() {
           ? {
               ...prev,
               creatorStatus: res.creatorStatus ?? 'pending',
-              creatorBio: res.creatorBio ?? input.creatorBio.trim(),
-              creatorPaymentRef:
-                res.creatorPaymentRef ?? input.creatorPaymentRef.trim(),
-              creatorPayoutInfo:
-                res.creatorPayoutInfo ?? input.creatorPayoutInfo.trim(),
-              creatorPaymentMethod:
-                res.creatorPaymentMethod ??
-                (input.creatorPaymentMethod?.trim() || 'PayPal / Binance Pay'),
-              creatorFeePaid: false,
+              creatorPlatform: res.creatorPlatform ?? input.creatorPlatform,
+              creatorDisplayName:
+                res.creatorDisplayName ?? input.creatorDisplayName.trim(),
+              creatorChannelUrl:
+                res.creatorChannelUrl ??
+                sanitizeCreatorPlatformUrl(
+                  input.creatorPlatform,
+                  input.channelUrl
+                ),
+              creatorBio: res.creatorBio ?? input.creatorBio.trim().slice(0, 140),
               creatorRequestedAt:
                 res.creatorRequestedAt ?? new Date().toISOString(),
+              tiktokUrl: res.tiktokUrl ?? prev.tiktokUrl,
+              facebookUrl: res.facebookUrl ?? prev.facebookUrl,
+              whatsappUrl: res.whatsappUrl ?? prev.whatsappUrl,
             }
           : prev
       );
-      const founderPlayer = Object.values(socialSnapshot.playersById).find(
-        (p) => Boolean(p.isFounder) || isFounderGamerTag(p.gamerTag)
-      );
-      if (founderPlayer && founderPlayer.id !== profile.id) {
+      const founderId = await resolveFounderUserId(socialSnapshot.playersById);
+      if (founderId && founderId !== profile.id) {
         sendNotificationToRecipientsInSupabase({
-          recipientIds: [founderPlayer.id],
+          recipientIds: [founderId],
           senderId: profile.id,
           type: 'creator_request',
-          title: 'Solicitud de Creador ($15 USD)',
-          message: `${profile.gamerTag} envió referencia "${(
-            res.creatorPaymentRef ?? input.creatorPaymentRef
-          ).trim()}" para activar Creador Verificado.`,
+          title: `Solicitud de Creador (${input.creatorPlatform})`,
+          message: `${profile.gamerTag} (${input.creatorDisplayName.trim()}) solicitó activación como Creador de Contenido.`,
         }).catch(() => {});
       }
-      showXpFeedback('¡Solicitud de $15 USD enviada! En revisión por el Fundador.');
+      enqueueUserConfirmNotification(profile.id, {
+        id: `confirm-creator-req-${Date.now()}`,
+        subtype: 'creator_status',
+        title: 'Solicitud de Creador de Contenido recibida',
+        preview: `Tu solicitud (${input.creatorDisplayName.trim()} · ${
+          input.creatorPlatform
+        }) quedó en revisión por ${FOUNDER_GAMER_TAG}.\n${FOUNDER_ACTIVATION_SCHEDULE_NOTICE}`,
+      });
+      showXpFeedback(
+        '¡Solicitud enviada! Quedó en revisión por el equipo fundador.'
+      );
     }
     return { ok: res.ok, message: res.message };
+  };
+
+  const handleUpdateSocialLinksInCreatorZone = async (input: {
+    whatsappInput: string;
+    tiktokInput: string;
+    facebookInput: string;
+  }): Promise<{ ok: boolean; message: string }> => {
+    if (!profile) {
+      return { ok: false, message: 'Debes iniciar sesión primero.' };
+    }
+    const res = await updateSocialLinksInSupabase({
+      profile,
+      whatsappInput: input.whatsappInput,
+      tiktokInput: input.tiktokInput,
+      facebookInput: input.facebookInput,
+    });
+    if (res.ok) {
+      setProfile((prev) =>
+        prev
+          ? {
+              ...prev,
+              whatsappUrl: res.whatsappUrl,
+              tiktokUrl: res.tiktokUrl,
+              facebookUrl: res.facebookUrl,
+            }
+          : prev
+      );
+      showXpFeedback(res.message);
+    }
+    return { ok: res.ok, message: res.message };
+  };
+
+  const handleReviewPendingCreatorRequestInZone = async (
+    account: FounderCreatorAccountRecord,
+    decision: 'approved' | 'rejected'
+  ): Promise<{ ok: boolean; message: string }> => {
+    if (!profile || !isStrictFounderAccount(profile)) {
+      return {
+        ok: false,
+        message:
+          'Solo el Director Fundador (Eddyboom28 / eddy.acosta289@gmail.com) puede revisar solicitudes.',
+      };
+    }
+
+    const res = await reviewCreatorRequestAsFounder({
+      targetUserId: account.id,
+      decision,
+      currentUser: profile,
+    });
+
+    if (res.ok) {
+      const nextApproved = decision === 'approved';
+      setPendingCreatorRequests((prev) =>
+        prev.filter((item) => item.id !== account.id)
+      );
+      setSocialSnapshot((prev) => {
+        const existing = prev.playersById[account.id];
+        if (!existing) return prev;
+        return {
+          ...prev,
+          playersById: {
+            ...prev.playersById,
+            [account.id]: {
+              ...existing,
+              isCreator: nextApproved,
+              isVerifiedCreator: nextApproved,
+              creatorStatus: decision,
+            },
+          },
+        };
+      });
+
+      if (account.id !== profile.id) {
+        sendNotificationToRecipientsInSupabase({
+          recipientIds: [account.id],
+          senderId: profile.id,
+          type: 'creator_status',
+          title: nextApproved
+            ? '¡Solicitud de Creador aprobada!'
+            : 'Solicitud de Creador rechazada',
+          message: nextApproved
+            ? 'Eddyboom28 activó tu cuenta como Creador de Contenido en COD LINK. Ya tienes acceso completo para crear y gestionar eventos en Zona Creadores.'
+            : 'Tu solicitud de Creador de Contenido fue rechazada en esta revisión. Puedes actualizar tus enlaces y volver a enviarla en Zona Creadores.',
+        }).catch(() => {});
+      }
+
+      handleCreatorVerificationChanged().catch(() => {});
+    }
+
+    showXpFeedback(res.message);
+    return res;
   };
 
   const handleSaveCreatorPayout = async (input: {
@@ -5436,12 +5787,12 @@ export default function App() {
               : 'Borrador guardado en Zona Creadores → Borradores.'
           );
         } else if (!isFounder) {
-          const founderPlayer = Object.values(socialSnapshot.playersById).find(
-            (p) => Boolean(p.isFounder) || isFounderGamerTag(p.gamerTag)
+          const founderId = await resolveFounderUserId(
+            socialSnapshot.playersById
           );
-          if (founderPlayer && founderPlayer.id !== profile.id) {
+          if (founderId && founderId !== profile.id) {
             sendNotificationToRecipientsInSupabase({
-              recipientIds: [founderPlayer.id],
+              recipientIds: [founderId],
               senderId: profile.id,
               type: 'creator_request',
               title: `Nuevo evento en revisión ($${CREATOR_EVENT_FEE_USD} USD)`,
@@ -5800,6 +6151,9 @@ export default function App() {
       refreshSupabaseSocialNow().catch(() => {}),
       refreshCreatorVideosNow().catch(() => {}),
       refreshCreatorEventsNow().catch(() => {}),
+      isStrictFounderAccount(profileRef.current)
+        ? refreshPendingCreatorRequestsNow(profileRef.current).catch(() => {})
+        : Promise.resolve(),
       restoreSupabaseSession()
         .then((freshProfile) => {
           if (freshProfile) {
@@ -6299,6 +6653,13 @@ export default function App() {
     handleMarkNotificationRead(notif.id);
     setNotificationsOpen(false);
     openEconomy(notif.subtype === 'purchase_status' ? 'history' : 'wallet');
+  };
+
+  const handleOpenCreatorZoneFromNotif = (notif: NotificationItem) => {
+    handleMarkNotificationRead(notif.id);
+    setNotificationsOpen(false);
+    setVisitedPlayer(null);
+    handleNavigate('creadores');
   };
 
   const handleResetSession = async () => {
@@ -7006,12 +7367,32 @@ export default function App() {
                     onRefreshVideos={() => {
                       refreshCreatorVideosNow().catch(() => {});
                       refreshCreatorEventsNow().catch(() => {});
+                      if (isFounderAccount) {
+                        refreshPendingCreatorRequestsNow().catch(() => {});
+                      }
                     }}
                     onCreateVideo={handleCreateCreatorVideo}
                     onToggleJoinEvent={handleToggleJoinCreatorEvent}
                     focusedEventId={focusedCreatorEventId}
                     onClearFocusedEvent={() => setFocusedCreatorEventId(null)}
                     onSubmitCreatorRequest={handleSubmitCreatorRequest}
+                    onUpdateSocialLinks={handleUpdateSocialLinksInCreatorZone}
+                    pendingCreatorRequests={
+                      isFounderAccount ? pendingCreatorRequests : []
+                    }
+                    pendingCreatorRequestsLoading={
+                      isFounderAccount ? pendingCreatorRequestsLoading : false
+                    }
+                    onRefreshPendingCreatorRequests={
+                      isFounderAccount
+                        ? () => refreshPendingCreatorRequestsNow()
+                        : undefined
+                    }
+                    onReviewPendingCreatorRequest={
+                      isFounderAccount
+                        ? handleReviewPendingCreatorRequestInZone
+                        : undefined
+                    }
                     onSaveCreatorPayout={handleSaveCreatorPayout}
                     onCreateAutonomousEvent={handleCreateAutonomousEvent}
                     onUpdateAutonomousEvent={handleUpdateAutonomousEvent}
@@ -7493,6 +7874,7 @@ export default function App() {
           onOpenRefugioFromNotif={handleOpenRefugioFromNotif}
           onOpenFounderPanelFromNotif={handleOpenFounderPanelFromNotif}
           onOpenEconomyFromNotif={handleOpenEconomyFromNotif}
+          onOpenCreatorZoneFromNotif={handleOpenCreatorZoneFromNotif}
           onClose={() => setNotificationsOpen(false)}
         />
       )}

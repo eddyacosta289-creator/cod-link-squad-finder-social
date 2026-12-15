@@ -158,7 +158,11 @@ export interface SupabaseProfileRow {
   is_creator?: boolean | null;
   is_verified_creator?: boolean | null;
   creator_status?: string | null;
+  creator_platform?: string | null;
+  creator_display_name?: string | null;
+  creator_channel_url?: string | null;
   creator_requested_at?: string | null;
+  creator_activated_at?: string | null;
   creator_bio?: string | null;
   creator_payment_ref?: string | null;
   creator_fee_paid?: boolean | null;

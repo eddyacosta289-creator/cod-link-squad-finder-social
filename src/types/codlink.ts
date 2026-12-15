@@ -116,8 +116,12 @@ export interface UserProfile {
   isCreator?: boolean;
   isVerifiedCreator?: boolean;
   creatorStatus?: CreatorApplicationStatus;
+  creatorPlatform?: CreatorMainPlatform | string;
+  creatorDisplayName?: string;
+  creatorChannelUrl?: string;
   creatorBio?: string;
   creatorRequestedAt?: string | null;
+  creatorActivatedAt?: string | null;
   creatorPaymentRef?: string;
   creatorFeePaid?: boolean;
   creatorPayoutInfo?: string;
@@ -158,6 +162,9 @@ export interface OtherPlayerProfile {
   isCreator?: boolean;
   isVerifiedCreator?: boolean;
   creatorStatus?: CreatorApplicationStatus;
+  creatorPlatform?: CreatorMainPlatform | string;
+  creatorDisplayName?: string;
+  creatorChannelUrl?: string;
   creatorBio?: string;
   creatorPayoutInfo?: string;
   creatorPaymentMethod?: string;
@@ -519,6 +526,13 @@ export interface FounderPanelMetrics {
   loadedAt: string;
 }
 
+export type CreatorMainPlatform =
+  | 'TikTok'
+  | 'Facebook'
+  | 'Instagram'
+  | 'YouTube'
+  | 'Kick';
+
 export type CreatorApplicationStatus =
   | 'none'
   | 'pending'
@@ -539,8 +553,12 @@ export interface FounderCreatorAccountRecord {
   isCreator?: boolean;
   isVerifiedCreator: boolean;
   creatorStatus: CreatorApplicationStatus;
+  creatorPlatform?: CreatorMainPlatform | string;
+  creatorDisplayName?: string;
+  creatorChannelUrl?: string;
   creatorBio?: string;
   creatorRequestedAt?: string | null;
+  creatorActivatedAt?: string | null;
   creatorPaymentRef?: string;
   creatorFeePaid?: boolean;
   creatorPayoutInfo?: string;
