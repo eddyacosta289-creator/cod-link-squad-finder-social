@@ -5100,14 +5100,32 @@ export default function App() {
     return res;
   };
 
-  const refreshCreatorEventsNow = async () => {
+  const refreshCreatorEventsNow = async (
+    preservedEvent?: CreatorEventRecord
+  ) => {
     setCreatorEventsLoading(true);
     const res = await fetchCreatorEventsFromSupabase(
       socialSnapshot.playersById,
       profile
     );
     if (res.ok) {
-      setCreatorEvents(res.events);
+      setCreatorEvents(() => {
+        if (!preservedEvent) return res.events;
+        const idx = res.events.findIndex((e) => e.id === preservedEvent.id);
+        if (idx === -1) {
+          return [preservedEvent, ...res.events];
+        }
+        const existing = res.events[idx];
+        const merged = {
+          ...existing,
+          status:
+            preservedEvent.status === 'draft' &&
+            existing.status === 'pending_review'
+              ? 'draft'
+              : existing.status,
+        };
+        return res.events.map((e, i) => (i === idx ? merged : e));
+      });
       setCreatorEventsLoadedOnce(true);
       setCreatorEventsError('');
     } else if (res.errorMessage) {
@@ -5395,7 +5413,7 @@ export default function App() {
               : '¡Evento aprobado en Zona Creadores!'
           );
         }
-        refreshCreatorEventsNow().catch(() => {});
+        await refreshCreatorEventsNow(createdEvent);
       }
       return {
         ok: res.ok,
@@ -5485,7 +5503,7 @@ export default function App() {
             }
           }
         }
-        await refreshCreatorEventsNow();
+        await refreshCreatorEventsNow(updatedEvent);
         if (input.saveAsDraft) {
           showXpFeedback(
             res.coverUploadError
@@ -5633,7 +5651,7 @@ export default function App() {
         }
       }
 
-      await refreshCreatorEventsNow();
+      await refreshCreatorEventsNow(approvedSnapshot);
 
       if (profile && ev.creatorId && ev.creatorId !== profile.id) {
         sendNotificationToRecipientsInSupabase({
@@ -6361,7 +6379,7 @@ export default function App() {
     : 0;
 
   return (
-    <div className="min-h-dvh max-w-full overflow-x-hidden bg-[#0B0D10] text-[#F1F3F5] flex flex-col">
+    <div className="min-h-dvh w-full max-w-full overflow-x-hidden bg-[#0B0D10] text-[#F1F3F5] flex flex-col">
       <TopBar
         profile={profile}
         activeNav={activeNav}
@@ -6383,7 +6401,7 @@ export default function App() {
         onOpenPlayerSearch={() => setPlayerSearchOpen(true)}
       />
 
-      <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 pt-5 pb-24 lg:pb-10 overflow-x-hidden">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-2.5 sm:px-6 pt-3.5 sm:pt-5 pb-24 lg:pb-10 overflow-x-hidden">
         {incomingPrivateCall &&
           privateChatTarget?.id !== incomingPrivateCall.callerId && (
             <div className="mb-4 px-3.5 py-2.5 rounded-2xl bg-[#101C16] border border-emerald-400/55 shadow-[0_0_20px_rgba(16,185,129,0.2)] flex flex-wrap items-center justify-between gap-2.5">
@@ -6510,7 +6528,7 @@ export default function App() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)_300px] gap-6 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)_300px] gap-4 lg:gap-6 items-start min-w-0">
           {/* Columna izquierda escritorio */}
           <aside className="hidden lg:block sticky top-[72px] space-y-4">
             <div className="bg-[#14171C] border border-[#232832] rounded-2xl p-4">
@@ -7453,7 +7471,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className={`fixed z-50 bottom-20 lg:bottom-6 right-4 max-w-sm px-4 py-2.5 rounded-xl border shadow-xl text-xs font-semibold flex items-center gap-2 ${
+          className={`fixed z-50 bottom-20 lg:bottom-6 left-3 right-3 sm:left-auto sm:right-4 sm:max-w-sm px-3.5 py-2.5 rounded-xl border shadow-xl text-xs font-semibold flex items-center gap-2 ${
             xpToast.rankedUp
               ? 'bg-[#211A0E] border-[#E2A43B]/60 text-[#FBBF24]'
               : 'bg-[#14171C] border-[#2C3340] text-[#E5E7EB]'

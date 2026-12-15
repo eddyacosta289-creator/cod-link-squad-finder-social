@@ -275,7 +275,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
   } | null>(null);
 
   // Gestión de eventos directamente en Zona Creadores
-  const [eventManagerOpen, setEventManagerOpen] = useState(false);
+  const [eventManagerOpen, setEventManagerOpen] = useState(true);
   const [eventCenterFormOpen, setEventCenterFormOpen] = useState(false);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [eventTypeDraft, setEventTypeDraft] =
@@ -771,12 +771,26 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
     }, 60);
   };
 
+  const scrollToEventEditor = () => {
+    window.setTimeout(() => {
+      const formEl = document.getElementById('cz-event-editor-form');
+      if (formEl) {
+        formEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else {
+        eventsManagerSectionRef.current?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'start',
+        });
+      }
+    }, 80);
+  };
+
   const handleOpenCreateEventHere = () => {
     resetEventForm();
     setEventFormFeedback(null);
     setEventManagerOpen(true);
     setEventCenterFormOpen(true);
-    scrollToEventsManager();
+    scrollToEventEditor();
   };
 
   const handleOpenManageEventsHere = () => {
@@ -821,7 +835,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
     setEventFormFeedback(null);
     setEventManagerOpen(true);
     setEventCenterFormOpen(true);
-    scrollToEventsManager();
+    scrollToEventEditor();
   };
 
   const handleSubmitCreatorRequestForm = async (e: React.FormEvent) => {
@@ -1012,13 +1026,15 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
         setEventManagerOpen(true);
         if (isDraftMode) {
           setEventManagerFilter('draft');
-          setHighlightedEventId(savedEv.id);
-          window.setTimeout(() => {
-            document
-              .getElementById(`creator-managed-event-${savedEv.id}`)
-              ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          }, 120);
+        } else {
+          setEventManagerFilter(isFounder ? 'approved' : 'pending_review');
         }
+        setHighlightedEventId(savedEv.id);
+        window.setTimeout(() => {
+          document
+            .getElementById(`creator-managed-event-${savedEv.id}`)
+            ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 120);
         setEventFormFeedback(
           res.coverUploadError
             ? {
@@ -1070,8 +1086,12 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
         resetEventForm();
         setEventCenterFormOpen(false);
         setEventManagerOpen(true);
-        if (isDraftMode && savedEv) {
+        if (isDraftMode) {
           setEventManagerFilter('draft');
+        } else {
+          setEventManagerFilter(isFounder ? 'approved' : 'pending_review');
+        }
+        if (savedEv) {
           setHighlightedEventId(savedEv.id);
           window.setTimeout(() => {
             document
@@ -1195,34 +1215,34 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
   };
 
   return (
-    <div className="space-y-5 max-w-full overflow-x-hidden">
+    <div className="space-y-4 sm:space-y-5 w-full max-w-full overflow-x-hidden">
       {/* Encabezado Hero Zona Creadores */}
-      <section className="bg-gradient-to-br from-[#0F1E32] via-[#14171C] to-[#1D180E] border border-[#38BDF8]/45 rounded-2xl p-5 sm:p-6 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1.5 min-w-0">
+      <section className="bg-gradient-to-br from-[#0F1E32] via-[#14171C] to-[#1D180E] border border-[#38BDF8]/45 rounded-2xl p-3.5 sm:p-6 space-y-4 min-w-0">
+        <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4 min-w-0">
+          <div className="space-y-1.5 min-w-0 flex-1">
             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0F233A] border border-[#38BDF8]/50 text-[11px] font-bold text-[#7DD3FC]">
-              <Star className="w-3.5 h-3.5 text-[#FACC15] fill-[#FACC15]" aria-hidden="true" />
-              <span>Espacio Oficial de la Comunidad</span>
+              <Star className="w-3.5 h-3.5 text-[#FACC15] fill-[#FACC15] shrink-0" aria-hidden="true" />
+              <span className="truncate">Espacio Oficial de la Comunidad</span>
             </div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-wide text-[#F1F3F5] flex items-center gap-2.5">
-              <Video className="w-6 h-6 text-[#38BDF8] shrink-0" aria-hidden="true" />
-              <span>Zona Creadores</span>
+            <h1 className="font-display text-xl sm:text-3xl font-bold tracking-wide text-[#F1F3F5] flex items-center gap-2 sm:gap-2.5">
+              <Video className="w-5 h-5 sm:w-6 sm:h-6 text-[#38BDF8] shrink-0" aria-hidden="true" />
+              <span className="truncate">Zona Creadores</span>
             </h1>
             <p className="text-xs sm:text-sm text-[#B4BCC8] max-w-2xl">
               Descubre los mejores clips, configuraciones, sorteos y torneos de los Creadores Verificados de COD LINK. Crea, gestiona y participa en eventos directamente aquí.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto min-w-0">
             {onRefreshVideos && (
               <button
                 type="button"
                 disabled={refreshing}
                 onClick={handleRefresh}
-                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#161C25] hover:bg-[#1F2733] border border-[#2C3545] text-xs font-semibold text-[#E5E7EB] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55 transition-colors"
+                className="min-h-[38px] sm:min-h-[42px] px-3 py-1.5 sm:py-2 rounded-xl bg-[#161C25] hover:bg-[#1F2733] border border-[#2C3545] text-[11px] sm:text-xs font-semibold text-[#E5E7EB] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55 transition-colors"
               >
                 <RefreshCw
-                  className={`w-4 h-4 text-[#38BDF8] ${
+                  className={`w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#38BDF8] ${
                     refreshing ? 'animate-spin' : ''
                   }`}
                   aria-hidden="true"
@@ -1239,16 +1259,16 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                     setFormError('');
                     setUploadOpen((v) => !v);
                   }}
-                  className="min-h-[42px] px-4 py-2 rounded-xl bg-gradient-to-r from-[#0284C7] via-[#2563EB] to-[#D97706] hover:brightness-110 border border-[#38BDF8]/65 text-xs font-bold text-white shadow-[0_0_16px_rgba(56,189,248,0.28)] inline-flex items-center gap-2 cursor-pointer transition-all"
+                  className="min-h-[38px] sm:min-h-[42px] px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-gradient-to-r from-[#0284C7] via-[#2563EB] to-[#D97706] hover:brightness-110 border border-[#38BDF8]/65 text-[11px] sm:text-xs font-bold text-white shadow-[0_0_16px_rgba(56,189,248,0.28)] inline-flex items-center gap-1.5 cursor-pointer transition-all"
                 >
                   {uploadOpen ? (
                     <>
-                      <X className="w-4 h-4" aria-hidden="true" />
+                      <X className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" aria-hidden="true" />
                       <span>Cerrar video</span>
                     </>
                   ) : (
                     <>
-                      <Plus className="w-4 h-4" aria-hidden="true" />
+                      <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" aria-hidden="true" />
                       <span>Subir Video</span>
                     </>
                   )}
@@ -1257,18 +1277,18 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                 <button
                   type="button"
                   onClick={handleOpenCreateEventHere}
-                  className="min-h-[42px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-xs font-bold text-[#0B0D10] inline-flex items-center gap-2 cursor-pointer transition-colors"
+                  className="min-h-[38px] sm:min-h-[42px] px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[11px] sm:text-xs font-bold text-[#0B0D10] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
-                  <Trophy className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <Trophy className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" aria-hidden="true" />
                   <span>Crear Evento Aquí</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={handleOpenManageEventsHere}
-                  className="min-h-[42px] px-4 py-2 rounded-xl bg-[#241C0F] hover:bg-[#312512] border border-[#E2A43B]/60 text-xs font-bold text-[#FDE68A] inline-flex items-center gap-2 cursor-pointer transition-colors"
+                  className="min-h-[38px] sm:min-h-[42px] px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-[#241C0F] hover:bg-[#312512] border border-[#E2A43B]/60 text-[11px] sm:text-xs font-bold text-[#FDE68A] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
-                  <Users className="w-4 h-4 text-[#FACC15]" aria-hidden="true" />
+                  <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FACC15] shrink-0" aria-hidden="true" />
                   <span>Gestionar Mis Eventos</span>
                   {myManagedEvents.length > 0 && (
                     <span className="px-1.5 py-0.5 rounded bg-[#E2A43B]/25 text-[#FDE68A] text-[10px] font-mono-tabular tabular-nums">
@@ -1281,9 +1301,9 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                   <button
                     type="button"
                     onClick={onOpenCreatorTutorial}
-                    className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#122136] hover:bg-[#192D49] border border-[#38BDF8]/45 text-xs font-semibold text-[#BAE6FD] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    className="min-h-[38px] sm:min-h-[42px] px-3 py-1.5 sm:py-2 rounded-xl bg-[#122136] hover:bg-[#192D49] border border-[#38BDF8]/45 text-[11px] sm:text-xs font-semibold text-[#BAE6FD] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
-                    <BookOpen className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
+                    <BookOpen className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" aria-hidden="true" />
                     <span>Guía del Creador</span>
                   </button>
                 )}
@@ -1644,19 +1664,19 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
         <section
           ref={eventsManagerSectionRef}
           id="creator-events-manager"
-          className="bg-gradient-to-br from-[#0F1B2B] via-[#14171C] to-[#1A150E] border border-[#E2A43B]/45 rounded-2xl p-4 sm:p-6 space-y-5"
+          className="bg-gradient-to-br from-[#0F1B2B] via-[#14171C] to-[#1A150E] border border-[#E2A43B]/45 rounded-2xl p-3.5 sm:p-6 space-y-4 sm:space-y-5 min-w-0"
         >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="space-y-1 min-w-0">
+          <div className="flex flex-wrap items-start justify-between gap-3 min-w-0">
+            <div className="space-y-1 min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
                 <Trophy className="w-5 h-5 text-[#FACC15] shrink-0" aria-hidden="true" />
-                <h2 className="font-display text-lg sm:text-xl font-bold tracking-wide text-[#F1F3F5]">
+                <h2 className="font-display text-base sm:text-xl font-bold tracking-wide text-[#F1F3F5]">
                   Gestionar Mis Eventos y Competencias
                 </h2>
                 {isFounder ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/50 text-[11px] font-bold text-[#FBBF24]">
-                    <Award className="w-3 h-3" aria-hidden="true" />
-                    {FOUNDER_BADGE_LABEL}
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/50 text-[10px] sm:text-[11px] font-bold text-[#FBBF24]">
+                    <Award className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{FOUNDER_BADGE_LABEL}</span>
                   </span>
                 ) : (
                   <VerifiedCreatorBadge size="xs" />
@@ -1669,16 +1689,16 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto min-w-0">
               <button
                 type="button"
                 onClick={() => setEventManagerOpen((v) => !v)}
-                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#161E2B] hover:bg-[#1E2838] border border-[#2D384B] text-xs font-semibold text-[#BAE6FD] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="min-h-[38px] sm:min-h-[40px] px-3 py-1.5 sm:py-2 rounded-xl bg-[#161E2B] hover:bg-[#1E2838] border border-[#2D384B] text-[11px] sm:text-xs font-semibold text-[#BAE6FD] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
               >
-                <Users className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
+                <Users className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" aria-hidden="true" />
                 <span>
                   {eventManagerOpen
-                    ? 'Ocultar mis eventos'
+                    ? `Ocultar lista (${myManagedEvents.length})`
                     : `Ver Mis Eventos (${myManagedEvents.length})`}
                 </span>
               </button>
@@ -1692,16 +1712,16 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                     handleOpenCreateEventHere();
                   }
                 }}
-                className="min-h-[40px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="min-h-[38px] sm:min-h-[40px] px-3.5 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-[11px] sm:text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
               >
                 {eventCenterFormOpen ? (
                   <>
-                    <X className="w-4 h-4" aria-hidden="true" />
+                    <X className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>Cerrar editor</span>
                   </>
                 ) : (
                   <>
-                    <Plus className="w-4 h-4" aria-hidden="true" />
+                    <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>
                       {isFounder
                         ? 'Crear Evento Aquí'
@@ -1717,11 +1737,11 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
           {onSaveCreatorPayout && (
             <form
               onSubmit={handleSavePayoutSettings}
-              className="p-4 rounded-xl bg-[#0C1016] border border-[#252E3C] space-y-3"
+              className="p-3.5 sm:p-4 rounded-xl bg-[#0C1016] border border-[#252E3C] space-y-3 min-w-0"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Wallet className="w-4 h-4 text-[#4ADE80]" aria-hidden="true" />
+              <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Wallet className="w-4 h-4 text-[#4ADE80] shrink-0" aria-hidden="true" />
                   <h3 className="text-xs sm:text-sm font-bold text-[#F1F3F5]">
                     Método de cobro propio para inscripciones
                   </h3>
@@ -1731,14 +1751,14 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 min-w-0">
                 <input
                   type="text"
                   maxLength={60}
                   value={payoutMethodDraft}
                   onChange={(e) => setPayoutMethodDraft(e.target.value)}
                   placeholder="Método (ej. PayPal, Binance Pay, Nequi)"
-                  className="min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#4ADE80]"
+                  className="w-full min-w-0 min-h-[40px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#4ADE80]"
                 />
                 <input
                   type="text"
@@ -1746,22 +1766,22 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                   value={payoutInfoDraft}
                   onChange={(e) => setPayoutInfoDraft(e.target.value)}
                   placeholder="Correo, ID o cuenta donde cobras"
-                  className="sm:col-span-2 min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#4ADE80]"
+                  className="w-full min-w-0 sm:col-span-2 min-h-[40px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#4ADE80]"
                 />
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
                 {payoutFeedback ? (
                   <p
                     role="status"
-                    className={`text-xs font-medium ${
+                    className={`text-xs font-medium break-words min-w-0 ${
                       payoutFeedback.ok ? 'text-[#6EE7B7]' : 'text-[#FCA5A5]'
                     }`}
                   >
                     {payoutFeedback.message}
                   </p>
                 ) : (
-                  <span className="text-[11px] text-[#8B93A1]">
+                  <span className="text-[11px] text-[#8B93A1] break-words min-w-0">
                     {profile.creatorPayoutInfo
                       ? `Cobro guardado: ${profile.creatorPaymentMethod || 'Personal'} · ${profile.creatorPayoutInfo}`
                       : 'Aún no guardaste tu cuenta de cobro propio.'}
@@ -1771,7 +1791,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                 <button
                   type="submit"
                   disabled={savingPayout}
-                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#15291E] hover:bg-[#1B3527] border border-emerald-500/45 text-xs font-bold text-[#6EE7B7] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55"
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#15291E] hover:bg-[#1B3527] border border-emerald-500/45 text-xs font-bold text-[#6EE7B7] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55 shrink-0"
                 >
                   <Check className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>{savingPayout ? 'Guardando...' : 'Guardar cobro propio'}</span>
@@ -1783,13 +1803,13 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
           {eventFormFeedback && !eventCenterFormOpen && (
             <div
               role="status"
-              className={`p-3 rounded-xl border text-xs font-medium flex flex-wrap items-center justify-between gap-2 ${
+              className={`p-3 rounded-xl border text-xs font-medium flex flex-wrap items-center justify-between gap-2 min-w-0 ${
                 eventFormFeedback.ok
                   ? 'bg-[#15291E] border-emerald-500/40 text-[#6EE7B7]'
                   : 'bg-[#2C1618] border-[#5B2228] text-[#FCA5A5]'
               }`}
             >
-              <span>{eventFormFeedback.message}</span>
+              <span className="min-w-0 break-words flex-1">{eventFormFeedback.message}</span>
               {eventFormFeedback.savedDraftEvent && (
                 <button
                   type="button"
@@ -1808,10 +1828,11 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
           {/* Formulario Crear / Editar Evento directamente en Zona Creadores */}
           {eventCenterFormOpen && (
             <form
+              id="cz-event-editor-form"
               onSubmit={handleSaveAutonomousEvent}
-              className="p-4 sm:p-5 rounded-2xl bg-[#0C1016] border border-[#E2A43B]/45 space-y-4"
+              className="p-3.5 sm:p-5 rounded-2xl bg-[#0C1016] border border-[#E2A43B]/45 space-y-4 min-w-0"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
                 <h3 className="text-sm font-bold text-[#F1F3F5]">
                   {editingEventId
                     ? 'Editar competencia / evento'
@@ -2013,8 +2034,8 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+                  <div className="min-w-0">
                     <label
                       htmlFor="cz-event-prize"
                       className="block text-xs font-semibold text-[#D1D5DB] mb-1"
@@ -2028,11 +2049,11 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                       value={eventPrizeDraft}
                       onChange={(e) => setEventPrizeDraft(e.target.value)}
                       placeholder="Ej. $40 USD + 1,500 Link Coins al 1er lugar"
-                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                      className="w-full min-w-0 max-w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
                     />
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label
                       htmlFor="cz-event-date"
                       className="block text-xs font-semibold text-[#D1D5DB] mb-1"
@@ -2044,13 +2065,13 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                       type="datetime-local"
                       value={eventDateDraft}
                       onChange={(e) => setEventDateDraft(e.target.value)}
-                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs sm:text-sm text-[#F1F3F5] focus:outline-none focus:border-[#E2A43B]"
+                      className="w-full min-w-0 max-w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs sm:text-sm text-[#F1F3F5] focus:outline-none focus:border-[#E2A43B]"
                     />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+                  <div className="min-w-0">
                     <label
                       htmlFor="cz-event-entry-fee"
                       className="block text-xs font-semibold text-[#D1D5DB] mb-1"
@@ -2064,11 +2085,11 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                       value={eventEntryFeeDraft}
                       onChange={(e) => setEventEntryFeeDraft(e.target.value)}
                       placeholder="Ej. Gratis o $5 USD por escuadra"
-                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                      className="w-full min-w-0 max-w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
                     />
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label
                       htmlFor="cz-event-slots"
                       className="block text-xs font-semibold text-[#D1D5DB] mb-1"
@@ -2083,7 +2104,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                       value={eventMaxSlotsDraft}
                       onChange={(e) => setEventMaxSlotsDraft(e.target.value)}
                       placeholder="Ej. 16"
-                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                      className="w-full min-w-0 max-w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#262E3B] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
                     />
                   </div>
                 </div>
@@ -2247,8 +2268,11 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                       type="button"
                       role="tab"
                       aria-selected={activeTab}
-                      onClick={() => setEventManagerFilter(tab.id)}
-                      className={`min-h-[34px] px-3 py-1 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      onClick={() => {
+                        setEventManagerOpen(true);
+                        setEventManagerFilter(tab.id);
+                      }}
+                      className={`min-h-[34px] px-2.5 sm:px-3 py-1 rounded-xl border text-[11px] sm:text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                         activeTab
                           ? 'bg-[#E2A43B] border-[#E2A43B] text-[#0B0D10]'
                           : 'bg-[#12161F] hover:bg-[#191F2B] border-[#252E3D] text-[#D1D5DB]'
@@ -2256,7 +2280,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                     >
                       <span>{tab.label}</span>
                       <span
-                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono-tabular ${
+                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono-tabular tabular-nums ${
                           activeTab
                             ? 'bg-[#0B0D10]/20 text-[#0B0D10]'
                             : 'bg-[#1D2430] text-[#9CA3AF]'
@@ -2343,13 +2367,13 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                           </div>
                         )}
 
-                        <div className="p-4 space-y-3 flex-1 flex flex-col">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="px-2 py-0.5 rounded-md bg-[#12263D] border border-[#38BDF8]/45 text-[11px] font-bold text-[#BAE6FD]">
+                        <div className="p-3 sm:p-4 space-y-3 flex-1 flex flex-col min-w-0">
+                          <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                              <span className="px-2 py-0.5 rounded-md bg-[#12263D] border border-[#38BDF8]/45 text-[10px] sm:text-[11px] font-bold text-[#BAE6FD]">
                                 {modalityLabel}
                               </span>
-                              <span className="px-2 py-0.5 rounded-md bg-[#1A2029] border border-[#2C3545] text-[11px] font-mono-tabular font-semibold text-[#FDE68A]">
+                              <span className="px-2 py-0.5 rounded-md bg-[#1A2029] border border-[#2C3545] text-[10px] sm:text-[11px] font-mono-tabular font-semibold text-[#FDE68A]">
                                 {ev.durationDays} días
                               </span>
                               <span
@@ -2364,8 +2388,8 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                               )}
                             </div>
 
-                            <span className="px-2.5 py-0.5 rounded-lg bg-[#161C25] border border-[#2B3444] text-xs font-mono-tabular font-bold text-[#BAE6FD] inline-flex items-center gap-1.5">
-                              <Users className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
+                            <span className="px-2 py-0.5 rounded-lg bg-[#161C25] border border-[#2B3444] text-[11px] font-mono-tabular font-bold text-[#BAE6FD] inline-flex items-center gap-1 shrink-0">
+                              <Users className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" aria-hidden="true" />
                               <span>
                                 {ev.participantsCount}
                                 {ev.maxParticipants ? ` / ${ev.maxParticipants}` : ''}{' '}
@@ -2374,37 +2398,37 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                             </span>
                           </div>
 
-                          <div className="space-y-1">
+                          <div className="space-y-1 min-w-0">
                             {isFounder && ev.creatorId !== profile.id && (
-                              <p className="text-[11px] font-semibold text-[#7DD3FC]">
+                              <p className="text-[11px] font-semibold text-[#7DD3FC] truncate">
                                 Organizador: {ev.creatorName}
                               </p>
                             )}
-                            <h4 className="text-sm sm:text-base font-bold text-[#F1F3F5]">
+                            <h4 className="text-sm sm:text-base font-bold text-[#F1F3F5] break-words">
                               {ev.title}
                             </h4>
                             {ev.description && (
-                              <p className="text-xs text-[#D1D5DB] line-clamp-2 whitespace-pre-line">
+                              <p className="text-xs text-[#D1D5DB] line-clamp-2 whitespace-pre-line break-words">
                                 {ev.description}
                               </p>
                             )}
                           </div>
 
-                          <div className="p-2.5 rounded-lg bg-[#131822] border border-[#232A38] space-y-1 text-xs">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="text-[#BAE6FD] inline-flex items-center gap-1">
+                          <div className="p-2.5 rounded-lg bg-[#131822] border border-[#232A38] space-y-1 text-xs min-w-0">
+                            <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                              <span className="text-[#BAE6FD] inline-flex items-center gap-1 min-w-0">
                                 <CalendarClock
-                                  className="w-3.5 h-3.5 text-[#38BDF8]"
+                                  className="w-3.5 h-3.5 text-[#38BDF8] shrink-0"
                                   aria-hidden="true"
                                 />
-                                {ev.eventDateLabel}
+                                <span className="truncate">{ev.eventDateLabel}</span>
                               </span>
-                              <span className="font-mono-tabular font-bold text-[#6EE7B7]">
+                              <span className="font-mono-tabular font-bold text-[#6EE7B7] shrink-0">
                                 {ev.entryFee}
                               </span>
                             </div>
                             {ev.prizeOrRules && (
-                              <p className="text-[#FDE68A]">
+                              <p className="text-[#FDE68A] break-words">
                                 <strong className="text-[#9CA3AF] font-medium">
                                   Premios:{' '}
                                 </strong>
@@ -2414,9 +2438,9 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                           </div>
 
                           {isPendingPay && ev.publishPaymentRef && (
-                            <div className="p-2.5 rounded-lg bg-[#1D170B] border border-[#E2A43B]/40 text-xs text-[#FDE68A]">
+                            <div className="p-2.5 rounded-lg bg-[#1D170B] border border-[#E2A43B]/40 text-xs text-[#FDE68A] break-words">
                               Referencia enviada al Fundador (${CREATOR_EVENT_FEE_USD} USD):{' '}
-                              <span className="font-mono-tabular font-bold">
+                              <span className="font-mono-tabular font-bold break-all">
                                 {ev.publishPaymentRef}
                               </span>
                             </div>
@@ -2424,7 +2448,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
 
                           {/* Controles de moderación del Fundador (Eddyboom28) */}
                           {isFounder && onModerateCreatorEvent && (
-                            <div className="p-2.5 rounded-xl bg-[#11151E] border border-[#E2A43B]/35 space-y-2">
+                            <div className="p-2.5 rounded-xl bg-[#11151E] border border-[#E2A43B]/35 space-y-2 min-w-0">
                               <p className="text-[11px] font-bold uppercase tracking-wider text-[#FDE68A]">
                                 Moderación Fundador
                               </p>
@@ -2437,9 +2461,9 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                                   onClick={() =>
                                     handleModerateEvent(ev, 'approved')
                                   }
-                                  className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#15291E] hover:bg-[#1C3829] disabled:opacity-45 border border-emerald-500/50 text-[#6EE7B7] text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                                  className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#15291E] hover:bg-[#1C3829] disabled:opacity-45 border border-emerald-500/50 text-[#6EE7B7] text-[11px] sm:text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
                                 >
-                                  <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                                   <span>
                                     {eventActionBusyId === `${ev.id}-approved`
                                       ? 'Aprobando...'
@@ -2455,9 +2479,9 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                                   onClick={() =>
                                     handleModerateEvent(ev, 'pending_review')
                                   }
-                                  className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#2B2212] hover:bg-[#3A2E17] disabled:opacity-45 border border-[#E2A43B]/50 text-[#FDE68A] text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                                  className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#2B2212] hover:bg-[#3A2E17] disabled:opacity-45 border border-[#E2A43B]/50 text-[#FDE68A] text-[11px] sm:text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
                                 >
-                                  <Search className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <Search className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                                   <span>
                                     {eventActionBusyId ===
                                     `${ev.id}-pending_review`
@@ -2474,9 +2498,9 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                                   onClick={() =>
                                     handleModerateEvent(ev, 'rejected')
                                   }
-                                  className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#2C1618] hover:bg-[#3D1D20] disabled:opacity-45 border border-[#EF4444]/45 text-[#FCA5A5] text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                                  className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#2C1618] hover:bg-[#3D1D20] disabled:opacity-45 border border-[#EF4444]/45 text-[#FCA5A5] text-[11px] sm:text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
                                 >
-                                  <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <XCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                                   <span>
                                     {eventActionBusyId === `${ev.id}-rejected`
                                       ? 'Rechazando...'
@@ -2488,7 +2512,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                           )}
 
                           {/* Botones de gestión directa */}
-                          <div className="pt-2 border-t border-[#1D222C] flex flex-wrap items-center gap-2 mt-auto">
+                          <div className="pt-2 border-t border-[#1D222C] flex flex-wrap items-center gap-1.5 sm:gap-2 mt-auto min-w-0">
                             <button
                               type="button"
                               onClick={() =>
@@ -2496,7 +2520,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                                   prev === ev.id ? null : ev.id
                                 )
                               }
-                              className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                              className={`min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-xl border text-[11px] sm:text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                                 participantsExpanded
                                   ? 'bg-[#12263D] border-[#38BDF8] text-[#BAE6FD]'
                                   : 'bg-[#161C25] hover:bg-[#1E2633] border-[#2B3444] text-[#E5E7EB]'
@@ -2518,13 +2542,13 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                                     : 'Publicar tarjeta en el Feed Principal (Inicio)'
                                 }
                                 onClick={() => handlePublishToFeedFromManager(ev)}
-                                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#211B10] hover:bg-[#2E2515] disabled:opacity-45 border border-[#E2A43B]/55 text-xs font-bold text-[#FDE68A] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                                className="min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#211B10] hover:bg-[#2E2515] disabled:opacity-45 border border-[#E2A43B]/55 text-[11px] sm:text-xs font-bold text-[#FDE68A] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                               >
-                                <Megaphone className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+                                <Megaphone className="w-3.5 h-3.5 text-[#E2A43B] shrink-0" aria-hidden="true" />
                                 <span>
                                   {publishingFeedEventId === ev.id
                                     ? 'Publicando...'
-                                    : '📢 Publicar en el Feed Principal'}
+                                    : '📢 Publicar en Inicio'}
                                 </span>
                               </button>
                             )}
@@ -2533,13 +2557,13 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleStartEditEvent(ev)}
-                                className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                                className={`min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-xl border text-[11px] sm:text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                                   isDraftEv
                                     ? 'bg-[#251E10] hover:bg-[#332915] border-[#E2A43B]/65 text-[#FDE68A]'
                                     : 'bg-[#181E28] hover:bg-[#222A38] border-[#2D3646] text-[#F1F3F5]'
                                 }`}
                               >
-                                <Edit3 className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+                                <Edit3 className="w-3.5 h-3.5 text-[#E2A43B] shrink-0" aria-hidden="true" />
                                 <span>✏️ Editar</span>
                               </button>
                             )}
@@ -2549,16 +2573,16 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                                 type="button"
                                 disabled={Boolean(eventActionBusyId)}
                                 onClick={() => handleToggleCloseEvent(ev)}
-                                className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                                className={`min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-xl border text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
                                   isClosedEv
                                     ? 'bg-[#15291E] hover:bg-[#1B3527] border-emerald-500/45 text-[#6EE7B7]'
                                     : 'bg-[#261D12] hover:bg-[#332617] border-[#E2A43B]/45 text-[#FDE68A]'
                                 }`}
                               >
                                 {isClosedEv ? (
-                                  <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <Unlock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                                 ) : (
-                                  <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                                 )}
                                 <span>
                                   {eventActionBusyId === `${ev.id}-close`
@@ -2572,7 +2596,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
 
                             {onDeleteCreatorEvent && (
                               confirmDeleteEventId === ev.id ? (
-                                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#231214] border border-[#EF4444]/50 ml-auto">
+                                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#231214] border border-[#EF4444]/50 sm:ml-auto">
                                   <span className="text-[11px] font-medium text-[#FECACA]">
                                     ¿Eliminar?
                                   </span>
@@ -2600,9 +2624,9 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                                   type="button"
                                   disabled={Boolean(eventActionBusyId)}
                                   onClick={() => setConfirmDeleteEventId(ev.id)}
-                                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#1A1113] hover:bg-[#2C1618] border border-[#EF4444]/40 text-[#F87171] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ml-auto transition-colors"
+                                  className="min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#1A1113] hover:bg-[#2C1618] border border-[#EF4444]/40 text-[#F87171] text-[11px] sm:text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer sm:ml-auto transition-colors"
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                                   <span>🗑️ Eliminar</span>
                                 </button>
                               )

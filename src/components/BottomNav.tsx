@@ -68,12 +68,12 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   return (
     <nav
       aria-label="Navegación inferior móvil"
-      className="lg:hidden fixed bottom-0 left-0 right-0 z-40 max-w-full overflow-x-hidden bg-[#0E1116]/95 backdrop-blur-md border-t border-[#222730] pb-safe"
+      className="lg:hidden fixed bottom-0 left-0 right-0 z-40 w-full max-w-full overflow-x-hidden bg-[#0E1116]/95 backdrop-blur-md border-t border-[#222730] pb-safe"
     >
       <div
         className={`grid ${
           isFounder ? 'grid-cols-7' : 'grid-cols-6'
-        } h-[58px] items-center max-w-lg mx-auto px-0.5`}
+        } h-[56px] sm:h-[58px] items-center w-full max-w-lg mx-auto px-1`}
       >
         {tabs.map((tab) => {
           const Icon = tab.icon;
@@ -90,11 +90,11 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               }
               title={tab.ariaLabel || tab.label}
               onClick={() => onNavigate(tab.id)}
-              className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
+              className={`min-w-0 w-full min-h-[44px] px-0.5 flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
                 active ? 'text-[#3B82F6]' : 'text-[#8B93A1] hover:text-[#E5E7EB]'
               }`}
             >
-              <span className="relative inline-flex items-center justify-center">
+              <span className="relative inline-flex items-center justify-center shrink-0">
                 {tab.id === 'feed' ? (
                   <CodLinkLogo
                     size="xs"
@@ -106,11 +106,20 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                     }
                   />
                 ) : (
-                  Icon && <Icon className="w-5 h-5" aria-hidden="true" />
+                  Icon && (
+                    <Icon
+                      className={
+                        isFounder
+                          ? 'w-[18px] h-[18px] min-[390px]:w-5 min-[390px]:h-5'
+                          : 'w-5 h-5'
+                      }
+                      aria-hidden="true"
+                    />
+                  )
                 )}
                 {badgeCount > 0 && (
                   <span
-                    className={`absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full text-[9px] font-bold font-mono-tabular flex items-center justify-center leading-none ring-2 ring-[#0E1116] ${
+                    className={`absolute -top-1 -right-2 min-w-[15px] h-[15px] px-1 rounded-full text-[9px] font-bold font-mono-tabular flex items-center justify-center leading-none ring-2 ring-[#0E1116] ${
                       tab.id === 'refugio'
                         ? 'bg-[#FACC15] text-[#0B0D10]'
                         : 'bg-[#EF4444] text-white'
@@ -120,7 +129,13 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                   </span>
                 )}
               </span>
-              <span className="text-[10px] font-medium tracking-tight whitespace-nowrap">
+              <span
+                className={`block w-full text-center font-medium tracking-tight truncate leading-tight ${
+                  isFounder
+                    ? 'text-[9px] min-[390px]:text-[10px]'
+                    : 'text-[10px]'
+                }`}
+              >
                 {tab.label}
               </span>
             </button>

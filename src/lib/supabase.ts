@@ -494,7 +494,7 @@ export interface SupabaseCreatorEventRow {
   reward_details?: string | null;
   rules?: string | null;
   prize?: string | null;
-  entry_fee?: string | null;
+  entry_fee?: string | number | null;
   cover_image_url?: string | null;
   flyer_url?: string | null;
   duration_days?: number | null;
