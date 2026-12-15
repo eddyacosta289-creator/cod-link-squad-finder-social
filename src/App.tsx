@@ -137,6 +137,7 @@ import {
   blockUserInSupabase,
   fetchAcceptedFriendsForPlayer,
   fetchSocialRealtimeSnapshot,
+  mapSupabaseRowToOtherPlayer,
   removeFriendshipInSupabase,
   sendFriendRequestInSupabase,
   subscribeToOnlineUsersPresence,
@@ -740,6 +741,61 @@ export default function App() {
     }
   };
 
+  const isDuplicateNotificationItem = (
+    list: NotificationItem[],
+    candidate: NotificationItem
+  ): boolean => {
+    return list.some((n) => {
+      if (n.id === candidate.id) return true;
+      if (
+        candidate.subtype === 'friend_request' &&
+        n.subtype === 'friend_request' &&
+        n.actorId === candidate.actorId &&
+        (n.requestStatus === 'pending' || !n.requestStatus)
+      ) {
+        return true;
+      }
+      if (
+        candidate.subtype === 'private_message' &&
+        n.subtype === 'private_message' &&
+        n.actorId === candidate.actorId &&
+        n.preview === candidate.preview &&
+        !n.read
+      ) {
+        return true;
+      }
+      if (
+        candidate.subtype === 'squad_message' &&
+        n.subtype === 'squad_message' &&
+        n.actorId === candidate.actorId &&
+        n.targetSquadId === candidate.targetSquadId &&
+        n.preview === candidate.preview &&
+        !n.read
+      ) {
+        return true;
+      }
+      if (
+        candidate.subtype === 'gift' &&
+        n.subtype === 'gift' &&
+        n.actorId === candidate.actorId &&
+        !n.read
+      ) {
+        return true;
+      }
+      if (
+        candidate.subtype === 'coins' &&
+        n.subtype === 'coins' &&
+        n.actorId === candidate.actorId &&
+        n.title === candidate.title &&
+        n.preview === candidate.preview &&
+        !n.read
+      ) {
+        return true;
+      }
+      return false;
+    });
+  };
+
   const mergeIncomingFriendNotifications = (
     snap: SocialRealtimeSnapshot,
     prev: NotificationItem[]
@@ -749,12 +805,15 @@ export default function App() {
 
     const updated = prev
       .map((n) => {
-        if (n.subtype === 'friend_request' && n.id.startsWith('notif-fr-')) {
+        if (n.subtype === 'friend_request') {
           const actor = n.actorId;
           if (acceptedSet.has(actor)) {
             return { ...n, read: true, requestStatus: 'accepted' as const };
           }
-          if (!incomingSet.has(actor) && n.requestStatus === 'pending') {
+          if (
+            !incomingSet.has(actor) &&
+            (n.requestStatus === 'pending' || !n.requestStatus)
+          ) {
             return null;
           }
           const sender = snap.playersById[actor];
@@ -773,6 +832,7 @@ export default function App() {
               actorIsFounder: Boolean(sender.isFounder),
               actorFounderFrameStyle: sender.founderFrameStyle,
               title: `${sender.gamerTag} te envió una solicitud de amistad`,
+              requestStatus: n.requestStatus ?? ('pending' as const),
             };
           }
         }
@@ -782,7 +842,14 @@ export default function App() {
 
     for (const requesterId of snap.incomingPendingIds) {
       const notifId = `notif-fr-${requesterId}`;
-      if (updated.some((n) => n.id === notifId)) continue;
+      const alreadyHasActorFr = updated.some(
+        (n) =>
+          n.id === notifId ||
+          (n.subtype === 'friend_request' &&
+            n.actorId === requesterId &&
+            (n.requestStatus === 'pending' || !n.requestStatus))
+      );
+      if (alreadyHasActorFr) continue;
       const sender = snap.playersById[requesterId];
       const actorName = sender?.gamerTag || 'Operador';
       updated.unshift({
@@ -1502,15 +1569,46 @@ export default function App() {
       const dbNotifs = await fetchNotificationsFromSupabase(uid, playersMap);
       if (!active || dbNotifs.length === 0) return;
       setNotifications((prev) => {
-        const next = [...prev];
+        let next = [...prev];
         for (const item of dbNotifs) {
+          if (item.read) {
+            persistNotifAsRead(uid, [item.id]);
+          }
           const isRead = item.read || readNotifIdsRef.current.has(item.id);
           const idx = next.findIndex((n) => n.id === item.id);
           if (idx >= 0) {
-            next[idx] = { ...next[idx], read: next[idx].read || isRead };
-          } else {
-            next.push({ ...item, read: isRead });
+            next[idx] = {
+              ...next[idx],
+              actorName: item.actorName || next[idx].actorName,
+              actorAvatar: item.actorAvatar || next[idx].actorAvatar,
+              read: next[idx].read || isRead,
+            };
+            continue;
           }
+
+          if (item.subtype === 'friend_request') {
+            const syntheticId = `notif-fr-${item.actorId}`;
+            const synthRead =
+              readNotifIdsRef.current.has(syntheticId) ||
+              next.some((n) => n.id === syntheticId && n.read);
+            next = next.filter((n) => n.id !== syntheticId);
+            const stillIncoming =
+              prevIncomingPendingIdsRef.current === null ||
+              prevIncomingPendingIdsRef.current.has(item.actorId);
+            if (!stillIncoming && !isRead) {
+              continue;
+            }
+            if (isDuplicateNotificationItem(next, item)) continue;
+            next.push({
+              ...item,
+              read: isRead || synthRead,
+              requestStatus: stillIncoming ? 'pending' : 'accepted',
+            });
+            continue;
+          }
+
+          if (isDuplicateNotificationItem(next, item)) continue;
+          next.push({ ...item, read: isRead });
         }
         return next;
       });
@@ -2331,6 +2429,60 @@ export default function App() {
             if (mapped.actorId === supabaseUserId) return;
             if (mutuallyBlockedIdsRef.current.includes(mapped.actorId)) return;
 
+            if (
+              isSupabaseUuid(mapped.actorId) &&
+              !playersByIdRef.current[mapped.actorId]
+            ) {
+              supabase
+                .from('profiles')
+                .select('*')
+                .eq('id', mapped.actorId)
+                .maybeSingle()
+                .then(({ data }) => {
+                  if (!active || !data) return;
+                  const resolvedActor = mapSupabaseRowToOtherPlayer(
+                    data as SupabaseProfileRow
+                  );
+                  if (!resolvedActor) return;
+                  playersByIdRef.current = {
+                    ...playersByIdRef.current,
+                    [resolvedActor.id]: resolvedActor,
+                  };
+                  setSocialSnapshot((prevSnap) => ({
+                    ...prevSnap,
+                    playersById: {
+                      ...prevSnap.playersById,
+                      [resolvedActor.id]: resolvedActor,
+                    },
+                  }));
+                  setNotifications((prevNotifs) =>
+                    prevNotifs.map((n) =>
+                      n.actorId === resolvedActor.id
+                        ? {
+                            ...n,
+                            actorName: resolvedActor.gamerTag,
+                            actorAvatar: resolvedActor.avatarUrl,
+                            actorIsVip: isVipActive(
+                              resolvedActor.isVip,
+                              resolvedActor.vipExpiresAt,
+                              resolvedActor.isFounder
+                            ),
+                            actorVipExpiresAt: resolvedActor.vipExpiresAt ?? null,
+                            actorGender: resolvedActor.gender ?? null,
+                            actorIsFounder: Boolean(resolvedActor.isFounder),
+                            actorFounderFrameStyle:
+                              resolvedActor.founderFrameStyle ?? null,
+                          }
+                        : n
+                    )
+                  );
+                }, () => {});
+            }
+
+            if (mapped.subtype === 'friend_request') {
+              refreshSocial(supabaseUserId, false).catch(() => {});
+            }
+
             const targetSq = mapped.targetSquadId || mapped.targetChannelId;
             const isViewingSquadChat =
               mapped.subtype === 'squad_message' &&
@@ -2348,6 +2500,8 @@ export default function App() {
                 ? `codlink-dm-${mapped.actorId}`
                 : mapped.subtype === 'squad_message' && targetSq
                 ? `codlink-sq-${targetSq}`
+                : mapped.subtype === 'friend_request'
+                ? `codlink-fr-${mapped.actorId}`
                 : `codlink-notif-${notifRow.id}`;
 
             if (!isViewingSquadChat && !isViewingPrivateChat) {
@@ -2379,35 +2533,30 @@ export default function App() {
 
             setNotifications((prev) => {
               if (prev.some((n) => n.id === mapped.id)) return prev;
-              const isDuplicateLiveAlert = prev.some((n) => {
-                if (
-                  mapped.subtype === 'friend_request' &&
-                  n.subtype === 'friend_request' &&
-                  n.actorId === mapped.actorId &&
-                  n.requestStatus === 'pending'
-                ) {
-                  return true;
+
+              if (mapped.subtype === 'friend_request') {
+                const syntheticId = `notif-fr-${mapped.actorId}`;
+                const synthExisting = prev.find((n) => n.id === syntheticId);
+                const withoutSynth = prev.filter((n) => n.id !== syntheticId);
+                if (isDuplicateNotificationItem(withoutSynth, mapped)) {
+                  return prev;
                 }
-                if (
-                  mapped.subtype === 'private_message' &&
-                  n.subtype === 'private_message' &&
-                  n.actorId === mapped.actorId &&
-                  n.preview === mapped.preview &&
-                  !n.read
-                ) {
-                  return true;
-                }
-                if (
-                  mapped.subtype === 'gift' &&
-                  n.subtype === 'gift' &&
-                  n.actorId === mapped.actorId &&
-                  !n.read
-                ) {
-                  return true;
-                }
-                return false;
-              });
-              if (isDuplicateLiveAlert) return prev;
+                const mergedRead =
+                  mapped.read ||
+                  Boolean(synthExisting?.read) ||
+                  readNotifIdsRef.current.has(syntheticId) ||
+                  readNotifIdsRef.current.has(mapped.id);
+                return [
+                  {
+                    ...mapped,
+                    read: mergedRead,
+                    requestStatus: 'pending',
+                  },
+                  ...withoutSynth,
+                ];
+              }
+
+              if (isDuplicateNotificationItem(prev, mapped)) return prev;
 
               const filteredPrev =
                 mapped.subtype === 'vip_paid' || mapped.subtype === 'vip_gift'
@@ -2428,21 +2577,32 @@ export default function App() {
           },
           (updatedRow) => {
             if (!active) return;
+            const updatedIsRead =
+              Boolean(updatedRow.is_read) || Boolean(updatedRow.read);
+            const targetNotifId = `notif-db-${updatedRow.id}`;
+            if (updatedIsRead) {
+              persistNotifAsRead(supabaseUserId, [targetNotifId]);
+            }
             const mapped = mapSupabaseNotificationRow(
               updatedRow,
               supabaseUserId,
               playersByIdRef.current
             );
-            if (!mapped) return;
-            if (mapped.read) {
-              persistNotifAsRead(supabaseUserId, [mapped.id]);
-            }
             setNotifications((prev) =>
-              prev.map((n) =>
-                n.id === mapped.id
-                  ? { ...n, ...mapped, read: n.read || mapped.read }
-                  : n
-              )
+              prev.map((n) => {
+                if (n.id !== targetNotifId) return n;
+                if (mapped) {
+                  return {
+                    ...n,
+                    ...mapped,
+                    read: n.read || mapped.read || updatedIsRead,
+                  };
+                }
+                return {
+                  ...n,
+                  read: n.read || updatedIsRead,
+                };
+              })
             );
           },
           (deletedId) => {
@@ -3022,6 +3182,9 @@ export default function App() {
           profileRef.current
         ).catch(() => {});
       }
+      refreshDbNotifications(supabaseUserId, playersByIdRef.current).catch(
+        () => {}
+      );
     };
 
     const keepAliveIntervalId = window.setInterval(() => {
@@ -4328,13 +4491,23 @@ export default function App() {
         (id) => id !== playerId
       ),
     }));
+    const matchedFrIds: string[] = [];
     setNotifications((prev) =>
-      prev.map((n) =>
-        n.subtype === 'friend_request' && n.actorId === playerId
-          ? { ...n, read: true, requestStatus: 'accepted' }
-          : n
-      )
+      prev.map((n) => {
+        if (n.subtype === 'friend_request' && n.actorId === playerId) {
+          matchedFrIds.push(n.id);
+          return { ...n, read: true, requestStatus: 'accepted' };
+        }
+        return n;
+      })
     );
+    persistNotifAsRead(profile.id, [
+      `notif-fr-${playerId}`,
+      ...matchedFrIds,
+    ]);
+    for (const nid of matchedFrIds) {
+      markNotificationReadInSupabase(nid).catch(() => {});
+    }
 
     try {
       const {
@@ -4354,6 +4527,23 @@ export default function App() {
   const handleRemoveFriend = async (playerId: string) => {
     if (!profile) return;
     setSocialBusyPlayerId(playerId);
+    const matchedFrIds: string[] = [];
+    setNotifications((prev) =>
+      prev.map((n) => {
+        if (n.subtype === 'friend_request' && n.actorId === playerId) {
+          matchedFrIds.push(n.id);
+          return { ...n, read: true, requestStatus: 'rejected' };
+        }
+        return n;
+      })
+    );
+    persistNotifAsRead(profile.id, [
+      `notif-fr-${playerId}`,
+      ...matchedFrIds,
+    ]);
+    for (const nid of matchedFrIds) {
+      markNotificationReadInSupabase(nid).catch(() => {});
+    }
     setSocialSnapshot((prev) => ({
       ...prev,
       acceptedFriendIds: prev.acceptedFriendIds.filter((id) => id !== playerId),
@@ -6244,16 +6434,25 @@ export default function App() {
   };
 
   const handleMarkAllNotificationsRead = () => {
-    const allIds: string[] = [];
+    const allIds = new Set<string>();
     setNotifications((prev) =>
       prev.map((n) => {
-        allIds.push(n.id);
+        allIds.add(n.id);
         return { ...n, read: true };
       })
     );
+    for (const p of incomingPendingPlayers) {
+      allIds.add(`notif-fr-${p.id}`);
+    }
+    const idList = Array.from(allIds);
     if (profile) {
-      persistNotifAsRead(profile.id, allIds);
+      persistNotifAsRead(profile.id, idList);
       markAllNotificationsReadInSupabase(profile.id).catch(() => {});
+      for (const nid of idList) {
+        if (nid.startsWith('notif-db-')) {
+          markNotificationReadInSupabase(nid).catch(() => {});
+        }
+      }
       const peersWithUnreadDms = Object.entries(privateChats)
         .filter(([, thread]) =>
           thread.some(
@@ -6536,11 +6735,18 @@ export default function App() {
       ).catch(() => {});
     }
 
-    persistNotifAsRead(profile.id, [notif.id]);
+    const idsToMark = [notif.id];
+    if (notif.subtype === 'friend_request') {
+      idsToMark.push(`notif-fr-${notif.actorId}`);
+    }
+    persistNotifAsRead(profile.id, idsToMark);
     markNotificationReadInSupabase(notif.id).catch(() => {});
     setNotifications((prev) =>
       prev.map((n) =>
-        n.id === notif.id
+        n.id === notif.id ||
+        (notif.subtype === 'friend_request' &&
+          n.subtype === 'friend_request' &&
+          n.actorId === notif.actorId)
           ? { ...n, read: true, requestStatus: 'accepted' }
           : n
       )
@@ -6552,12 +6758,19 @@ export default function App() {
       handleRemoveFriend(notif.actorId).catch(() => {});
     }
     if (profile) {
-      persistNotifAsRead(profile.id, [notif.id]);
+      const idsToMark = [notif.id];
+      if (notif.subtype === 'friend_request') {
+        idsToMark.push(`notif-fr-${notif.actorId}`);
+      }
+      persistNotifAsRead(profile.id, idsToMark);
     }
     markNotificationReadInSupabase(notif.id).catch(() => {});
     setNotifications((prev) =>
       prev.map((n) =>
-        n.id === notif.id
+        n.id === notif.id ||
+        (notif.subtype === 'friend_request' &&
+          n.subtype === 'friend_request' &&
+          n.actorId === notif.actorId)
           ? { ...n, read: true, requestStatus: 'rejected' }
           : n
       )
@@ -6831,9 +7044,15 @@ export default function App() {
   const visibleNotifications = notifications.filter(
     (n) => !mutuallyBlockedIds.includes(n.actorId)
   );
-  const unreadNotificationsCount = visibleNotifications.filter(
-    (n) => !n.read
+  const pendingRequestsNotInNotifsCount = incomingPendingPlayers.filter(
+    (p) =>
+      !visibleNotifications.some(
+        (n) => n.subtype === 'friend_request' && n.actorId === p.id
+      ) && !readNotifIdsRef.current.has(`notif-fr-${p.id}`)
   ).length;
+  const unreadNotificationsCount =
+    visibleNotifications.filter((n) => !n.read).length +
+    pendingRequestsNotInNotifsCount;
   const unreadPrivateMessagesCount = Object.entries(privateChats).reduce(
     (sum, [peerId, thread]) => {
       if (mutuallyBlockedIds.includes(peerId)) return sum;

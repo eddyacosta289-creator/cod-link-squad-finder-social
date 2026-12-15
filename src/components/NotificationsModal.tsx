@@ -30,7 +30,6 @@ import {
   subscribeToAudioState,
 } from '../services/systemNotificationsService';
 import {
-  NotificationCategory,
   NotificationItem,
   UserGiftRecord,
 } from '../types/codlink';
@@ -57,14 +56,15 @@ interface NotificationsModalProps {
   onClose: () => void;
 }
 
-const CATEGORY_TABS: {
-  id: NotificationCategory;
+type NotificationPanelTab = 'todas' | 'no_leidas' | 'amistad';
+
+const PANEL_TABS: {
+  id: NotificationPanelTab;
   label: string;
 }[] = [
   { id: 'todas', label: 'Todas' },
-  { id: 'mensajes', label: 'Mensajes' },
-  { id: 'solicitudes', label: 'Solicitudes' },
-  { id: 'actividad', label: 'Regalos / Actividad' },
+  { id: 'no_leidas', label: 'No leídas' },
+  { id: 'amistad', label: 'Solicitudes de amistad' },
 ];
 
 export const NotificationsModal: React.FC<NotificationsModalProps> = ({
@@ -87,7 +87,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   onOpenCreatorZoneFromNotif,
   onClose,
 }) => {
-  const [activeTab, setActiveTab] = useState<NotificationCategory>('todas');
+  const [activeTab, setActiveTab] = useState<NotificationPanelTab>('todas');
   const [audioState, setAudioState] = useState<TacticalAudioState>(() =>
     getTacticalAudioState()
   );
@@ -129,40 +129,32 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
     }
   };
 
-  const unreadMessagesNotifs = notifications.filter(
-    (n) => n.category === 'mensajes' && !n.read
-  ).length;
-  const pendingSolicitudesNotifs = notifications.filter((n) => {
-    if (n.category !== 'solicitudes') return false;
-    if (n.subtype === 'friend_request' || n.subtype === 'squad_invite') {
-      return (
-        n.requestStatus === 'pending' || (!n.requestStatus && !n.read)
-      );
-    }
-    return !n.read;
-  }).length;
-  const unreadActivityNotifs = notifications.filter(
-    (n) => n.category === 'actividad' && !n.read
-  ).length;
-
-  const mensajesBadgeCount = Math.max(unreadMessagesCount, unreadMessagesNotifs);
-  const solicitudesBadgeCount = Math.max(
-    pendingRequestsCount,
-    pendingSolicitudesNotifs
-  );
-  const actividadBadgeCount = unreadActivityNotifs;
-  const totalUnreadBadgeCount =
-    mensajesBadgeCount + solicitudesBadgeCount + actividadBadgeCount;
-
-  const tabCounts: Record<NotificationCategory, number> = {
-    todas: totalUnreadBadgeCount,
-    mensajes: mensajesBadgeCount,
-    solicitudes: solicitudesBadgeCount,
-    actividad: actividadBadgeCount,
-  };
-
   const unreadNotifRows = notifications.filter((n) => !n.read).length;
-  const canMarkAllRead = unreadNotifRows > 0 || mensajesBadgeCount > 0;
+  const friendRequestItems = notifications
+    .filter((n) => n.subtype === 'friend_request')
+    .sort((a, b) => {
+      const aPending =
+        a.requestStatus === 'pending' || !a.requestStatus ? 0 : 1;
+      const bPending =
+        b.requestStatus === 'pending' || !b.requestStatus ? 0 : 1;
+      return aPending - bPending;
+    });
+
+  const pendingFriendItemsCount = friendRequestItems.filter(
+    (n) => n.requestStatus === 'pending' || (!n.requestStatus && !n.read)
+  ).length;
+  const friendshipBadgeCount = Math.max(
+    pendingRequestsCount,
+    pendingFriendItemsCount
+  );
+  const totalUnreadBadgeCount = unreadNotifRows;
+  const canMarkAllRead = unreadNotifRows > 0 || unreadMessagesCount > 0;
+
+  const tabCounts: Record<NotificationPanelTab, number> = {
+    todas: totalUnreadBadgeCount,
+    no_leidas: totalUnreadBadgeCount,
+    amistad: friendshipBadgeCount,
+  };
 
   const totalReceivedGifts = receivedGifts.reduce(
     (sum, g) => sum + Math.max(1, g.count),
@@ -170,9 +162,11 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   );
 
   const filtered =
-    activeTab === 'todas'
-      ? notifications
-      : notifications.filter((n) => n.category === activeTab);
+    activeTab === 'no_leidas'
+      ? notifications.filter((n) => !n.read)
+      : activeTab === 'amistad'
+      ? friendRequestItems
+      : notifications;
 
   const renderSubtypeBadge = (notif: NotificationItem) => {
     switch (notif.subtype) {
@@ -322,16 +316,21 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-              {canMarkAllRead && (
+              {canMarkAllRead ? (
                 <button
                   type="button"
                   onClick={onMarkAllRead}
-                  className="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#1A2029] hover:bg-[#232B37] border border-[#2C3442] text-xs font-semibold text-[#E2A43B] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  className="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#211B10] hover:bg-[#2C2314] border border-[#E2A43B]/60 text-xs font-semibold text-[#FDE68A] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
-                  <CheckCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <CheckCheck className="w-3.5 h-3.5 text-[#E2A43B] shrink-0" aria-hidden="true" />
                   <span className="hidden sm:inline">Marcar todas como leídas</span>
-                  <span className="sm:hidden">Leer todo</span>
+                  <span className="sm:hidden">Marcar leídas</span>
                 </button>
+              ) : (
+                <span className="min-h-[32px] px-2.5 py-1 rounded-xl bg-[#121D17] border border-emerald-500/30 text-[11px] font-semibold text-emerald-300/90 inline-flex items-center gap-1">
+                  <CheckCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span className="hidden sm:inline">Al día</span>
+                </span>
               )}
               <button
                 type="button"
@@ -404,9 +403,9 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
               </div>
             )}
 
-          {/* Pestañas restauradas (Todas, Mensajes, Solicitudes, Regalos / Actividad) con badge rojo sin desbordamiento */}
-          <div className="mt-2.5 grid grid-cols-2 sm:flex sm:flex-wrap items-stretch gap-1.5 w-full max-w-full p-1.5 rounded-xl bg-[#0D1014] border border-[#222731]">
-            {CATEGORY_TABS.map((tab) => {
+          {/* Pestañas compactas: Todas, No leídas, Solicitudes de amistad */}
+          <div className="mt-2.5 grid grid-cols-3 items-stretch gap-1 w-full max-w-full p-1 rounded-xl bg-[#0D1014] border border-[#222731]">
+            {PANEL_TABS.map((tab) => {
               const count = tabCounts[tab.id];
               const active = activeTab === tab.id;
               return (
@@ -414,13 +413,13 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`min-w-0 min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer inline-flex items-center justify-center gap-1.5 sm:flex-1 text-center leading-tight transition-colors ${
+                  className={`min-w-0 min-h-[38px] px-2 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold cursor-pointer inline-flex items-center justify-center gap-1.5 text-center leading-tight transition-colors ${
                     active
-                      ? 'bg-[#1F242D] text-[#E2A43B] ring-1 ring-[#E2A43B]/45'
+                      ? 'bg-[#1F242D] text-[#E2A43B] ring-1 ring-[#E2A43B]/55'
                       : 'text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#151921]'
                   }`}
                 >
-                  <span className="break-words">{tab.label}</span>
+                  <span className="truncate">{tab.label}</span>
                   {count > 0 && (
                     <span
                       aria-label={`${count} pendientes en ${tab.label}`}
@@ -436,18 +435,18 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
         </div>
 
         <div className="p-4 sm:p-6 overflow-y-auto overflow-x-hidden space-y-3 flex-1 max-w-full">
-          {activeTab === 'actividad' && totalReceivedGifts > 0 && (
-            <div className="p-3.5 rounded-2xl bg-[#161B23] border border-[#E2A43B]/40 max-w-full overflow-hidden">
+          {activeTab === 'todas' && totalReceivedGifts > 0 && (
+            <div className="p-3 rounded-2xl bg-[#161B23] border border-[#E2A43B]/35 max-w-full overflow-hidden">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-bold text-[#FBBF24]">
                   <Gift className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span>Regalos recibidos en tu perfil</span>
                 </div>
-                <span className="px-2 py-0.5 rounded-full bg-[#EF4444] text-white text-[10px] font-bold font-mono-tabular">
+                <span className="px-2 py-0.5 rounded-full bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[#FDE68A] text-[10px] font-bold font-mono-tabular">
                   {totalReceivedGifts} {totalReceivedGifts === 1 ? 'regalo' : 'regalos'}
                 </span>
               </div>
-              <div className="mt-2.5 flex flex-wrap gap-1.5">
+              <div className="mt-2 flex flex-wrap gap-1.5">
                 {receivedGifts.map((rec, idx) => {
                   const giftInfo = getGiftById(rec.giftId);
                   const giftLabel = giftInfo?.name || rec.giftId;
@@ -478,10 +477,18 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
             <div className="py-12 px-4 text-center rounded-2xl bg-[#101318] border border-[#222731]">
               <Bell className="w-8 h-8 text-[#6B7280] mx-auto mb-2" />
               <p className="text-sm font-semibold text-[#E5E7EB]">
-                Sin notificaciones en esta sección
+                {activeTab === 'no_leidas'
+                  ? 'No tienes notificaciones sin leer'
+                  : activeTab === 'amistad'
+                  ? 'Sin solicitudes de amistad pendientes'
+                  : 'Sin notificaciones en esta sección'}
               </p>
               <p className="mt-1 text-xs text-[#9CA3AF]">
-                Cuando recibas mensajes, solicitudes de amistad o regalos aparecerán aquí.
+                {activeTab === 'no_leidas'
+                  ? 'Todas tus alertas y mensajes están marcados como leídos.'
+                  : activeTab === 'amistad'
+                  ? 'Las solicitudes nuevas aparecerán aquí al instante.'
+                  : 'Cuando recibas mensajes, solicitudes de amistad o activaciones aparecerán aquí al instante.'}
               </p>
             </div>
           ) : (
@@ -493,20 +500,20 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                 isRequest &&
                 (notif.requestStatus === 'pending' ||
                   (!notif.requestStatus && !notif.read));
-              const showRedItemBadge = isRequest ? isPendingRequest : !notif.read;
+              const isUnread = !notif.read;
 
               return (
                 <div
                   key={notif.id}
                   onClick={() => {
-                    if (!notif.read && !isRequest) {
+                    if (!notif.read) {
                       onMarkRead(notif.id);
                     }
                   }}
-                  className={`p-3.5 sm:p-4 rounded-2xl border transition-colors max-w-full overflow-hidden ${
-                    !showRedItemBadge
-                      ? 'bg-[#101318] border-[#212630]'
-                      : 'bg-[#161B23] border-[#EF4444]/45 shadow-[0_0_16px_rgba(239,68,68,0.1)]'
+                  className={`p-3.5 sm:p-4 rounded-2xl border transition-all max-w-full overflow-hidden ${
+                    isUnread
+                      ? 'bg-[#171C24] border-[#E2A43B]/75 shadow-[0_0_18px_rgba(226,164,59,0.16)] ring-1 ring-[#E2A43B]/25 cursor-pointer hover:border-[#E2A43B]'
+                      : 'bg-[#0D1015]/75 border-[#1E232C] opacity-75 hover:opacity-95'
                   }`}
                 >
                   <div className="flex items-start gap-3 min-w-0">
@@ -523,13 +530,21 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          {renderSubtypeBadge(notif)}
-                          {showRedItemBadge && (
+                          {isUnread && (
                             <span
-                              title="Sin leer"
-                              className="min-w-[18px] h-[18px] px-1.5 rounded-full bg-[#EF4444] text-white text-[10px] font-bold font-mono-tabular inline-flex items-center justify-center leading-none shadow-[0_0_6px_rgba(239,68,68,0.75)]"
-                            >
-                              1
+                              title="Notificación no leída"
+                              className="w-2.5 h-2.5 rounded-full bg-[#E2A43B] shadow-[0_0_8px_rgba(226,164,59,0.95)] shrink-0"
+                            />
+                          )}
+                          {renderSubtypeBadge(notif)}
+                          {isUnread ? (
+                            <span className="px-2 py-0.5 rounded-full bg-[#EF4444] text-white text-[10px] font-bold inline-flex items-center leading-none shadow-[0_0_6px_rgba(239,68,68,0.65)]">
+                              {isPendingRequest ? 'Pendiente' : 'No leída'}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[#6B7280]">
+                              <Check className="w-3 h-3" aria-hidden="true" />
+                              Leída
                             </span>
                           )}
                         </div>
@@ -538,7 +553,13 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                         </span>
                       </div>
 
-                      <p className="mt-1.5 text-sm font-semibold text-[#F1F3F5] break-words">
+                      <p
+                        className={`mt-1.5 text-sm break-words ${
+                          isUnread
+                            ? 'font-bold text-[#F9FAFB]'
+                            : 'font-medium text-[#D1D5DB]'
+                        }`}
+                      >
                         {notif.title}
                       </p>
                       {(notif.subtype === 'friend_request' ||

@@ -819,7 +819,29 @@ export async function sendNotificationToRecipientsInSupabase(input: {
         message: input.message,
         squad_id: input.squadId ?? null,
         post_id: validPostId,
+        is_read: false,
         read: false,
+      },
+      {
+        user_id: recipientId,
+        recipient_id: recipientId,
+        sender_id: input.senderId,
+        type: input.type,
+        title: input.title,
+        message: input.message,
+        squad_id: input.squadId ?? null,
+        post_id: validPostId,
+        read: false,
+      },
+      {
+        user_id: recipientId,
+        recipient_id: recipientId,
+        sender_id: input.senderId,
+        type: input.type,
+        title: input.title,
+        message: input.message,
+        squad_id: input.squadId ?? null,
+        is_read: false,
       },
       {
         user_id: recipientId,
@@ -832,21 +854,31 @@ export async function sendNotificationToRecipientsInSupabase(input: {
         read: false,
       },
       {
-        recipient_id: recipientId,
+        user_id: recipientId,
         sender_id: input.senderId,
         type: input.type,
         title: input.title,
         message: input.message,
         squad_id: input.squadId ?? null,
-        read: false,
+        is_read: false,
       },
       {
+        user_id: recipientId,
         recipient_id: recipientId,
         sender_id: input.senderId,
         subtype: input.type,
         title: input.title,
         body: input.message,
         channel_id: input.squadId ?? null,
+        is_read: false,
+      },
+      {
+        user_id: recipientId,
+        actor_id: input.senderId,
+        type: input.type,
+        title: input.title,
+        message: input.message,
+        squad_id: input.squadId ?? null,
         is_read: false,
       },
       {
@@ -865,9 +897,10 @@ export async function sendNotificationToRecipientsInSupabase(input: {
         type: fallbackType,
         title: input.title,
         message: input.message,
-        read: false,
+        is_read: false,
       },
       {
+        user_id: recipientId,
         recipient_id: recipientId,
         sender_id: input.senderId,
         type: fallbackType,
@@ -876,7 +909,14 @@ export async function sendNotificationToRecipientsInSupabase(input: {
         read: false,
       },
       {
+        user_id: recipientId,
         recipient_id: recipientId,
+        sender_id: input.senderId,
+        title: input.title,
+        message: input.message,
+      },
+      {
+        user_id: recipientId,
         sender_id: input.senderId,
         title: input.title,
         message: input.message,
@@ -1211,7 +1251,7 @@ export function mapSupabaseNotificationRow(
     title: String(row.title || 'Notificación de COD LINK'),
     preview: String(row.message || row.body || ''),
     createdAtLabel: formatRelativeTimeLabel(row.created_at),
-    read: Boolean(row.read ?? row.is_read ?? false),
+    read: Boolean(row.is_read) || Boolean(row.read),
     targetPostId: row.post_id ? String(row.post_id) : undefined,
     targetChannelId: squadId ? String(squadId) : undefined,
     targetSquadId: squadId ? String(squadId) : undefined,
@@ -1271,15 +1311,22 @@ export async function markNotificationReadInSupabase(
     : notifId;
   if (!isSupabaseUuid(cleanId)) return;
   try {
-    const res = await supabase
+    const resBoth = await supabase
       .from('notifications')
-      .update({ read: true })
+      .update({ is_read: true, read: true })
       .eq('id', cleanId);
-    if (res.error && isMissingColumnError(res.error)) {
-      await supabase
+    if (!resBoth.error) return;
+    if (isMissingColumnError(resBoth.error)) {
+      const resIsRead = await supabase
         .from('notifications')
         .update({ is_read: true })
         .eq('id', cleanId);
+      if (resIsRead.error && isMissingColumnError(resIsRead.error)) {
+        await supabase
+          .from('notifications')
+          .update({ read: true })
+          .eq('id', cleanId);
+      }
     }
   } catch {
     // ignore
@@ -1290,28 +1337,32 @@ export async function markAllNotificationsReadInSupabase(
   currentUserId: string
 ): Promise<void> {
   if (!isSupabaseUuid(currentUserId)) return;
+  const updateColumnScope = async (
+    col: 'user_id' | 'recipient_id'
+  ): Promise<void> => {
+    const resBoth = await supabase
+      .from('notifications')
+      .update({ is_read: true, read: true })
+      .eq(col, currentUserId);
+    if (!resBoth.error) return;
+    if (isMissingColumnError(resBoth.error)) {
+      const resIsRead = await supabase
+        .from('notifications')
+        .update({ is_read: true })
+        .eq(col, currentUserId);
+      if (resIsRead.error && isMissingColumnError(resIsRead.error)) {
+        await supabase
+          .from('notifications')
+          .update({ read: true })
+          .eq(col, currentUserId);
+      }
+    }
+  };
   try {
-    const res1 = await supabase
-      .from('notifications')
-      .update({ read: true })
-      .eq('user_id', currentUserId);
-    if (res1.error && isMissingColumnError(res1.error)) {
-      await supabase
-        .from('notifications')
-        .update({ is_read: true })
-        .eq('user_id', currentUserId);
-    }
-
-    const res2 = await supabase
-      .from('notifications')
-      .update({ read: true })
-      .eq('recipient_id', currentUserId);
-    if (res2.error && isMissingColumnError(res2.error)) {
-      await supabase
-        .from('notifications')
-        .update({ is_read: true })
-        .eq('recipient_id', currentUserId);
-    }
+    await Promise.all([
+      updateColumnScope('user_id'),
+      updateColumnScope('recipient_id'),
+    ]);
   } catch {
     // ignore
   }
@@ -1351,7 +1402,8 @@ export function subscribeToNotificationsTable(
   const seenRowIds = new Set<string>();
 
   const matchesRecipientGuard = (
-    row: SupabaseNotificationRow | undefined
+    row: SupabaseNotificationRow | undefined,
+    allowMissingSenderOnUpdate = false
   ): row is SupabaseNotificationRow => {
     if (!row) return false;
     const userId = String(row.user_id || '').trim();
@@ -1361,40 +1413,38 @@ export function subscribeToNotificationsTable(
 
     if (!targetId || targetId !== currentUserId) return false;
     if (recipientId && recipientId !== currentUserId) return false;
-    if (!senderId || senderId === currentUserId) return false;
-    if (recipientId && recipientId === senderId) return false;
+    if (senderId === currentUserId) return false;
+    if (!allowMissingSenderOnUpdate && !senderId) return false;
+    if (recipientId && senderId && recipientId === senderId) return false;
     return true;
   };
 
-  const handleScopedChange = (payload: {
-    eventType?: string;
-    new?: unknown;
-    old?: unknown;
-  }) => {
-    const ev = payload.eventType;
-    if (ev === 'INSERT') {
-      const row = payload.new as SupabaseNotificationRow | undefined;
-      if (!matchesRecipientGuard(row)) return;
+  const handleInsert = (payload: { new?: unknown }) => {
+    const row = payload.new as SupabaseNotificationRow | undefined;
+    if (!matchesRecipientGuard(row, false)) return;
 
-      const rawId = row.id ? String(row.id) : '';
-      if (rawId && seenRowIds.has(rawId)) return;
-      if (rawId) {
-        seenRowIds.add(rawId);
-        if (seenRowIds.size > 300) {
-          const first = seenRowIds.values().next().value;
-          if (first) seenRowIds.delete(first);
-        }
+    const rawId = row.id ? String(row.id) : '';
+    if (rawId && seenRowIds.has(rawId)) return;
+    if (rawId) {
+      seenRowIds.add(rawId);
+      if (seenRowIds.size > 300) {
+        const first = seenRowIds.values().next().value;
+        if (first) seenRowIds.delete(first);
       }
-      onInsert(row);
-    } else if (ev === 'UPDATE') {
-      const row = payload.new as SupabaseNotificationRow | undefined;
-      if (!matchesRecipientGuard(row)) return;
-      onUpdate?.(row);
-    } else if (ev === 'DELETE') {
-      const oldRow = payload.old as Partial<SupabaseNotificationRow> | undefined;
-      if (oldRow?.id) {
-        onDelete?.(String(oldRow.id));
-      }
+    }
+    onInsert(row);
+  };
+
+  const handleUpdate = (payload: { new?: unknown }) => {
+    const row = payload.new as SupabaseNotificationRow | undefined;
+    if (!matchesRecipientGuard(row, true)) return;
+    onUpdate?.(row);
+  };
+
+  const handleDelete = (payload: { old?: unknown }) => {
+    const oldRow = payload.old as Partial<SupabaseNotificationRow> | undefined;
+    if (oldRow?.id) {
+      onDelete?.(String(oldRow.id));
     }
   };
 
@@ -1403,22 +1453,42 @@ export function subscribeToNotificationsTable(
     .on(
       'postgres_changes',
       {
-        event: '*',
+        event: 'INSERT',
         schema: 'public',
         table: 'notifications',
         filter: `user_id=eq.${currentUserId}`,
       },
-      handleScopedChange
+      handleInsert
     )
     .on(
       'postgres_changes',
       {
-        event: '*',
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'notifications',
+        filter: `user_id=eq.${currentUserId}`,
+      },
+      handleUpdate
+    )
+    .on(
+      'postgres_changes',
+      {
+        event: 'INSERT',
         schema: 'public',
         table: 'notifications',
         filter: `recipient_id=eq.${currentUserId}`,
       },
-      handleScopedChange
+      handleInsert
+    )
+    .on(
+      'postgres_changes',
+      {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'notifications',
+        filter: `recipient_id=eq.${currentUserId}`,
+      },
+      handleUpdate
     )
     .on(
       'postgres_changes',
@@ -1427,12 +1497,7 @@ export function subscribeToNotificationsTable(
         schema: 'public',
         table: 'notifications',
       },
-      (payload) => {
-        const oldRow = payload.old as Partial<SupabaseNotificationRow> | undefined;
-        if (oldRow?.id) {
-          onDelete?.(String(oldRow.id));
-        }
-      }
+      handleDelete
     )
     .subscribe();
 

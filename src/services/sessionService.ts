@@ -22,7 +22,7 @@ export const FOUNDER_BADGE_LABEL = 'Director Fundador · Creador Oficial';
 export const FOUNDER_RESERVED_ERROR =
   'Este usuario e ID están reservados exclusivamente para el Director Fundador';
 export const FOUNDER_ACTIVATION_SCHEDULE_NOTICE =
-  '🕒 Horario de activación del Fundador: Puedes realizar tu compra o solicitud a cualquier hora del día. Las activaciones manuales de Link Coins, membresías/insignias VIP y cuentas de Creadores se procesan en el horario oficial de 9:00 p. m. a 10:00 p. m. (si el Fundador está disponible antes, se activará más temprano).';
+  '🕒 Horario de activación del Fundador: Puedes realizar tu compra o solicitud a cualquier hora. Las activaciones manuales de Link Coins, membresías/insignias VIP y cuentas de Creadores se procesan en el horario oficial de 9:00 p. m. a 10:00 p. m. (si el Fundador está disponible antes, se activará más temprano).';
 export const CREATOR_ACTIVATION_PRICE_USD = 15;
 export const CREATOR_EVENT_FEE_USD = 10;
 export const CODLINK_INVITE_URL =

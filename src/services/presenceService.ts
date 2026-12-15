@@ -234,6 +234,19 @@ function isMissingColumnErr(err: { code?: string; message?: string } | null): bo
   );
 }
 
+function isMissingTableErr(err: { code?: string; message?: string } | null): boolean {
+  if (!err) return false;
+  return (
+    err.code === '42P01' ||
+    err.code === 'PGRST205' ||
+    /relation .* does not exist|could not find the table/i.test(
+      err.message ?? ''
+    )
+  );
+}
+
+let friendRequestsTableAvailable: boolean | null = null;
+
 async function insertFriendshipRowWithFallback(params: {
   senderId: string;
   receiverId: string;
@@ -335,9 +348,13 @@ export async function setCurrentSessionOffline(): Promise<void> {
   }
 }
 
-async function fetchFriendshipsForUser(
+async function fetchFriendTableRowsForUser(
+  table: 'friendships' | 'friend_requests',
   userId: string
 ): Promise<NormalizedFriendship[]> {
+  if (table === 'friend_requests' && friendRequestsTableAvailable === false) {
+    return [];
+  }
   const columnPairs: Array<[string, string]> = [
     ['sender_id', 'receiver_id'],
     ['requester_id', 'addressee_id'],
@@ -347,11 +364,24 @@ async function fetchFriendshipsForUser(
   try {
     for (const [colA, colB] of columnPairs) {
       const [resA, resB] = await Promise.all([
-        supabase.from('friendships').select('*').eq(colA, userId).limit(300),
-        supabase.from('friendships').select('*').eq(colB, userId).limit(300),
+        supabase.from(table).select('*').eq(colA, userId).limit(300),
+        supabase.from(table).select('*').eq(colB, userId).limit(300),
       ]);
 
+      if (
+        isMissingTableErr(resA.error) ||
+        isMissingTableErr(resB.error)
+      ) {
+        if (table === 'friend_requests') {
+          friendRequestsTableAvailable = false;
+        }
+        return [];
+      }
+
       if (!resA.error || !resB.error) {
+        if (table === 'friend_requests') {
+          friendRequestsTableAvailable = true;
+        }
         const combined = [
           ...((resA.data as SupabaseFriendshipRow[]) ?? []),
           ...((resB.data as SupabaseFriendshipRow[]) ?? []),
@@ -373,6 +403,31 @@ async function fetchFriendshipsForUser(
   } catch {
     return [];
   }
+}
+
+async function fetchFriendshipsForUser(
+  userId: string
+): Promise<NormalizedFriendship[]> {
+  const [fromFriendships, fromFriendRequests] = await Promise.all([
+    fetchFriendTableRowsForUser('friendships', userId),
+    fetchFriendTableRowsForUser('friend_requests', userId),
+  ]);
+  if (fromFriendRequests.length === 0) {
+    return fromFriendships;
+  }
+  const merged = new Map<string, NormalizedFriendship>();
+  for (const rel of fromFriendRequests) {
+    const pairKey = [rel.requesterId, rel.addresseeId].sort().join(':');
+    merged.set(pairKey, rel);
+  }
+  for (const rel of fromFriendships) {
+    const pairKey = [rel.requesterId, rel.addresseeId].sort().join(':');
+    const existing = merged.get(pairKey);
+    if (!existing || rel.status === 'accepted' || rel.status === 'blocked') {
+      merged.set(pairKey, rel);
+    }
+  }
+  return Array.from(merged.values());
 }
 
 export async function fetchAcceptedFriendsForPlayer(
@@ -656,6 +711,16 @@ export async function acceptFriendRequestInSupabase(
         .update({ status: 'accepted' })
         .eq('id', pending.id);
     }
+    if (friendRequestsTableAvailable === true) {
+      await supabase
+        .from('friend_requests')
+        .update({ status: 'accepted', updated_at: nowIso })
+        .eq('id', pending.id)
+        .then(
+          () => {},
+          () => {}
+        );
+    }
     return;
   }
 
@@ -678,6 +743,16 @@ export async function removeFriendshipInSupabase(
   for (const rel of existing) {
     if (rel.status !== 'blocked') {
       await supabase.from('friendships').delete().eq('id', rel.id);
+      if (friendRequestsTableAvailable === true) {
+        await supabase
+          .from('friend_requests')
+          .delete()
+          .eq('id', rel.id)
+          .then(
+            () => {},
+            () => {}
+          );
+      }
     }
   }
 }
@@ -913,6 +988,35 @@ export function subscribeToSocialPresence(
 ): () => void {
   if (!currentUserId) return () => {};
 
+  const rowInvolvesCurrentUser = (raw: unknown): boolean => {
+    if (!raw || typeof raw !== 'object') return true;
+    const row = raw as Record<string, unknown>;
+    const participants = [
+      row.sender_id,
+      row.receiver_id,
+      row.requester_id,
+      row.addressee_id,
+      row.user_id,
+      row.friend_id,
+    ]
+      .map((v) => (typeof v === 'string' ? v.trim() : ''))
+      .filter(Boolean);
+    if (participants.length === 0) return true;
+    return participants.includes(currentUserId);
+  };
+
+  const handleScopedFriendChange = (payload: {
+    new?: unknown;
+    old?: unknown;
+  }) => {
+    if (
+      rowInvolvesCurrentUser(payload.new) ||
+      rowInvolvesCurrentUser(payload.old)
+    ) {
+      onChange();
+    }
+  };
+
   const channel = supabase
     .channel(`codlink-social-${currentUserId}`)
     .on(
@@ -924,10 +1028,33 @@ export function subscribeToSocialPresence(
     )
     .on(
       'postgres_changes',
-      { event: '*', schema: 'public', table: 'friendships' },
-      () => {
-        onChange();
-      }
+      { event: 'INSERT', schema: 'public', table: 'friendships' },
+      handleScopedFriendChange
+    )
+    .on(
+      'postgres_changes',
+      { event: 'UPDATE', schema: 'public', table: 'friendships' },
+      handleScopedFriendChange
+    )
+    .on(
+      'postgres_changes',
+      { event: 'DELETE', schema: 'public', table: 'friendships' },
+      handleScopedFriendChange
+    )
+    .on(
+      'postgres_changes',
+      { event: 'INSERT', schema: 'public', table: 'friend_requests' },
+      handleScopedFriendChange
+    )
+    .on(
+      'postgres_changes',
+      { event: 'UPDATE', schema: 'public', table: 'friend_requests' },
+      handleScopedFriendChange
+    )
+    .on(
+      'postgres_changes',
+      { event: 'DELETE', schema: 'public', table: 'friend_requests' },
+      handleScopedFriendChange
     )
     .on(
       'postgres_changes',
