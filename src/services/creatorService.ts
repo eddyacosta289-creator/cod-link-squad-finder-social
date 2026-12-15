@@ -5,6 +5,8 @@ import {
   SupabaseCreatorEventRow,
   SupabaseCreatorVideoRow,
   SupabaseProfileRow,
+  ensureActiveSupabaseSession,
+  formatSupabaseError,
   supabase,
 } from '../lib/supabase';
 import {
@@ -1954,6 +1956,7 @@ export async function createAutonomousCreatorEventInSupabase(input: {
   ok: boolean;
   event?: CreatorEventRecord;
   errorMessage?: string;
+  coverUploadError?: string;
 }> {
   const isFounder = isStrictFounderAccount(input.profile);
   const canPublish = Boolean(input.profile.isVerifiedCreator) || isFounder;
@@ -2044,10 +2047,14 @@ export async function createAutonomousCreatorEventInSupabase(input: {
     };
   }
 
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-  const authUid = session?.user?.id || input.profile.id;
+  const sessionCheck = await ensureActiveSupabaseSession();
+  const authUid = sessionCheck.userId || input.profile.id;
+  if (!sessionCheck.userId && sessionCheck.errorMessage) {
+    return {
+      ok: false,
+      errorMessage: sessionCheck.errorMessage,
+    };
+  }
   if (!isSupabaseUuid(authUid)) {
     return {
       ok: false,
@@ -2056,19 +2063,14 @@ export async function createAutonomousCreatorEventInSupabase(input: {
   }
 
   let uploadedCoverUrl: string | undefined;
+  let coverUploadError: string | undefined;
   let resolvedCoverUrl = sanitizeMediaUrl(input.coverImageUrl);
   if (input.coverImageFile) {
     try {
       uploadedCoverUrl = await uploadEventCoverMedia(input.coverImageFile);
       resolvedCoverUrl = sanitizeMediaUrl(uploadedCoverUrl);
     } catch (err) {
-      return {
-        ok: false,
-        errorMessage:
-          err instanceof Error
-            ? err.message
-            : 'No se pudo subir la imagen de portada del evento.',
-      };
+      coverUploadError = formatSupabaseError(err);
     }
   }
 
@@ -2201,80 +2203,85 @@ export async function createAutonomousCreatorEventInSupabase(input: {
 
   let lastError = 'No se pudo registrar el evento en creator_events.';
 
-  for (const payload of candidates) {
-    const res = await supabase
-      .from('creator_events')
-      .insert(payload)
-      .select('*')
-      .maybeSingle();
+  try {
+    for (const payload of candidates) {
+      const res = await supabase
+        .from('creator_events')
+        .insert(payload)
+        .select('*')
+        .maybeSingle();
 
-    if (!res.error && res.data) {
-      const mapped = mapCreatorEventRow(
-        res.data as SupabaseCreatorEventRow,
-        {},
-        undefined,
-        input.profile.id
-      );
-      if (mapped) {
-        return {
-          ok: true,
-          event: {
-            ...mapped,
-            creatorName: input.profile.gamerTag,
-            creatorAvatar: input.profile.avatarUrl,
-            creatorRankId: input.profile.equippedRankId,
-            creatorIsVip: isVipActive(
-              input.profile.isVip,
-              input.profile.vipExpiresAt,
-              input.profile.isFounder
-            ),
-            creatorVipExpiresAt: input.profile.vipExpiresAt ?? null,
-            creatorGender: input.profile.gender ?? null,
-            creatorIsFounder: isFounder,
-            creatorIsVerifiedCreator: Boolean(input.profile.isVerifiedCreator),
-            creatorFounderFrameStyle: input.profile.founderFrameStyle ?? null,
-            modality: resolvedModality,
-            durationDays: resolvedDuration,
-            prizeOrRules: mapped.prizeOrRules || cleanPrizeOrRules,
-            rewardDetails: mapped.rewardDetails || cleanPrizeOrRules,
-            entryFee: mapped.entryFee || cleanEntryFee,
-            coverImageUrl: mapped.coverImageUrl || resolvedCoverUrl,
-            maxParticipants: mapped.maxParticipants ?? cleanMaxParticipants,
-            publishPaymentRef:
-              mapped.publishPaymentRef ||
-              (isFounder ? undefined : cleanPublishRef),
-            publishFeePaid: isFounder,
-            creatorPaymentMethod:
-              mapped.creatorPaymentMethod || resolvedPayoutMethod || undefined,
-            creatorPayoutInfo:
-              mapped.creatorPayoutInfo || resolvedPayoutInfo || undefined,
-            eventDate: mapped.eventDate || cleanEventDate,
-            eventDateLabel: formatCreatorEventDateLabel(
-              mapped.eventDate || cleanEventDate
-            ),
-            status: isFounder ? 'active' : 'pending_payment',
-            isClosed: false,
-            participantsCount: 0,
-            isParticipating: false,
-            myParticipation: null,
-            participants: [],
-          },
-        };
+      if (!res.error && res.data) {
+        const mapped = mapCreatorEventRow(
+          res.data as SupabaseCreatorEventRow,
+          {},
+          undefined,
+          input.profile.id
+        );
+        if (mapped) {
+          return {
+            ok: true,
+            coverUploadError,
+            event: {
+              ...mapped,
+              creatorName: input.profile.gamerTag,
+              creatorAvatar: input.profile.avatarUrl,
+              creatorRankId: input.profile.equippedRankId,
+              creatorIsVip: isVipActive(
+                input.profile.isVip,
+                input.profile.vipExpiresAt,
+                input.profile.isFounder
+              ),
+              creatorVipExpiresAt: input.profile.vipExpiresAt ?? null,
+              creatorGender: input.profile.gender ?? null,
+              creatorIsFounder: isFounder,
+              creatorIsVerifiedCreator: Boolean(input.profile.isVerifiedCreator),
+              creatorFounderFrameStyle: input.profile.founderFrameStyle ?? null,
+              modality: resolvedModality,
+              durationDays: resolvedDuration,
+              prizeOrRules: mapped.prizeOrRules || cleanPrizeOrRules,
+              rewardDetails: mapped.rewardDetails || cleanPrizeOrRules,
+              entryFee: mapped.entryFee || cleanEntryFee,
+              coverImageUrl: mapped.coverImageUrl || resolvedCoverUrl,
+              maxParticipants: mapped.maxParticipants ?? cleanMaxParticipants,
+              publishPaymentRef:
+                mapped.publishPaymentRef ||
+                (isFounder ? undefined : cleanPublishRef),
+              publishFeePaid: isFounder,
+              creatorPaymentMethod:
+                mapped.creatorPaymentMethod || resolvedPayoutMethod || undefined,
+              creatorPayoutInfo:
+                mapped.creatorPayoutInfo || resolvedPayoutInfo || undefined,
+              eventDate: mapped.eventDate || cleanEventDate,
+              eventDateLabel: formatCreatorEventDateLabel(
+                mapped.eventDate || cleanEventDate
+              ),
+              status: isFounder ? 'active' : 'pending_payment',
+              isClosed: false,
+              participantsCount: 0,
+              isParticipating: false,
+              myParticipation: null,
+              participants: [],
+            },
+          };
+        }
+      }
+
+      if (res.error) {
+        lastError = formatSupabaseError(res.error);
+        if (
+          resolvedCoverUrl &&
+          lastError.toLowerCase().includes('cover_image_url')
+        ) {
+          break;
+        }
+        if (!isSchemaQueryError(res.error)) {
+          break;
+        }
       }
     }
-
-    if (res.error) {
-      lastError = res.error.message || lastError;
-      if (
-        resolvedCoverUrl &&
-        lastError.toLowerCase().includes('cover_image_url')
-      ) {
-        break;
-      }
-      if (!isSchemaQueryError(res.error)) {
-        break;
-      }
-    }
+  } catch (err) {
+    lastError = formatSupabaseError(err);
   }
 
   if (uploadedCoverUrl) {
@@ -2283,7 +2290,10 @@ export async function createAutonomousCreatorEventInSupabase(input: {
 
   return {
     ok: false,
-    errorMessage: lastError,
+    coverUploadError,
+    errorMessage: coverUploadError
+      ? `${lastError} · Flyer: ${coverUploadError}`
+      : lastError,
   };
 }
 
@@ -2305,7 +2315,7 @@ export async function updateAutonomousCreatorEventInSupabase(input: {
   removeCoverImage?: boolean;
   maxParticipants?: number | null;
   eventDate: string;
-}): Promise<{ ok: boolean; errorMessage?: string }> {
+}): Promise<{ ok: boolean; errorMessage?: string; coverUploadError?: string }> {
   const isFounder = isStrictFounderAccount(input.profile);
   const canEdit =
     isFounder ||
@@ -2316,6 +2326,14 @@ export async function updateAutonomousCreatorEventInSupabase(input: {
     return {
       ok: false,
       errorMessage: 'No tienes permiso para editar este evento.',
+    };
+  }
+
+  const sessionCheck = await ensureActiveSupabaseSession();
+  if (!sessionCheck.userId && sessionCheck.errorMessage) {
+    return {
+      ok: false,
+      errorMessage: sessionCheck.errorMessage,
     };
   }
 
@@ -2350,18 +2368,13 @@ export async function updateAutonomousCreatorEventInSupabase(input: {
 
   let nextCoverUrl: string | null = input.event.coverImageUrl ?? null;
   let uploadedCoverUrl: string | undefined;
+  let coverUploadError: string | undefined;
   if (input.coverImageFile) {
     try {
       uploadedCoverUrl = await uploadEventCoverMedia(input.coverImageFile);
       nextCoverUrl = sanitizeMediaUrl(uploadedCoverUrl) ?? null;
     } catch (err) {
-      return {
-        ok: false,
-        errorMessage:
-          err instanceof Error
-            ? err.message
-            : 'No se pudo subir la nueva imagen de portada.',
-      };
+      coverUploadError = formatSupabaseError(err);
     }
   } else if (input.removeCoverImage) {
     nextCoverUrl = null;
@@ -2424,40 +2437,50 @@ export async function updateAutonomousCreatorEventInSupabase(input: {
   ];
 
   let lastError = 'No se pudo actualizar el evento en creator_events.';
-  for (const payload of payloads) {
-    const res = await supabase
-      .from('creator_events')
-      .update(payload)
-      .eq('id', input.event.id)
-      .select('id')
-      .maybeSingle();
+  try {
+    for (const payload of payloads) {
+      const res = await supabase
+        .from('creator_events')
+        .update(payload)
+        .eq('id', input.event.id)
+        .select('id')
+        .maybeSingle();
 
-    if (!res.error && res.data) {
-      if (
-        input.event.coverImageUrl &&
-        input.event.coverImageUrl !== nextCoverUrl
-      ) {
-        deleteMediaFromCodlinkBucket(input.event.coverImageUrl).catch(() => {});
+      if (!res.error && res.data) {
+        if (
+          input.event.coverImageUrl &&
+          input.event.coverImageUrl !== nextCoverUrl
+        ) {
+          deleteMediaFromCodlinkBucket(input.event.coverImageUrl).catch(() => {});
+        }
+        return { ok: true, coverUploadError };
       }
-      return { ok: true };
-    }
-    if (res.error) {
-      lastError = res.error.message || lastError;
-      if (
-        nextCoverUrl &&
-        lastError.toLowerCase().includes('cover_image_url')
-      ) {
-        break;
+      if (res.error) {
+        lastError = formatSupabaseError(res.error);
+        if (
+          nextCoverUrl &&
+          lastError.toLowerCase().includes('cover_image_url')
+        ) {
+          break;
+        }
+        if (!isSchemaQueryError(res.error)) break;
       }
-      if (!isSchemaQueryError(res.error)) break;
     }
+  } catch (err) {
+    lastError = formatSupabaseError(err);
   }
 
   if (uploadedCoverUrl) {
     deleteMediaFromCodlinkBucket(uploadedCoverUrl).catch(() => {});
   }
 
-  return { ok: false, errorMessage: lastError };
+  return {
+    ok: false,
+    coverUploadError,
+    errorMessage: coverUploadError
+      ? `${lastError} · Flyer: ${coverUploadError}`
+      : lastError,
+  };
 }
 
 export async function setCreatorEventClosedInSupabase(params: {

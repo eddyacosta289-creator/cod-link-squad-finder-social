@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type Session } from '@supabase/supabase-js';
 
 export const SUPABASE_PROJECT_ID = 'cqpvwmklbnnjjsatjspp';
 
@@ -6,11 +6,22 @@ const FALLBACK_SUPABASE_URL = 'https://cqpvwmklbnnjjsatjspp.supabase.co';
 const FALLBACK_SUPABASE_PUBLISHABLE_KEY =
   'sb_publishable_RN0rvO9FW30TmIJIdhlZYw__mghYerB';
 
-const envUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim();
-const envAnonKey = (
-  (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) ||
-  (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined)
-)?.trim();
+function sanitizeEnvValue(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.trim().replace(/^["']|["']$/g, '').trim();
+}
+
+const rawEnvUrl = sanitizeEnvValue(import.meta.env.VITE_SUPABASE_URL).replace(
+  /\/+$/,
+  ''
+);
+const envUrl =
+  rawEnvUrl.startsWith('https://') || rawEnvUrl.startsWith('http://')
+    ? rawEnvUrl
+    : '';
+const envAnonKey =
+  sanitizeEnvValue(import.meta.env.VITE_SUPABASE_ANON_KEY) ||
+  sanitizeEnvValue(import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY);
 
 export const SUPABASE_URL = envUrl || FALLBACK_SUPABASE_URL;
 export const SUPABASE_ANON_KEY = envAnonKey || FALLBACK_SUPABASE_PUBLISHABLE_KEY;
@@ -23,6 +34,107 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     detectSessionInUrl: true,
   },
 });
+
+export function formatSupabaseError(err: unknown): string {
+  if (!err) return 'Error desconocido de Supabase.';
+  if (typeof err === 'string') return err;
+  if (typeof err === 'object') {
+    const obj = err as {
+      message?: unknown;
+      error?: unknown;
+      status?: unknown;
+      statusCode?: unknown;
+      code?: unknown;
+    };
+    const msg =
+      typeof obj.message === 'string' && obj.message.trim()
+        ? obj.message.trim()
+        : typeof obj.error === 'string' && obj.error.trim()
+        ? obj.error.trim()
+        : err instanceof Error && err.message
+        ? err.message
+        : String(err);
+    const statusVal = obj.status ?? obj.statusCode ?? obj.code;
+    if (
+      statusVal !== undefined &&
+      statusVal !== null &&
+      String(statusVal).trim() !== '' &&
+      !msg.includes(String(statusVal))
+    ) {
+      return `${msg} (status: ${String(statusVal)})`;
+    }
+    return msg;
+  }
+  return String(err);
+}
+
+export async function ensureActiveSupabaseSession(): Promise<{
+  session: Session | null;
+  userId: string | null;
+  errorMessage?: string;
+}> {
+  try {
+    const {
+      data: { session },
+      error,
+    } = await supabase.auth.getSession();
+
+    if (error) {
+      const refreshed = await supabase.auth.refreshSession().catch(() => null);
+      if (refreshed?.data?.session?.user?.id) {
+        return {
+          session: refreshed.data.session,
+          userId: refreshed.data.session.user.id,
+        };
+      }
+      return {
+        session: null,
+        userId: null,
+        errorMessage: formatSupabaseError(error),
+      };
+    }
+
+    if (!session) {
+      return { session: null, userId: null };
+    }
+
+    const expiresAtMs = (session.expires_at ?? 0) * 1000;
+    const needsRefresh =
+      !session.access_token ||
+      (expiresAtMs > 0 && expiresAtMs - Date.now() < 120_000);
+
+    if (needsRefresh) {
+      const { data: refreshData, error: refreshError } =
+        await supabase.auth.refreshSession();
+      if (!refreshError && refreshData.session?.user?.id) {
+        return {
+          session: refreshData.session,
+          userId: refreshData.session.user.id,
+        };
+      }
+      if (expiresAtMs > 0 && expiresAtMs <= Date.now()) {
+        return {
+          session: null,
+          userId: null,
+          errorMessage: refreshError
+            ? formatSupabaseError(refreshError)
+            : 'Tu sesión expiró. Vuelve a iniciar sesión.',
+        };
+      }
+    }
+
+    return {
+      session,
+      userId: session.user?.id ?? null,
+    };
+  } catch (err) {
+    return {
+      session: null,
+      userId: null,
+      errorMessage: formatSupabaseError(err),
+    };
+  }
+}
 
 export type SupabaseContactVisibility = 'public' | 'private';
 

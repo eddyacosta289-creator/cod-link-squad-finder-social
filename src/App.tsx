@@ -61,6 +61,8 @@ import {
   SupabaseGiftLogRow,
   SupabaseProfileRow,
   SupabaseWalletTransactionRow,
+  ensureActiveSupabaseSession,
+  formatSupabaseError,
   supabase,
 } from './lib/supabase';
 import {
@@ -2521,18 +2523,93 @@ export default function App() {
       })
       .catch(() => {});
 
-    const heartbeatId = window.setInterval(() => {
-      if (supabaseUserId && document.visibilityState === 'visible') {
-        updateOnlinePresence(supabaseUserId, true).catch(() => {});
+    const refreshActiveViewSilently = () => {
+      if (!active || !supabaseUserId) return;
+      const currentView = activeNavRef.current;
+
+      if (currentView === 'creadores') {
+        refreshCreatorEventsFromDb(
+          playersByIdRef.current,
+          profileRef.current
+        ).catch(() => {});
+        refreshCreatorVideosFromDb(playersByIdRef.current, supabaseUserId).catch(
+          () => {}
+        );
+      } else if (currentView === 'feed') {
+        refreshFeedFromDb(playersByIdRef.current, supabaseUserId).catch(
+          () => {}
+        );
+        refreshCreatorEventsFromDb(
+          playersByIdRef.current,
+          profileRef.current
+        ).catch(() => {});
+      } else if (currentView === 'armeria') {
+        refreshArmoryFromDb(playersByIdRef.current, supabaseUserId).catch(
+          () => {}
+        );
+        refreshFeedFromDb(playersByIdRef.current, supabaseUserId).catch(
+          () => {}
+        );
+      } else if (currentView === 'escuadra') {
+        refreshTacticalSquadsFromDb(
+          supabaseUserId,
+          playersByIdRef.current
+        ).catch(() => {});
+        refreshSocial(supabaseUserId, false).catch(() => {});
+      } else if (currentView === 'anuncios') {
+        refreshFeedFromDb(playersByIdRef.current, supabaseUserId).catch(
+          () => {}
+        );
+      } else if (currentView === 'refugio') {
+        refreshOwnWalletAndProfileFromDb(supabaseUserId).catch(() => {});
+        refreshSocial(supabaseUserId, false).catch(() => {});
+        refreshArmoryFromDb(playersByIdRef.current, supabaseUserId).catch(
+          () => {}
+        );
+      } else if (currentView === 'founder') {
+        refreshPurchaseRequestsFromDb(
+          supabaseUserId,
+          profileRef.current,
+          false
+        ).catch(() => {});
+        refreshCreatorEventsFromDb(
+          playersByIdRef.current,
+          profileRef.current
+        ).catch(() => {});
       }
-    }, 30000);
+    };
+
+    const keepAliveIntervalId = window.setInterval(() => {
+      if (!active || !supabaseUserId) return;
+      if (document.visibilityState !== 'visible') return;
+
+      ensureActiveSupabaseSession()
+        .then((res) => {
+          if (active && res.session?.access_token) {
+            supabaseAccessToken = res.session.access_token;
+          }
+        })
+        .catch(() => {});
+
+      updateOnlinePresence(supabaseUserId, true).catch(() => {});
+      refreshActiveViewSilently();
+    }, 25000);
 
     const handleVisibilityChange = () => {
       if (!supabaseUserId) return;
       if (document.visibilityState === 'visible') {
-        supabase.auth.getSession().catch(() => {});
+        ensureActiveSupabaseSession()
+          .then((res) => {
+            if (active && res.session?.access_token) {
+              supabaseAccessToken = res.session.access_token;
+            }
+          })
+          .catch(() => {});
         updateOnlinePresence(supabaseUserId, true).catch(() => {});
         refreshSocial(supabaseUserId, false).catch(() => {});
+        refreshFeedFromDb(playersByIdRef.current, supabaseUserId).catch(
+          () => {}
+        );
         refreshPurchaseRequestsFromDb(
           supabaseUserId,
           profileRef.current,
@@ -2575,7 +2652,7 @@ export default function App() {
 
     return () => {
       active = false;
-      window.clearInterval(heartbeatId);
+      window.clearInterval(keepAliveIntervalId);
       for (const timerId of pendingTimers) {
         window.clearTimeout(timerId);
       }
@@ -4983,79 +5060,98 @@ export default function App() {
     eventDate: string;
     publishPaymentRef?: string;
     publishToFeed?: boolean;
-  }): Promise<{ ok: boolean; errorMessage?: string }> => {
+  }): Promise<{
+    ok: boolean;
+    errorMessage?: string;
+    coverUploadError?: string;
+  }> => {
     if (!profile) {
       return { ok: false, errorMessage: 'Debes iniciar sesión primero.' };
     }
-    const res = await createAutonomousCreatorEventInSupabase({
-      profile,
-      eventType: input.eventType,
-      modality: input.modality,
-      durationDays: input.durationDays,
-      title: input.title,
-      description: input.description,
-      prizeOrRules: input.prizeOrRules,
-      entryFee: input.entryFee,
-      coverImageFile: input.coverImageFile,
-      maxParticipants: input.maxParticipants,
-      eventDate: input.eventDate,
-      publishPaymentRef: input.publishPaymentRef,
-      creatorPaymentMethod: profile.creatorPaymentMethod,
-      creatorPayoutInfo: profile.creatorPayoutInfo,
-    });
-    if (res.ok && res.event) {
-      const createdEvent = res.event;
-      setCreatorEvents((prev) =>
-        prev.some((e) => e.id === createdEvent.id)
-          ? prev
-          : [createdEvent, ...prev]
-      );
+    try {
+      const res = await createAutonomousCreatorEventInSupabase({
+        profile,
+        eventType: input.eventType,
+        modality: input.modality,
+        durationDays: input.durationDays,
+        title: input.title,
+        description: input.description,
+        prizeOrRules: input.prizeOrRules,
+        entryFee: input.entryFee,
+        coverImageFile: input.coverImageFile,
+        maxParticipants: input.maxParticipants,
+        eventDate: input.eventDate,
+        publishPaymentRef: input.publishPaymentRef,
+        creatorPaymentMethod: profile.creatorPaymentMethod,
+        creatorPayoutInfo: profile.creatorPayoutInfo,
+      });
+      if (res.ok && res.event) {
+        const createdEvent = res.event;
+        setCreatorEvents((prev) =>
+          prev.some((e) => e.id === createdEvent.id)
+            ? prev
+            : [createdEvent, ...prev]
+        );
 
-      const shouldPublishToFeed = input.publishToFeed !== false;
-      if (shouldPublishToFeed) {
-        try {
-          const savedFeedPost = await createPostInSupabase(
-            buildOfficialEventFeedPayload(createdEvent, profile)
-          );
-          setPosts((prev) =>
-            prev.some((p) => p.id === savedFeedPost.id)
-              ? prev
-              : [savedFeedPost, ...prev]
-          );
-        } catch {
-          // Event creation succeeds even if automatic feed post fails gracefully
+        const shouldPublishToFeed = input.publishToFeed !== false;
+        if (shouldPublishToFeed) {
+          try {
+            const savedFeedPost = await createPostInSupabase(
+              buildOfficialEventFeedPayload(createdEvent, profile)
+            );
+            setPosts((prev) =>
+              prev.some((p) => p.id === savedFeedPost.id)
+                ? prev
+                : [savedFeedPost, ...prev]
+            );
+          } catch {
+            // Event creation succeeds even if automatic feed post fails gracefully
+          }
         }
-      }
 
-      const isFounder = isStrictFounderAccount(profile);
-      if (!isFounder) {
-        const founderPlayer = Object.values(socialSnapshot.playersById).find(
-          (p) => Boolean(p.isFounder) || isFounderGamerTag(p.gamerTag)
-        );
-        if (founderPlayer && founderPlayer.id !== profile.id) {
-          sendNotificationToRecipientsInSupabase({
-            recipientIds: [founderPlayer.id],
-            senderId: profile.id,
-            type: 'creator_request',
-            title: `Nuevo evento ($${CREATOR_EVENT_FEE_USD} USD por confirmar)`,
-            message: `${profile.gamerTag} creó "${input.title}" (${input.durationDays} días) con ref. "${input.publishPaymentRef || 'sin ref'}".`,
-          }).catch(() => {});
+        const isFounder = isStrictFounderAccount(profile);
+        if (!isFounder) {
+          const founderPlayer = Object.values(socialSnapshot.playersById).find(
+            (p) => Boolean(p.isFounder) || isFounderGamerTag(p.gamerTag)
+          );
+          if (founderPlayer && founderPlayer.id !== profile.id) {
+            sendNotificationToRecipientsInSupabase({
+              recipientIds: [founderPlayer.id],
+              senderId: profile.id,
+              type: 'creator_request',
+              title: `Nuevo evento ($${CREATOR_EVENT_FEE_USD} USD por confirmar)`,
+              message: `${profile.gamerTag} creó "${input.title}" (${input.durationDays} días) con ref. "${input.publishPaymentRef || 'sin ref'}".`,
+            }).catch(() => {});
+          }
+          showXpFeedback(
+            res.coverUploadError
+              ? `Evento guardado, pero falló el flyer: ${res.coverUploadError}`
+              : shouldPublishToFeed
+              ? `Evento enviado y anunciado en Inicio. Se activará al confirmar $${CREATOR_EVENT_FEE_USD} USD.`
+              : `Evento enviado a Zona Creadores. Se activará al confirmar $${CREATOR_EVENT_FEE_USD} USD.`
+          );
+        } else {
+          showXpFeedback(
+            res.coverUploadError
+              ? `Evento guardado, pero falló el flyer: ${res.coverUploadError}`
+              : shouldPublishToFeed
+              ? '¡Evento publicado en Zona Creadores e Inicio!'
+              : '¡Evento publicado en Zona Creadores!'
+          );
         }
-        showXpFeedback(
-          shouldPublishToFeed
-            ? `Evento enviado y anunciado en Inicio. Se activará al confirmar $${CREATOR_EVENT_FEE_USD} USD.`
-            : `Evento enviado a Zona Creadores. Se activará al confirmar $${CREATOR_EVENT_FEE_USD} USD.`
-        );
-      } else {
-        showXpFeedback(
-          shouldPublishToFeed
-            ? '¡Evento publicado en Zona Creadores e Inicio!'
-            : '¡Evento publicado en Zona Creadores!'
-        );
+        refreshCreatorEventsNow().catch(() => {});
       }
-      refreshCreatorEventsNow().catch(() => {});
+      return {
+        ok: res.ok,
+        errorMessage: res.errorMessage,
+        coverUploadError: res.coverUploadError,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        errorMessage: formatSupabaseError(err),
+      };
     }
-    return { ok: res.ok, errorMessage: res.errorMessage };
   };
 
   const handleUpdateAutonomousEvent = async (input: {
@@ -5071,30 +5167,45 @@ export default function App() {
     removeCoverImage?: boolean;
     maxParticipants: number | null;
     eventDate: string;
-  }): Promise<{ ok: boolean; errorMessage?: string }> => {
+  }): Promise<{
+    ok: boolean;
+    errorMessage?: string;
+    coverUploadError?: string;
+  }> => {
     if (!profile) {
       return { ok: false, errorMessage: 'Debes iniciar sesión primero.' };
     }
-    const res = await updateAutonomousCreatorEventInSupabase({
-      profile,
-      event: input.event,
-      eventType: input.eventType,
-      modality: input.modality,
-      durationDays: input.durationDays,
-      title: input.title,
-      description: input.description,
-      prizeOrRules: input.prizeOrRules,
-      entryFee: input.entryFee,
-      coverImageFile: input.coverImageFile,
-      removeCoverImage: input.removeCoverImage,
-      maxParticipants: input.maxParticipants,
-      eventDate: input.eventDate,
-    });
-    if (res.ok) {
-      await refreshCreatorEventsNow();
-      showXpFeedback('¡Evento actualizado correctamente!');
+    try {
+      const res = await updateAutonomousCreatorEventInSupabase({
+        profile,
+        event: input.event,
+        eventType: input.eventType,
+        modality: input.modality,
+        durationDays: input.durationDays,
+        title: input.title,
+        description: input.description,
+        prizeOrRules: input.prizeOrRules,
+        entryFee: input.entryFee,
+        coverImageFile: input.coverImageFile,
+        removeCoverImage: input.removeCoverImage,
+        maxParticipants: input.maxParticipants,
+        eventDate: input.eventDate,
+      });
+      if (res.ok) {
+        await refreshCreatorEventsNow();
+        showXpFeedback(
+          res.coverUploadError
+            ? `Evento actualizado, pero falló el flyer: ${res.coverUploadError}`
+            : '¡Evento actualizado correctamente!'
+        );
+      }
+      return res;
+    } catch (err) {
+      return {
+        ok: false,
+        errorMessage: formatSupabaseError(err),
+      };
     }
-    return res;
   };
 
   const handleConfirmEventParticipantPayment = async (

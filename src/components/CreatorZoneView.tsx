@@ -114,7 +114,11 @@ interface CreatorZoneViewProps {
     eventDate: string;
     publishPaymentRef?: string;
     publishToFeed?: boolean;
-  }) => Promise<{ ok: boolean; errorMessage?: string }>;
+  }) => Promise<{
+    ok: boolean;
+    errorMessage?: string;
+    coverUploadError?: string;
+  }>;
   onUpdateAutonomousEvent?: (input: {
     event: CreatorEventRecord;
     eventType: CreatorEventType;
@@ -128,7 +132,11 @@ interface CreatorZoneViewProps {
     removeCoverImage?: boolean;
     maxParticipants: number | null;
     eventDate: string;
-  }) => Promise<{ ok: boolean; errorMessage?: string }>;
+  }) => Promise<{
+    ok: boolean;
+    errorMessage?: string;
+    coverUploadError?: string;
+  }>;
   onPublishEventToFeed?: (
     ev: CreatorEventRecord
   ) => Promise<{ ok: boolean; message: string }>;
@@ -927,10 +935,17 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
         }
         resetEventForm();
         setEventCenterFormOpen(false);
-        setEventFormFeedback({
-          ok: true,
-          message: 'Evento actualizado correctamente.',
-        });
+        setEventFormFeedback(
+          res.coverUploadError
+            ? {
+                ok: false,
+                message: `Evento actualizado, pero la subida del flyer al bucket "events" falló: ${res.coverUploadError}`,
+              }
+            : {
+                ok: true,
+                message: 'Evento actualizado correctamente.',
+              }
+        );
       } else if (onCreateAutonomousEvent) {
         const res = await onCreateAutonomousEvent({
           eventType: resolvedType,
@@ -958,15 +973,27 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
         const autoPosted = eventPublishToFeed;
         resetEventForm();
         setEventCenterFormOpen(false);
-        setEventFormFeedback({
-          ok: true,
-          message: isFounder
-            ? autoPosted
-              ? '¡Evento publicado aquí en Zona Creadores y anunciado en Inicio!'
-              : '¡Evento publicado directamente en Zona Creadores!'
-            : `Evento enviado con tu referencia de $${CREATOR_EVENT_FEE_USD} USD. Quedará visible al público en cuanto ${FOUNDER_GAMER_TAG} confirme el pago.`,
-        });
+        setEventFormFeedback(
+          res.coverUploadError
+            ? {
+                ok: false,
+                message: `Evento guardado en Zona Creadores, pero falló la subida del flyer al bucket "events": ${res.coverUploadError}`,
+              }
+            : {
+                ok: true,
+                message: isFounder
+                  ? autoPosted
+                    ? '¡Evento publicado aquí en Zona Creadores y anunciado en Inicio!'
+                    : '¡Evento publicado directamente en Zona Creadores!'
+                  : `Evento enviado con tu referencia de $${CREATOR_EVENT_FEE_USD} USD. Quedará visible al público en cuanto ${FOUNDER_GAMER_TAG} confirme el pago.`,
+              }
+        );
       }
+    } catch (err) {
+      setEventFormFeedback({
+        ok: false,
+        message: err instanceof Error ? err.message : String(err),
+      });
     } finally {
       setSavingEvent(false);
     }

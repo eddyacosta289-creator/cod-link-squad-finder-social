@@ -1,4 +1,8 @@
-import { supabase } from '../lib/supabase';
+import {
+  ensureActiveSupabaseSession,
+  formatSupabaseError,
+  supabase,
+} from '../lib/supabase';
 
 export const CODLINK_MEDIA_BUCKET = 'codlink-media';
 export const EVENTS_MEDIA_BUCKET = 'events';
@@ -44,14 +48,13 @@ function randomSuffix(): string {
 }
 
 async function requireAuthenticatedUserId(): Promise<string> {
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-  const uid = session?.user?.id;
-  if (!uid) {
-    throw new Error('Inicia sesión para subir archivos a COD LINK.');
+  const { userId, errorMessage } = await ensureActiveSupabaseSession();
+  if (!userId) {
+    throw new Error(
+      errorMessage || 'Inicia sesión para subir archivos a COD LINK.'
+    );
   }
-  return uid;
+  return userId;
 }
 
 const IMAGE_EXT_MIME: Record<string, { mime: string; ext: string }> = {
@@ -321,28 +324,34 @@ export async function uploadEventCoverMedia(file: File): Promise<string> {
   const { mime, ext } = validateImageFile(file);
   const filePath = `${authUid}/${Date.now()}-${randomSuffix()}.${ext}`;
 
-  const { error } = await supabase.storage
-    .from(EVENTS_MEDIA_BUCKET)
-    .upload(filePath, file, {
-      contentType: mime,
-      upsert: false,
-      cacheControl: '3600',
-    });
+  try {
+    const { error } = await supabase.storage
+      .from(EVENTS_MEDIA_BUCKET)
+      .upload(filePath, file, {
+        contentType: mime,
+        upsert: false,
+        cacheControl: '3600',
+      });
 
-  if (error) {
-    throw new Error(error.message);
+    if (error) {
+      throw new Error(formatSupabaseError(error));
+    }
+
+    const { data } = supabase.storage
+      .from(EVENTS_MEDIA_BUCKET)
+      .getPublicUrl(filePath);
+
+    const publicUrl = (data?.publicUrl ?? '').trim();
+    if (!publicUrl) {
+      throw new Error(
+        'No se pudo obtener getPublicUrl() de la imagen en Storage.'
+      );
+    }
+
+    return publicUrl;
+  } catch (err) {
+    throw new Error(formatSupabaseError(err));
   }
-
-  const { data } = supabase.storage
-    .from(EVENTS_MEDIA_BUCKET)
-    .getPublicUrl(filePath);
-
-  const publicUrl = (data?.publicUrl ?? '').trim();
-  if (!publicUrl) {
-    throw new Error('No se pudo obtener getPublicUrl() de la imagen en Storage.');
-  }
-
-  return publicUrl;
 }
 
 export async function uploadArmoryImageMedia(file: File): Promise<string> {
