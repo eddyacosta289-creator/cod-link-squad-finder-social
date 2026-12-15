@@ -265,7 +265,9 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
               </span>
             </div>
             <p className="text-[11px] sm:text-xs text-[#9CA3AF] truncate">
-              Regalos Tácticos, Regalos VIP Tácticos y envío directo de Link Coins entre jugadores
+              {isFounderAccount
+                ? 'Regalos Tácticos, Regalos VIP Tácticos y envío directo de Link Coins'
+                : 'Regalos Tácticos y Regalos VIP Tácticos para otros operadores'}
             </p>
           </div>
         </div>
@@ -310,18 +312,20 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setCoinsPanelOpen((prev) => !prev)}
-                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                  coinsPanelOpen
-                    ? 'bg-[#EA580C] text-white'
-                    : 'bg-[#F97316] hover:bg-[#EA580C] text-[#0B0D10]'
-                }`}
-              >
-                <Coins className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Regalar Link Coins</span>
-              </button>
+              {isFounderAccount && (
+                <button
+                  type="button"
+                  onClick={() => setCoinsPanelOpen((prev) => !prev)}
+                  className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    coinsPanelOpen
+                      ? 'bg-[#EA580C] text-white'
+                      : 'bg-[#F97316] hover:bg-[#EA580C] text-[#0B0D10]'
+                  }`}
+                >
+                  <Coins className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Regalar Link Coins</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -353,7 +357,11 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
                 className="text-xs font-semibold text-[#F1F3F5] flex items-center gap-1.5"
               >
                 <Send className="w-3.5 h-3.5 text-[#3B82F6]" aria-hidden="true" />
-                <span>Elige destinatario para regalos o Link Coins</span>
+                <span>
+                  {isFounderAccount
+                    ? 'Elige destinatario para regalos o Link Coins'
+                    : 'Elige destinatario para enviar regalo'}
+                </span>
               </label>
               {selectedRecipient && (
                 <span className="text-[11px] text-[#4ADE80] font-semibold">
@@ -419,8 +427,8 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
             )}
           </div>
 
-          {/* Panel inline de Regalar Link Coins entre jugadores */}
-          {coinsPanelOpen && (
+          {/* Panel inline de Regalar Link Coins (solo Fundador) */}
+          {isFounderAccount && coinsPanelOpen && (
             <form
               onSubmit={handleRequestCoinsTransfer}
               className="p-4 rounded-xl bg-[#1A130D] border border-[#F97316]/55 space-y-3"

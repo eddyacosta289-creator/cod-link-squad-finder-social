@@ -41,6 +41,7 @@ import {
   normalizeCreatorApplicationStatus,
   normalizeFounderFrameStyle,
   normalizePlayerGender,
+  sanitizeSocialProfileUrl,
 } from './sessionService';
 
 const VALID_ROLES: PlayerRole[] = [
@@ -424,7 +425,7 @@ export async function fetchAllProfilesForFounderCreatorManager(
     const res = await supabase
       .from('profiles')
       .select(
-        'id, email, username, gamer_tag, cod_uid, role, avatar_url, is_vip, vip_expires_at, is_founder, is_verified_creator, founder_frame_style, gender, is_online, created_at'
+        'id, email, username, gamer_tag, cod_uid, role, avatar_url, is_vip, vip_expires_at, is_founder, is_creator, is_verified_creator, creator_status, whatsapp_url, tiktok_url, facebook_url, founder_frame_style, gender, is_online, created_at'
       )
       .order('created_at', { ascending: false })
       .limit(400);
@@ -493,7 +494,9 @@ function mapFounderCreatorAccountRows(
         : Boolean(row.is_founder) || isFounderGamerTag(rawTag);
       const gamerTag = isFounder ? FOUNDER_GAMER_TAG : rawTag;
       const vipExpiresAt = isFounder ? null : row.vip_expires_at ?? null;
-      const isVerifiedCreator = Boolean(row.is_verified_creator);
+      const isVerifiedCreator = Boolean(
+        row.is_creator || row.is_verified_creator
+      );
       return {
         id: String(row.id),
         gamerTag,
@@ -506,6 +509,7 @@ function mapFounderCreatorAccountRows(
         isVip: isVipActive(row.is_vip, vipExpiresAt, isFounder),
         vipExpiresAt,
         isFounder,
+        isCreator: isVerifiedCreator,
         isVerifiedCreator,
         creatorStatus: normalizeCreatorApplicationStatus(
           row.creator_status,
@@ -532,6 +536,9 @@ function mapFounderCreatorAccountRows(
           row.creator_payment_method.trim()
             ? row.creator_payment_method.trim()
             : undefined,
+        whatsappUrl: sanitizeSocialProfileUrl('whatsapp', row.whatsapp_url),
+        tiktokUrl: sanitizeSocialProfileUrl('tiktok', row.tiktok_url),
+        facebookUrl: sanitizeSocialProfileUrl('facebook', row.facebook_url),
         founderFrameStyle: isFounder
           ? normalizeFounderFrameStyle(row.founder_frame_style)
           : null,
@@ -803,7 +810,7 @@ export async function fetchPendingCreatorRequestsForFounder(
     const res = await supabase
       .from('profiles')
       .select(
-        'id, email, username, gamer_tag, cod_uid, role, avatar_url, is_vip, vip_expires_at, is_founder, is_verified_creator, creator_status, creator_bio, creator_requested_at, creator_payment_ref, creator_fee_paid, creator_payout_info, creator_payment_method, founder_frame_style, gender, is_online, created_at'
+        'id, email, username, gamer_tag, cod_uid, role, avatar_url, is_vip, vip_expires_at, is_founder, is_creator, is_verified_creator, creator_status, creator_bio, creator_requested_at, creator_payment_ref, creator_fee_paid, creator_payout_info, creator_payment_method, whatsapp_url, tiktok_url, facebook_url, founder_frame_style, gender, is_online, created_at'
       )
       .in('creator_status', ['pending', 'in_review'])
       .order('creator_requested_at', { ascending: false })
@@ -896,7 +903,7 @@ export async function searchProfilesForCreatorBadgeAsFounder(params: {
     const res = await supabase
       .from('profiles')
       .select(
-        'id, email, username, gamer_tag, cod_uid, role, avatar_url, is_vip, vip_expires_at, is_founder, is_verified_creator, creator_status, creator_bio, creator_requested_at, creator_payment_ref, creator_fee_paid, creator_payout_info, creator_payment_method, founder_frame_style, gender, is_online, created_at'
+        'id, email, username, gamer_tag, cod_uid, role, avatar_url, is_vip, vip_expires_at, is_founder, is_creator, is_verified_creator, creator_status, creator_bio, creator_requested_at, creator_payment_ref, creator_fee_paid, creator_payout_info, creator_payment_method, whatsapp_url, tiktok_url, facebook_url, founder_frame_style, gender, is_online, created_at'
       )
       .or(
         `username.ilike.${pattern},gamer_tag.ilike.${pattern},cod_uid.ilike.${pattern}`
@@ -972,8 +979,20 @@ export async function reviewCreatorRequestAsFounder(params: {
       ? [
           {
             creator_status: 'approved',
+            is_creator: true,
             is_verified_creator: true,
             creator_fee_paid: true,
+            updated_at: nowIso,
+          },
+          {
+            creator_status: 'approved',
+            is_verified_creator: true,
+            creator_fee_paid: true,
+            updated_at: nowIso,
+          },
+          {
+            creator_status: 'approved',
+            is_creator: true,
             updated_at: nowIso,
           },
           {
@@ -992,8 +1011,20 @@ export async function reviewCreatorRequestAsFounder(params: {
       : [
           {
             creator_status: 'rejected',
+            is_creator: false,
             is_verified_creator: false,
             creator_fee_paid: false,
+            updated_at: nowIso,
+          },
+          {
+            creator_status: 'rejected',
+            is_verified_creator: false,
+            creator_fee_paid: false,
+            updated_at: nowIso,
+          },
+          {
+            creator_status: 'rejected',
+            is_creator: false,
             updated_at: nowIso,
           },
           {
@@ -1012,7 +1043,7 @@ export async function reviewCreatorRequestAsFounder(params: {
         .from('profiles')
         .update(payload)
         .eq('id', params.targetUserId)
-        .select('id, is_verified_creator, creator_status')
+        .select('id, creator_status')
         .maybeSingle();
 
       finalData = res.data;
@@ -1077,33 +1108,50 @@ export async function setUserVerifiedCreatorStatusAsFounder(params: {
   }
 
   const nowIso = new Date().toISOString();
+  const nextStatus = params.isVerified ? 'approved' : 'none';
+  const candidatePayloads: Record<string, unknown>[] = [
+    {
+      is_creator: params.isVerified,
+      is_verified_creator: params.isVerified,
+      creator_status: nextStatus,
+      updated_at: nowIso,
+    },
+    {
+      is_verified_creator: params.isVerified,
+      creator_status: nextStatus,
+      updated_at: nowIso,
+    },
+    {
+      is_creator: params.isVerified,
+      creator_status: nextStatus,
+      updated_at: nowIso,
+    },
+    {
+      is_verified_creator: params.isVerified,
+      updated_at: nowIso,
+    },
+    {
+      is_creator: params.isVerified,
+      updated_at: nowIso,
+    },
+  ];
+
   try {
-    const primaryRes = await supabase
-      .from('profiles')
-      .update({
-        is_verified_creator: params.isVerified,
-        creator_status: params.isVerified ? 'approved' : 'none',
-        updated_at: nowIso,
-      })
-      .eq('id', params.targetUserId)
-      .select('id, is_verified_creator')
-      .maybeSingle();
+    let finalData: unknown = null;
+    let finalError: { code?: string; message?: string } | null = null;
 
-    let finalData = primaryRes.data;
-    let finalError = primaryRes.error;
-
-    if (finalError && isSchemaQueryError(finalError)) {
-      const fallbackRes = await supabase
+    for (const payload of candidatePayloads) {
+      const res = await supabase
         .from('profiles')
-        .update({
-          is_verified_creator: params.isVerified,
-          updated_at: nowIso,
-        })
+        .update(payload)
         .eq('id', params.targetUserId)
-        .select('id, is_verified_creator')
+        .select('id')
         .maybeSingle();
-      finalData = fallbackRes.data;
-      finalError = fallbackRes.error;
+
+      finalData = res.data;
+      finalError = res.error;
+      if (!res.error) break;
+      if (!isSchemaQueryError(res.error)) break;
     }
 
     if (finalError) {
@@ -1111,7 +1159,7 @@ export async function setUserVerifiedCreatorStatusAsFounder(params: {
         return {
           ok: false,
           message:
-            'Falta la columna is_verified_creator en la tabla profiles de Supabase.',
+            'Falta la columna is_creator / is_verified_creator en la tabla profiles de Supabase.',
         };
       }
       return {
@@ -1134,7 +1182,7 @@ export async function setUserVerifiedCreatorStatusAsFounder(params: {
       ok: true,
       message: params.isVerified
         ? '¡Creador Verificado activado!'
-        : 'Verificación de creador retirada.',
+        : 'Rol de creador desactivado.',
     };
   } catch (err) {
     return {
@@ -1145,6 +1193,120 @@ export async function setUserVerifiedCreatorStatusAsFounder(params: {
           : 'Error inesperado al actualizar verificación.',
     };
   }
+}
+
+export async function updateSocialLinksInSupabase(params: {
+  profile: UserProfile;
+  whatsappInput: string;
+  tiktokInput: string;
+  facebookInput: string;
+}): Promise<{
+  ok: boolean;
+  message: string;
+  whatsappUrl?: string;
+  tiktokUrl?: string;
+  facebookUrl?: string;
+}> {
+  const rawWa = params.whatsappInput.trim();
+  const rawTt = params.tiktokInput.trim();
+  const rawFb = params.facebookInput.trim();
+
+  const whatsappUrl = rawWa
+    ? sanitizeSocialProfileUrl('whatsapp', rawWa)
+    : undefined;
+  if (rawWa && !whatsappUrl) {
+    return {
+      ok: false,
+      message:
+        'Enlace de WhatsApp inválido. Usa un enlace https://wa.me/... o número con código de país.',
+    };
+  }
+
+  const tiktokUrl = rawTt ? sanitizeSocialProfileUrl('tiktok', rawTt) : undefined;
+  if (rawTt && !tiktokUrl) {
+    return {
+      ok: false,
+      message:
+        'Enlace de TikTok inválido. Usa @usuario o https://www.tiktok.com/@usuario.',
+    };
+  }
+
+  const facebookUrl = rawFb
+    ? sanitizeSocialProfileUrl('facebook', rawFb)
+    : undefined;
+  if (rawFb && !facebookUrl) {
+    return {
+      ok: false,
+      message:
+        'Enlace de Facebook inválido. Usa tu usuario o https://www.facebook.com/...',
+    };
+  }
+
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const authUid = session?.user?.id || params.profile.id;
+  if (!isSupabaseUuid(authUid)) {
+    return {
+      ok: false,
+      message: 'Inicia sesión para guardar tus accesos directos.',
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  const dynamicPayload: Record<string, unknown> = {
+    whatsapp_url: whatsappUrl ?? null,
+    tiktok_url: tiktokUrl ?? null,
+    facebook_url: facebookUrl ?? null,
+    updated_at: nowIso,
+  };
+
+  let lastError: { code?: string; message?: string } | null = null;
+  let saved = false;
+
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const res = await supabase
+      .from('profiles')
+      .update(dynamicPayload)
+      .eq('id', authUid)
+      .select('id')
+      .maybeSingle();
+
+    if (!res.error && res.data) {
+      saved = true;
+      break;
+    }
+    lastError = res.error;
+    if (!res.error || !isSchemaQueryError(res.error)) break;
+
+    const msg = res.error.message ?? '';
+    const match =
+      msg.match(/Could not find the '([^']+)' column/i) ||
+      msg.match(/column "?([a-zA-Z0-9_]+)"? (?:of relation "[^"]+" )?does not exist/i);
+    const missingCol = match?.[1];
+    if (missingCol && missingCol in dynamicPayload) {
+      delete dynamicPayload[missingCol];
+    } else {
+      break;
+    }
+  }
+
+  if (!saved && lastError) {
+    return {
+      ok: false,
+      message:
+        lastError.message ||
+        'No se pudieron guardar tus enlaces sociales en Supabase.',
+    };
+  }
+
+  return {
+    ok: true,
+    message: 'Accesos directos de WhatsApp, TikTok y Facebook guardados.',
+    whatsappUrl,
+    tiktokUrl,
+    facebookUrl,
+  };
 }
 
 function mapCreatorVideoRow(

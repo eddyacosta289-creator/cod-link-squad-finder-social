@@ -46,6 +46,9 @@ import {
   uploadPostImageMedia,
 } from '../services/mediaStorageService';
 import {
+  updateSocialLinksInSupabase,
+} from '../services/creatorService';
+import {
   FOUNDER_BADGE_LABEL,
   FOUNDER_COD_UID,
   FOUNDER_GAMER_TAG,
@@ -79,6 +82,10 @@ import {
   PostShareContext,
 } from './PostInteractionsBar';
 import { RankEmblem } from './RankEmblem';
+import {
+  InviteCodLinkButton,
+  SocialShortcutChips,
+} from './SocialShortcutChips';
 import { VerifiedCreatorBadge } from './VerifiedCreatorBadge';
 
 interface RefugioProfileProps {
@@ -256,6 +263,15 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     message: string;
   } | null>(null);
   const [vipShowcaseNotice, setVipShowcaseNotice] = useState('');
+  const [socialEditorOpen, setSocialEditorOpen] = useState(false);
+  const [whatsappDraft, setWhatsappDraft] = useState(profile.whatsappUrl ?? '');
+  const [tiktokDraft, setTiktokDraft] = useState(profile.tiktokUrl ?? '');
+  const [facebookDraft, setFacebookDraft] = useState(profile.facebookUrl ?? '');
+  const [savingSocialLinks, setSavingSocialLinks] = useState(false);
+  const [socialLinksFeedback, setSocialLinksFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
 
   // Registro rápido en Muro de Victorias desde Refugio
   const [victoryFormOpen, setVictoryFormOpen] = useState(false);
@@ -290,6 +306,35 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     navigator.clipboard?.writeText(profile.codUid).catch(() => {});
     setCopiedUid(true);
     setTimeout(() => setCopiedUid(false), 1800);
+  };
+
+  const handleSaveSocialLinks = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingSocialLinks) return;
+    setSocialLinksFeedback(null);
+    setSavingSocialLinks(true);
+    try {
+      const res = await updateSocialLinksInSupabase({
+        profile,
+        whatsappInput: whatsappDraft,
+        tiktokInput: tiktokDraft,
+        facebookInput: facebookDraft,
+      });
+      setSocialLinksFeedback({ ok: res.ok, message: res.message });
+      if (res.ok) {
+        onUpdateProfile({
+          ...profile,
+          whatsappUrl: res.whatsappUrl,
+          tiktokUrl: res.tiktokUrl,
+          facebookUrl: res.facebookUrl,
+        });
+        setWhatsappDraft(res.whatsappUrl ?? '');
+        setTiktokDraft(res.tiktokUrl ?? '');
+        setFacebookDraft(res.facebookUrl ?? '');
+      }
+    } finally {
+      setSavingSocialLinks(false);
+    }
   };
 
   const handleSaveGamerTag = (e: React.FormEvent) => {
@@ -830,7 +875,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                     {FOUNDER_BADGE_LABEL}
                   </span>
                 )}
-                {profile.isVerifiedCreator && (
+                {(profile.isCreator || profile.isVerifiedCreator) && (
                   <VerifiedCreatorBadge size="sm" />
                 )}
                 {effectiveVip && (
@@ -959,29 +1004,42 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                   </form>
                 )}
               </div>
+              {/* Accesos directos a redes sociales */}
+              {(profile.whatsappUrl ||
+                profile.tiktokUrl ||
+                profile.facebookUrl) && (
+                <div className="mt-2.5">
+                  <SocialShortcutChips
+                    whatsappUrl={profile.whatsappUrl}
+                    tiktokUrl={profile.tiktokUrl}
+                    facebookUrl={profile.facebookUrl}
+                    compact
+                  />
+                </div>
+              )}
             </div>
           </div>
         </div>
 
         {/* Acciones principales del Refugio */}
-        <div className="mt-4 flex flex-wrap items-center gap-2.5">
+        <div className="mt-4 flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => handleOpenPhotoPicker(true)}
-            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-2 transition-colors cursor-pointer"
+            className="h-9 px-3 py-1.5 rounded-lg bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
           >
-            <Camera className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
-            <span>Cambiar foto de perfil</span>
+            <Camera className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+            <span>Cambiar foto</span>
           </button>
 
           <button
             type="button"
             onClick={onOpenOnlineFriends}
-            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#16231C] hover:bg-[#1C2D24] border border-emerald-500/45 text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-2 transition-colors cursor-pointer"
+            className="h-9 px-3 py-1.5 rounded-lg bg-[#16231C] hover:bg-[#1C2D24] border border-emerald-500/45 text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
           >
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
-            <span>Amigos conectados</span>
-            <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/20 text-[#6EE7B7] font-mono-tabular font-bold text-[11px]">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            <span>Amigos</span>
+            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-[#6EE7B7] font-mono-tabular font-bold text-[10px]">
               {onlineFriendsCount}
             </span>
           </button>
@@ -990,20 +1048,41 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
             <button
               type="button"
               onClick={onOpenCreateSquad}
-              className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="h-9 px-3 py-1.5 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <Shield className="w-4 h-4" aria-hidden="true" />
+              <Shield className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Crear Escuadra</span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setSocialLinksFeedback(null);
+              setWhatsappDraft(profile.whatsappUrl ?? '');
+              setTiktokDraft(profile.tiktokUrl ?? '');
+              setFacebookDraft(profile.facebookUrl ?? '');
+              setSocialEditorOpen((v) => !v);
+            }}
+            className={`h-9 px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+              socialEditorOpen
+                ? 'bg-[#0F233A] border-[#38BDF8]/65 text-[#BAE6FD]'
+                : 'bg-[#151A22] hover:bg-[#1D2430] border-[#2C3442] text-[#7DD3FC]'
+            }`}
+          >
+            <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Mis redes (WA / TT / FB)</span>
+          </button>
+
+          <InviteCodLinkButton inviterTag={profile.gamerTag} />
 
           {isFounder && onOpenFounderPanel && (
             <button
               type="button"
               onClick={onOpenFounderPanel}
-              className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#1E242E] hover:bg-[#28303D] border border-[#E2A43B]/50 text-[#FDE68A] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="h-9 px-3 py-1.5 rounded-lg bg-[#1E242E] hover:bg-[#28303D] border border-[#E2A43B]/50 text-[#FDE68A] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <BarChart3 className="w-4 h-4 text-[#FBBF24]" aria-hidden="true" />
+              <BarChart3 className="w-3.5 h-3.5 text-[#FBBF24]" aria-hidden="true" />
               <span>Panel Fundador</span>
               {pendingPurchaseRequestsCount > 0 && (
                 <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#EF4444] text-white text-[10px] font-bold font-mono-tabular inline-flex items-center justify-center leading-none">
@@ -1021,10 +1100,10 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
               setRefugioView('settings');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-2 transition-colors cursor-pointer"
+            className="h-9 px-3 py-1.5 rounded-lg bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
           >
-            <Settings className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
-            <span>Configuración de cuenta</span>
+            <Settings className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+            <span>Configuración</span>
           </button>
 
           {photoSavedHint && (
@@ -1033,6 +1112,104 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
             </span>
           )}
         </div>
+
+        {/* Editor compacto de accesos directos (WhatsApp, TikTok, Facebook) */}
+        {socialEditorOpen && (
+          <form
+            onSubmit={handleSaveSocialLinks}
+            className="mt-3 p-3.5 rounded-xl bg-[#0F1216] border border-[#38BDF8]/40 space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold text-[#BAE6FD]">
+                Accesos directos de perfil (WhatsApp, TikTok y Facebook)
+              </p>
+              <button
+                type="button"
+                onClick={() => setSocialEditorOpen(false)}
+                className="text-xs text-[#9CA3AF] hover:text-[#F1F3F5] cursor-pointer"
+              >
+                Cerrar
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label
+                  htmlFor="refugio-wa-url"
+                  className="block text-[11px] font-semibold text-[#4ADE80] mb-1"
+                >
+                  WhatsApp (wa.me o número)
+                </label>
+                <input
+                  id="refugio-wa-url"
+                  type="text"
+                  maxLength={180}
+                  value={whatsappDraft}
+                  onChange={(e) => setWhatsappDraft(e.target.value)}
+                  placeholder="https://wa.me/521..."
+                  className="w-full h-9 px-2.5 rounded-lg bg-[#090B0F] border border-[#26303D] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#22C55E]"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="refugio-tt-url"
+                  className="block text-[11px] font-semibold text-[#7DD3FC] mb-1"
+                >
+                  TikTok (@usuario o URL)
+                </label>
+                <input
+                  id="refugio-tt-url"
+                  type="text"
+                  maxLength={180}
+                  value={tiktokDraft}
+                  onChange={(e) => setTiktokDraft(e.target.value)}
+                  placeholder="@tucanal o https://tiktok.com/@..."
+                  className="w-full h-9 px-2.5 rounded-lg bg-[#090B0F] border border-[#26303D] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="refugio-fb-url"
+                  className="block text-[11px] font-semibold text-[#93C5FD] mb-1"
+                >
+                  Facebook (página o URL)
+                </label>
+                <input
+                  id="refugio-fb-url"
+                  type="text"
+                  maxLength={180}
+                  value={facebookDraft}
+                  onChange={(e) => setFacebookDraft(e.target.value)}
+                  placeholder="https://facebook.com/..."
+                  className="w-full h-9 px-2.5 rounded-lg bg-[#090B0F] border border-[#26303D] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#3B82F6]"
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {socialLinksFeedback ? (
+                <p
+                  role="status"
+                  className={`text-xs ${
+                    socialLinksFeedback.ok ? 'text-[#6EE7B7]' : 'text-[#FCA5A5]'
+                  }`}
+                >
+                  {socialLinksFeedback.message}
+                </p>
+              ) : (
+                <span className="text-[11px] text-[#8B93A1]">
+                  Se mostrarán como chips directos en tu perfil y Zona Creadores.
+                </span>
+              )}
+              <button
+                type="submit"
+                disabled={savingSocialLinks}
+                className="h-9 px-3.5 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{savingSocialLinks ? 'Guardando...' : 'Guardar redes'}</span>
+              </button>
+            </div>
+          </form>
+        )}
 
         {/* Panel desplegable de cambio de foto */}
         {photoPickerOpen && (
@@ -2514,14 +2691,16 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
               <Plus className="w-4 h-4" aria-hidden="true" />
               <span>Comprar más LC</span>
             </button>
-            <button
-              type="button"
-              onClick={() => onOpenEconomy('send')}
-              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-[#0B0D10] text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <Send className="w-4 h-4" aria-hidden="true" />
-              <span>Regalar Link Coins</span>
-            </button>
+            {isFounder && (
+              <button
+                type="button"
+                onClick={() => onOpenEconomy('send')}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-[#0B0D10] text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Send className="w-4 h-4" aria-hidden="true" />
+                <span>Regalar Link Coins</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -2798,14 +2977,16 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
               <Send className="w-3.5 h-3.5" />
               <span>Enviar regalo</span>
             </button>
-            <button
-              type="button"
-              onClick={() => onOpenEconomy('send')}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-            >
-              <Coins className="w-3.5 h-3.5" />
-              <span>Regalar Link Coins</span>
-            </button>
+            {isFounder && (
+              <button
+                type="button"
+                onClick={() => onOpenEconomy('send')}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              >
+                <Coins className="w-3.5 h-3.5" />
+                <span>Regalar Link Coins</span>
+              </button>
+            )}
           </div>
         </div>
 

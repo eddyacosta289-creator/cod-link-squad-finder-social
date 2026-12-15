@@ -23,8 +23,10 @@ import {
   isFounderEmail,
   isFounderGamerTag,
   isVipActive,
+  normalizeCreatorApplicationStatus,
   normalizeFounderFrameStyle,
   normalizePlayerGender,
+  sanitizeSocialProfileUrl,
 } from './sessionService';
 import { fromSupabaseVisibility } from './storageAdapter';
 
@@ -132,7 +134,12 @@ export function mapSupabaseRowToOtherPlayer(
     isVip: activeVip,
     vipExpiresAt,
     isFounder,
-    isVerifiedCreator: Boolean(row.is_verified_creator),
+    isCreator: Boolean(row.is_creator || row.is_verified_creator),
+    isVerifiedCreator: Boolean(row.is_creator || row.is_verified_creator),
+    creatorStatus: normalizeCreatorApplicationStatus(
+      row.creator_status,
+      Boolean(row.is_creator || row.is_verified_creator)
+    ),
     creatorBio:
       typeof row.creator_bio === 'string' && row.creator_bio.trim()
         ? row.creator_bio.trim()
@@ -147,6 +154,9 @@ export function mapSupabaseRowToOtherPlayer(
       row.creator_payment_method.trim()
         ? row.creator_payment_method.trim()
         : undefined,
+    whatsappUrl: sanitizeSocialProfileUrl('whatsapp', row.whatsapp_url),
+    tiktokUrl: sanitizeSocialProfileUrl('tiktok', row.tiktok_url),
+    facebookUrl: sanitizeSocialProfileUrl('facebook', row.facebook_url),
     founderFrameStyle: isFounder
       ? normalizeFounderFrameStyle(row.founder_frame_style)
       : null,

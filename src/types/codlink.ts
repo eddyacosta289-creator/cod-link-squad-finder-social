@@ -113,6 +113,7 @@ export interface UserProfile {
   isVip: boolean;
   vipExpiresAt?: string | null;
   isFounder?: boolean;
+  isCreator?: boolean;
   isVerifiedCreator?: boolean;
   creatorStatus?: CreatorApplicationStatus;
   creatorBio?: string;
@@ -121,6 +122,9 @@ export interface UserProfile {
   creatorFeePaid?: boolean;
   creatorPayoutInfo?: string;
   creatorPaymentMethod?: string;
+  whatsappUrl?: string;
+  tiktokUrl?: string;
+  facebookUrl?: string;
   founderFrameStyle?: FounderFrameStyle | null;
   linkCoins: number;
   receivedGifts: UserGiftRecord[];
@@ -151,11 +155,15 @@ export interface OtherPlayerProfile {
   isVip: boolean;
   vipExpiresAt?: string | null;
   isFounder?: boolean;
+  isCreator?: boolean;
   isVerifiedCreator?: boolean;
   creatorStatus?: CreatorApplicationStatus;
   creatorBio?: string;
   creatorPayoutInfo?: string;
   creatorPaymentMethod?: string;
+  whatsappUrl?: string;
+  tiktokUrl?: string;
+  facebookUrl?: string;
   founderFrameStyle?: FounderFrameStyle | null;
   isOnline?: boolean;
   lastSeen?: string;
@@ -528,6 +536,7 @@ export interface FounderCreatorAccountRecord {
   isVip: boolean;
   vipExpiresAt?: string | null;
   isFounder: boolean;
+  isCreator?: boolean;
   isVerifiedCreator: boolean;
   creatorStatus: CreatorApplicationStatus;
   creatorBio?: string;
@@ -536,6 +545,9 @@ export interface FounderCreatorAccountRecord {
   creatorFeePaid?: boolean;
   creatorPayoutInfo?: string;
   creatorPaymentMethod?: string;
+  whatsappUrl?: string;
+  tiktokUrl?: string;
+  facebookUrl?: string;
   founderFrameStyle?: FounderFrameStyle | null;
   gender?: PlayerGender | null;
   isOnline?: boolean;

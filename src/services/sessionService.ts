@@ -22,6 +22,148 @@ export const FOUNDER_RESERVED_ERROR =
   'Este usuario e ID están reservados exclusivamente para el Director Fundador';
 export const CREATOR_ACTIVATION_PRICE_USD = 15;
 export const CREATOR_EVENT_FEE_USD = 10;
+export const CODLINK_INVITE_URL =
+  'https://cod-link-squad-finder-social.vercel.app/';
+
+export type SocialPlatformKind = 'whatsapp' | 'tiktok' | 'facebook';
+
+export function sanitizeSocialProfileUrl(
+  platform: SocialPlatformKind,
+  raw: string | null | undefined
+): string | undefined {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return undefined;
+  if (/^(javascript|data|vbscript|file):/i.test(trimmed)) {
+    return undefined;
+  }
+
+  let candidate = trimmed;
+
+  if (platform === 'whatsapp') {
+    const cleanPhone = trimmed.replace(/[\s\-().]/g, '');
+    if (/^\+?\d{7,15}$/.test(cleanPhone)) {
+      const digits = cleanPhone.replace(/\D/g, '');
+      return `https://wa.me/${digits}`;
+    }
+    if (/^(wa\.me|api\.whatsapp\.com|chat\.whatsapp\.com|whatsapp\.com)\//i.test(trimmed)) {
+      candidate = `https://${trimmed}`;
+    }
+  } else if (platform === 'tiktok') {
+    if (trimmed.startsWith('@') && !trimmed.includes(' ')) {
+      const handle = trimmed.replace(/^@+/, '').replace(/[^a-zA-Z0-9._-]/g, '');
+      return handle ? `https://www.tiktok.com/@${handle}` : undefined;
+    }
+    if (
+      !/^https?:\/\//i.test(trimmed) &&
+      !/tiktok\.com/i.test(trimmed) &&
+      /^[a-zA-Z0-9._-]{2,40}$/.test(trimmed)
+    ) {
+      return `https://www.tiktok.com/@${trimmed}`;
+    }
+    if (/^(www\.|vm\.|m\.)?tiktok\.com\//i.test(trimmed)) {
+      candidate = `https://${trimmed}`;
+    }
+  } else if (platform === 'facebook') {
+    if (trimmed.startsWith('@') && !trimmed.includes(' ')) {
+      const slug = trimmed.replace(/^@+/, '').replace(/[^a-zA-Z0-9._-]/g, '');
+      return slug ? `https://www.facebook.com/${slug}` : undefined;
+    }
+    if (
+      !/^https?:\/\//i.test(trimmed) &&
+      !/(facebook|fb)\.(com|watch)/i.test(trimmed) &&
+      /^[a-zA-Z0-9._-]{2,60}$/.test(trimmed)
+    ) {
+      return `https://www.facebook.com/${trimmed}`;
+    }
+    if (/^(www\.|m\.)?(facebook\.com|fb\.com|fb\.watch)\//i.test(trimmed)) {
+      candidate = `https://${trimmed}`;
+    }
+  }
+
+  if (!/^https?:\/\//i.test(candidate)) {
+    return undefined;
+  }
+
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return undefined;
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (platform === 'whatsapp') {
+      if (
+        host !== 'wa.me' &&
+        host !== 'whatsapp.com' &&
+        !host.endsWith('.whatsapp.com')
+      ) {
+        return undefined;
+      }
+    } else if (platform === 'tiktok') {
+      if (host !== 'tiktok.com' && !host.endsWith('.tiktok.com')) {
+        return undefined;
+      }
+    } else if (platform === 'facebook') {
+      if (
+        host !== 'facebook.com' &&
+        !host.endsWith('.facebook.com') &&
+        host !== 'fb.com' &&
+        !host.endsWith('.fb.com') &&
+        host !== 'fb.watch'
+      ) {
+        return undefined;
+      }
+    }
+    return parsed.toString();
+  } catch {
+    return undefined;
+  }
+}
+
+export async function shareOrCopyCodLinkInvite(
+  inviterTag?: string
+): Promise<{ ok: boolean; mode: 'shared' | 'copied' | 'error'; message: string }> {
+  const shareText = inviterTag
+    ? `Únete a COD LINK con ${inviterTag} para armar escuadra, competir en torneos y conectar con creadores:`
+    : 'Prueba COD LINK: encuentra escuadra, participa en torneos y conecta con creadores de COD Mobile:';
+
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      await navigator.share({
+        title: 'COD LINK · Comunidad Táctica COD Mobile',
+        text: shareText,
+        url: CODLINK_INVITE_URL,
+      });
+      return {
+        ok: true,
+        mode: 'shared',
+        message: 'Invitación compartida.',
+      };
+    }
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      return { ok: false, mode: 'error', message: '' };
+    }
+  }
+
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(CODLINK_INVITE_URL);
+      return {
+        ok: true,
+        mode: 'copied',
+        message: '¡Enlace de invitación copiado!',
+      };
+    }
+  } catch {
+    // fallback below
+  }
+
+  return {
+    ok: false,
+    mode: 'error',
+    message: `Copia el enlace: ${CODLINK_INVITE_URL}`,
+  };
+}
 
 const ALL_RANK_IDS = RANKS_CATALOG.map((r) => r.id);
 
@@ -442,10 +584,11 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
       ? raw.profileCompleted
       : Boolean(safeTag) && safeUid.length >= 4;
 
-  const isVerifiedCreator = Boolean(raw.isVerifiedCreator);
+  const isVerifiedCreator = Boolean(raw.isVerifiedCreator ?? raw.isCreator);
+  const isCreator = Boolean(raw.isCreator ?? raw.isVerifiedCreator);
   const creatorStatus = normalizeCreatorApplicationStatus(
     raw.creatorStatus,
-    isVerifiedCreator
+    isCreator || isVerifiedCreator
   );
   const creatorBio =
     typeof raw.creatorBio === 'string' && raw.creatorBio.trim()
@@ -469,6 +612,9 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
     raw.creatorPaymentMethod.trim()
       ? raw.creatorPaymentMethod.trim()
       : undefined;
+  const whatsappUrl = sanitizeSocialProfileUrl('whatsapp', raw.whatsappUrl);
+  const tiktokUrl = sanitizeSocialProfileUrl('tiktok', raw.tiktokUrl);
+  const facebookUrl = sanitizeSocialProfileUrl('facebook', raw.facebookUrl);
 
   const mergedAwardedFriendXpIds = Array.from(
     new Set([
@@ -492,6 +638,7 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
     role: resolvedRole,
     gender: normalizedGender ?? (isFounder ? 'male' : null),
     isFounder,
+    isCreator,
     isVerifiedCreator,
     creatorStatus,
     creatorBio,
@@ -500,6 +647,9 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
     creatorFeePaid,
     creatorPayoutInfo,
     creatorPaymentMethod,
+    whatsappUrl,
+    tiktokUrl,
+    facebookUrl,
     founderFrameStyle: resolvedFounderFrame,
     isVip: activeVip,
     vipExpiresAt,

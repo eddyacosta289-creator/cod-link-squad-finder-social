@@ -73,6 +73,10 @@ import {
 import { FounderPaymentMethodsCard } from './FounderPaymentMethodsCard';
 import { OperatorAvatar } from './OperatorAvatar';
 import { RankEmblem } from './RankEmblem';
+import {
+  InviteCodLinkButton,
+  SocialShortcutChips,
+} from './SocialShortcutChips';
 import { VerifiedCreatorBadge } from './VerifiedCreatorBadge';
 
 interface CreatorZoneViewProps {
@@ -214,7 +218,8 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
 }) => {
   const { openPhotoViewer } = useProfilePhotoViewer();
   const isFounder = isStrictFounderAccount(profile);
-  const canUploadVideo = Boolean(profile.isVerifiedCreator) || isFounder;
+  const canUploadVideo =
+    Boolean(profile.isCreator || profile.isVerifiedCreator) || isFounder;
   const isCreatorRequestPending =
     profile.creatorStatus === 'pending' || profile.creatorStatus === 'in_review';
 
@@ -445,7 +450,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
   const featuredCreators = useMemo(() => {
     const map = new Map<string, OtherPlayerProfile>();
 
-    if (profile.isVerifiedCreator) {
+    if (profile.isCreator || profile.isVerifiedCreator) {
       map.set(profile.id, {
         id: profile.id,
         gamerTag: profile.gamerTag,
@@ -465,7 +470,11 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
         ),
         vipExpiresAt: profile.vipExpiresAt ?? null,
         isFounder: Boolean(profile.isFounder),
+        isCreator: true,
         isVerifiedCreator: true,
+        whatsappUrl: profile.whatsappUrl,
+        tiktokUrl: profile.tiktokUrl,
+        facebookUrl: profile.facebookUrl,
         founderFrameStyle: profile.founderFrameStyle ?? null,
         isOnline: true,
         friendsList: [],
@@ -475,7 +484,10 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
     }
 
     for (const player of Object.values(extraPlayersById)) {
-      if (player.isVerifiedCreator && !blockedIds.includes(player.id)) {
+      if (
+        (player.isCreator || player.isVerifiedCreator) &&
+        !blockedIds.includes(player.id)
+      ) {
         map.set(player.id, player);
       }
     }
@@ -1251,6 +1263,8 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
               </button>
             )}
 
+            <InviteCodLinkButton inviterTag={profile.gamerTag} />
+
             {canUploadVideo && (
               <>
                 <button
@@ -1604,6 +1618,18 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                         {creator.role} · {count}{' '}
                         {count === 1 ? 'video' : 'videos'}
                       </p>
+                      {(creator.whatsappUrl ||
+                        creator.tiktokUrl ||
+                        creator.facebookUrl) && (
+                        <div className="mt-2">
+                          <SocialShortcutChips
+                            whatsappUrl={creator.whatsappUrl}
+                            tiktokUrl={creator.tiktokUrl}
+                            facebookUrl={creator.facebookUrl}
+                            compact
+                          />
+                        </div>
+                      )}
                     </div>
                   </div>
 

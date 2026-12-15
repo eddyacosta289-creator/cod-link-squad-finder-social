@@ -42,6 +42,7 @@ import {
   normalizePlayerGender,
   normalizeUserProfile,
   sanitizePhoneDisplay,
+  sanitizeSocialProfileUrl,
   saveAwardedFriendXpIds,
   saveCachedFounderFrameStyle,
   saveCachedProfileSetupState,
@@ -445,12 +446,26 @@ function buildUserProfileFromSupabase(
         rankProgress.currentRank.id
     ),
     isFounder,
+    isCreator: Boolean(
+      row?.is_creator ||
+        row?.is_verified_creator ||
+        fallbackProfile?.isCreator ||
+        fallbackProfile?.isVerifiedCreator
+    ),
     isVerifiedCreator: Boolean(
-      row?.is_verified_creator ?? fallbackProfile?.isVerifiedCreator
+      row?.is_creator ||
+        row?.is_verified_creator ||
+        fallbackProfile?.isCreator ||
+        fallbackProfile?.isVerifiedCreator
     ),
     creatorStatus: normalizeCreatorApplicationStatus(
       row?.creator_status ?? fallbackProfile?.creatorStatus,
-      Boolean(row?.is_verified_creator ?? fallbackProfile?.isVerifiedCreator)
+      Boolean(
+        row?.is_creator ||
+          row?.is_verified_creator ||
+          fallbackProfile?.isCreator ||
+          fallbackProfile?.isVerifiedCreator
+      )
     ),
     creatorBio:
       typeof row?.creator_bio === 'string' && row.creator_bio.trim()
@@ -476,6 +491,15 @@ function buildUserProfileFromSupabase(
       row.creator_payment_method.trim()
         ? row.creator_payment_method.trim()
         : fallbackProfile?.creatorPaymentMethod,
+    whatsappUrl:
+      sanitizeSocialProfileUrl('whatsapp', row?.whatsapp_url) ??
+      fallbackProfile?.whatsappUrl,
+    tiktokUrl:
+      sanitizeSocialProfileUrl('tiktok', row?.tiktok_url) ??
+      fallbackProfile?.tiktokUrl,
+    facebookUrl:
+      sanitizeSocialProfileUrl('facebook', row?.facebook_url) ??
+      fallbackProfile?.facebookUrl,
     founderFrameStyle: resolvedFounderFrame,
     isVip: activeVip,
     vipExpiresAt,

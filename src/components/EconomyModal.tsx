@@ -168,7 +168,10 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
   const [remoteSearchResults, setRemoteSearchResults] = useState<
     OtherPlayerProfile[]
   >([]);
-  const [sendMode, setSendMode] = useState<'coins' | 'gift'>('coins');
+  const isFounderAccount = isStrictFounderAccount(profile);
+  const [sendMode, setSendMode] = useState<'coins' | 'gift'>(
+    isFounderAccount ? 'coins' : 'gift'
+  );
   const [selectedRecipient, setSelectedRecipient] =
     useState<OtherPlayerProfile | null>(initialRecipient);
   const [amountInput, setAmountInput] = useState<string>('80');
@@ -186,7 +189,6 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
   const vipSectionRef = useRef<HTMLDivElement | null>(null);
   const coinsSectionRef = useRef<HTMLDivElement | null>(null);
 
-  const isFounderAccount = isStrictFounderAccount(profile);
   const effectiveVip = isVipActive(
     profile.isVip,
     profile.vipExpiresAt,
@@ -1323,41 +1325,43 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
               )}
             </div>
 
-            {/* Selector Enviar LC vs Regalar catálogo */}
-            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#0D1014] border border-[#222731]">
-              <button
-                type="button"
-                onClick={() => {
-                  setSendMode('coins');
-                  setTransferError('');
-                }}
-                className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
-                  sendMode === 'coins'
-                    ? 'bg-[#1F242D] text-[#E2A43B]'
-                    : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
-                }`}
-              >
-                <Coins className="w-3.5 h-3.5" />
-                <span>Enviar Link Coins</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSendMode('gift');
-                  setTransferError('');
-                }}
-                className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
-                  sendMode === 'gift'
-                    ? 'bg-[#1F242D] text-[#E2A43B]'
-                    : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
-                }`}
-              >
-                <Gift className="w-3.5 h-3.5" />
-                <span>Regalar con LC</span>
-              </button>
-            </div>
+            {/* Selector Enviar LC (solo Fundador) vs Regalar catálogo */}
+            {isFounderAccount && (
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#0D1014] border border-[#222731]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSendMode('coins');
+                    setTransferError('');
+                  }}
+                  className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                    sendMode === 'coins'
+                      ? 'bg-[#1F242D] text-[#E2A43B]'
+                      : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
+                  }`}
+                >
+                  <Coins className="w-3.5 h-3.5" />
+                  <span>Enviar Link Coins</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSendMode('gift');
+                    setTransferError('');
+                  }}
+                  className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                    sendMode === 'gift'
+                      ? 'bg-[#1F242D] text-[#E2A43B]'
+                      : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
+                  }`}
+                >
+                  <Gift className="w-3.5 h-3.5" />
+                  <span>Regalar con LC</span>
+                </button>
+              </div>
+            )}
 
-            {sendMode === 'coins' ? (
+            {isFounderAccount && sendMode === 'coins' ? (
               <div className="space-y-3">
                 <div className="flex flex-wrap gap-1.5">
                   {QUICK_LC_AMOUNTS.map((preset) => (

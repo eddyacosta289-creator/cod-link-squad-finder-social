@@ -99,6 +99,7 @@ import {
   fetchCreatorVideosFromSupabase,
   isCreatorEventApproved,
   setCreatorEventClosedInSupabase,
+  setUserVerifiedCreatorStatusAsFounder,
   submitCreatorVerificationRequestInSupabase,
   subscribeToCreatorEvents,
   subscribeToCreatorVideos,
@@ -1475,14 +1476,25 @@ export default function App() {
     const refreshOwnWalletAndProfileFromDb = async (uid: string) => {
       if (!uid || !active) return;
       try {
-        const [{ data: freshRow }, vipSub, txs] = await Promise.all([
-          supabase
+        const fetchOwnRowResilient = async () => {
+          const primary = await supabase
             .from('profiles')
             .select(
-              'link_coins, is_vip, vip_expires_at, xp, rank_level, equipped_rank_id, is_verified_creator, creator_status, creator_fee_paid, creator_payout_info, creator_payment_method, has_seen_creator_onboarding'
+              'link_coins, is_vip, vip_expires_at, xp, rank_level, equipped_rank_id, is_creator, is_verified_creator, creator_status, creator_fee_paid, creator_payout_info, creator_payment_method, whatsapp_url, tiktok_url, facebook_url, has_seen_creator_onboarding'
             )
             .eq('id', uid)
-            .maybeSingle(),
+            .maybeSingle();
+          if (!primary.error) return primary.data;
+          const fallback = await supabase
+            .from('profiles')
+            .select('*')
+            .eq('id', uid)
+            .maybeSingle();
+          return fallback.data ?? null;
+        };
+
+        const [freshRow, vipSub, txs] = await Promise.all([
+          fetchOwnRowResilient(),
           fetchActiveVipSubscriptionForUser(uid),
           fetchWalletTransactions(uid, playersByIdRef.current),
         ]);
@@ -1500,20 +1512,27 @@ export default function App() {
             xp?: number | null;
             rank_level?: number | null;
             equipped_rank_id?: string | null;
+            is_creator?: boolean | null;
             is_verified_creator?: boolean | null;
             creator_status?: string | null;
             creator_fee_paid?: boolean | null;
             creator_payout_info?: string | null;
             creator_payment_method?: string | null;
+            whatsapp_url?: string | null;
+            tiktok_url?: string | null;
+            facebook_url?: string | null;
             has_seen_creator_onboarding?: boolean | null;
           };
+          const rowCreatorActive = Boolean(
+            typedRow.is_creator || typedRow.is_verified_creator
+          );
           const normalizedRowCreatorStatus = normalizeCreatorApplicationStatus(
             typedRow.creator_status,
-            Boolean(typedRow.is_verified_creator)
+            rowCreatorActive
           );
           const localSeenCreator = loadHasSeenCreatorOnboardingFlag(uid);
           if (
-            Boolean(typedRow.is_verified_creator) &&
+            rowCreatorActive &&
             normalizedRowCreatorStatus === 'approved' &&
             typedRow.has_seen_creator_onboarding !== true &&
             localSeenCreator !== true &&
@@ -1543,10 +1562,12 @@ export default function App() {
               typeof typedRow.xp === 'number' && Number.isFinite(typedRow.xp)
                 ? Math.max(current.xp ?? 0, Math.floor(typedRow.xp))
                 : current.xp;
-            const nextIsVerifiedCreator =
-              typeof typedRow.is_verified_creator === 'boolean'
-                ? typedRow.is_verified_creator
-                : current.isVerifiedCreator;
+            const hasCreatorBoolInRow =
+              typeof typedRow.is_creator === 'boolean' ||
+              typeof typedRow.is_verified_creator === 'boolean';
+            const nextIsVerifiedCreator = hasCreatorBoolInRow
+              ? rowCreatorActive
+              : Boolean(current.isCreator || current.isVerifiedCreator);
             return normalizeUserProfile({
               ...current,
               linkCoins: current.isFounder
@@ -1554,6 +1575,7 @@ export default function App() {
                 : nextCoins,
               isVip: nextIsVip,
               vipExpiresAt: nextVipExpiresAt,
+              isCreator: nextIsVerifiedCreator,
               isVerifiedCreator: nextIsVerifiedCreator,
               creatorStatus: typedRow.creator_status
                 ? normalizeCreatorApplicationStatus(
@@ -1573,6 +1595,18 @@ export default function App() {
                 typeof typedRow.creator_payment_method === 'string'
                   ? typedRow.creator_payment_method
                   : current.creatorPaymentMethod,
+              whatsappUrl:
+                typedRow.whatsapp_url !== undefined
+                  ? typedRow.whatsapp_url ?? undefined
+                  : current.whatsappUrl,
+              tiktokUrl:
+                typedRow.tiktok_url !== undefined
+                  ? typedRow.tiktok_url ?? undefined
+                  : current.tiktokUrl,
+              facebookUrl:
+                typedRow.facebook_url !== undefined
+                  ? typedRow.facebook_url ?? undefined
+                  : current.facebookUrl,
               hasSeenCreatorOnboarding:
                 typeof current.hasSeenCreatorOnboarding === 'boolean'
                   ? current.hasSeenCreatorOnboarding
@@ -2459,6 +2493,11 @@ export default function App() {
                 ownRow.founder_frame_style !== undefined
                   ? normalizeFounderFrameStyle(ownRow.founder_frame_style)
                   : current.founderFrameStyle;
+              const nextCreatorFlag =
+                typeof ownRow.is_creator === 'boolean' ||
+                typeof ownRow.is_verified_creator === 'boolean'
+                  ? Boolean(ownRow.is_creator || ownRow.is_verified_creator)
+                  : Boolean(current.isCreator || current.isVerifiedCreator);
               return normalizeUserProfile({
                 ...current,
                 linkCoins: current.isFounder
@@ -2472,10 +2511,20 @@ export default function App() {
                   current.isFounder
                 ),
                 vipExpiresAt: nextVipExpiresAt,
-                isVerifiedCreator:
-                  typeof ownRow.is_verified_creator === 'boolean'
-                    ? ownRow.is_verified_creator
-                    : current.isVerifiedCreator,
+                isCreator: nextCreatorFlag,
+                isVerifiedCreator: nextCreatorFlag,
+                whatsappUrl:
+                  ownRow.whatsapp_url !== undefined
+                    ? ownRow.whatsapp_url ?? undefined
+                    : current.whatsappUrl,
+                tiktokUrl:
+                  ownRow.tiktok_url !== undefined
+                    ? ownRow.tiktok_url ?? undefined
+                    : current.tiktokUrl,
+                facebookUrl:
+                  ownRow.facebook_url !== undefined
+                    ? ownRow.facebook_url ?? undefined
+                    : current.facebookUrl,
                 gender: nextGender,
                 profileCompleted: nextProfileCompleted,
                 onboardingCompleted: nextProfileCompleted,
@@ -5757,7 +5806,7 @@ export default function App() {
             setProfile(freshProfile);
             if (
               !isStrictFounderAccount(freshProfile) &&
-              freshProfile.isVerifiedCreator &&
+              (freshProfile.isCreator || freshProfile.isVerifiedCreator) &&
               freshProfile.creatorStatus === 'approved' &&
               freshProfile.hasSeenCreatorOnboarding !== true
             ) {
@@ -5767,6 +5816,72 @@ export default function App() {
         })
         .catch(() => {}),
     ]);
+  };
+
+  const handleToggleVisitedPlayerCreatorStatus = async (
+    targetPlayer: OtherPlayerProfile,
+    nextActive: boolean
+  ): Promise<{ ok: boolean; message: string }> => {
+    if (!profile || !isStrictFounderAccount(profile)) {
+      return {
+        ok: false,
+        message: 'Solo el Director Fundador puede activar o desactivar creadores.',
+      };
+    }
+
+    const res = await setUserVerifiedCreatorStatusAsFounder({
+      targetUserId: targetPlayer.id,
+      isVerified: nextActive,
+      currentUser: profile,
+    });
+
+    if (res.ok) {
+      const nextStatus = nextActive ? 'approved' : 'none';
+      setSocialSnapshot((prev) => {
+        const existing = prev.playersById[targetPlayer.id] ?? targetPlayer;
+        return {
+          ...prev,
+          playersById: {
+            ...prev.playersById,
+            [targetPlayer.id]: {
+              ...existing,
+              isCreator: nextActive,
+              isVerifiedCreator: nextActive,
+              creatorStatus: nextStatus,
+            },
+          },
+        };
+      });
+      setVisitedPlayer((prev) =>
+        prev && prev.id === targetPlayer.id
+          ? {
+              ...prev,
+              isCreator: nextActive,
+              isVerifiedCreator: nextActive,
+              creatorStatus: nextStatus,
+            }
+          : prev
+      );
+
+      if (targetPlayer.id !== profile.id) {
+        sendNotificationToRecipientsInSupabase({
+          recipientIds: [targetPlayer.id],
+          senderId: profile.id,
+          type: 'creator_status',
+          title: nextActive
+            ? 'Rol de Creador Verificado activado'
+            : 'Rol de Creador desactivado',
+          message: nextActive
+            ? 'Eddyboom28 activó tu rol de Creador de Contenido en COD LINK. Ya puedes publicar eventos y clips en Zona Creadores.'
+            : 'Eddyboom28 desactivó tu rol de Creador de Contenido en COD LINK.',
+        }).catch(() => {});
+      }
+
+      handleCreatorVerificationChanged().catch(() => {});
+    }
+
+    showXpFeedback(res.message);
+    return res;
   };
 
   const handleOpenNotifications = () => {
@@ -6712,7 +6827,11 @@ export default function App() {
                 onOpenSendGift={(player) =>
                   setSendGiftModalState({ recipient: player })
                 }
-                onOpenSendLinkCoins={(player) => openEconomy('send', player)}
+                onOpenSendLinkCoins={
+                  isFounderAccount
+                    ? (player) => openEconomy('send', player)
+                    : undefined
+                }
                 onOpenFounderCoinTransfer={(player) =>
                   setFounderTransferModal({
                     open: true,
@@ -6724,6 +6843,11 @@ export default function App() {
                 }
                 onGrantFounderVip={
                   isFounderAccount ? handleGrantFounderVip : undefined
+                }
+                onToggleCreatorStatus={
+                  isFounderAccount
+                    ? handleToggleVisitedPlayerCreatorStatus
+                    : undefined
                 }
                 onBlockAndReport={(player, reason) =>
                   handleBlockPlayer(player.id, reason)
@@ -7077,7 +7201,7 @@ export default function App() {
                 <p className="mt-1 text-[11px] text-[#9CA3AF]">
                   {isFounderAccount
                     ? 'Envía Link Coins y regalos sin descuento de saldo.'
-                    : 'Recarga o envía Link Coins desde tu monedero.'}
+                    : 'Recarga Link Coins o envía regalos desde tu monedero.'}
                 </p>
               </div>
 

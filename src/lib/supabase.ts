@@ -155,6 +155,7 @@ export interface SupabaseProfileRow {
   is_vip?: boolean | null;
   vip_expires_at?: string | null;
   is_founder?: boolean | null;
+  is_creator?: boolean | null;
   is_verified_creator?: boolean | null;
   creator_status?: string | null;
   creator_requested_at?: string | null;
@@ -163,6 +164,9 @@ export interface SupabaseProfileRow {
   creator_fee_paid?: boolean | null;
   creator_payout_info?: string | null;
   creator_payment_method?: string | null;
+  whatsapp_url?: string | null;
+  tiktok_url?: string | null;
+  facebook_url?: string | null;
   founder_frame_style?: string | null;
   gender?: string | null;
   profile_completed?: boolean | null;

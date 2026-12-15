@@ -61,6 +61,7 @@ import {
 } from '../types/codlink';
 import { GiftArtwork } from './GiftArtwork';
 import { OperatorAvatar } from './OperatorAvatar';
+import { SocialShortcutChips } from './SocialShortcutChips';
 import { VerifiedCreatorBadge } from './VerifiedCreatorBadge';
 import { ChatImageLightbox } from './VoiceChatControls';
 
@@ -482,7 +483,10 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
     account: FounderCreatorAccountRecord
   ) => {
     if (!isStrictFounder || creatorBusyUserId) return;
-    const nextVerified = !account.isVerifiedCreator;
+    const currentlyActive = Boolean(
+      account.isCreator || account.isVerifiedCreator
+    );
+    const nextVerified = !currentlyActive;
     setCreatorBusyUserId(account.id);
     try {
       const res = await setUserVerifiedCreatorStatusAsFounder({
@@ -500,6 +504,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
             item.id === account.id
               ? {
                   ...item,
+                  isCreator: nextVerified,
                   isVerifiedCreator: nextVerified,
                   creatorStatus: nextVerified ? 'approved' : 'none',
                 }
@@ -1363,11 +1368,14 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                 const cachedPlayer = extraPlayersById[account.id];
                 const isBusy = creatorBusyUserId === account.id;
                 const actionMsg = creatorActionMsgById[account.id];
+                const accountIsCreator = Boolean(
+                  account.isCreator || account.isVerifiedCreator
+                );
                 return (
                   <div
                     key={account.id}
                     className={`p-3 rounded-xl bg-[#0E1116] border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                      account.isVerifiedCreator
+                      accountIsCreator
                         ? 'border-[#38BDF8]/45'
                         : 'border-[#222731]'
                     }`}
@@ -1398,7 +1406,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                               {account.gamerTag}
                             </span>
                           )}
-                          {account.isVerifiedCreator && (
+                          {accountIsCreator && (
                             <VerifiedCreatorBadge size="xs" />
                           )}
                         </div>
@@ -1406,6 +1414,18 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                           {account.role}
                           {account.codUid ? ` · ID: ${account.codUid}` : ''}
                         </p>
+                        {(account.whatsappUrl ||
+                          account.tiktokUrl ||
+                          account.facebookUrl) && (
+                          <div className="mt-1.5">
+                            <SocialShortcutChips
+                              whatsappUrl={account.whatsappUrl}
+                              tiktokUrl={account.tiktokUrl}
+                              facebookUrl={account.facebookUrl}
+                              compact
+                            />
+                          </div>
+                        )}
                         {actionMsg && (
                           <p
                             role="status"
@@ -1423,23 +1443,23 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                       type="button"
                       disabled={Boolean(creatorBusyUserId)}
                       onClick={() => handleToggleVerifiedCreator(account)}
-                      className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 transition-colors ${
-                        account.isVerifiedCreator
+                      className={`h-9 px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 transition-colors ${
+                        accountIsCreator
                           ? 'bg-[#2C1618] hover:bg-[#3D1D20] border border-[#EF4444]/50 text-[#FCA5A5]'
                           : 'bg-gradient-to-r from-[#0284C7] to-[#2563EB] hover:brightness-110 border border-[#38BDF8]/60 text-white'
                       }`}
                     >
                       {isBusy ? (
                         <span>Guardando...</span>
-                      ) : account.isVerifiedCreator ? (
+                      ) : accountIsCreator ? (
                         <>
                           <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Quitar Verificación</span>
+                          <span>Desactivar Creador</span>
                         </>
                       ) : (
                         <>
                           <Video className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Activar Creador Verificado</span>
+                          <span>Activar Creador</span>
                         </>
                       )}
                     </button>
@@ -1448,6 +1468,105 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
               })}
             </div>
           )}
+
+          {/* Lista rápida de Creadores Activos en la comunidad */}
+          {(() => {
+            const activeCreators = Object.values(extraPlayersById)
+              .filter(
+                (p) =>
+                  !p.isFounder &&
+                  Boolean(p.isCreator || p.isVerifiedCreator)
+              )
+              .sort((a, b) => a.gamerTag.localeCompare(b.gamerTag, 'es'));
+
+            if (activeCreators.length === 0) return null;
+            return (
+              <div className="pt-3 border-t border-[#232A36] space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-[#7DD3FC]">
+                    Creadores Verificados Activos ({activeCreators.length})
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {activeCreators.map((creator) => {
+                    const isBusy = creatorBusyUserId === creator.id;
+                    const actionMsg = creatorActionMsgById[creator.id];
+                    const asAccount: FounderCreatorAccountRecord = {
+                      id: creator.id,
+                      gamerTag: creator.gamerTag,
+                      codUid: creator.codUid,
+                      role: creator.role,
+                      avatarUrl: creator.avatarUrl,
+                      isVip: creator.isVip,
+                      vipExpiresAt: creator.vipExpiresAt,
+                      isFounder: false,
+                      isCreator: true,
+                      isVerifiedCreator: true,
+                      creatorStatus: creator.creatorStatus ?? 'approved',
+                      whatsappUrl: creator.whatsappUrl,
+                      tiktokUrl: creator.tiktokUrl,
+                      facebookUrl: creator.facebookUrl,
+                      gender: creator.gender,
+                      isOnline: creator.isOnline,
+                    };
+                    return (
+                      <div
+                        key={creator.id}
+                        className="p-2.5 rounded-xl bg-[#0E1116] border border-[#38BDF8]/35 flex items-center justify-between gap-2"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <OperatorAvatar
+                            src={creator.avatarUrl}
+                            alt={creator.gamerTag}
+                            isVip={creator.isVip}
+                            vipExpiresAt={creator.vipExpiresAt}
+                            gender={creator.gender}
+                            size="xs"
+                          />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1 flex-wrap">
+                              {onVisitPlayer ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onVisitPlayer(creator)}
+                                  className="text-xs font-bold text-[#F1F3F5] hover:text-[#38BDF8] truncate cursor-pointer"
+                                >
+                                  {creator.gamerTag}
+                                </button>
+                              ) : (
+                                <span className="text-xs font-bold text-[#F1F3F5] truncate">
+                                  {creator.gamerTag}
+                                </span>
+                              )}
+                              <VerifiedCreatorBadge size="xs" />
+                            </div>
+                            {actionMsg && (
+                              <p
+                                className={`text-[10px] ${
+                                  actionMsg.ok ? 'text-[#6EE7B7]' : 'text-[#FCA5A5]'
+                                }`}
+                              >
+                                {actionMsg.message}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={Boolean(creatorBusyUserId)}
+                          onClick={() => handleToggleVerifiedCreator(asAccount)}
+                          className="h-8 px-2.5 rounded-lg bg-[#24161A] hover:bg-[#321D23] border border-[#EF4444]/45 text-[#FCA5A5] text-[11px] font-semibold cursor-pointer disabled:opacity-50 shrink-0"
+                        >
+                          {isBusy ? 'Guardando...' : 'Desactivar'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
         </section>
       )}
 

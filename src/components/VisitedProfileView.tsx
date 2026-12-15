@@ -19,6 +19,7 @@ import {
   UserCheck,
   UserPlus,
   Users,
+  Video,
 } from 'lucide-react';
 import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
 import { CODLINK_ASSETS } from '../data/assetRegistry';
@@ -50,6 +51,10 @@ import {
   PostShareContext,
 } from './PostInteractionsBar';
 import { RankEmblem } from './RankEmblem';
+import {
+  InviteCodLinkButton,
+  SocialShortcutChips,
+} from './SocialShortcutChips';
 import { VerifiedCreatorBadge } from './VerifiedCreatorBadge';
 
 interface VisitedProfileViewProps {
@@ -77,6 +82,10 @@ interface VisitedProfileViewProps {
   onGrantFounderVip?: (
     player: OtherPlayerProfile
   ) => Promise<{ ok: boolean; message: string; vipExpiresAt?: string }>;
+  onToggleCreatorStatus?: (
+    player: OtherPlayerProfile,
+    nextActive: boolean
+  ) => Promise<{ ok: boolean; message: string }>;
   onBlockAndReport?: (
     player: OtherPlayerProfile,
     reason: string
@@ -143,6 +152,7 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
   onOpenFounderCoinTransfer,
   onActivatePaidVip,
   onGrantFounderVip,
+  onToggleCreatorStatus,
   onBlockAndReport,
   onToggleReaction,
   onAddComment,
@@ -152,6 +162,7 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
   const [grantingVip, setGrantingVip] = useState(false);
   const [confirmVipModalOpen, setConfirmVipModalOpen] = useState(false);
   const [activatingPaidVip, setActivatingPaidVip] = useState(false);
+  const [togglingCreator, setTogglingCreator] = useState(false);
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
   const [blockPanelOpen, setBlockPanelOpen] = useState(false);
   const [blockReason, setBlockReason] = useState('Acoso o lenguaje tóxico');
@@ -249,6 +260,27 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
     }
   };
 
+  const playerIsCreator = Boolean(player.isCreator || player.isVerifiedCreator);
+
+  const handleToggleCreatorClick = async () => {
+    if (
+      !strictCurrentUserIsFounder ||
+      playerIsFounder ||
+      !onToggleCreatorStatus ||
+      togglingCreator
+    ) {
+      return;
+    }
+    setFounderVipFeedback(null);
+    setTogglingCreator(true);
+    try {
+      const res = await onToggleCreatorStatus(player, !playerIsCreator);
+      setFounderVipFeedback({ ok: res.ok, message: res.message });
+    } finally {
+      setTogglingCreator(false);
+    }
+  };
+
   const showFounderCoinBtn =
     strictCurrentUserIsFounder &&
     canGrantCoins &&
@@ -264,7 +296,10 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
     canGrantVip &&
     !playerIsFounder &&
     Boolean(onGrantFounderVip);
-  const showFounderVipBtn = showFounderPaidVipBtn || showFounderGiftVipBtn;
+  const showFounderCreatorToggleBtn =
+    strictCurrentUserIsFounder &&
+    !playerIsFounder &&
+    Boolean(onToggleCreatorStatus);
   const showBlockShieldBtn = !playerIsFounder && Boolean(onBlockAndReport);
 
   const handleConfirmBlockPlayer = async () => {
@@ -364,7 +399,7 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
                   {FOUNDER_BADGE_LABEL}
                 </span>
               )}
-              {player.isVerifiedCreator && (
+              {(player.isCreator || player.isVerifiedCreator) && (
                 <VerifiedCreatorBadge size="sm" />
               )}
               {effectiveVip && (
@@ -385,7 +420,20 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
               </span>
             </div>
 
-            <p className="mt-2.5 text-sm text-[#D1D5DB]">{player.statusText}</p>
+            <p className="mt-2 text-xs sm:text-sm text-[#D1D5DB]">
+              {player.statusText}
+            </p>
+
+            {(player.whatsappUrl || player.tiktokUrl || player.facebookUrl) && (
+              <div className="mt-2.5">
+                <SocialShortcutChips
+                  whatsappUrl={player.whatsappUrl}
+                  tiktokUrl={player.tiktokUrl}
+                  facebookUrl={player.facebookUrl}
+                  compact
+                />
+              </div>
+            )}
           </div>
         </div>
 
@@ -462,17 +510,11 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
           </div>
         </div>
 
-        {/* Acciones sociales SIEMPRE visibles y funcionales */}
-        <div
-          className={`mt-5 pt-4 border-t border-[#20252E] grid grid-cols-1 ${
-            showFounderCoinBtn || showFounderVipBtn
-              ? 'sm:grid-cols-2 lg:grid-cols-4'
-              : 'sm:grid-cols-3'
-          } gap-2.5`}
-        >
+        {/* Acciones tácticas compactas */}
+        <div className="mt-4 pt-3.5 border-t border-[#20252E] flex flex-wrap items-center gap-1.5">
           {isContactPrivate ? (
-            <div className="sm:col-span-2 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#161A22] border border-[#282F3D] text-xs text-[#9CA3AF] flex items-center gap-2">
-              <Lock className="w-4 h-4 text-[#E2A43B] shrink-0" aria-hidden="true" />
+            <div className="w-full min-h-[36px] px-3 py-1.5 rounded-lg bg-[#161A22] border border-[#282F3D] text-xs text-[#9CA3AF] flex items-center gap-2">
+              <Lock className="w-3.5 h-3.5 text-[#E2A43B] shrink-0" aria-hidden="true" />
               <span>
                 Contacto privado: este jugador restringe solicitudes y mensajes directos a sus amigos.
               </span>
@@ -483,10 +525,10 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onSendFriendRequest(player.id)}
-                  className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  className="h-9 px-2.5 py-1 rounded-lg bg-[#12261B] hover:bg-[#183525] border border-[#22C55E]/50 text-[#4ADE80] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  <UserPlus className="w-4 h-4" aria-hidden="true" />
-                  <span>Enviar solicitud de amistad</span>
+                  <UserPlus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Agregar amigo</span>
                 </button>
               )}
 
@@ -494,38 +536,38 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
                 <button
                   type="button"
                   disabled
-                  className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#1F242D] border border-[#313846] text-[#E2A43B] text-xs font-semibold inline-flex items-center justify-center gap-2"
+                  className="h-9 px-2.5 py-1 rounded-lg bg-[#1A2029] border border-[#313846] text-[#E2A43B] text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
                 >
-                  <Clock className="w-4 h-4" aria-hidden="true" />
+                  <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>Solicitud enviada</span>
                 </button>
               )}
 
               {friendshipStatus === 'incoming_pending' && (
-                <div className="flex items-center gap-1.5">
+                <>
                   <button
                     type="button"
                     onClick={() => onAcceptFriendRequest(player.id)}
-                    className="flex-1 min-h-[44px] px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                    className="h-9 px-2.5 py-1 rounded-lg bg-[#12261B] hover:bg-[#183525] border border-[#22C55E]/55 text-[#4ADE80] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
                   >
-                    <Check className="w-4 h-4" aria-hidden="true" />
+                    <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                     <span>Aceptar solicitud</span>
                   </button>
                   {onRejectFriendRequest && (
                     <button
                       type="button"
                       onClick={() => onRejectFriendRequest(player.id)}
-                      className="min-h-[44px] px-3 py-2.5 rounded-xl bg-[#1C212A] hover:bg-[#272E3B] border border-[#323947] text-[#D1D5DB] text-xs font-semibold cursor-pointer transition-colors"
+                      className="h-9 px-2.5 py-1 rounded-lg bg-[#1C212A] hover:bg-[#272E3B] border border-[#323947] text-[#D1D5DB] text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
                     >
                       Rechazar
                     </button>
                   )}
-                </div>
+                </>
               )}
 
               {friendshipStatus === 'friends' && (
-                <div className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#17251E] border border-[#294A39] text-[#6EE7B7] text-xs font-semibold inline-flex items-center justify-center gap-2">
-                  <UserCheck className="w-4 h-4" aria-hidden="true" />
+                <div className="h-9 px-2.5 py-1 rounded-lg bg-[#11241A] border border-[#22C55E]/50 text-[#4ADE80] text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
+                  <UserCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>Amigos</span>
                 </div>
               )}
@@ -533,10 +575,10 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenPrivateChat(player)}
-                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                className="h-9 px-2.5 py-1 rounded-lg bg-[#13223A] hover:bg-[#1A2F50] border border-[#3B82F6]/55 text-[#93C5FD] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
               >
-                <MessageCircle className="w-4 h-4" aria-hidden="true" />
-                <span>Enviar mensaje privado</span>
+                <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Mensaje privado</span>
               </button>
             </>
           )}
@@ -544,33 +586,23 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
           <button
             type="button"
             onClick={() => onOpenSendGift(player)}
-            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-[#0B0D10] text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            className="h-9 px-2.5 py-1 rounded-lg bg-[#2B190D] hover:bg-[#3A2211] border border-[#F97316]/60 text-[#FDBA74] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
-            <Gift className="w-4 h-4" aria-hidden="true" />
+            <Gift className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>Enviar regalo</span>
           </button>
 
-          {showFounderCoinBtn ? (
+          <InviteCodLinkButton inviterTag={currentUser.gamerTag} />
+
+          {showFounderCoinBtn && (
             <button
               type="button"
               onClick={() => onOpenFounderCoinTransfer?.(player)}
-              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#1E1A11] hover:bg-[#2A2315] border border-[#FACC15]/55 text-[#FACC15] text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="h-9 px-2.5 py-1 rounded-lg bg-[#241D0E] hover:bg-[#322813] border border-[#FACC15]/55 text-[#FDE047] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Coins className="w-4 h-4" aria-hidden="true" />
+              <Coins className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>Enviar Link Coins</span>
             </button>
-          ) : (
-            onOpenSendLinkCoins &&
-            player.id !== currentUser.id && (
-              <button
-                type="button"
-                onClick={() => onOpenSendLinkCoins(player)}
-                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#102619] hover:bg-[#163623] border border-[#22C55E]/55 text-[#4ADE80] text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-              >
-                <Coins className="w-4 h-4" aria-hidden="true" />
-                <span>Regalar Link Coins</span>
-              </button>
-            )
           )}
 
           {showFounderPaidVipBtn && (
@@ -578,9 +610,9 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
               type="button"
               disabled={activatingPaidVip || grantingVip}
               onClick={handleActivatePaidVipClick}
-              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#13251D] hover:bg-[#193327] border border-[#22C55E]/55 text-[#4ADE80] text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+              className="h-9 px-2.5 py-1 rounded-lg bg-[#102419] hover:bg-[#163223] border border-[#22C55E]/55 text-[#4ADE80] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
             >
-              <Crown className="w-4 h-4 text-[#22C55E]" aria-hidden="true" />
+              <Crown className="w-3.5 h-3.5 text-[#22C55E] shrink-0" aria-hidden="true" />
               <span>
                 {activatingPaidVip
                   ? 'Activando VIP...'
@@ -594,9 +626,9 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
               type="button"
               disabled={grantingVip || activatingPaidVip}
               onClick={() => setConfirmVipModalOpen(true)}
-              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#18150E] hover:bg-[#241E13] border border-[#FACC15]/55 text-[#FACC15] text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+              className="h-9 px-2.5 py-1 rounded-lg bg-[#221B0D] hover:bg-[#302612] border border-[#E2A43B]/60 text-[#FBBF24] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
             >
-              <Sparkles className="w-4 h-4 text-[#FACC15]" aria-hidden="true" />
+              <Sparkles className="w-3.5 h-3.5 text-[#FACC15] shrink-0" aria-hidden="true" />
               <span>
                 {grantingVip
                   ? 'Activando VIP...'
@@ -605,17 +637,39 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
             </button>
           )}
 
+          {showFounderCreatorToggleBtn && (
+            <button
+              type="button"
+              disabled={togglingCreator}
+              onClick={handleToggleCreatorClick}
+              className={`h-9 px-2.5 py-1 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
+                playerIsCreator
+                  ? 'bg-[#24161A] hover:bg-[#321D23] border-[#F87171]/45 text-[#FCA5A5]'
+                  : 'bg-[#0F2133] hover:bg-[#152E47] border-[#38BDF8]/55 text-[#7DD3FC]'
+              }`}
+            >
+              <Video className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                {togglingCreator
+                  ? 'Actualizando...'
+                  : playerIsCreator
+                  ? 'Desactivar Creador'
+                  : 'Activar Creador'}
+              </span>
+            </button>
+          )}
+
           {showBlockShieldBtn && (
             <button
               type="button"
               onClick={() => setBlockPanelOpen((v) => !v)}
-              className={`min-h-[44px] px-4 py-2.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+              className={`h-9 px-2.5 py-1 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                 blockPanelOpen
                   ? 'bg-[#3A161B] border-[#EF4444] text-[#FECACA]'
-                  : 'bg-[#1A1316] hover:bg-[#28181C] border-[#EF4444]/50 text-[#FCA5A5]'
+                  : 'bg-[#1B1215] hover:bg-[#27181D] border-[#EF4444]/40 text-[#FCA5A5]'
               }`}
             >
-              <ShieldAlert className="w-4 h-4 shrink-0 text-[#EF4444]" aria-hidden="true" />
+              <ShieldAlert className="w-3.5 h-3.5 shrink-0 text-[#EF4444]" aria-hidden="true" />
               <span>Bloquear / Reportar</span>
             </button>
           )}
