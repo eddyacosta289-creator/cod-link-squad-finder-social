@@ -1081,7 +1081,7 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
               >
                 <div className="p-3.5 space-y-2">
                   <div className="flex items-center justify-between gap-2 text-xs text-[#9CA3AF] flex-wrap">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="font-semibold text-[#E2A43B]">
                         {post.category === 'Victoria'
                           ? 'Muro de Victorias'
@@ -1089,13 +1089,34 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
                       </span>
                       <span>·</span>
                       <span>{post.createdAtLabel}</span>
+                      {post.victoryMeta?.squadName && (
+                        <span className="px-2 py-0.5 rounded bg-[#141820] border border-[#2B3342] text-[10px] text-[#BAE6FD]">
+                          {post.victoryMeta.squadName}
+                        </span>
+                      )}
                     </div>
                     {post.victoryMeta && (
                       <span className="px-2 py-0.5 rounded bg-[#E2A43B]/15 text-[#FBBF24] font-semibold">
                         {post.victoryMeta.mode} · {post.victoryMeta.result}
                       </span>
                     )}
+                    {post.armeriaMeta && (
+                      <span className="px-2 py-0.5 rounded bg-[#E2A43B]/15 text-[#FBBF24] font-semibold">
+                        {post.armeriaMeta.mode} ·{' '}
+                        {post.armeriaMeta.classTitle || post.armeriaMeta.weaponName}
+                      </span>
+                    )}
                   </div>
+                  {post.victoryMeta?.title && (
+                    <p className="text-sm font-bold text-[#F1F3F5]">
+                      {post.victoryMeta.title}
+                    </p>
+                  )}
+                  {post.armeriaMeta?.playstyleRole && (
+                    <p className="text-[11px] font-semibold text-[#BAE6FD]">
+                      Rol: {post.armeriaMeta.playstyleRole}
+                    </p>
+                  )}
                   <p className="text-sm text-[#E5E7EB] leading-relaxed whitespace-pre-line">
                     {post.content}
                   </p>

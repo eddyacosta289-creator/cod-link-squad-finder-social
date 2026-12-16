@@ -3913,10 +3913,12 @@ export default function App() {
   };
 
   const handlePublishLoadout = async (input: {
+    classTitle?: string;
     weaponName: string;
     weaponClass: string;
     mode: 'MJ' | 'BR';
-    gunsmithCode: string;
+    playstyleRole?: string;
+    gunsmithCode?: string;
     attachments: string[];
     tacticalNote: string;
     imageUrl: string;
@@ -3924,20 +3926,26 @@ export default function App() {
   }) => {
     if (!profile) return;
     const shouldShareToFeed = input.shareToFeed !== false;
+    const cleanCode = (input.gunsmithCode ?? '').trim().toUpperCase();
+    const cleanTitle = (input.classTitle ?? '').trim() || undefined;
+    const cleanRole = (input.playstyleRole ?? '').trim() || undefined;
 
     try {
       if (shouldShareToFeed) {
         const savedPost = await createPostInSupabase({
           profile,
           category: 'Armería',
-          matchSummary: `${input.weaponName} · ${input.mode}`,
+          matchSummary: `${cleanTitle || input.weaponName} · ${input.mode}`,
           content: input.tacticalNote,
           imageUrl: input.imageUrl,
-          imageAlt: `Clase de Armería ${input.weaponName}`,
+          imageAlt: `Clase de Armería ${cleanTitle || input.weaponName}`,
           armeriaMeta: {
+            classTitle: cleanTitle,
             weaponName: input.weaponName,
+            weaponClass: input.weaponClass,
             mode: input.mode,
-            gunsmithCode: input.gunsmithCode,
+            playstyleRole: cleanRole,
+            gunsmithCode: cleanCode || undefined,
             attachments: input.attachments,
           },
         });
@@ -3949,10 +3957,12 @@ export default function App() {
       // Sync loadout in armory_items
       const syncArmoryPromise = createArmoryLoadoutInSupabase({
         profile,
+        classTitle: cleanTitle,
         weaponName: input.weaponName,
         weaponClass: input.weaponClass,
         mode: input.mode,
-        gunsmithCode: input.gunsmithCode,
+        playstyleRole: cleanRole,
+        gunsmithCode: cleanCode,
         imageUrl: input.imageUrl,
         attachments: input.attachments,
         tacticalNote: input.tacticalNote,
@@ -7469,22 +7479,53 @@ export default function App() {
   const derivedArmoryLoadouts: ArmeriaLoadout[] = (() => {
     const seenKeys = new Set<string>();
     const combined: ArmeriaLoadout[] = [];
+    const armeriaPosts = posts.filter(
+      (p) => p.category === 'Armería' && Boolean(p.armeriaMeta)
+    );
     for (const item of loadouts) {
-      const key = `${item.authorId}:${item.gunsmithCode.toUpperCase()}`;
-      seenKeys.add(key);
-      combined.push(item);
+      const codeUpper = (item.gunsmithCode ?? '').trim().toUpperCase();
+      const matchingPost = armeriaPosts.find(
+        (p) =>
+          p.authorId === item.authorId &&
+          ((codeUpper &&
+            (p.armeriaMeta?.gunsmithCode ?? '').trim().toUpperCase() ===
+              codeUpper) ||
+            (p.armeriaMeta?.weaponName.toUpperCase() ===
+              item.weaponName.toUpperCase() &&
+              p.armeriaMeta?.mode === item.mode &&
+              p.content.trim() === item.tacticalNote.trim()))
+      );
+      const dedupeKey = codeUpper
+        ? `${item.authorId}:code:${codeUpper}`
+        : `${item.authorId}:note:${item.weaponName.toUpperCase()}:${item.mode}:${item.tacticalNote.trim().slice(0, 40)}`;
+      seenKeys.add(dedupeKey);
+      combined.push({
+        ...item,
+        classTitle: item.classTitle || matchingPost?.armeriaMeta?.classTitle,
+        playstyleRole:
+          item.playstyleRole || matchingPost?.armeriaMeta?.playstyleRole,
+        weaponClass:
+          item.weaponClass && item.weaponClass !== 'Personalizada'
+            ? item.weaponClass
+            : matchingPost?.armeriaMeta?.weaponClass || item.weaponClass,
+      });
     }
-    for (const post of posts) {
-      if (post.category !== 'Armería' || !post.armeriaMeta) continue;
-      const key = `${post.authorId}:${post.armeriaMeta.gunsmithCode.toUpperCase()}`;
-      if (seenKeys.has(key)) continue;
-      seenKeys.add(key);
+    for (const post of armeriaPosts) {
+      const meta = post.armeriaMeta!;
+      const codeUpper = (meta.gunsmithCode ?? '').trim().toUpperCase();
+      const dedupeKey = codeUpper
+        ? `${post.authorId}:code:${codeUpper}`
+        : `${post.authorId}:note:${meta.weaponName.toUpperCase()}:${meta.mode}:${post.content.trim().slice(0, 40)}`;
+      if (seenKeys.has(dedupeKey)) continue;
+      seenKeys.add(dedupeKey);
       combined.push({
         id: post.id,
-        weaponName: post.armeriaMeta.weaponName,
-        weaponClass: 'Personalizada',
-        mode: post.armeriaMeta.mode,
-        gunsmithCode: post.armeriaMeta.gunsmithCode,
+        classTitle: meta.classTitle,
+        weaponName: meta.weaponName,
+        weaponClass: meta.weaponClass || 'Personalizada',
+        mode: meta.mode,
+        playstyleRole: meta.playstyleRole,
+        gunsmithCode: codeUpper,
         authorId: post.authorId,
         authorName: post.authorName,
         authorAvatar: post.authorAvatar,
@@ -7493,7 +7534,7 @@ export default function App() {
         authorIsFounder: Boolean(post.authorIsFounder),
         authorFounderFrameStyle: post.authorFounderFrameStyle ?? null,
         imageUrl: post.imageUrl || MEDIA_ASSETS.feedLoadoutSniper,
-        attachments: post.armeriaMeta.attachments,
+        attachments: meta.attachments,
         tacticalNote: post.content,
       });
     }
@@ -8211,10 +8252,12 @@ export default function App() {
                           .filter(Boolean)
                           .join(' · '),
                         victoryMeta: {
+                          title: input.title,
                           mode: input.mode,
                           mapName: input.mapName,
                           kdaOrKills: input.kdaOrKills,
                           result: input.result,
+                          squadName: input.squadName,
                           isMvp: input.isMvp,
                         },
                         imageUrl: input.imageUrl,

@@ -229,10 +229,12 @@ export interface ChatMessageReactionSummary {
 export type ShareChannel = 'internal_feed' | 'link_copy' | 'external_share';
 
 export interface VictoryHighlight {
+  title?: string;
   mode: string;
   result: string;
   kdaOrKills: string;
   mapName: string;
+  squadName?: string;
   isMvp: boolean;
 }
 
@@ -267,9 +269,12 @@ export interface FeedPost {
   matchSummary?: string;
   victoryMeta?: VictoryHighlight;
   armeriaMeta?: {
+    classTitle?: string;
     weaponName: string;
+    weaponClass?: string;
+    playstyleRole?: string;
     mode: 'MJ' | 'BR';
-    gunsmithCode: string;
+    gunsmithCode?: string;
     attachments: string[];
   };
   eventMeta?: FeedEventMeta;
@@ -426,8 +431,10 @@ export interface TacticalSquad {
 
 export interface ArmeriaLoadout {
   id: string;
+  classTitle?: string;
   weaponName: string;
   weaponClass: string;
+  playstyleRole?: string;
   mode: 'MJ' | 'BR';
   gunsmithCode: string;
   authorId: string;

@@ -177,12 +177,14 @@ function resolveAuthorInfo(
 function parseVictoryMeta(raw: unknown): VictoryHighlight | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const obj = raw as Record<string, unknown>;
-  if (!obj.mode && !obj.result) return undefined;
+  if (!obj.mode && !obj.result && !obj.title) return undefined;
   return {
-    mode: String(obj.mode ?? 'Partida'),
+    title: obj.title ? String(obj.title).trim() : undefined,
+    mode: String(obj.mode ?? 'Ranked MJ'),
     result: String(obj.result ?? 'Victoria'),
     kdaOrKills: String(obj.kdaOrKills ?? 'MVP'),
-    mapName: String(obj.mapName ?? 'COD: Mobile'),
+    mapName: String(obj.mapName ?? ''),
+    squadName: obj.squadName ? String(obj.squadName).trim() : undefined,
     isMvp: Boolean(obj.isMvp),
   };
 }
@@ -190,11 +192,14 @@ function parseVictoryMeta(raw: unknown): VictoryHighlight | undefined {
 function parseArmeriaMeta(raw: unknown): FeedPost['armeriaMeta'] | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const obj = raw as Record<string, unknown>;
-  if (!obj.weaponName || !obj.gunsmithCode) return undefined;
+  if (!obj.weaponName) return undefined;
   return {
+    classTitle: obj.classTitle ? String(obj.classTitle).trim() : undefined,
     weaponName: String(obj.weaponName),
+    weaponClass: obj.weaponClass ? String(obj.weaponClass).trim() : undefined,
+    playstyleRole: obj.playstyleRole ? String(obj.playstyleRole).trim() : undefined,
     mode: obj.mode === 'BR' ? 'BR' : 'MJ',
-    gunsmithCode: String(obj.gunsmithCode),
+    gunsmithCode: String(obj.gunsmithCode ?? '').trim(),
     attachments: Array.isArray(obj.attachments)
       ? obj.attachments.map((a) => String(a))
       : [],

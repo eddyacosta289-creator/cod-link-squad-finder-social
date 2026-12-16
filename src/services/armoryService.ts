@@ -52,8 +52,12 @@ function mapArmoryRow(
   if (row.item_type === 'victory') return null;
   const weaponName = String(row.weapon_name ?? '').trim();
   const gunsmithCode = String(row.gunsmith_code ?? '').trim();
-  if (!weaponName || !gunsmithCode) return null;
+  if (!weaponName) return null;
 
+  const rowExtra = row as SupabaseArmoryItemRow & {
+    class_title?: string | null;
+    playstyle_role?: string | null;
+  };
   const joined = unwrapJoinedProfile(row.profiles);
   const fallback = profilesMap[row.author_id];
   const rawAuthorName = String(
@@ -93,8 +97,14 @@ function mapArmoryRow(
 
   return {
     id: String(row.id),
+    classTitle: rowExtra.class_title
+      ? String(rowExtra.class_title).trim()
+      : undefined,
     weaponName,
     weaponClass: String(row.weapon_class || 'Personalizada').trim(),
+    playstyleRole: rowExtra.playstyle_role
+      ? String(rowExtra.playstyle_role).trim()
+      : undefined,
     mode: row.mode === 'BR' ? 'BR' : 'MJ',
     gunsmithCode,
     authorId: row.author_id,
@@ -165,8 +175,10 @@ export async function fetchArmoryLoadoutsFromSupabase(
 
 export async function createArmoryLoadoutInSupabase(input: {
   profile: UserProfile;
+  classTitle?: string;
   weaponName: string;
   weaponClass: string;
+  playstyleRole?: string;
   mode: 'MJ' | 'BR';
   gunsmithCode: string;
   imageUrl: string;
@@ -185,8 +197,10 @@ export async function createArmoryLoadoutInSupabase(input: {
   const fullPayload = {
     author_id: authUid,
     item_type: 'loadout',
+    class_title: input.classTitle?.trim() || null,
     weapon_name: input.weaponName.trim(),
     weapon_class: input.weaponClass.trim() || 'Personalizada',
+    playstyle_role: input.playstyleRole?.trim() || null,
     mode: input.mode,
     gunsmith_code: input.gunsmithCode.trim(),
     image_url: safeImageUrl ?? null,
@@ -231,33 +245,43 @@ export async function createArmoryLoadoutInSupabase(input: {
     );
   }
 
-  return (
-    mapArmoryRow(inserted, {}) ?? {
-      id: String(inserted.id),
-      weaponName: input.weaponName.trim(),
-      weaponClass: input.weaponClass.trim() || 'Personalizada',
-      mode: input.mode,
-      gunsmithCode: input.gunsmithCode.trim(),
-      authorId: authUid,
-      authorName: input.profile.gamerTag,
-      authorAvatar: input.profile.avatarUrl,
-      authorRankId: input.profile.equippedRankId,
-      authorIsVip: isVipActive(
-        input.profile.isVip,
-        input.profile.vipExpiresAt,
-        input.profile.isFounder
-      ),
-      authorVipExpiresAt: input.profile.vipExpiresAt ?? null,
-      authorGender: input.profile.gender ?? null,
-      authorIsFounder: Boolean(input.profile.isFounder),
-      authorFounderFrameStyle: input.profile.isFounder
-        ? normalizeFounderFrameStyle(input.profile.founderFrameStyle)
-        : null,
-      imageUrl: safeImageUrl || MEDIA_ASSETS.feedLoadoutSniper,
-      attachments: input.attachments,
-      tacticalNote: input.tacticalNote.trim(),
-    }
-  );
+  const mapped = mapArmoryRow(inserted, {});
+  if (mapped) {
+    return {
+      ...mapped,
+      classTitle: mapped.classTitle || input.classTitle?.trim() || undefined,
+      playstyleRole:
+        mapped.playstyleRole || input.playstyleRole?.trim() || undefined,
+    };
+  }
+
+  return {
+    id: String(inserted.id),
+    classTitle: input.classTitle?.trim() || undefined,
+    weaponName: input.weaponName.trim(),
+    weaponClass: input.weaponClass.trim() || 'Personalizada',
+    playstyleRole: input.playstyleRole?.trim() || undefined,
+    mode: input.mode,
+    gunsmithCode: input.gunsmithCode.trim(),
+    authorId: authUid,
+    authorName: input.profile.gamerTag,
+    authorAvatar: input.profile.avatarUrl,
+    authorRankId: input.profile.equippedRankId,
+    authorIsVip: isVipActive(
+      input.profile.isVip,
+      input.profile.vipExpiresAt,
+      input.profile.isFounder
+    ),
+    authorVipExpiresAt: input.profile.vipExpiresAt ?? null,
+    authorGender: input.profile.gender ?? null,
+    authorIsFounder: Boolean(input.profile.isFounder),
+    authorFounderFrameStyle: input.profile.isFounder
+      ? normalizeFounderFrameStyle(input.profile.founderFrameStyle)
+      : null,
+    imageUrl: safeImageUrl || MEDIA_ASSETS.feedLoadoutSniper,
+    attachments: input.attachments,
+    tacticalNote: input.tacticalNote.trim(),
+  };
 }
 
 function parseVictoryRowMeta(
@@ -267,18 +291,20 @@ function parseVictoryRowMeta(
   if (raw && typeof raw === 'object') {
     const obj = raw as Record<string, unknown>;
     return {
-      mode: String(obj.mode ?? (row.mode === 'BR' ? 'Battle Royale' : 'MJ Ranked')),
+      title: obj.title ? String(obj.title).trim() : undefined,
+      mode: String(obj.mode ?? (row.mode === 'BR' ? 'Battle Royale Escuadra' : 'Ranked MJ')),
       result: String(obj.result ?? (row.weapon_name || 'Victoria Destacada')),
       kdaOrKills: String(obj.kdaOrKills ?? 'MVP'),
-      mapName: String(obj.mapName ?? 'COD: Mobile'),
+      mapName: String(obj.mapName ?? ''),
+      squadName: obj.squadName ? String(obj.squadName).trim() : undefined,
       isMvp: Boolean(obj.isMvp),
     };
   }
   return {
-    mode: row.mode === 'BR' ? 'Battle Royale' : 'MJ Ranked',
+    mode: row.mode === 'BR' ? 'Battle Royale Escuadra' : 'Ranked MJ',
     result: row.weapon_name || 'Victoria Destacada',
     kdaOrKills: 'MVP',
-    mapName: 'COD: Mobile',
+    mapName: '',
     isMvp: false,
   };
 }

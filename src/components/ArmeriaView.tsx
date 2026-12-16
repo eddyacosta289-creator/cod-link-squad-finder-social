@@ -1,12 +1,14 @@
 import React, { useRef, useState } from 'react';
 import {
   Award,
+  BookOpen,
   Check,
   Copy,
   Crosshair,
   ExternalLink,
   ImagePlus,
   Plus,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { MEDIA_ASSETS } from '../data/assetRegistry';
@@ -43,8 +45,10 @@ interface ArmeriaViewProps {
   extraPlayersById?: Record<string, OtherPlayerProfile>;
   extraInteractionsById?: Record<string, PostInteractionSnapshot>;
   onPublishLoadout: (input: {
+    classTitle: string;
     weaponName: string;
     weaponClass: string;
+    playstyleRole: string;
     mode: 'MJ' | 'BR';
     gunsmithCode: string;
     attachments: string[];
@@ -77,12 +81,93 @@ const WEAPON_CLASSES = [
   'Tirador',
 ];
 
+const PLAYSTYLE_ROLES = [
+  'Rusher agresivo',
+  'Soporte media-larga distancia',
+  'Sniper de línea / Pick',
+  'Control de objetivo / Anchor',
+  'IGL / Rotación táctica',
+];
+
 const ATTACHMENT_SLOTS = [
-  'Cañón (ej. Cañón ligero MIP)',
-  'Boca de cañón (ej. Silenciador monolítico)',
-  'Acople / Láser (ej. Láser táctico OWC)',
-  'Cargador (ej. Cargador ampliado 48)',
-  'Empuñadura / Culata / Mira',
+  { label: '1. Boca / Cañón', placeholder: 'Ej. Silenciador táctico' },
+  { label: '2. Cañón / Mira', placeholder: 'Ej. Cañón ligero o Mira punto rojo' },
+  { label: '3. Culata / Láser', placeholder: 'Ej. Culata ágil o Láser táctico OWC' },
+  { label: '4. Acople / Empuñadura', placeholder: 'Ej. Empuñadura frontal de operador' },
+  { label: '5. Munición / Ventaja', placeholder: 'Ej. Cargador ampliado o Prestidigitación' },
+];
+
+interface ArmeriaExamplePreset {
+  id: string;
+  badge: string;
+  classTitle: string;
+  mode: 'MJ' | 'BR';
+  weaponName: string;
+  weaponClass: string;
+  playstyleRole: string;
+  attachments: [string, string, string, string, string];
+  gunsmithCode: string;
+  tacticalNote: string;
+}
+
+const ARMERIA_GUIDE_EXAMPLES: ArmeriaExamplePreset[] = [
+  {
+    id: 'bp50-mj',
+    badge: 'Ejemplo 1 · MJ Ágil',
+    classTitle: 'BP50 — Rusher Rápido MJ',
+    mode: 'MJ',
+    weaponName: 'BP50',
+    weaponClass: 'Fusil de asalto',
+    playstyleRole: 'Rusher agresivo',
+    attachments: [
+      'Silenciador táctico',
+      'Cañón ligero',
+      'Culata ágil',
+      'Empuñadura frontal de operador',
+      'Cargador ampliado',
+    ],
+    gunsmithCode: 'BP50-RUSH-MJ',
+    tacticalNote:
+      'Ideal para entrar rápido a objetivos y ganar duelos a corta/media distancia',
+  },
+  {
+    id: 'ak117-br',
+    badge: 'Ejemplo 2 · BR Asalto',
+    classTitle: 'AK117 — Línea Media BR',
+    mode: 'BR',
+    weaponName: 'AK117',
+    weaponClass: 'Fusil de asalto',
+    playstyleRole: 'Soporte media-larga distancia',
+    attachments: [
+      'Silenciador monolítico',
+      'Cañón extendido',
+      'Mira holográfica o punto rojo',
+      'Empuñadura frontal de Ranger',
+      'Cargador ampliado',
+    ],
+    gunsmithCode: 'AK117-MED-BR',
+    tacticalNote:
+      'Excelente estabilidad para cubrir rotaciones de escuadra en campo abierto',
+  },
+  {
+    id: 'dlq33-mj',
+    badge: 'Ejemplo 3 · MJ Sniper',
+    classTitle: 'DL Q33 — Precisión y Ángulo MJ',
+    mode: 'MJ',
+    weaponName: 'DL Q33',
+    weaponClass: 'Francotirador',
+    playstyleRole: 'Sniper de línea / Pick',
+    attachments: [
+      'Cañón ligero MIP',
+      'Culata de combate YKM',
+      'Láser táctico OWC',
+      'Cinta de empuñadura punteada',
+      'Prestidigitación',
+    ],
+    gunsmithCode: 'DLQ33-PICK-MJ',
+    tacticalNote:
+      'Apuntado rápido para tomar ángulos y rotar tras cada disparo',
+  },
 ];
 
 const DEFAULT_GUNSMITH_IMAGE = MEDIA_ASSETS.feedLoadoutSniper;
@@ -102,10 +187,13 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
   const [filter, setFilter] = useState<ArmeriaFilter>('Todas');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
+  const [selectedGuideIdx, setSelectedGuideIdx] = useState(0);
 
   // Estado del formulario "+ Publicar Clase"
+  const [classTitle, setClassTitle] = useState('');
   const [weaponName, setWeaponName] = useState('');
   const [weaponClass, setWeaponClass] = useState(WEAPON_CLASSES[0]);
+  const [playstyleRole, setPlaystyleRole] = useState(PLAYSTYLE_ROLES[0]);
   const [mode, setMode] = useState<'MJ' | 'BR'>('MJ');
   const [gunsmithCode, setGunsmithCode] = useState('');
   const [attachments, setAttachments] = useState<string[]>(['', '', '', '', '']);
@@ -121,6 +209,8 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
   const [formError, setFormError] = useState('');
   const [publishBanner, setPublishBanner] = useState('');
 
+  const activeGuide = ARMERIA_GUIDE_EXAMPLES[selectedGuideIdx] ?? ARMERIA_GUIDE_EXAMPLES[0];
+
   const visibleLoadouts = loadouts.filter((item) => {
     if (filter === 'Todas') return true;
     if (filter === 'MJ') return item.mode === 'MJ';
@@ -129,6 +219,7 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
   });
 
   const handleCopyCode = (id: string, code: string) => {
+    if (!code.trim()) return;
     navigator.clipboard?.writeText(code).catch(() => {});
     setCopiedId(id);
     setTimeout(() => {
@@ -138,6 +229,19 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
 
   const handleAttachmentChange = (index: number, value: string) => {
     setAttachments((prev) => prev.map((v, i) => (i === index ? value : v)));
+  };
+
+  const applyGuidePreset = (preset: ArmeriaExamplePreset) => {
+    setClassTitle(preset.classTitle);
+    setMode(preset.mode);
+    setWeaponName(preset.weaponName);
+    setWeaponClass(preset.weaponClass);
+    setPlaystyleRole(preset.playstyleRole);
+    setAttachments([...preset.attachments]);
+    setGunsmithCode(preset.gunsmithCode);
+    setTacticalNote(preset.tacticalNote);
+    setFormError('');
+    setFormOpen(true);
   };
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -162,18 +266,22 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanTitle = classTitle.trim();
     const cleanWeapon = weaponName.trim();
+    const cleanRole = playstyleRole.trim() || PLAYSTYLE_ROLES[0];
     const cleanCode = gunsmithCode.trim().toUpperCase();
     const cleanAttachments = attachments
       .map((a) => a.trim())
       .filter((a) => a.length > 0);
 
-    if (cleanWeapon.length < 2) {
-      setFormError('Escribe el nombre del arma (ej. BP50, DR-H, DL Q33).');
+    if (cleanTitle.length < 3) {
+      setFormError(
+        'Escribe el título de la clase (ej. BP50 — Rusher Rápido MJ).'
+      );
       return;
     }
-    if (cleanCode.length < 4) {
-      setFormError('Ingresa el código de armería (ej. BP50-1A2B3C4D).');
+    if (cleanWeapon.length < 2) {
+      setFormError('Escribe el nombre del arma (ej. BP50, AK117, DL Q33).');
       return;
     }
     if (cleanAttachments.length === 0) {
@@ -183,20 +291,26 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
 
     setFormError('');
     onPublishLoadout({
+      classTitle: cleanTitle,
       weaponName: cleanWeapon,
       weaponClass,
+      playstyleRole: cleanRole,
       mode,
       gunsmithCode: cleanCode,
       attachments: cleanAttachments.slice(0, 5),
       tacticalNote:
         tacticalNote.trim() ||
-        `Clase optimizada para ${mode === 'MJ' ? 'Multijugador' : 'Battle Royale'}.`,
+        `${cleanRole} optimizado para ${
+          mode === 'MJ' ? 'Multijugador (MJ)' : 'Battle Royale (BR)'
+        }.`,
       imageUrl: imageUrl || DEFAULT_GUNSMITH_IMAGE,
       shareToFeed,
     });
 
     const wasSharedToFeed = shareToFeed;
+    setClassTitle('');
     setWeaponName('');
+    setPlaystyleRole(PLAYSTYLE_ROLES[0]);
     setGunsmithCode('');
     setAttachments(['', '', '', '', '']);
     setTacticalNote('');
@@ -206,8 +320,8 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
     setFilter('Todas');
     setPublishBanner(
       wasSharedToFeed
-        ? 'Clase publicada en Armería y compartida en el Feed Táctico.'
-        : 'Clase guardada en tu Armería.'
+        ? 'Clase publicada en Armería Meta y compartida en el Feed Táctico.'
+        : 'Clase guardada en tu Armería Meta.'
     );
     setTimeout(() => setPublishBanner(''), 3500);
   };
@@ -220,13 +334,13 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
           <div>
             <div className="flex items-center gap-2 text-xs font-semibold text-[#60A5FA]">
               <Crosshair className="w-4 h-4" aria-hidden="true" />
-              <span>Armería · Mis Clases y Meta</span>
+              <span>Armería Meta · Clases y Configuraciones</span>
             </div>
             <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-[#F1F3F5]">
-              Configuraciones de Armas
+              Armería Meta
             </h1>
             <p className="mt-1 text-xs sm:text-sm text-[#9CA3AF]">
-              Comparte tus clases con accesorios clave y copia códigos de armería en un toque.
+              Publica tus clases con rol, 5 accesorios, nota táctica y captura; usa los ejemplos guía para rellenar en segundos.
             </p>
           </div>
 
@@ -286,16 +400,21 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
         </div>
       )}
 
-      {/* Formulario "+ Publicar Clase" */}
+      {/* Formulario "+ Publicar Clase" con Tarjeta de Ejemplos Guía */}
       {formOpen && (
         <form
           onSubmit={handleSubmit}
-          className="bg-[#14171C] border border-[#E2A43B]/40 rounded-2xl p-5 space-y-4"
+          className="bg-[#14171C] border border-[#E2A43B]/40 rounded-2xl p-4 sm:p-5 space-y-4"
         >
           <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-xl font-bold text-[#F1F3F5]">
-              Publicar nueva clase en Armería
-            </h2>
+            <div>
+              <h2 className="font-display text-xl font-bold text-[#F1F3F5]">
+                Publicar clase en Armería Meta
+              </h2>
+              <p className="text-xs text-[#9CA3AF]">
+                Completa los campos o carga uno de los 3 ejemplos guía de abajo.
+              </p>
+            </div>
             <button
               type="button"
               onClick={() => setFormOpen(false)}
@@ -306,46 +425,87 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label
-                htmlFor="armeria-weapon"
-                className="block text-xs font-medium text-[#D1D5DB] mb-1.5"
+          {/* Tarjeta "Ejemplo de cómo rellenar" con 3 ejemplos completos */}
+          <div className="p-3.5 sm:p-4 rounded-xl bg-[#0D1117] border border-[#3B82F6]/35 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#93C5FD]">
+                <BookOpen className="w-4 h-4 text-[#60A5FA]" aria-hidden="true" />
+                <span>Ejemplo de cómo rellenar (3 clases guía)</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => applyGuidePreset(activeGuide)}
+                className="min-h-[34px] px-3 py-1 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
               >
-                Nombre del arma
-              </label>
-              <input
-                id="armeria-weapon"
-                type="text"
-                value={weaponName}
-                onChange={(e) => setWeaponName(e.target.value)}
-                placeholder="Ej. BP50, DR-H, DL Q33"
-                maxLength={36}
-                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
-              />
+                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Rellenar con ejemplo</span>
+              </button>
             </div>
 
-            <div>
-              <label
-                htmlFor="armeria-code"
-                className="block text-xs font-medium text-[#D1D5DB] mb-1.5"
-              >
-                Código de armería
-              </label>
-              <input
-                id="armeria-code"
-                type="text"
-                value={gunsmithCode}
-                onChange={(e) => setGunsmithCode(e.target.value)}
-                placeholder="Ej. BP50-1A2B3C4D"
-                maxLength={28}
-                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-sm font-mono-tabular text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
-              />
+            <div className="flex flex-wrap gap-1.5">
+              {ARMERIA_GUIDE_EXAMPLES.map((ex, idx) => (
+                <button
+                  key={ex.id}
+                  type="button"
+                  onClick={() => setSelectedGuideIdx(idx)}
+                  className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors ${
+                    selectedGuideIdx === idx
+                      ? 'bg-[#1D2B44] border-[#60A5FA] text-[#F1F3F5]'
+                      : 'bg-[#12161D] border-[#242B37] text-[#9CA3AF] hover:text-[#F1F3F5]'
+                  }`}
+                >
+                  {ex.badge}
+                </button>
+              ))}
+            </div>
+
+            <div className="p-3 rounded-xl bg-[#12161E] border border-[#222936] text-xs space-y-1.5 text-[#D1D5DB]">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2 py-0.5 rounded bg-[#E2A43B]/20 text-[#FBBF24] font-bold text-[11px]">
+                  {activeGuide.mode}
+                </span>
+                <span className="font-bold text-[#F1F3F5]">
+                  {activeGuide.classTitle}
+                </span>
+              </div>
+              <p>
+                <strong className="text-[#9CA3AF]">Arma / Categoría:</strong>{' '}
+                {activeGuide.weaponName} ({activeGuide.weaponClass}) ·{' '}
+                <strong className="text-[#9CA3AF]">Rol:</strong>{' '}
+                {activeGuide.playstyleRole}
+              </p>
+              <p className="leading-relaxed">
+                <strong className="text-[#9CA3AF]">5 Accesorios:</strong>{' '}
+                {activeGuide.attachments.join(', ')}
+              </p>
+              <p>
+                <strong className="text-[#9CA3AF]">Nota táctica:</strong>{' '}
+                {activeGuide.tacticalNote}
+              </p>
             </div>
           </div>
 
-          {/* Modo de juego + Categoría de arma */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* Título de la clase */}
+          <div>
+            <label
+              htmlFor="armeria-title"
+              className="block text-xs font-medium text-[#D1D5DB] mb-1.5"
+            >
+              Título de la clase
+            </label>
+            <input
+              id="armeria-title"
+              type="text"
+              value={classTitle}
+              onChange={(e) => setClassTitle(e.target.value)}
+              placeholder="Ej. BP50 — Rusher Rápido MJ"
+              maxLength={64}
+              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+            />
+          </div>
+
+          {/* Modo de juego + Arma + Categoría */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <span className="block text-xs font-medium text-[#D1D5DB] mb-1.5">
                 Modo de juego
@@ -353,15 +513,15 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
               <div className="grid grid-cols-2 gap-2">
                 {(
                   [
-                    { value: 'MJ', label: 'Multijugador (MJ)' },
-                    { value: 'BR', label: 'Battle Royale (BR)' },
+                    { value: 'MJ', label: 'MJ' },
+                    { value: 'BR', label: 'BR' },
                   ] as { value: 'MJ' | 'BR'; label: string }[]
                 ).map((m) => (
                   <button
                     key={m.value}
                     type="button"
                     onClick={() => setMode(m.value)}
-                    className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                    className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
                       mode === m.value
                         ? 'bg-[#E2A43B] border-[#E2A43B] text-[#0B0D10]'
                         : 'bg-[#0B0D10] border-[#252B35] text-[#D1D5DB] hover:border-[#3A4352]'
@@ -375,10 +535,28 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
 
             <div>
               <label
+                htmlFor="armeria-weapon"
+                className="block text-xs font-medium text-[#D1D5DB] mb-1.5"
+              >
+                Arma
+              </label>
+              <input
+                id="armeria-weapon"
+                type="text"
+                value={weaponName}
+                onChange={(e) => setWeaponName(e.target.value)}
+                placeholder="Ej. BP50, AK117, DL Q33"
+                maxLength={36}
+                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+              />
+            </div>
+
+            <div>
+              <label
                 htmlFor="armeria-class"
                 className="block text-xs font-medium text-[#D1D5DB] mb-1.5"
               >
-                Tipo de arma
+                Categoría
               </label>
               <select
                 id="armeria-class"
@@ -395,33 +573,95 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
             </div>
           </div>
 
-          {/* Lista de hasta 5 accesorios */}
+          {/* Rol / Estilo de juego + Código opcional */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <label
+                htmlFor="armeria-role"
+                className="block text-xs font-medium text-[#D1D5DB]"
+              >
+                Rol / Estilo de juego
+              </label>
+              <input
+                id="armeria-role"
+                type="text"
+                value={playstyleRole}
+                onChange={(e) => setPlaystyleRole(e.target.value)}
+                placeholder="Ej. Rusher agresivo, Soporte media-larga distancia"
+                maxLength={48}
+                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+              />
+              <div className="flex flex-wrap gap-1">
+                {PLAYSTYLE_ROLES.slice(0, 4).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setPlaystyleRole(r)}
+                    className={`px-2 py-0.5 rounded-md text-[10px] font-medium border cursor-pointer transition-colors ${
+                      playstyleRole === r
+                        ? 'bg-[#E2A43B]/20 border-[#E2A43B] text-[#FBBF24]'
+                        : 'bg-[#0B0D10] border-[#252B35] text-[#9CA3AF] hover:text-[#F1F3F5]'
+                    }`}
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="armeria-code"
+                className="block text-xs font-medium text-[#D1D5DB] mb-1.5"
+              >
+                Código de armería (opcional)
+              </label>
+              <input
+                id="armeria-code"
+                type="text"
+                value={gunsmithCode}
+                onChange={(e) => setGunsmithCode(e.target.value)}
+                placeholder="Opcional · Ej. BP50-1A2B3C4D"
+                maxLength={28}
+                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-sm font-mono-tabular text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+              />
+              <p className="mt-1 text-[11px] text-[#8B93A1]">
+                Si no tienes código exportado a la mano, puedes dejarlo vacío.
+              </p>
+            </div>
+          </div>
+
+          {/* Lista de los 5 accesorios */}
           <div>
             <p className="text-xs font-medium text-[#D1D5DB] mb-2">
-              Accesorios clave (hasta 5)
+              Los 5 accesorios (boca/cañón, mira/culata, acople/empuñadura, munición/ventaja)
             </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {ATTACHMENT_SLOTS.map((placeholder, index) => (
-                <input
-                  key={placeholder}
-                  type="text"
-                  value={attachments[index] ?? ''}
-                  onChange={(e) => handleAttachmentChange(index, e.target.value)}
-                  placeholder={`${index + 1}. ${placeholder}`}
-                  maxLength={40}
-                  className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
-                />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {ATTACHMENT_SLOTS.map((slot, index) => (
+                <div key={slot.label} className="space-y-1">
+                  <span className="block text-[11px] font-medium text-[#9CA3AF]">
+                    {slot.label}
+                  </span>
+                  <input
+                    type="text"
+                    value={attachments[index] ?? ''}
+                    onChange={(e) => handleAttachmentChange(index, e.target.value)}
+                    placeholder={slot.placeholder}
+                    maxLength={48}
+                    className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                  />
+                </div>
               ))}
             </div>
           </div>
 
-          {/* Nota táctica y captura */}
+          {/* Nota táctica corta */}
           <div>
             <label
               htmlFor="armeria-note"
               className="block text-xs font-medium text-[#D1D5DB] mb-1.5"
             >
-              Nota rápida (opcional)
+              Nota táctica corta
             </label>
             <div className="flex items-center gap-1.5">
               <input
@@ -444,8 +684,8 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
                     end: el.selectionEnd ?? el.value.length,
                   };
                 }}
-                placeholder="Ej. Sin retroceso a media distancia, ideal para Punto Caliente"
-                maxLength={100}
+                placeholder="Ej. Ideal para entrar rápido a objetivos y ganar duelos a corta/media distancia"
+                maxLength={140}
                 className="flex-1 min-w-0 min-h-[42px] px-3.5 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
               />
               <TacticalEmojiInputPicker
@@ -459,10 +699,11 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
             </div>
           </div>
 
+          {/* Subida de imagen / captura de pantalla */}
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium text-[#D1D5DB]">
-                Captura de la clase (vista previa)
+                Captura de pantalla de la clase
               </span>
               <label
                 className={`min-h-[40px] px-3.5 py-2 rounded-xl bg-[#0D1014] hover:bg-[#191E26] border border-[#252B35] text-xs font-medium text-[#E5E7EB] inline-flex items-center gap-2 ${
@@ -538,14 +779,53 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
 
       {/* Listado de tarjetas de Armería */}
       {visibleLoadouts.length === 0 ? (
-        <div className="bg-[#14171C] border border-[#232832] rounded-2xl p-8 text-center">
-          <Crosshair className="w-8 h-8 text-[#4B5563] mx-auto mb-2" />
-          <p className="text-sm font-semibold text-[#F1F3F5]">
-            No hay clases en esta vista todavía
-          </p>
-          <p className="mt-1 text-xs text-[#9CA3AF]">
-            Usa el botón + Publicar Clase para compartir tu primera configuración.
-          </p>
+        <div className="bg-[#14171C] border border-[#232832] rounded-2xl p-6 sm:p-8 space-y-5">
+          <div className="text-center">
+            <Crosshair className="w-8 h-8 text-[#4B5563] mx-auto mb-2" />
+            <p className="text-sm font-semibold text-[#F1F3F5]">
+              No hay clases en esta vista todavía
+            </p>
+            <p className="mt-1 text-xs text-[#9CA3AF]">
+              Publica tu primera clase o prueba al instante con uno de los 3 ejemplos guía de Armería Meta:
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {ARMERIA_GUIDE_EXAMPLES.map((ex) => (
+              <div
+                key={ex.id}
+                className="p-3.5 rounded-xl bg-[#0F1216] border border-[#222731] flex flex-col justify-between gap-3"
+              >
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="px-2 py-0.5 rounded bg-[#E2A43B]/20 text-[#FBBF24] text-[10px] font-bold">
+                      {ex.mode}
+                    </span>
+                    <span className="text-[11px] text-[#9CA3AF]">
+                      {ex.weaponClass}
+                    </span>
+                  </div>
+                  <p className="text-sm font-bold text-[#F1F3F5]">
+                    {ex.classTitle}
+                  </p>
+                  <p className="text-[11px] font-medium text-[#60A5FA]">
+                    Rol: {ex.playstyleRole}
+                  </p>
+                  <p className="text-[11px] text-[#9CA3AF] leading-relaxed">
+                    {ex.attachments.join(' · ')}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => applyGuidePreset(ex)}
+                  className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Usar ejemplo</span>
+                </button>
+              </div>
+            ))}
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4">
@@ -559,6 +839,7 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
               ? extraPlayersById[loadout.authorId]
               : undefined;
             const isCopied = copiedId === loadout.id;
+            const hasCode = Boolean(loadout.gunsmithCode?.trim());
 
             return (
               <article
@@ -568,26 +849,33 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
                 <div className="relative h-44 sm:h-48 bg-[#0B0D10]">
                   <img
                     src={loadout.imageUrl}
-                    alt={loadout.weaponName}
+                    alt={loadout.classTitle || loadout.weaponName}
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover opacity-80"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#14171C] via-[#0B0D10]/55 to-transparent" />
 
-                  <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
-                    <span className="px-2.5 py-1 rounded-lg bg-[#0B0D10]/85 border border-[#E2A43B]/40 text-xs font-bold text-[#E2A43B]">
-                      {loadout.mode}
-                    </span>
+                  <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="px-2.5 py-1 rounded-lg bg-[#0B0D10]/85 border border-[#E2A43B]/40 text-xs font-bold text-[#E2A43B]">
+                        {loadout.mode}
+                      </span>
+                      {loadout.playstyleRole && (
+                        <span className="px-2.5 py-1 rounded-lg bg-[#0B0D10]/85 border border-[#3B82F6]/45 text-xs font-semibold text-[#93C5FD]">
+                          {loadout.playstyleRole}
+                        </span>
+                      )}
+                    </div>
                     <span className="text-xs font-medium text-[#E5E7EB] bg-[#0B0D10]/80 px-2.5 py-1 rounded-lg">
-                      {loadout.weaponClass}
+                      {loadout.weaponName} · {loadout.weaponClass}
                     </span>
                   </div>
 
                   <div className="absolute bottom-3 left-4 right-4">
-                    <h2 className="font-display text-2xl font-bold text-[#F1F3F5] truncate">
-                      {loadout.weaponName}
+                    <h2 className="font-display text-xl sm:text-2xl font-bold text-[#F1F3F5] truncate">
+                      {loadout.classTitle || loadout.weaponName}
                     </h2>
-                    <p className="text-xs text-[#D1D5DB] truncate">
+                    <p className="text-xs text-[#D1D5DB] line-clamp-2">
                       {loadout.tacticalNote}
                     </p>
                   </div>
@@ -597,7 +885,7 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
                   {/* Accesorios en etiquetas compactas */}
                   <div>
                     <p className="text-xs font-semibold text-[#9CA3AF] mb-2">
-                      Accesorios clave ({loadout.attachments.length})
+                      Accesorios ({loadout.attachments.length})
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       {loadout.attachments.map((att, idx) => (
@@ -614,41 +902,47 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
                     </div>
                   </div>
 
-                  {/* Código de armería + Botón Copiar */}
-                  <div className="p-3 rounded-xl bg-[#0D1014] border border-[#252B36] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-[11px] text-[#8B93A1]">
-                        Código de armería
-                      </p>
-                      <p className="text-sm font-mono-tabular font-semibold text-[#F1F3F5] truncate">
-                        {loadout.gunsmithCode}
-                      </p>
-                    </div>
+                  {/* Código de armería (si fue proporcionado) */}
+                  {hasCode ? (
+                    <div className="p-3 rounded-xl bg-[#0D1014] border border-[#252B36] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-[11px] text-[#8B93A1]">
+                          Código de armería
+                        </p>
+                        <p className="text-sm font-mono-tabular font-semibold text-[#F1F3F5] truncate">
+                          {loadout.gunsmithCode}
+                        </p>
+                      </div>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleCopyCode(loadout.id, loadout.gunsmithCode)
-                      }
-                      className={`min-h-[42px] px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
-                        isCopied
-                          ? 'bg-[#172C22] border border-[#2D6249] text-[#6EE7B7]'
-                          : 'bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10]'
-                      }`}
-                    >
-                      {isCopied ? (
-                        <>
-                          <Check className="w-4 h-4" aria-hidden="true" />
-                          <span>¡Código copiado!</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-4 h-4" aria-hidden="true" />
-                          <span>Copiar código</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopyCode(loadout.id, loadout.gunsmithCode)
+                        }
+                        className={`min-h-[42px] px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+                          isCopied
+                            ? 'bg-[#172C22] border border-[#2D6249] text-[#6EE7B7]'
+                            : 'bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10]'
+                        }`}
+                      >
+                        {isCopied ? (
+                          <>
+                            <Check className="w-4 h-4" aria-hidden="true" />
+                            <span>¡Código copiado!</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-4 h-4" aria-hidden="true" />
+                            <span>Copiar código</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="px-3 py-2 rounded-xl bg-[#0D1014] border border-[#222731] text-[11px] text-[#8B93A1]">
+                      Código de armería: opcional (no adjunto)
+                    </div>
+                  )}
 
                   {/* Autor + Visitar perfil */}
                   <div className="pt-2 border-t border-[#1F242D] flex items-center justify-between gap-3 flex-wrap">
@@ -690,8 +984,11 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
                       fp.id === loadout.id ||
                       (fp.category === 'Armería' &&
                         fp.authorId === loadout.authorId &&
-                        fp.armeriaMeta?.gunsmithCode?.toUpperCase() ===
-                          loadout.gunsmithCode.toUpperCase())
+                        ((loadout.gunsmithCode &&
+                          fp.armeriaMeta?.gunsmithCode?.toUpperCase() ===
+                            loadout.gunsmithCode.toUpperCase()) ||
+                          (fp.armeriaMeta?.weaponName === loadout.weaponName &&
+                            fp.armeriaMeta?.mode === loadout.mode)))
                   );
                   const targetPostId = linkedPost?.id ?? loadout.id;
                   const fallbackState = extraInteractionsById[targetPostId];
@@ -724,9 +1021,11 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
                         postId: targetPostId,
                         authorId: loadout.authorId,
                         authorName,
-                        title: `Armería ${loadout.mode}: ${loadout.weaponName}`,
+                        title: `Armería ${loadout.mode}: ${
+                          loadout.classTitle || loadout.weaponName
+                        }`,
                         text: loadout.tacticalNote,
-                        gunsmithCode: loadout.gunsmithCode,
+                        gunsmithCode: loadout.gunsmithCode || undefined,
                         weaponName: loadout.weaponName,
                       }}
                       onToggleReaction={(pid, reaction) =>

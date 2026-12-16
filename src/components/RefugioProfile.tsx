@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   Award,
   BarChart3,
+  BookOpen,
   Camera,
   Check,
   CheckCircle2,
@@ -147,10 +148,12 @@ interface RefugioProfileProps {
   onSharePost?: (channel: ShareChannel, context: PostShareContext) => void;
   onOpenArmeria?: () => void;
   onRecordVictory?: (input: {
+    title?: string;
     mode: string;
     mapName: string;
     kdaOrKills: string;
     result: string;
+    squadName?: string;
     isMvp: boolean;
     tacticalNote: string;
     imageUrl?: string;
@@ -173,12 +176,24 @@ type GiftTab = 'recibidos' | 'enviados' | 'catalogo' | 'vip';
 type RefugioSectionTab = 'social' | 'progresion' | 'monedero' | 'creador';
 
 const VICTORY_MODES_REFUGIO = [
-  'MJ Ranked',
-  'Battle Royale',
+  'Ranked MJ',
+  'Battle Royale Escuadra',
+  'Torneo',
+  'Scrim',
   'Buscar y Destruir',
   'Punto Caliente',
   'Dominio',
 ];
+
+const REFUGIO_VICTORY_EXAMPLE = {
+  title: 'Victoria Ranked MJ — Punto Caliente',
+  mode: 'Ranked MJ',
+  result: 'Victoria 150-112 · MVP de partida · Racha clave en punto final',
+  squadName: 'Escuadra COD LINK',
+  mapName: 'Standoff',
+  kdaOrKills: '29/7 · MVP',
+  note: 'Rotación rápida al último punto con escuadra completa y control total de spawns.',
+};
 
 const PRIVACY_LABEL = {
   todos: 'Todos',
@@ -289,10 +304,14 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
 
   // Registro rápido en Muro de Victorias desde Refugio
   const [victoryFormOpen, setVictoryFormOpen] = useState(false);
-  const [victoryModeDraft, setVictoryModeDraft] = useState('MJ Ranked');
+  const [victoryTitleDraft, setVictoryTitleDraft] = useState('');
+  const [victoryModeDraft, setVictoryModeDraft] = useState(
+    VICTORY_MODES_REFUGIO[0]
+  );
+  const [victorySquadDraft, setVictorySquadDraft] = useState('');
   const [victoryMapDraft, setVictoryMapDraft] = useState('');
   const [victoryKillsDraft, setVictoryKillsDraft] = useState('');
-  const [victoryResultDraft, setVictoryResultDraft] = useState('#1 / Victoria');
+  const [victoryResultDraft, setVictoryResultDraft] = useState('');
   const [victoryIsMvpDraft, setVictoryIsMvpDraft] = useState(true);
   const [victoryNoteDraft, setVictoryNoteDraft] = useState('');
   const [victoryImageUrl, setVictoryImageUrl] = useState<string | undefined>(
@@ -582,30 +601,54 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     }
   };
 
+  const handleFillRefugioVictoryExample = () => {
+    setVictoryTitleDraft(REFUGIO_VICTORY_EXAMPLE.title);
+    setVictoryModeDraft(REFUGIO_VICTORY_EXAMPLE.mode);
+    setVictoryResultDraft(REFUGIO_VICTORY_EXAMPLE.result);
+    setVictorySquadDraft(REFUGIO_VICTORY_EXAMPLE.squadName);
+    setVictoryMapDraft(REFUGIO_VICTORY_EXAMPLE.mapName);
+    setVictoryKillsDraft(REFUGIO_VICTORY_EXAMPLE.kdaOrKills);
+    setVictoryIsMvpDraft(true);
+    setVictoryNoteDraft(REFUGIO_VICTORY_EXAMPLE.note);
+  };
+
   const handleSubmitRefugioVictory = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!onRecordVictory || savingVictory) return;
+    const cleanTitle = victoryTitleDraft.trim();
+    const cleanSquad = victorySquadDraft.trim();
     const cleanNote = victoryNoteDraft.trim();
     const cleanResult = victoryResultDraft.trim() || '#1 / Victoria';
-    const cleanKills = victoryKillsDraft.trim() || 'MVP';
+    const cleanKills = victoryKillsDraft.trim() || (victoryIsMvpDraft ? 'MVP' : 'Victoria');
     const cleanMap = victoryMapDraft.trim() || 'COD: Mobile';
 
     setSavingVictory(true);
     try {
       await onRecordVictory({
+        title: cleanTitle || undefined,
         mode: victoryModeDraft,
         mapName: cleanMap,
         kdaOrKills: cleanKills,
         result: cleanResult,
+        squadName: cleanSquad || undefined,
         isMvp: victoryIsMvpDraft,
         tacticalNote:
           cleanNote ||
-          `Partida ganada en ${victoryModeDraft}${cleanMap ? ` (${cleanMap})` : ''}.`,
+          [
+            cleanTitle || `Partida ganada en ${victoryModeDraft}`,
+            cleanResult,
+            cleanSquad ? `Escuadra: ${cleanSquad}` : '',
+          ]
+            .filter(Boolean)
+            .join(' · '),
         imageUrl: victoryImageUrl,
         shareToFeed: victoryShareToFeed,
       });
+      setVictoryTitleDraft('');
+      setVictorySquadDraft('');
       setVictoryNoteDraft('');
       setVictoryKillsDraft('');
+      setVictoryResultDraft('');
       setVictoryMapDraft('');
       setVictoryImageUrl(undefined);
       setVictoryFormOpen(false);
@@ -2296,13 +2339,79 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
               </p>
             </div>
 
+            {/* Guía visual con ejemplo real de cómo rellenar */}
+            <div className="p-3 rounded-xl bg-[#14171E] border border-[#E2A43B]/35 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-[#FBBF24]">
+                  <BookOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Ejemplo de cómo rellenar tu Victoria</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleFillRefugioVictoryExample}
+                  className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#E2A43B]/15 hover:bg-[#E2A43B]/25 border border-[#E2A43B]/45 text-[11px] font-bold text-[#FBBF24] transition-colors cursor-pointer"
+                >
+                  Rellenar con ejemplo
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-[11px] text-[#D1D5DB]">
+                <p>
+                  <span className="text-[#9CA3AF]">Título:</span>{' '}
+                  <span className="text-[#F1F3F5] font-medium">
+                    {REFUGIO_VICTORY_EXAMPLE.title}
+                  </span>
+                </p>
+                <p>
+                  <span className="text-[#9CA3AF]">Modo / Tipo:</span>{' '}
+                  <span className="text-[#FBBF24] font-semibold">
+                    {REFUGIO_VICTORY_EXAMPLE.mode}
+                  </span>
+                </p>
+                <p className="sm:col-span-2">
+                  <span className="text-[#9CA3AF]">Resultado / Destacado:</span>{' '}
+                  <span className="text-[#F1F3F5]">
+                    {REFUGIO_VICTORY_EXAMPLE.result}
+                  </span>
+                </p>
+                <p>
+                  <span className="text-[#9CA3AF]">Escuadra:</span>{' '}
+                  <span className="text-[#F1F3F5]">
+                    {REFUGIO_VICTORY_EXAMPLE.squadName}
+                  </span>
+                </p>
+                <p>
+                  <span className="text-[#9CA3AF]">Imagen:</span>{' '}
+                  <span className="text-[#9CA3AF]">
+                    Captura final de victoria o marcador
+                  </span>
+                </p>
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label
+                  htmlFor="refugio-victory-title"
+                  className="block text-[11px] font-medium text-[#D1D5DB] mb-1"
+                >
+                  Título de la victoria
+                </label>
+                <input
+                  id="refugio-victory-title"
+                  type="text"
+                  maxLength={80}
+                  value={victoryTitleDraft}
+                  onChange={(e) => setVictoryTitleDraft(e.target.value)}
+                  placeholder="Ej. Victoria Ranked MJ — Punto Caliente"
+                  className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                />
+              </div>
               <div>
                 <label
                   htmlFor="refugio-victory-mode"
                   className="block text-[11px] font-medium text-[#D1D5DB] mb-1"
                 >
-                  Modo de juego
+                  Modo / Tipo de partida
                 </label>
                 <select
                   id="refugio-victory-mode"
@@ -2317,12 +2426,50 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                   ))}
                 </select>
               </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="refugio-victory-result"
+                className="block text-[11px] font-medium text-[#D1D5DB] mb-1"
+              >
+                Resultado o jugada destacada
+              </label>
+              <input
+                id="refugio-victory-result"
+                type="text"
+                maxLength={120}
+                value={victoryResultDraft}
+                onChange={(e) => setVictoryResultDraft(e.target.value)}
+                placeholder="Ej. Victoria 150-112 · MVP de partida · Racha clave en punto final"
+                className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label
+                  htmlFor="refugio-victory-squad"
+                  className="block text-[11px] font-medium text-[#D1D5DB] mb-1"
+                >
+                  Compañeros de escuadra / Escuadra (opcional)
+                </label>
+                <input
+                  id="refugio-victory-squad"
+                  type="text"
+                  maxLength={60}
+                  value={victorySquadDraft}
+                  onChange={(e) => setVictorySquadDraft(e.target.value)}
+                  placeholder="Ej. Escuadra COD LINK"
+                  className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                />
+              </div>
               <div>
                 <label
                   htmlFor="refugio-victory-map"
                   className="block text-[11px] font-medium text-[#D1D5DB] mb-1"
                 >
-                  Mapa
+                  Mapa (opcional)
                 </label>
                 <input
                   id="refugio-victory-map"
@@ -2336,13 +2483,13 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
               <div>
                 <label
                   htmlFor="refugio-victory-kills"
                   className="block text-[11px] font-medium text-[#D1D5DB] mb-1"
                 >
-                  Bajas / Kills
+                  Bajas / Kills (opcional)
                 </label>
                 <input
                   id="refugio-victory-kills"
@@ -2350,24 +2497,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                   maxLength={24}
                   value={victoryKillsDraft}
                   onChange={(e) => setVictoryKillsDraft(e.target.value)}
-                  placeholder="Ej. 24 Bajas / 24-4"
-                  className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="refugio-victory-result"
-                  className="block text-[11px] font-medium text-[#D1D5DB] mb-1"
-                >
-                  Posición / Marcador
-                </label>
-                <input
-                  id="refugio-victory-result"
-                  type="text"
-                  maxLength={24}
-                  value={victoryResultDraft}
-                  onChange={(e) => setVictoryResultDraft(e.target.value)}
-                  placeholder="Ej. #1 / 150-128"
+                  placeholder="Ej. 29/7 · MVP"
                   className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
                 />
               </div>
@@ -2390,7 +2520,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
               maxLength={280}
               value={victoryNoteDraft}
               onChange={(e) => setVictoryNoteDraft(e.target.value)}
-              placeholder="Comentario rápido de la victoria (opcional)..."
+              placeholder="Nota o comentario adicional de la partida (opcional)..."
               className="w-full px-3 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
             />
 
@@ -2490,6 +2620,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                 (fp) =>
                   fp.id === loadout.id ||
                   (fp.category === 'Armería' &&
+                    Boolean(loadout.gunsmithCode) &&
                     fp.armeriaMeta?.gunsmithCode?.toUpperCase() ===
                       loadout.gunsmithCode.toUpperCase())
               );
@@ -2501,18 +2632,25 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                   className="rounded-xl bg-[#0F1216] border border-[#222731] overflow-hidden"
                 >
                   <div className="p-3.5 space-y-2">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div className="flex items-center gap-2">
+                    <div className="flex items-start justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className="px-2 py-0.5 rounded bg-[#E2A43B]/15 text-[#E2A43B] text-[11px] font-bold">
                           Arma Favorita · {loadout.mode}
                         </span>
                         <span className="text-sm font-bold text-[#F1F3F5]">
-                          {loadout.weaponName}
+                          {loadout.classTitle || loadout.weaponName}
                         </span>
+                        {loadout.playstyleRole && (
+                          <span className="px-2 py-0.5 rounded bg-[#141A24] border border-[#273142] text-[10px] font-semibold text-[#BAE6FD]">
+                            {loadout.playstyleRole}
+                          </span>
+                        )}
                       </div>
-                      <span className="text-xs font-mono-tabular text-[#E2A43B]">
-                        {loadout.gunsmithCode}
-                      </span>
+                      {loadout.gunsmithCode && (
+                        <span className="text-xs font-mono-tabular text-[#E2A43B]">
+                          {loadout.gunsmithCode}
+                        </span>
+                      )}
                     </div>
                     {loadout.tacticalNote && (
                       <p className="text-xs text-[#D1D5DB]">
@@ -2549,9 +2687,9 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                       postId: targetPostId,
                       authorId: profile.id,
                       authorName: profile.gamerTag,
-                      title: `Armería ${loadout.mode}: ${loadout.weaponName}`,
+                      title: `Armería ${loadout.mode}: ${loadout.classTitle || loadout.weaponName}`,
                       text: loadout.tacticalNote,
-                      gunsmithCode: loadout.gunsmithCode,
+                      gunsmithCode: loadout.gunsmithCode || undefined,
                       weaponName: loadout.weaponName,
                     }}
                     onToggleReaction={(pid, reaction) =>
@@ -2587,11 +2725,16 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                   >
                     <div className="p-3.5 space-y-2">
                       <div className="flex items-center justify-between gap-2 text-xs text-[#9CA3AF] flex-wrap">
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-[#E2A43B]">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-[#E2A43B] flex-wrap">
                           <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>
                             Muro de Victorias · {v.victoryMeta?.mode ?? 'Partida'}
                           </span>
+                          {v.victoryMeta?.squadName && (
+                            <span className="px-2 py-0.5 rounded bg-[#141820] border border-[#2B3342] text-[10px] text-[#BAE6FD]">
+                              {v.victoryMeta.squadName}
+                            </span>
+                          )}
                           {v.victoryMeta?.isMvp && (
                             <span className="px-1.5 py-0.5 rounded bg-[#E2A43B] text-[#0B0D10] text-[10px] font-bold">
                               MVP
@@ -2600,6 +2743,16 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                         </span>
                         <span>{v.createdAtLabel}</span>
                       </div>
+                      {v.victoryMeta?.title && (
+                        <p className="text-sm font-bold text-[#F1F3F5]">
+                          {v.victoryMeta.title}
+                        </p>
+                      )}
+                      {v.victoryMeta?.result && (
+                        <p className="text-xs font-medium text-[#FDE68A]">
+                          {v.victoryMeta.result}
+                        </p>
+                      )}
                       <p className="text-sm text-[#E5E7EB] leading-relaxed whitespace-pre-line">
                         {v.tacticalNote}
                       </p>
@@ -2632,9 +2785,11 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                         postId: v.id,
                         authorId: profile.id,
                         authorName: profile.gamerTag,
-                        title: `Victoria ${v.victoryMeta?.mode ?? ''}: ${
-                          v.victoryMeta?.result ?? ''
-                        }`,
+                        title: v.victoryMeta?.title
+                          ? v.victoryMeta.title
+                          : `Victoria ${v.victoryMeta?.mode ?? ''}: ${
+                              v.victoryMeta?.result ?? ''
+                            }`,
                         text: v.tacticalNote,
                       }}
                       onToggleReaction={(pid, reaction) =>
@@ -2659,18 +2814,37 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                 >
                   <div className="p-3.5 space-y-1.5">
                     <div className="flex items-center justify-between gap-2 text-xs text-[#9CA3AF] flex-wrap">
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-[#E2A43B]">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-[#E2A43B] flex-wrap">
                         {post.category === 'Victoria' && (
                           <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
                         )}
                         <span>
                           {post.category === 'Victoria'
-                            ? 'Muro de Victorias'
+                            ? `Muro de Victorias${
+                                post.victoryMeta?.mode
+                                  ? ` · ${post.victoryMeta.mode}`
+                                  : ''
+                              }`
                             : post.category}
                         </span>
+                        {post.victoryMeta?.squadName && (
+                          <span className="px-2 py-0.5 rounded bg-[#141820] border border-[#2B3342] text-[10px] text-[#BAE6FD]">
+                            {post.victoryMeta.squadName}
+                          </span>
+                        )}
                       </span>
                       <span>{post.createdAtLabel}</span>
                     </div>
+                    {post.victoryMeta?.title && (
+                      <p className="text-sm font-bold text-[#F1F3F5]">
+                        {post.victoryMeta.title}
+                      </p>
+                    )}
+                    {post.victoryMeta?.result && (
+                      <p className="text-xs font-medium text-[#FDE68A]">
+                        {post.victoryMeta.result}
+                      </p>
+                    )}
                     <p className="text-sm text-[#E5E7EB] leading-relaxed whitespace-pre-line">
                       {post.content}
                     </p>

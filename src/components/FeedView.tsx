@@ -135,13 +135,25 @@ const POST_CATEGORIES: PostCategory[] = [
 ];
 
 const VICTORY_MODES = [
-  'MJ Ranked',
-  'Battle Royale',
+  'Ranked MJ',
+  'Battle Royale Escuadra',
+  'Torneo',
+  'Scrim',
   'Buscar y Destruir',
   'Dominio',
   'Punto Caliente',
   'Duelo por Equipos',
 ];
+
+const VICTORY_GUIDE_EXAMPLE = {
+  title: 'Victoria Ranked MJ — Punto Caliente',
+  mode: 'Ranked MJ',
+  result: 'Victoria 150-112 · MVP de partida · Racha clave en punto final',
+  squadName: 'Escuadra COD LINK',
+  mapName: 'Standoff',
+  kdaOrKills: '29/7 · MVP',
+  note: 'Rotación rápida al último punto con escuadra completa y control total de spawns.',
+};
 
 const PRESET_CAPTURES = [
   {
@@ -209,7 +221,9 @@ export const FeedView: React.FC<FeedViewProps> = ({
   const [imageUploadError, setImageUploadError] = useState('');
 
   // Campos dedicados de Muro de Victorias
+  const [victoryTitle, setVictoryTitle] = useState('');
   const [victoryMode, setVictoryMode] = useState(VICTORY_MODES[0]);
+  const [victorySquad, setVictorySquad] = useState('');
   const [victoryKills, setVictoryKills] = useState('');
   const [victoryResult, setVictoryResult] = useState('');
   const [victoryMap, setVictoryMap] = useState('');
@@ -255,21 +269,43 @@ export const FeedView: React.FC<FeedViewProps> = ({
     setComposerOpen(true);
   };
 
+  const handleFillVictoryExample = () => {
+    setVictoryTitle(VICTORY_GUIDE_EXAMPLE.title);
+    setVictoryMode(VICTORY_GUIDE_EXAMPLE.mode);
+    setVictoryResult(VICTORY_GUIDE_EXAMPLE.result);
+    setVictorySquad(VICTORY_GUIDE_EXAMPLE.squadName);
+    setVictoryMap(VICTORY_GUIDE_EXAMPLE.mapName);
+    setVictoryKills(VICTORY_GUIDE_EXAMPLE.kdaOrKills);
+    setVictoryIsMvp(true);
+    setNewContent(VICTORY_GUIDE_EXAMPLE.note);
+  };
+
   const handlePublish = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newContent.trim()) return;
-
     const isVictory = newCategory === 'Victoria';
+    const cleanTitle = victoryTitle.trim();
+    const cleanResult = victoryResult.trim();
+    const cleanSquad = victorySquad.trim();
     const cleanKills = victoryKills.trim();
-    const cleanResult = victoryResult.trim() || 'Victoria';
-    const cleanMap = victoryMap.trim() || 'Partida oficial';
+    const cleanMap = victoryMap.trim();
+    const resolvedContent =
+      newContent.trim() ||
+      (isVictory
+        ? [cleanTitle, cleanResult, cleanSquad ? `Escuadra: ${cleanSquad}` : '']
+            .filter(Boolean)
+            .join(' · ')
+        : '');
+
+    if (!resolvedContent) return;
 
     const victoryMeta: VictoryHighlight | undefined = isVictory
       ? {
+          title: cleanTitle || undefined,
           mode: victoryMode,
-          result: cleanResult,
+          result: cleanResult || 'Victoria',
           kdaOrKills: cleanKills || (victoryIsMvp ? 'MVP' : 'Victoria'),
-          mapName: cleanMap,
+          mapName: cleanMap || 'Partida oficial',
+          squadName: cleanSquad || undefined,
           isMvp: victoryIsMvp,
         }
       : undefined;
@@ -282,7 +318,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
 
     onCreatePost({
       category: newCategory,
-      content: newContent.trim(),
+      content: resolvedContent,
       matchSummary,
       victoryMeta,
       imageUrl: newImageUrl,
@@ -299,6 +335,8 @@ export const FeedView: React.FC<FeedViewProps> = ({
     }
 
     setNewContent('');
+    setVictoryTitle('');
+    setVictorySquad('');
     setVictoryKills('');
     setVictoryResult('');
     setVictoryMap('');
@@ -620,13 +658,80 @@ export const FeedView: React.FC<FeedViewProps> = ({
 
             {newCategory === 'Victoria' && (
               <div className="p-3.5 rounded-xl bg-[#0F1216] border border-[#E2A43B]/30 space-y-3">
+                {/* Tarjeta guía con ejemplo real de Muro de Victoria */}
+                <div className="p-3 rounded-xl bg-[#14171E] border border-[#E2A43B]/35 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-[#FBBF24]">
+                      <BookOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>Ejemplo de cómo rellenar tu Victoria</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleFillVictoryExample}
+                      className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#E2A43B]/15 hover:bg-[#E2A43B]/25 border border-[#E2A43B]/45 text-[11px] font-bold text-[#FBBF24] transition-colors cursor-pointer"
+                    >
+                      Rellenar con ejemplo
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-[11px] text-[#D1D5DB]">
+                    <p>
+                      <span className="text-[#9CA3AF]">Título:</span>{' '}
+                      <span className="text-[#F1F3F5] font-medium">
+                        {VICTORY_GUIDE_EXAMPLE.title}
+                      </span>
+                    </p>
+                    <p>
+                      <span className="text-[#9CA3AF]">Modo / Tipo:</span>{' '}
+                      <span className="text-[#FBBF24] font-semibold">
+                        {VICTORY_GUIDE_EXAMPLE.mode}
+                      </span>
+                    </p>
+                    <p className="sm:col-span-2">
+                      <span className="text-[#9CA3AF]">Resultado / Destacado:</span>{' '}
+                      <span className="text-[#F1F3F5]">
+                        {VICTORY_GUIDE_EXAMPLE.result}
+                      </span>
+                    </p>
+                    <p>
+                      <span className="text-[#9CA3AF]">Escuadra:</span>{' '}
+                      <span className="text-[#F1F3F5]">
+                        {VICTORY_GUIDE_EXAMPLE.squadName}
+                      </span>
+                    </p>
+                    <p>
+                      <span className="text-[#9CA3AF]">Imagen:</span>{' '}
+                      <span className="text-[#9CA3AF]">
+                        Captura final de victoria o marcador
+                      </span>
+                    </p>
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label
+                      htmlFor="victory-title"
+                      className="block text-[11px] font-medium text-[#D1D5DB] mb-1"
+                    >
+                      Título de la victoria
+                    </label>
+                    <input
+                      id="victory-title"
+                      type="text"
+                      value={victoryTitle}
+                      onChange={(e) => setVictoryTitle(e.target.value)}
+                      placeholder="Ej. Victoria Ranked MJ — Punto Caliente"
+                      maxLength={80}
+                      className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                    />
+                  </div>
+
                   <div>
                     <label
                       htmlFor="victory-mode"
                       className="block text-[11px] font-medium text-[#D1D5DB] mb-1"
                     >
-                      Modo de juego
+                      Modo / Tipo de partida
                     </label>
                     <select
                       id="victory-mode"
@@ -640,6 +745,44 @@ export const FeedView: React.FC<FeedViewProps> = ({
                         </option>
                       ))}
                     </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="victory-result"
+                    className="block text-[11px] font-medium text-[#D1D5DB] mb-1"
+                  >
+                    Resultado o jugada destacada
+                  </label>
+                  <input
+                    id="victory-result"
+                    type="text"
+                    value={victoryResult}
+                    onChange={(e) => setVictoryResult(e.target.value)}
+                    placeholder="Ej. Victoria 150-112 · MVP de partida · Racha clave en punto final"
+                    maxLength={120}
+                    className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label
+                      htmlFor="victory-squad"
+                      className="block text-[11px] font-medium text-[#D1D5DB] mb-1"
+                    >
+                      Compañeros de escuadra / Escuadra (opcional)
+                    </label>
+                    <input
+                      id="victory-squad"
+                      type="text"
+                      value={victorySquad}
+                      onChange={(e) => setVictorySquad(e.target.value)}
+                      placeholder="Ej. Escuadra COD LINK"
+                      maxLength={60}
+                      className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                    />
                   </div>
 
                   <div>
@@ -661,7 +804,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
                   <div>
                     <label
                       htmlFor="victory-kills"
@@ -674,25 +817,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                       type="text"
                       value={victoryKills}
                       onChange={(e) => setVictoryKills(e.target.value)}
-                      placeholder="Ej. 29/5 · 29 Bajas"
-                      maxLength={24}
-                      className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="victory-result"
-                      className="block text-[11px] font-medium text-[#D1D5DB] mb-1"
-                    >
-                      Posición / Marcador
-                    </label>
-                    <input
-                      id="victory-result"
-                      type="text"
-                      value={victoryResult}
-                      onChange={(e) => setVictoryResult(e.target.value)}
-                      placeholder="Ej. #1 / 100 o 150-132"
+                      placeholder="Ej. 29/7 · MVP"
                       maxLength={24}
                       className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
                     />
@@ -750,7 +875,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
               rows={3}
               placeholder={
                 newCategory === 'Victoria'
-                  ? 'Título o comentario de la partida (ej. Remontada en el último punto con escuadra completa)...'
+                  ? 'Comentario adicional de la partida (opcional si ya llenaste título o resultado; recuerda subir captura de victoria abajo)...'
                   : 'Escribe tu reporte de partida, búsqueda de escuadra o novedad...'
               }
               className="w-full px-3.5 py-2.5 rounded-xl bg-[#0B0D10] border border-[#252B35] text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B] resize-none"
@@ -825,7 +950,14 @@ export const FeedView: React.FC<FeedViewProps> = ({
 
               <button
                 type="submit"
-                disabled={!newContent.trim() || imageUploading}
+                disabled={
+                  imageUploading ||
+                  (newCategory === 'Victoria'
+                    ? !victoryTitle.trim() &&
+                      !victoryResult.trim() &&
+                      !newContent.trim()
+                    : !newContent.trim())
+                }
                 className="min-h-[42px] px-5 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-40 disabled:pointer-events-none text-[#0B0D10] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
               >
                 {imageUploading
@@ -1272,33 +1404,49 @@ export const FeedView: React.FC<FeedViewProps> = ({
 
               {/* Banner superior visual para tarjetas del Muro de Victorias */}
               {isVictory && wallAllowed && (
-                <div className="px-4 sm:px-5 py-2.5 bg-[#1B1812] border-b border-[#E2A43B]/25 flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-[#FBBF24]">
-                    <Trophy className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>
-                      {post.victoryMeta?.mode ?? 'Muro de Victorias'}
-                    </span>
-                    {post.victoryMeta?.mapName && (
-                      <span className="text-[#D1D5DB] font-normal">
-                        · {post.victoryMeta.mapName}
+                <div className="px-4 sm:px-5 py-2.5 bg-[#1B1812] border-b border-[#E2A43B]/25 space-y-1">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-[#FBBF24] flex-wrap">
+                      <Trophy className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>
+                        {post.victoryMeta?.mode ?? 'Muro de Victorias'}
                       </span>
-                    )}
+                      {post.victoryMeta?.mapName && (
+                        <span className="text-[#D1D5DB] font-normal">
+                          · {post.victoryMeta.mapName}
+                        </span>
+                      )}
+                      {post.victoryMeta?.squadName && (
+                        <span className="px-2 py-0.5 rounded bg-[#141820] border border-[#2B3342] text-[11px] text-[#BAE6FD] font-medium">
+                          {post.victoryMeta.squadName}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 text-xs font-mono-tabular flex-wrap">
+                      {post.victoryMeta?.kdaOrKills && (
+                        <span className="text-[#E2A43B]">
+                          {post.victoryMeta.kdaOrKills}
+                        </span>
+                      )}
+                      {post.victoryMeta?.isMvp && (
+                        <span className="px-2 py-0.5 rounded bg-[#E2A43B] text-[#0B0D10] text-[10px] font-bold">
+                          MVP
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2 text-xs font-mono-tabular">
-                    <span className="font-semibold text-[#F1F3F5]">
-                      {post.victoryMeta?.result ?? post.matchSummary ?? 'VICTORIA'}
-                    </span>
-                    {post.victoryMeta?.kdaOrKills && (
-                      <span className="text-[#E2A43B]">
-                        · {post.victoryMeta.kdaOrKills}
-                      </span>
-                    )}
-                    {post.victoryMeta?.isMvp && (
-                      <span className="px-2 py-0.5 rounded bg-[#E2A43B] text-[#0B0D10] text-[10px] font-bold">
-                        MVP
-                      </span>
-                    )}
-                  </div>
+                  {(post.victoryMeta?.title || post.victoryMeta?.result) && (
+                    <div className="flex flex-col gap-0.5">
+                      {post.victoryMeta?.title && (
+                        <p className="text-sm font-bold text-[#F1F3F5]">
+                          {post.victoryMeta.title}
+                        </p>
+                      )}
+                      <p className="text-xs font-medium text-[#FDE68A]">
+                        {post.victoryMeta?.result ?? post.matchSummary ?? 'VICTORIA'}
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1521,11 +1669,27 @@ export const FeedView: React.FC<FeedViewProps> = ({
                     {/* Tarjeta embebida si la publicación proviene de Armería */}
                     {post.armeriaMeta && (
                       <div className="mt-3.5 p-3.5 rounded-xl bg-[#0F1216] border border-[#252B36] space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-semibold text-[#F1F3F5]">
-                            {post.armeriaMeta.weaponName}
-                          </span>
-                          <span className="px-2 py-0.5 rounded bg-[#E2A43B]/15 text-[#E2A43B] text-xs font-bold">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="text-sm font-semibold text-[#F1F3F5] block">
+                              {post.armeriaMeta.classTitle ||
+                                post.armeriaMeta.weaponName}
+                            </span>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#9CA3AF]">
+                              <span>
+                                {post.armeriaMeta.weaponName}
+                                {post.armeriaMeta.weaponClass
+                                  ? ` · ${post.armeriaMeta.weaponClass}`
+                                  : ''}
+                              </span>
+                              {post.armeriaMeta.playstyleRole && (
+                                <span className="px-2 py-0.5 rounded bg-[#141A24] border border-[#273142] text-[#BAE6FD] font-semibold">
+                                  {post.armeriaMeta.playstyleRole}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <span className="px-2 py-0.5 rounded bg-[#E2A43B]/15 text-[#E2A43B] text-xs font-bold shrink-0">
                             {post.armeriaMeta.mode}
                           </span>
                         </div>
@@ -1540,35 +1704,43 @@ export const FeedView: React.FC<FeedViewProps> = ({
                           ))}
                         </div>
                         <div className="flex items-center justify-between gap-2 pt-1">
-                          <span className="text-xs font-mono-tabular text-[#E2A43B]">
-                            {post.armeriaMeta.gunsmithCode}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleCopyArmeriaCode(
-                                post.id,
-                                post.armeriaMeta!.gunsmithCode
-                              )
-                            }
-                            className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
-                              isArmeriaCopied
-                                ? 'bg-[#172C22] text-[#6EE7B7]'
-                                : 'bg-[#E2A43B] text-[#0B0D10]'
-                            }`}
-                          >
-                            {isArmeriaCopied ? (
-                              <>
-                                <Check className="w-3.5 h-3.5" />
-                                <span>¡Código copiado!</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3.5 h-3.5" />
-                                <span>Copiar código</span>
-                              </>
-                            )}
-                          </button>
+                          {post.armeriaMeta.gunsmithCode ? (
+                            <>
+                              <span className="text-xs font-mono-tabular text-[#E2A43B] truncate">
+                                {post.armeriaMeta.gunsmithCode}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleCopyArmeriaCode(
+                                    post.id,
+                                    post.armeriaMeta!.gunsmithCode!
+                                  )
+                                }
+                                className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 ${
+                                  isArmeriaCopied
+                                    ? 'bg-[#172C22] text-[#6EE7B7]'
+                                    : 'bg-[#E2A43B] text-[#0B0D10]'
+                                }`}
+                              >
+                                {isArmeriaCopied ? (
+                                  <>
+                                    <Check className="w-3.5 h-3.5" />
+                                    <span>¡Código copiado!</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3.5 h-3.5" />
+                                    <span>Copiar código</span>
+                                  </>
+                                )}
+                              </button>
+                            </>
+                          ) : (
+                            <span className="text-[11px] text-[#6B7280]">
+                              Clase compartida sin código de armería adjunto
+                            </span>
+                          )}
                         </div>
                       </div>
                     )}
@@ -1669,12 +1841,20 @@ export const FeedView: React.FC<FeedViewProps> = ({
                           <div>
                             <p className="text-xs font-semibold text-[#FBBF24]">
                               {post.victoryMeta.mode}
+                              {post.victoryMeta.squadName
+                                ? ` · ${post.victoryMeta.squadName}`
+                                : ''}
                             </p>
                             <p className="text-sm font-bold text-[#F1F3F5]">
-                              {post.victoryMeta.result}
+                              {post.victoryMeta.title || post.victoryMeta.result}
                             </p>
+                            {post.victoryMeta.title && (
+                              <p className="text-xs text-[#FDE68A]">
+                                {post.victoryMeta.result}
+                              </p>
+                            )}
                           </div>
-                          <span className="font-mono-tabular text-xs font-semibold text-[#F1F3F5] bg-[#0B0D10]/75 px-2.5 py-1 rounded-lg">
+                          <span className="font-mono-tabular text-xs font-semibold text-[#F1F3F5] bg-[#0B0D10]/75 px-2.5 py-1 rounded-lg shrink-0">
                             {post.victoryMeta.kdaOrKills}
                           </span>
                         </div>
