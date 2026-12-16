@@ -815,6 +815,19 @@ export async function sendNotificationToRecipientsInSupabase(input: {
         recipient_id: recipientId,
         sender_id: input.senderId,
         type: input.type,
+        category: input.type,
+        title: input.title,
+        message: input.message,
+        squad_id: input.squadId ?? null,
+        post_id: validPostId,
+        is_read: false,
+        read: false,
+      },
+      {
+        user_id: recipientId,
+        recipient_id: recipientId,
+        sender_id: input.senderId,
+        type: input.type,
         title: input.title,
         message: input.message,
         squad_id: input.squadId ?? null,
@@ -857,9 +870,34 @@ export async function sendNotificationToRecipientsInSupabase(input: {
         user_id: recipientId,
         sender_id: input.senderId,
         type: input.type,
+        category: input.type,
+        title: input.title,
+        message: input.message,
+        is_read: false,
+      },
+      {
+        user_id: recipientId,
+        sender_id: input.senderId,
+        type: input.type,
         title: input.title,
         message: input.message,
         squad_id: input.squadId ?? null,
+        is_read: false,
+      },
+      {
+        user_id: recipientId,
+        sender_id: input.senderId,
+        type: input.type,
+        title: input.title,
+        message: input.message,
+        is_read: false,
+      },
+      {
+        user_id: recipientId,
+        sender_id: input.senderId,
+        category: input.type,
+        title: input.title,
+        message: input.message,
         is_read: false,
       },
       {
@@ -901,6 +939,14 @@ export async function sendNotificationToRecipientsInSupabase(input: {
       },
       {
         user_id: recipientId,
+        sender_id: input.senderId,
+        type: fallbackType,
+        title: input.title,
+        message: input.message,
+        is_read: false,
+      },
+      {
+        user_id: recipientId,
         recipient_id: recipientId,
         sender_id: input.senderId,
         type: fallbackType,
@@ -914,6 +960,14 @@ export async function sendNotificationToRecipientsInSupabase(input: {
         sender_id: input.senderId,
         title: input.title,
         message: input.message,
+        is_read: false,
+      },
+      {
+        user_id: recipientId,
+        sender_id: input.senderId,
+        title: input.title,
+        message: input.message,
+        is_read: false,
       },
       {
         user_id: recipientId,
@@ -1165,6 +1219,108 @@ export async function dissolveTacticalSquadInSupabase(input: {
   };
 }
 
+function resolveNotificationSubtypeAndCategory(
+  row: SupabaseNotificationRow
+): {
+  subtype: NotificationItem['subtype'];
+  category: NotificationItem['category'];
+} {
+  const rawType = String(row.type || '').trim().toLowerCase();
+  const rawSubtype = String(row.subtype || '').trim().toLowerCase();
+  const rawCategory = String(row.category || '').trim().toLowerCase();
+  const tokens = [rawCategory, rawType, rawSubtype].filter(Boolean);
+  const hasToken = (...expected: string[]) =>
+    tokens.some((tok) => expected.includes(tok));
+
+  const squadId = String(row.squad_id || row.channel_id || '').trim();
+  const titleLower = String(row.title || '').toLowerCase();
+  const bodyLower = String(row.message || row.body || '').toLowerCase();
+  const combinedText = `${titleLower} ${bodyLower}`;
+
+  if (
+    hasToken('creator_request') ||
+    (combinedText.includes('creador') && combinedText.includes('solicitud'))
+  ) {
+    return { subtype: 'creator_request', category: 'solicitudes' };
+  }
+  if (hasToken('creator_status')) {
+    return { subtype: 'creator_status', category: 'actividad' };
+  }
+  if (hasToken('purchase_request')) {
+    return { subtype: 'purchase_request', category: 'solicitudes' };
+  }
+  if (hasToken('purchase_status')) {
+    return { subtype: 'purchase_status', category: 'actividad' };
+  }
+  if (hasToken('vip_payment_report')) {
+    return { subtype: 'vip_payment_report', category: 'actividad' };
+  }
+  if (hasToken('vip_paid')) {
+    return { subtype: 'vip_paid', category: 'actividad' };
+  }
+  if (hasToken('vip_gift')) {
+    return { subtype: 'vip_gift', category: 'actividad' };
+  }
+  if (hasToken('squad_invite', 'invitacion_escuadra')) {
+    return { subtype: 'squad_invite', category: 'solicitudes' };
+  }
+  if (
+    hasToken('friend_request', 'solicitud_amistad', 'friend_req') ||
+    (!squadId &&
+      (combinedText.includes('solicitud de amistad') ||
+        combinedText.includes('quiere agregarte en cod link') ||
+        combinedText.includes('te envió una solicitud de amistad') ||
+        combinedText.includes('solicitud aceptada') ||
+        combinedText.includes('solicitud rechazada')))
+  ) {
+    return { subtype: 'friend_request', category: 'solicitudes' };
+  }
+  if (
+    hasToken(
+      'private_message',
+      'direct_message',
+      'dm',
+      'mensaje_privado',
+      'chat_privado'
+    ) ||
+    (!squadId &&
+      (titleLower.startsWith('nuevo mensaje de ') ||
+        titleLower.includes('mensaje privado') ||
+        bodyLower.includes('mensaje privado') ||
+        bodyLower.includes('nota de voz recibida') ||
+        bodyLower.includes('foto o captura recibida')))
+  ) {
+    return { subtype: 'private_message', category: 'mensajes' };
+  }
+  if (
+    (hasToken('squad_message', 'squad_chat', 'chat_escuadra') &&
+      (Boolean(squadId) ||
+        titleLower.includes('escribió en ') ||
+        bodyLower.includes('chat de escuadra'))) ||
+    (Boolean(squadId) &&
+      !hasToken('reaction', 'comment', 'share', 'gift', 'coins'))
+  ) {
+    return { subtype: 'squad_message', category: 'mensajes' };
+  }
+  if (hasToken('reaction')) {
+    return { subtype: 'reaction', category: 'actividad' };
+  }
+  if (hasToken('comment')) {
+    return { subtype: 'comment', category: 'actividad' };
+  }
+  if (hasToken('share')) {
+    return { subtype: 'share', category: 'actividad' };
+  }
+  if (hasToken('gift')) {
+    return { subtype: 'gift', category: 'actividad' };
+  }
+  if (hasToken('coins')) {
+    return { subtype: 'coins', category: 'actividad' };
+  }
+
+  return { subtype: 'reaction', category: 'actividad' };
+}
+
 export function mapSupabaseNotificationRow(
   row: SupabaseNotificationRow,
   currentUserId: string,
@@ -1181,58 +1337,29 @@ export function mapSupabaseNotificationRow(
   if (recipientId && recipientId === senderId) return null;
 
   const actor = playersById[senderId];
-  const rawType = String(row.type || row.subtype || '').toLowerCase();
   const squadId = row.squad_id || row.channel_id || undefined;
+  const { subtype, category } = resolveNotificationSubtypeAndCategory(row);
+  const titleText = String(row.title || 'Notificación de COD LINK');
+  const previewText = String(row.message || row.body || '');
+  const combinedLower = `${titleText} ${previewText}`.toLowerCase();
 
-  let subtype: NotificationItem['subtype'] = 'squad_message';
-  let category: NotificationItem['category'] = 'mensajes';
-
-  if (rawType === 'squad_invite') {
-    subtype = 'squad_invite';
-    category = 'solicitudes';
-  } else if (rawType === 'squad_message') {
-    subtype = 'squad_message';
-    category = 'mensajes';
-  } else if (rawType === 'friend_request') {
-    subtype = 'friend_request';
-    category = 'solicitudes';
-  } else if (rawType === 'private_message') {
-    subtype = 'private_message';
-    category = 'mensajes';
-  } else if (rawType === 'reaction') {
-    subtype = 'reaction';
-    category = 'actividad';
-  } else if (rawType === 'comment') {
-    subtype = 'comment';
-    category = 'actividad';
-  } else if (rawType === 'share') {
-    subtype = 'share';
-    category = 'actividad';
-  } else if (rawType === 'vip_paid') {
-    subtype = 'vip_paid';
-    category = 'actividad';
-  } else if (rawType === 'vip_gift') {
-    subtype = 'vip_gift';
-    category = 'actividad';
-  } else if (rawType === 'vip_payment_report') {
-    subtype = 'vip_payment_report';
-    category = 'actividad';
-  } else if (rawType === 'purchase_request') {
-    subtype = 'purchase_request';
-    category = 'solicitudes';
-  } else if (rawType === 'purchase_status') {
-    subtype = 'purchase_status';
-    category = 'actividad';
-  } else if (rawType === 'creator_request') {
-    subtype = 'creator_request';
-    category = 'solicitudes';
-  } else if (rawType === 'creator_status') {
-    subtype = 'creator_status';
-    category = 'actividad';
-  } else if (rawType === 'gift' || rawType === 'coins') {
-    subtype = rawType;
-    category = 'actividad';
+  let requestStatus: NotificationItem['requestStatus'] =
+    subtype === 'squad_invite' ? 'accepted' : undefined;
+  if (subtype === 'friend_request') {
+    if (combinedLower.includes('solicitud aceptada')) {
+      requestStatus = 'accepted';
+    } else if (combinedLower.includes('solicitud rechazada')) {
+      requestStatus = 'rejected';
+    } else {
+      requestStatus = 'pending';
+    }
   }
+
+  const isRead =
+    Boolean(row.is_read) ||
+    Boolean(row.read) ||
+    requestStatus === 'accepted' ||
+    requestStatus === 'rejected';
 
   return {
     id: `notif-db-${row.id}`,
@@ -1248,14 +1375,14 @@ export function mapSupabaseNotificationRow(
     actorGender: actor?.gender ?? null,
     actorIsFounder: Boolean(actor?.isFounder),
     actorFounderFrameStyle: actor?.founderFrameStyle ?? null,
-    title: String(row.title || 'Notificación de COD LINK'),
-    preview: String(row.message || row.body || ''),
+    title: titleText,
+    preview: previewText,
     createdAtLabel: formatRelativeTimeLabel(row.created_at),
-    read: Boolean(row.is_read) || Boolean(row.read),
+    read: isRead,
     targetPostId: row.post_id ? String(row.post_id) : undefined,
     targetChannelId: squadId ? String(squadId) : undefined,
     targetSquadId: squadId ? String(squadId) : undefined,
-    requestStatus: subtype === 'squad_invite' ? 'accepted' : undefined,
+    requestStatus,
   };
 }
 
@@ -1303,68 +1430,223 @@ export async function fetchNotificationsFromSupabase(
   }
 }
 
-export async function markNotificationReadInSupabase(
-  notifId: string
-): Promise<void> {
+function extractDbNotificationId(notifId: string): string | null {
+  if (!notifId) return null;
+  if (
+    notifId.startsWith('notif-fr-') ||
+    notifId.startsWith('notif-dm-') ||
+    notifId.startsWith('notif-sqmsg-') ||
+    notifId.startsWith('notif-wallet-') ||
+    notifId.startsWith('notif-gift-') ||
+    notifId.startsWith('notif-vip-') ||
+    notifId.startsWith('notif-confirm-')
+  ) {
+    return null;
+  }
   const cleanId = notifId.startsWith('notif-db-')
     ? notifId.slice('notif-db-'.length)
     : notifId;
-  if (!isSupabaseUuid(cleanId)) return;
+  if (!cleanId) return null;
+  if (!isSupabaseUuid(cleanId) && !/^\d+$/.test(cleanId)) {
+    return null;
+  }
+  return cleanId;
+}
+
+export async function markNotificationReadInSupabase(
+  notifId: string,
+  extraFields?: { title?: string; message?: string }
+): Promise<boolean> {
+  const cleanId = extractDbNotificationId(notifId);
+  if (!cleanId) return false;
+
+  const extra =
+    extraFields && (extraFields.title || extraFields.message)
+      ? {
+          ...(extraFields.title ? { title: extraFields.title } : {}),
+          ...(extraFields.message ? { message: extraFields.message } : {}),
+        }
+      : {};
+
   try {
-    const resBoth = await supabase
+    const resIsRead = await supabase
       .from('notifications')
-      .update({ is_read: true, read: true })
+      .update({ is_read: true, ...extra })
       .eq('id', cleanId);
-    if (!resBoth.error) return;
-    if (isMissingColumnError(resBoth.error)) {
-      const resIsRead = await supabase
+
+    if (!resIsRead.error) {
+      // Sincroniza también la columna heredada `read` si existe, sin fallar si no existe.
+      supabase
+        .from('notifications')
+        .update({ read: true })
+        .eq('id', cleanId)
+        .then(
+          () => {},
+          () => {}
+        );
+      return true;
+    }
+
+    if (isMissingColumnError(resIsRead.error)) {
+      const resIsReadOnly = await supabase
         .from('notifications')
         .update({ is_read: true })
         .eq('id', cleanId);
-      if (resIsRead.error && isMissingColumnError(resIsRead.error)) {
-        await supabase
+      if (!resIsReadOnly.error) return true;
+
+      const resRead = await supabase
+        .from('notifications')
+        .update({ read: true })
+        .eq('id', cleanId);
+      if (!resRead.error) return true;
+
+      console.error(
+        '[COD LINK] Error al marcar notificación como leída en Supabase:',
+        resRead.error
+      );
+      return false;
+    }
+
+    console.error(
+      '[COD LINK] Error al actualizar is_read en notifications:',
+      resIsRead.error
+    );
+    return false;
+  } catch (err) {
+    console.error(
+      '[COD LINK] Excepción al marcar notificación como leída en Supabase:',
+      err
+    );
+    return false;
+  }
+}
+
+export async function markFriendRequestNotificationsReadInSupabase(
+  currentUserId: string,
+  senderId: string,
+  statusText?: 'Solicitud aceptada' | 'Solicitud rechazada'
+): Promise<void> {
+  if (!isSupabaseUuid(currentUserId) || !isSupabaseUuid(senderId)) return;
+  const updatePayload: Record<string, unknown> = {
+    is_read: true,
+    ...(statusText ? { title: statusText } : {}),
+  };
+
+  try {
+    const byUserAndSender = await supabase
+      .from('notifications')
+      .update(updatePayload)
+      .eq('user_id', currentUserId)
+      .eq('sender_id', senderId)
+      .eq('is_read', false);
+
+    if (byUserAndSender.error) {
+      if (isMissingColumnError(byUserAndSender.error)) {
+        const fallback = await supabase
           .from('notifications')
-          .update({ read: true })
-          .eq('id', cleanId);
+          .update({ is_read: true })
+          .eq('user_id', currentUserId)
+          .eq('sender_id', senderId);
+        if (fallback.error && !isMissingColumnError(fallback.error)) {
+          console.error(
+            '[COD LINK] Error al marcar solicitud de amistad como leída (user_id):',
+            fallback.error
+          );
+        }
+      } else {
+        console.error(
+          '[COD LINK] Error al marcar solicitud de amistad como leída:',
+          byUserAndSender.error
+        );
       }
     }
-  } catch {
-    // ignore
+
+    const byRecipientAndSender = await supabase
+      .from('notifications')
+      .update({ is_read: true })
+      .eq('recipient_id', currentUserId)
+      .eq('sender_id', senderId)
+      .eq('is_read', false);
+
+    if (
+      byRecipientAndSender.error &&
+      !isMissingColumnError(byRecipientAndSender.error)
+    ) {
+      console.error(
+        '[COD LINK] Error al marcar solicitud de amistad como leída (recipient_id):',
+        byRecipientAndSender.error
+      );
+    }
+  } catch (err) {
+    console.error(
+      '[COD LINK] Excepción al actualizar solicitud de amistad en notifications:',
+      err
+    );
   }
 }
 
 export async function markAllNotificationsReadInSupabase(
   currentUserId: string
-): Promise<void> {
-  if (!isSupabaseUuid(currentUserId)) return;
+): Promise<boolean> {
+  if (!isSupabaseUuid(currentUserId)) return false;
+
   const updateColumnScope = async (
     col: 'user_id' | 'recipient_id'
-  ): Promise<void> => {
-    const resBoth = await supabase
+  ): Promise<boolean> => {
+    const resIsRead = await supabase
       .from('notifications')
-      .update({ is_read: true, read: true })
-      .eq(col, currentUserId);
-    if (!resBoth.error) return;
-    if (isMissingColumnError(resBoth.error)) {
-      const resIsRead = await supabase
+      .update({ is_read: true })
+      .eq(col, currentUserId)
+      .eq('is_read', false);
+
+    if (!resIsRead.error) {
+      supabase
         .from('notifications')
-        .update({ is_read: true })
-        .eq(col, currentUserId);
-      if (resIsRead.error && isMissingColumnError(resIsRead.error)) {
-        await supabase
-          .from('notifications')
-          .update({ read: true })
-          .eq(col, currentUserId);
-      }
+        .update({ read: true })
+        .eq(col, currentUserId)
+        .eq('read', false)
+        .then(
+          () => {},
+          () => {}
+        );
+      return true;
     }
+
+    if (isMissingColumnError(resIsRead.error)) {
+      const resRead = await supabase
+        .from('notifications')
+        .update({ read: true })
+        .eq(col, currentUserId)
+        .eq('read', false);
+      if (!resRead.error) return true;
+      if (!isMissingColumnError(resRead.error)) {
+        console.error(
+          `[COD LINK] Error al marcar todas leídas (${col}.read):`,
+          resRead.error
+        );
+      }
+      return false;
+    }
+
+    console.error(
+      `[COD LINK] Error al marcar todas las notificaciones como leídas (${col}):`,
+      resIsRead.error
+    );
+    return false;
   };
+
   try {
-    await Promise.all([
+    const [okUser, okRecipient] = await Promise.all([
       updateColumnScope('user_id'),
       updateColumnScope('recipient_id'),
     ]);
-  } catch {
-    // ignore
+    return okUser || okRecipient;
+  } catch (err) {
+    console.error(
+      '[COD LINK] Excepción al marcar todas las notificaciones como leídas:',
+      err
+    );
+    return false;
   }
 }
 

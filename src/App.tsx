@@ -220,6 +220,7 @@ import {
   joinTacticalSquadInSupabase,
   mapSupabaseNotificationRow,
   markAllNotificationsReadInSupabase,
+  markFriendRequestNotificationsReadInSupabase,
   markNotificationReadInSupabase,
   removeSquadMemberInSupabase,
   respondToSquadRequestInSupabase,
@@ -807,16 +808,46 @@ export default function App() {
       .map((n) => {
         if (n.subtype === 'friend_request') {
           const actor = n.actorId;
+          const sender = snap.playersById[actor];
+          const resolvedName = sender?.gamerTag || n.actorName || 'Operador';
           if (acceptedSet.has(actor)) {
-            return { ...n, read: true, requestStatus: 'accepted' as const };
+            return {
+              ...n,
+              actorName: resolvedName,
+              actorAvatar: sender?.avatarUrl || n.actorAvatar,
+              read: true,
+              requestStatus: 'accepted' as const,
+              title: 'Solicitud aceptada',
+              preview: `Ahora tú y ${resolvedName} son amigos en COD LINK.`,
+            };
+          }
+          if (n.requestStatus === 'rejected') {
+            return {
+              ...n,
+              actorName: resolvedName,
+              actorAvatar: sender?.avatarUrl || n.actorAvatar,
+              read: true,
+              requestStatus: 'rejected' as const,
+              title: 'Solicitud rechazada',
+            };
           }
           if (
             !incomingSet.has(actor) &&
             (n.requestStatus === 'pending' || !n.requestStatus)
           ) {
+            if (n.id.startsWith('notif-db-')) {
+              return {
+                ...n,
+                actorName: resolvedName,
+                actorAvatar: sender?.avatarUrl || n.actorAvatar,
+                read: true,
+                requestStatus: 'rejected' as const,
+                title: 'Solicitud rechazada',
+                preview: `Solicitud de amistad de ${resolvedName} cerrada.`,
+              };
+            }
             return null;
           }
-          const sender = snap.playersById[actor];
           if (sender) {
             return {
               ...n,
@@ -1568,6 +1599,9 @@ export default function App() {
     ) => {
       const dbNotifs = await fetchNotificationsFromSupabase(uid, playersMap);
       if (!active || dbNotifs.length === 0) return;
+      const acceptedFriendSet = new Set(profileRef.current?.friendIds ?? []);
+      const dbUpdatesToPersist: { id: string; title?: string }[] = [];
+
       setNotifications((prev) => {
         let next = [...prev];
         for (const item of dbNotifs) {
@@ -1577,11 +1611,15 @@ export default function App() {
           const isRead = item.read || readNotifIdsRef.current.has(item.id);
           const idx = next.findIndex((n) => n.id === item.id);
           if (idx >= 0) {
+            const existing = next[idx];
+            const isHandled =
+              existing.requestStatus === 'accepted' ||
+              existing.requestStatus === 'rejected';
             next[idx] = {
-              ...next[idx],
-              actorName: item.actorName || next[idx].actorName,
-              actorAvatar: item.actorAvatar || next[idx].actorAvatar,
-              read: next[idx].read || isRead,
+              ...existing,
+              actorName: item.actorName || existing.actorName,
+              actorAvatar: item.actorAvatar || existing.actorAvatar,
+              read: existing.read || isRead || isHandled,
             };
             continue;
           }
@@ -1592,17 +1630,59 @@ export default function App() {
               readNotifIdsRef.current.has(syntheticId) ||
               next.some((n) => n.id === syntheticId && n.read);
             next = next.filter((n) => n.id !== syntheticId);
+
+            const isAlreadyAccepted =
+              item.requestStatus === 'accepted' ||
+              acceptedFriendSet.has(item.actorId);
             const stillIncoming =
-              prevIncomingPendingIdsRef.current === null ||
-              prevIncomingPendingIdsRef.current.has(item.actorId);
-            if (!stillIncoming && !isRead) {
+              !isAlreadyAccepted &&
+              item.requestStatus !== 'rejected' &&
+              (prevIncomingPendingIdsRef.current === null ||
+                prevIncomingPendingIdsRef.current.has(item.actorId));
+
+            if (isAlreadyAccepted) {
+              persistNotifAsRead(uid, [item.id, syntheticId]);
+              if (!item.read) {
+                dbUpdatesToPersist.push({
+                  id: item.id,
+                  title: 'Solicitud aceptada',
+                });
+              }
+              if (isDuplicateNotificationItem(next, item)) continue;
+              next.push({
+                ...item,
+                read: true,
+                requestStatus: 'accepted',
+                title: 'Solicitud aceptada',
+                preview: `Ahora tú y ${item.actorName} son amigos en COD LINK.`,
+              });
               continue;
             }
+
+            if (!stillIncoming) {
+              persistNotifAsRead(uid, [item.id, syntheticId]);
+              if (!item.read) {
+                dbUpdatesToPersist.push({
+                  id: item.id,
+                  title: 'Solicitud rechazada',
+                });
+              }
+              if (isDuplicateNotificationItem(next, item)) continue;
+              next.push({
+                ...item,
+                read: true,
+                requestStatus: 'rejected',
+                title: 'Solicitud rechazada',
+                preview: `Solicitud de amistad de ${item.actorName} cerrada.`,
+              });
+              continue;
+            }
+
             if (isDuplicateNotificationItem(next, item)) continue;
             next.push({
               ...item,
               read: isRead || synthRead,
-              requestStatus: stillIncoming ? 'pending' : 'accepted',
+              requestStatus: 'pending',
             });
             continue;
           }
@@ -1612,6 +1692,13 @@ export default function App() {
         }
         return next;
       });
+
+      for (const upd of dbUpdatesToPersist) {
+        markNotificationReadInSupabase(
+          upd.id,
+          upd.title ? { title: upd.title } : undefined
+        ).catch(() => {});
+      }
     };
 
     const mergeRestoredOntoCurrent = (
@@ -2541,8 +2628,15 @@ export default function App() {
                 if (isDuplicateNotificationItem(withoutSynth, mapped)) {
                   return prev;
                 }
+                const alreadyFriend =
+                  profileRef.current?.friendIds.includes(mapped.actorId) ??
+                  false;
+                const resolvedStatus = alreadyFriend
+                  ? 'accepted'
+                  : mapped.requestStatus || 'pending';
                 const mergedRead =
                   mapped.read ||
+                  alreadyFriend ||
                   Boolean(synthExisting?.read) ||
                   readNotifIdsRef.current.has(syntheticId) ||
                   readNotifIdsRef.current.has(mapped.id);
@@ -2550,7 +2644,13 @@ export default function App() {
                   {
                     ...mapped,
                     read: mergedRead,
-                    requestStatus: 'pending',
+                    requestStatus: resolvedStatus,
+                    ...(alreadyFriend
+                      ? {
+                          title: 'Solicitud aceptada',
+                          preview: `Ahora tú y ${mapped.actorName} son amigos en COD LINK.`,
+                        }
+                      : {}),
                   },
                   ...withoutSynth,
                 ];
@@ -2592,10 +2692,22 @@ export default function App() {
               prev.map((n) => {
                 if (n.id !== targetNotifId) return n;
                 if (mapped) {
+                  const keepHandledStatus =
+                    n.requestStatus === 'accepted' ||
+                    n.requestStatus === 'rejected';
                   return {
                     ...n,
                     ...mapped,
-                    read: n.read || mapped.read || updatedIsRead,
+                    requestStatus: keepHandledStatus
+                      ? n.requestStatus
+                      : mapped.requestStatus,
+                    title: keepHandledStatus ? n.title : mapped.title,
+                    preview: keepHandledStatus ? n.preview : mapped.preview,
+                    read:
+                      n.read ||
+                      mapped.read ||
+                      updatedIsRead ||
+                      keepHandledStatus,
                   };
                 }
                 return {
@@ -4496,7 +4608,13 @@ export default function App() {
       prev.map((n) => {
         if (n.subtype === 'friend_request' && n.actorId === playerId) {
           matchedFrIds.push(n.id);
-          return { ...n, read: true, requestStatus: 'accepted' };
+          return {
+            ...n,
+            read: true,
+            requestStatus: 'accepted',
+            title: 'Solicitud aceptada',
+            preview: `Ahora tú y ${n.actorName} son amigos en COD LINK.`,
+          };
         }
         return n;
       })
@@ -4506,8 +4624,15 @@ export default function App() {
       ...matchedFrIds,
     ]);
     for (const nid of matchedFrIds) {
-      markNotificationReadInSupabase(nid).catch(() => {});
+      markNotificationReadInSupabase(nid, {
+        title: 'Solicitud aceptada',
+      }).catch(() => {});
     }
+    markFriendRequestNotificationsReadInSupabase(
+      profile.id,
+      playerId,
+      'Solicitud aceptada'
+    ).catch(() => {});
 
     try {
       const {
@@ -4532,7 +4657,13 @@ export default function App() {
       prev.map((n) => {
         if (n.subtype === 'friend_request' && n.actorId === playerId) {
           matchedFrIds.push(n.id);
-          return { ...n, read: true, requestStatus: 'rejected' };
+          return {
+            ...n,
+            read: true,
+            requestStatus: 'rejected',
+            title: 'Solicitud rechazada',
+            preview: `Rechazaste la solicitud de amistad de ${n.actorName}.`,
+          };
         }
         return n;
       })
@@ -4542,8 +4673,15 @@ export default function App() {
       ...matchedFrIds,
     ]);
     for (const nid of matchedFrIds) {
-      markNotificationReadInSupabase(nid).catch(() => {});
+      markNotificationReadInSupabase(nid, {
+        title: 'Solicitud rechazada',
+      }).catch(() => {});
     }
+    markFriendRequestNotificationsReadInSupabase(
+      profile.id,
+      playerId,
+      'Solicitud rechazada'
+    ).catch(() => {});
     setSocialSnapshot((prev) => ({
       ...prev,
       acceptedFriendIds: prev.acceptedFriendIds.filter((id) => id !== playerId),
@@ -6683,7 +6821,11 @@ export default function App() {
       prev.map((n) => (n.id === notifId ? { ...n, read: true } : n))
     );
     if (profile) {
-      persistNotifAsRead(profile.id, [notifId]);
+      const idsToPersist = [notifId];
+      if (targetNotif?.subtype === 'friend_request' && targetNotif.actorId) {
+        idsToPersist.push(`notif-fr-${targetNotif.actorId}`);
+      }
+      persistNotifAsRead(profile.id, idsToPersist);
       if (targetNotif?.subtype === 'private_message' && targetNotif.actorId) {
         if (notifId.startsWith('notif-dm-')) {
           const dmMsgId = notifId.slice('notif-dm-'.length);
@@ -6740,14 +6882,35 @@ export default function App() {
       idsToMark.push(`notif-fr-${notif.actorId}`);
     }
     persistNotifAsRead(profile.id, idsToMark);
-    markNotificationReadInSupabase(notif.id).catch(() => {});
+    if (notif.subtype === 'friend_request') {
+      markNotificationReadInSupabase(notif.id, {
+        title: 'Solicitud aceptada',
+      }).catch(() => {});
+      markFriendRequestNotificationsReadInSupabase(
+        profile.id,
+        notif.actorId,
+        'Solicitud aceptada'
+      ).catch(() => {});
+    } else {
+      markNotificationReadInSupabase(notif.id).catch(() => {});
+    }
     setNotifications((prev) =>
       prev.map((n) =>
         n.id === notif.id ||
         (notif.subtype === 'friend_request' &&
           n.subtype === 'friend_request' &&
           n.actorId === notif.actorId)
-          ? { ...n, read: true, requestStatus: 'accepted' }
+          ? {
+              ...n,
+              read: true,
+              requestStatus: 'accepted',
+              ...(notif.subtype === 'friend_request'
+                ? {
+                    title: 'Solicitud aceptada',
+                    preview: `Ahora tú y ${n.actorName} son amigos en COD LINK.`,
+                  }
+                : {}),
+            }
           : n
       )
     );
@@ -6763,15 +6926,38 @@ export default function App() {
         idsToMark.push(`notif-fr-${notif.actorId}`);
       }
       persistNotifAsRead(profile.id, idsToMark);
+      if (notif.subtype === 'friend_request') {
+        markNotificationReadInSupabase(notif.id, {
+          title: 'Solicitud rechazada',
+        }).catch(() => {});
+        markFriendRequestNotificationsReadInSupabase(
+          profile.id,
+          notif.actorId,
+          'Solicitud rechazada'
+        ).catch(() => {});
+      } else {
+        markNotificationReadInSupabase(notif.id).catch(() => {});
+      }
+    } else {
+      markNotificationReadInSupabase(notif.id).catch(() => {});
     }
-    markNotificationReadInSupabase(notif.id).catch(() => {});
     setNotifications((prev) =>
       prev.map((n) =>
         n.id === notif.id ||
         (notif.subtype === 'friend_request' &&
           n.subtype === 'friend_request' &&
           n.actorId === notif.actorId)
-          ? { ...n, read: true, requestStatus: 'rejected' }
+          ? {
+              ...n,
+              read: true,
+              requestStatus: 'rejected',
+              ...(notif.subtype === 'friend_request'
+                ? {
+                    title: 'Solicitud rechazada',
+                    preview: `Rechazaste la solicitud de amistad de ${n.actorName}.`,
+                  }
+                : {}),
+            }
           : n
       )
     );
@@ -7051,8 +7237,14 @@ export default function App() {
       ) && !readNotifIdsRef.current.has(`notif-fr-${p.id}`)
   ).length;
   const unreadNotificationsCount =
-    visibleNotifications.filter((n) => !n.read).length +
-    pendingRequestsNotInNotifsCount;
+    visibleNotifications.filter(
+      (n) =>
+        !n.read &&
+        !(
+          n.subtype === 'friend_request' &&
+          (n.requestStatus === 'accepted' || n.requestStatus === 'rejected')
+        )
+    ).length + pendingRequestsNotInNotifsCount;
   const unreadPrivateMessagesCount = Object.entries(privateChats).reduce(
     (sum, [peerId, thread]) => {
       if (mutuallyBlockedIds.includes(peerId)) return sum;

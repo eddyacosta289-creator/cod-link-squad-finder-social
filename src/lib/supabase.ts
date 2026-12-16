@@ -412,6 +412,7 @@ export interface SupabaseNotificationRow {
   actor_id?: string | null;
   type?: string | null;
   subtype?: string | null;
+  category?: string | null;
   title?: string | null;
   message?: string | null;
   body?: string | null;

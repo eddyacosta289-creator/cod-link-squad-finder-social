@@ -56,7 +56,7 @@ interface NotificationsModalProps {
   onClose: () => void;
 }
 
-type NotificationPanelTab = 'todas' | 'no_leidas' | 'amistad';
+type NotificationPanelTab = 'todas' | 'no_leidas' | 'solicitudes';
 
 const PANEL_TABS: {
   id: NotificationPanelTab;
@@ -64,8 +64,57 @@ const PANEL_TABS: {
 }[] = [
   { id: 'todas', label: 'Todas' },
   { id: 'no_leidas', label: 'No leídas' },
-  { id: 'amistad', label: 'Solicitudes de amistad' },
+  { id: 'solicitudes', label: 'Solicitudes' },
 ];
+
+function resolveDisplaySubtype(
+  notif: NotificationItem
+): NotificationItem['subtype'] {
+  const hasSquadContext = Boolean(
+    notif.targetSquadId || notif.targetChannelId
+  );
+  const titleLower = String(notif.title || '').toLowerCase();
+  const previewLower = String(notif.preview || '').toLowerCase();
+  const combined = `${titleLower} ${previewLower}`;
+
+  if (
+    notif.subtype === 'friend_request' ||
+    (!hasSquadContext &&
+      !combined.includes('creador') &&
+      (combined.includes('solicitud de amistad') ||
+        combined.includes('quiere agregarte en cod link') ||
+        combined.includes('te envió una solicitud de amistad') ||
+        combined.includes('solicitud aceptada') ||
+        combined.includes('solicitud rechazada')))
+  ) {
+    return 'friend_request';
+  }
+
+  if (
+    notif.subtype === 'private_message' ||
+    (!hasSquadContext &&
+      (titleLower.startsWith('nuevo mensaje de ') ||
+        titleLower.includes('mensaje privado') ||
+        previewLower.includes('mensaje privado') ||
+        previewLower.includes('nota de voz recibida') ||
+        previewLower.includes('foto o captura recibida')))
+  ) {
+    return 'private_message';
+  }
+
+  if (notif.subtype === 'squad_message') {
+    if (
+      hasSquadContext ||
+      titleLower.includes('escribió en ') ||
+      combined.includes('chat de escuadra')
+    ) {
+      return 'squad_message';
+    }
+    return 'reaction';
+  }
+
+  return notif.subtype;
+}
 
 export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   notifications,
@@ -129,31 +178,38 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
     }
   };
 
-  const unreadNotifRows = notifications.filter((n) => !n.read).length;
-  const friendRequestItems = notifications
-    .filter((n) => n.subtype === 'friend_request')
-    .sort((a, b) => {
-      const aPending =
-        a.requestStatus === 'pending' || !a.requestStatus ? 0 : 1;
-      const bPending =
-        b.requestStatus === 'pending' || !b.requestStatus ? 0 : 1;
-      return aPending - bPending;
-    });
+  const normalizedNotifications = notifications.map((notif) => {
+    const displaySubtype = resolveDisplaySubtype(notif);
+    const isHandledFriendReq =
+      displaySubtype === 'friend_request' &&
+      (notif.requestStatus === 'accepted' || notif.requestStatus === 'rejected');
+    const effectiveRead = Boolean(notif.read) || isHandledFriendReq;
+    return {
+      ...notif,
+      subtype: displaySubtype,
+      read: effectiveRead,
+    };
+  });
 
-  const pendingFriendItemsCount = friendRequestItems.filter(
-    (n) => n.requestStatus === 'pending' || (!n.requestStatus && !n.read)
-  ).length;
-  const friendshipBadgeCount = Math.max(
+  const unreadNotifRows = normalizedNotifications.filter((n) => !n.read).length;
+  const pendingFriendRequestItems = normalizedNotifications.filter(
+    (n) =>
+      n.subtype === 'friend_request' &&
+      n.requestStatus !== 'accepted' &&
+      n.requestStatus !== 'rejected'
+  );
+
+  const solicitudesBadgeCount = Math.max(
     pendingRequestsCount,
-    pendingFriendItemsCount
+    pendingFriendRequestItems.length
   );
   const totalUnreadBadgeCount = unreadNotifRows;
   const canMarkAllRead = unreadNotifRows > 0 || unreadMessagesCount > 0;
 
   const tabCounts: Record<NotificationPanelTab, number> = {
-    todas: totalUnreadBadgeCount,
+    todas: 0,
     no_leidas: totalUnreadBadgeCount,
-    amistad: friendshipBadgeCount,
+    solicitudes: solicitudesBadgeCount,
   };
 
   const totalReceivedGifts = receivedGifts.reduce(
@@ -163,10 +219,10 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
 
   const filtered =
     activeTab === 'no_leidas'
-      ? notifications.filter((n) => !n.read)
-      : activeTab === 'amistad'
-      ? friendRequestItems
-      : notifications;
+      ? normalizedNotifications.filter((n) => !n.read)
+      : activeTab === 'solicitudes'
+      ? pendingFriendRequestItems
+      : normalizedNotifications;
 
   const renderSubtypeBadge = (notif: NotificationItem) => {
     switch (notif.subtype) {
@@ -479,14 +535,14 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
               <p className="text-sm font-semibold text-[#E5E7EB]">
                 {activeTab === 'no_leidas'
                   ? 'No tienes notificaciones sin leer'
-                  : activeTab === 'amistad'
+                  : activeTab === 'solicitudes'
                   ? 'Sin solicitudes de amistad pendientes'
                   : 'Sin notificaciones en esta sección'}
               </p>
               <p className="mt-1 text-xs text-[#9CA3AF]">
                 {activeTab === 'no_leidas'
                   ? 'Todas tus alertas y mensajes están marcados como leídos.'
-                  : activeTab === 'amistad'
+                  : activeTab === 'solicitudes'
                   ? 'Las solicitudes nuevas aparecerán aquí al instante.'
                   : 'Cuando recibas mensajes, solicitudes de amistad o activaciones aparecerán aquí al instante.'}
               </p>
@@ -498,8 +554,8 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                 notif.subtype === 'squad_invite';
               const isPendingRequest =
                 isRequest &&
-                (notif.requestStatus === 'pending' ||
-                  (!notif.requestStatus && !notif.read));
+                notif.requestStatus !== 'accepted' &&
+                notif.requestStatus !== 'rejected';
               const isUnread = !notif.read;
 
               return (
@@ -587,7 +643,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                             className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                           >
                             <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                            <span>Abrir chat y responder</span>
+                            <span>Abrir chat privado</span>
                           </button>
                         )}
 
@@ -613,7 +669,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                                   <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                                   <span>
                                     {notif.subtype === 'friend_request'
-                                      ? 'Amistad aceptada'
+                                      ? 'Solicitud aceptada'
                                       : 'Reclutado en escuadra'}
                                   </span>
                                 </span>
@@ -651,8 +707,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                                   }}
                                   className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                                 >
-                                  <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                                  <span>Aceptar</span>
+                                  <span>✅ Aceptar</span>
                                 </button>
                                 <button
                                   type="button"
@@ -660,10 +715,9 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                                     e.stopPropagation();
                                     onRejectRequest(notif);
                                   }}
-                                  className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#1C212A] hover:bg-[#282F3C] border border-[#323947] text-xs font-semibold text-[#D1D5DB] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                                  className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/35 text-xs font-semibold text-rose-200 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                                 >
-                                  <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                                  <span>Rechazar</span>
+                                  <span>❌ Rechazar</span>
                                 </button>
                               </>
                             )}
