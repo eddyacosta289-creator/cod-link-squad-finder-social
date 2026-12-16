@@ -70,6 +70,7 @@ export type EconomyModalFocus = 'coins' | 'vip' | 'wallet' | 'send' | 'history';
 interface EconomyModalProps {
   profile: UserProfile;
   initialFocus?: EconomyModalFocus;
+  initialSendMode?: 'coins' | 'gift';
   initialRecipient?: OtherPlayerProfile | null;
   purchaseRequests?: PurchaseRequestRecord[];
   walletTransactions?: WalletTransactionRecord[];
@@ -124,6 +125,7 @@ const QUICK_LC_AMOUNTS = [50, 80, 100, 500, 1000];
 export const EconomyModal: React.FC<EconomyModalProps> = ({
   profile,
   initialFocus,
+  initialSendMode,
   initialRecipient = null,
   purchaseRequests = [],
   walletTransactions = [],
@@ -172,11 +174,11 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
   >([]);
   const isFounderAccount = isStrictFounderAccount(profile);
   const [sendMode, setSendMode] = useState<'coins' | 'gift'>(
-    isFounderAccount ? 'coins' : 'gift'
+    () => initialSendMode ?? (initialFocus === 'send' || isFounderAccount ? 'coins' : 'gift')
   );
   const [selectedRecipient, setSelectedRecipient] =
     useState<OtherPlayerProfile | null>(initialRecipient);
-  const [amountInput, setAmountInput] = useState<string>('80');
+  const [amountInput, setAmountInput] = useState<string>('100');
   const [selectedGift, setSelectedGift] = useState<GiftItem>(
     () =>
       ALL_GIFTS_CATALOG.find((g) => g.coinCost === 80) ??
@@ -253,6 +255,11 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
   }, [playerQuery, profile.id]);
 
   useEffect(() => {
+    if (initialSendMode) {
+      setSendMode(initialSendMode);
+    } else if (initialFocus === 'send') {
+      setSendMode('coins');
+    }
     if (initialFocus === 'vip') {
       setActiveTab('comprar');
       window.setTimeout(() => {
@@ -274,7 +281,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
     } else if (initialFocus === 'history') {
       setActiveTab('historial');
     }
-  }, [initialFocus]);
+  }, [initialFocus, initialSendMode]);
 
   const paidGiftsList = useMemo(
     () => ALL_GIFTS_CATALOG.filter((g) => g.coinCost > 0),
@@ -1333,50 +1340,51 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
               )}
             </div>
 
-            {/* Selector Enviar LC (solo Fundador) vs Regalar catálogo */}
-            {isFounderAccount && (
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#0D1014] border border-[#222731]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSendMode('coins');
-                    setTransferError('');
-                  }}
-                  className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
-                    sendMode === 'coins'
-                      ? 'bg-[#1F242D] text-[#E2A43B]'
-                      : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
-                  }`}
-                >
-                  <Coins className="w-3.5 h-3.5" />
-                  <span>Enviar Link Coins</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSendMode('gift');
-                    setTransferError('');
-                  }}
-                  className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
-                    sendMode === 'gift'
-                      ? 'bg-[#1F242D] text-[#E2A43B]'
-                      : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
-                  }`}
-                >
-                  <Gift className="w-3.5 h-3.5" />
-                  <span>Regalar con LC</span>
-                </button>
-              </div>
-            )}
+            {/* Selector Regalar Link Coins vs Regalar con LC (disponible para todos los usuarios) */}
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#0D1014] border border-[#222731]">
+              <button
+                type="button"
+                onClick={() => {
+                  setSendMode('coins');
+                  setTransferError('');
+                }}
+                className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                  sendMode === 'coins'
+                    ? 'bg-[#1F242D] text-[#E2A43B]'
+                    : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
+                }`}
+              >
+                <Coins className="w-3.5 h-3.5" />
+                <span>Regalar Link Coins</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSendMode('gift');
+                  setTransferError('');
+                }}
+                className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                  sendMode === 'gift'
+                    ? 'bg-[#1F242D] text-[#E2A43B]'
+                    : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
+                }`}
+              >
+                <Gift className="w-3.5 h-3.5" />
+                <span>Regalar con LC</span>
+              </button>
+            </div>
 
-            {isFounderAccount && sendMode === 'coins' ? (
+            {sendMode === 'coins' ? (
               <div className="space-y-3">
                 <div className="flex flex-wrap gap-1.5">
                   {QUICK_LC_AMOUNTS.map((preset) => (
                     <button
                       key={preset}
                       type="button"
-                      onClick={() => setAmountInput(String(preset))}
+                      onClick={() => {
+                        setAmountInput(String(preset));
+                        setTransferError('');
+                      }}
                       className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-mono-tabular font-semibold border cursor-pointer ${
                         Number(amountInput) === preset
                           ? 'bg-[#E2A43B] border-[#E2A43B] text-[#0B0D10]'
@@ -1393,7 +1401,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                     htmlFor="wallet-custom-amount"
                     className="block text-xs font-medium text-[#D1D5DB] mb-1.5"
                   >
-                    Monto personalizado (LC)
+                    Monto de Link Coins a regalar (LC)
                   </label>
                   <div className="relative">
                     <Coins className="w-4 h-4 text-[#E2A43B] absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -1403,7 +1411,10 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                       min={1}
                       max={100000}
                       value={amountInput}
-                      onChange={(e) => setAmountInput(e.target.value)}
+                      onChange={(e) => {
+                        setAmountInput(e.target.value);
+                        setTransferError('');
+                      }}
                       className="w-full min-h-[42px] pl-10 pr-12 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-sm font-mono-tabular text-[#F1F3F5] focus:outline-none focus:border-[#E2A43B]"
                     />
                     <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-mono-tabular text-[#8B93A1]">
@@ -1411,13 +1422,40 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                     </span>
                   </div>
                 </div>
+
+                <div className="p-3 rounded-xl bg-[#0B0D10] border border-[#222731] text-[11px] leading-relaxed">
+                  {isFounderAccount ? (
+                    <span className="text-[#FACC15] font-semibold">
+                      Privilegio Fundador: se acreditarán +
+                      {Math.max(0, Math.floor(Number(amountInput) || 0)).toLocaleString(
+                        'es-ES'
+                      )}{' '}
+                      LC a {selectedRecipient?.gamerTag || 'el destinatario'} sin descontar tu saldo.
+                    </span>
+                  ) : (
+                    <span className="text-[#D1D5DB]">
+                      Se descontarán{' '}
+                      <strong className="text-[#FACC15] font-mono-tabular">
+                        {Math.max(0, Math.floor(Number(amountInput) || 0)).toLocaleString(
+                          'es-ES'
+                        )}{' '}
+                        LC
+                      </strong>{' '}
+                      de tu saldo ({profile.linkCoins.toLocaleString('es-ES')} LC) y se sumarán al instante a{' '}
+                      <strong className="text-[#F1F3F5]">
+                        {selectedRecipient?.gamerTag || 'el destinatario'}
+                      </strong>
+                      .
+                    </span>
+                  )}
+                </div>
               </div>
             ) : (
               <div className="space-y-2">
                 <p className="text-xs font-medium text-[#D1D5DB]">
                   Elige un regalo de Link Coins para enviar:
                 </p>
-                <div className="grid grid-cols-3 gap-2 max-h-56 overflow-y-auto pr-1">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-56 overflow-y-auto pr-1">
                   {paidGiftsList.map((gift) => {
                     const active = selectedGift.id === gift.id;
                     const giftVipLocked =
@@ -1527,8 +1565,13 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
               ) : (
                 <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
                   {walletTransactions.map((tx) => {
+                    const isFounderFreeGrant =
+                      isFounderAccount &&
+                      !tx.isIncoming &&
+                      /sin descuento/i.test(tx.description);
                     const isIncoming = tx.isIncoming;
                     const isOutgoing =
+                      !isFounderFreeGrant &&
                       !tx.isIncoming &&
                       (tx.txType === 'sent' || tx.txType === 'gift_sent');
                     return (

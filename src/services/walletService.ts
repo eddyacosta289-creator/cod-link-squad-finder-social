@@ -65,6 +65,7 @@ export async function sendLcOrGiftViaRpc(input: {
   giftIcon?: string | null;
   isFounder: boolean;
   selectedGift?: GiftItem;
+  note?: string | null;
 }): Promise<SendLcOrGiftResult> {
   if (!isSupabaseUuid(input.recipientId)) {
     return {
@@ -203,16 +204,78 @@ export async function sendLcOrGiftViaRpc(input: {
       }
     }
 
-    const { data, error } = await supabase.rpc('send_lc_or_gift', {
-      p_recipient_id: input.recipientId,
-      p_amount: effectiveAmount,
-      p_gift_name: input.giftName?.trim() || null,
-      p_gift_icon: input.giftIcon?.trim() || null,
-    });
+    if (!input.selectedGift && safeAmount > 0) {
+      const { data: lcData, error: lcError } = await supabase.rpc(
+        'transfer_link_coins_atomic',
+        {
+          p_receiver_id: input.recipientId,
+          p_amount: safeAmount,
+          p_note: input.note?.trim() || null,
+        }
+      );
+
+      if (!lcError) {
+        if (lcData && typeof lcData === 'object') {
+          const payload = lcData as Record<string, unknown>;
+          if (payload.ok === false || payload.success === false) {
+            return {
+              ok: false,
+              errorMessage: String(
+                payload.error ||
+                  payload.message ||
+                  'No se pudo completar la transferencia de Link Coins. Tu saldo fue conservado.'
+              ),
+            };
+          }
+          const rawBalance =
+            payload.sender_balance ??
+            payload.new_balance ??
+            payload.balance ??
+            payload.link_coins;
+          const parsedBalance =
+            !effectiveFounder &&
+            typeof rawBalance === 'number' &&
+            Number.isFinite(rawBalance)
+              ? Math.max(0, Math.floor(rawBalance))
+              : undefined;
+
+          return {
+            ok: true,
+            updatedBalance: parsedBalance,
+            isFounderUnlimited:
+              Boolean(payload.is_founder) || effectiveFounder,
+            handledByAtomicRpc: true,
+          };
+        }
+      } else if (!isRpcMissingError(lcError)) {
+        return {
+          ok: false,
+          errorMessage:
+            lcError.message ||
+            'No se pudo completar la transferencia de Link Coins en Supabase.',
+        };
+      }
+    }
+
+    const { data, error } =
+      effectiveFounder && !input.selectedGift
+        ? {
+            data: null,
+            error: {
+              code: 'PGRST202',
+              message: 'function send_lc_or_gift skipped for founder transfer',
+            },
+          }
+        : await supabase.rpc('send_lc_or_gift', {
+            p_recipient_id: input.recipientId,
+            p_amount: effectiveAmount,
+            p_gift_name: input.giftName?.trim() || null,
+            p_gift_icon: input.giftIcon?.trim() || null,
+          });
 
     if (error) {
       if (isRpcMissingError(error)) {
-        // Respaldo limpio en profiles + wallet_transactions + gift_transactions
+        // Respaldo con verificación de entrega y rollback si RLS bloquea actualización del destinatario
         let previousSenderCoins = 0;
         let updatedSenderBal: number | undefined = undefined;
         let debitedSender = false;
@@ -260,31 +323,78 @@ export async function sendLcOrGiftViaRpc(input: {
 
         // Solo sumar Link Coins al destinatario cuando se transfiere LC directo (NO en regalos de catálogo)
         if (!input.selectedGift && safeAmount > 0) {
-          try {
-            const { data: rRow } = await supabase
-              .from('profiles')
-              .select('link_coins')
-              .eq('id', input.recipientId)
-              .maybeSingle();
-            const currentReceiverCoins = Math.max(
-              0,
-              Math.floor(
-                Number(
-                  (rRow as { link_coins?: number | null } | null)?.link_coins ??
-                    0
-                )
+          const { data: rRow, error: rLookupErr } = await supabase
+            .from('profiles')
+            .select('link_coins')
+            .eq('id', input.recipientId)
+            .maybeSingle();
+
+          const currentReceiverCoins = Math.max(
+            0,
+            Math.floor(
+              Number(
+                (rRow as { link_coins?: number | null } | null)?.link_coins ??
+                  0
               )
-            );
-            await supabase
-              .from('profiles')
-              .update({
-                link_coins: currentReceiverCoins + safeAmount,
-                updated_at: new Date().toISOString(),
-              })
-              .eq('id', input.recipientId);
-          } catch {
-            // Non-blocking if RLS restricts updating recipient directly
+            )
+          );
+          const { error: creditErr } = rLookupErr
+            ? { error: rLookupErr }
+            : await supabase
+                .from('profiles')
+                .update({
+                  link_coins: currentReceiverCoins + safeAmount,
+                  updated_at: new Date().toISOString(),
+                })
+                .eq('id', input.recipientId);
+
+          if (creditErr) {
+            if (debitedSender) {
+              await supabase
+                .from('profiles')
+                .update({
+                  link_coins: previousSenderCoins,
+                  updated_at: new Date().toISOString(),
+                })
+                .eq('id', senderId)
+                .then(() => undefined, () => undefined);
+            }
+            return {
+              ok: false,
+              errorMessage:
+                'No se pudo acreditar los Link Coins al destinatario. Activa la función SQL transfer_link_coins_atomic en Supabase; tu saldo no fue descontado.',
+            };
           }
+
+          const nowIso = new Date().toISOString();
+          const senderLabel =
+            String(meta.gamer_tag ?? meta.username ?? 'Operador').trim() ||
+            'Operador';
+          await supabase
+            .from('wallet_transactions')
+            .insert([
+              {
+                user_id: senderId,
+                sender_id: senderId,
+                receiver_id: input.recipientId,
+                tx_type: effectiveFounder ? 'founder_grant' : 'sent',
+                amount: safeAmount,
+                description: effectiveFounder
+                  ? `Regalaste +${safeAmount.toLocaleString('es-ES')} LC (Fundador · sin descuento)`
+                  : `Envío de ${safeAmount.toLocaleString('es-ES')} LC`,
+                created_at: nowIso,
+              },
+              {
+                user_id: input.recipientId,
+                sender_id: senderId,
+                receiver_id: input.recipientId,
+                tx_type: 'received',
+                amount: safeAmount,
+                description: `${senderLabel} te envió +${safeAmount.toLocaleString('es-ES')} Link Coins`,
+                created_at: nowIso,
+              },
+            ])
+            .then(() => undefined, () => undefined);
         }
 
         if (input.selectedGift) {
@@ -877,6 +987,16 @@ export function mapWalletTransactionRow(
   const receiverId = (row.receiver_id ?? row.recipient_id ?? '').trim();
   const rowUserId = (row.user_id ?? '').trim();
   const rawType = (row.type ?? row.tx_type ?? '').trim().toLowerCase();
+  if (
+    rowUserId &&
+    rowUserId !== currentUserId &&
+    ((rawType === 'sent' && rowUserId === senderId) ||
+      (rawType === 'founder_grant' && rowUserId === senderId) ||
+      (rawType === 'received' && rowUserId === receiverId))
+  ) {
+    return null;
+  }
+
   const rawAmount = Number(row.amount ?? row.coins ?? 0);
   const absAmount = Math.max(0, Math.floor(Math.abs(rawAmount)));
   const isSelfGiftPurchase =
@@ -888,6 +1008,8 @@ export function mapWalletTransactionRow(
   let direction: 'in' | 'out' | 'neutral' = 'neutral';
   if (isSelfGiftPurchase) {
     direction = 'out';
+  } else if (rawType === 'founder_grant' && senderId === currentUserId) {
+    direction = 'neutral';
   } else if (senderId && senderId === currentUserId && receiverId !== currentUserId) {
     direction = 'out';
   } else if (

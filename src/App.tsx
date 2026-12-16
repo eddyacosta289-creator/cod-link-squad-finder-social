@@ -496,6 +496,7 @@ export default function App() {
   const [economyModalState, setEconomyModalState] = useState<{
     open: boolean;
     focus?: EconomyModalFocus;
+    sendMode?: 'coins' | 'gift';
     recipient?: OtherPlayerProfile | null;
   }>({ open: false });
   const [founderTransferModal, setFounderTransferModal] = useState<{
@@ -980,7 +981,19 @@ export default function App() {
           read: next[idx].read || item.read,
         };
       } else {
-        next.unshift(item);
+        const amountToken = tx.amount.toLocaleString('es-ES');
+        const hasPersistedDbEquivalent = next.some(
+          (n) =>
+            !n.id.startsWith('notif-wallet-') &&
+            n.actorId === item.actorId &&
+            n.subtype === item.subtype &&
+            (item.subtype !== 'coins' ||
+              n.title.includes(amountToken) ||
+              n.preview.includes(amountToken))
+        );
+        if (!hasPersistedDbEquivalent) {
+          next.unshift(item);
+        }
       }
     }
     return next;
@@ -2852,6 +2865,17 @@ export default function App() {
                   playTacticalMessageChime().catch(() => {});
                   setNotifications((prev) => {
                     if (prev.some((n) => n.id === notifItem.id)) return prev;
+                    const amountToken = mapped.amount.toLocaleString('es-ES');
+                    const hasDbDuplicate = prev.some(
+                      (n) =>
+                        !n.id.startsWith('notif-wallet-') &&
+                        n.actorId === notifItem.actorId &&
+                        n.subtype === notifItem.subtype &&
+                        (notifItem.subtype !== 'coins' ||
+                          n.title.includes(amountToken) ||
+                          n.preview.includes(amountToken))
+                    );
+                    if (hasDbDuplicate) return prev;
                     return [notifItem, ...prev];
                   });
                   dispatchSystemNotification({
@@ -3534,9 +3558,15 @@ export default function App() {
 
   const openEconomy = (
     focus?: EconomyModalFocus,
-    recipient?: OtherPlayerProfile | null
+    recipient?: OtherPlayerProfile | null,
+    sendMode?: 'coins' | 'gift'
   ) => {
-    setEconomyModalState({ open: true, focus, recipient: recipient ?? null });
+    setEconomyModalState({
+      open: true,
+      focus,
+      sendMode,
+      recipient: recipient ?? null,
+    });
   };
 
   const handleNavigate = (dest: NavDestination) => {
@@ -5427,7 +5457,7 @@ export default function App() {
       .then(setWalletTransactions)
       .catch(() => {});
 
-    if (recipient.id !== profile.id) {
+    if (recipient.id !== profile.id && !res.handledByAtomicRpc) {
       sendNotificationToRecipientsInSupabase({
         recipientIds: [recipient.id],
         senderId: profile.id,
@@ -5476,23 +5506,18 @@ export default function App() {
     setCoinTransfers((prev) => [record, ...prev]);
 
     if (isSupabaseUuid(recipient.id)) {
-      try {
-        const { data } = await supabase
-          .from('profiles')
-          .select('link_coins')
-          .eq('id', recipient.id)
-          .maybeSingle();
-        const currentCoins = Number(
-          (data as { link_coins?: number | null } | null)?.link_coins ?? 0
-        );
-        await syncProgressionFieldsToSupabase(recipient.id, {
-          linkCoins: Math.max(0, Math.floor(currentCoins)) + cleanAmount,
-        });
-      } catch {
-        // ignore if RLS blocks updating another user's coins directly
-      }
+      const res = await sendLcOrGiftViaRpc({
+        recipientId: recipient.id,
+        amount: cleanAmount,
+        isFounder: true,
+        note: note || 'Transferencia directa de Fundador',
+      });
 
-      if (recipient.id !== profile.id) {
+      fetchWalletTransactions(profile.id, socialSnapshot.playersById)
+        .then(setWalletTransactions)
+        .catch(() => {});
+
+      if (recipient.id !== profile.id && !res.handledByAtomicRpc) {
         sendNotificationToRecipientsInSupabase({
           recipientIds: [recipient.id],
           senderId: profile.id,
@@ -7868,10 +7893,8 @@ export default function App() {
                 onOpenSendGift={(player) =>
                   setSendGiftModalState({ recipient: player })
                 }
-                onOpenSendLinkCoins={
-                  isFounderAccount
-                    ? (player) => openEconomy('send', player)
-                    : undefined
+                onOpenSendLinkCoins={(player) =>
+                  openEconomy('send', player, 'coins')
                 }
                 onOpenFounderCoinTransfer={(player) =>
                   setFounderTransferModal({
@@ -8375,6 +8398,7 @@ export default function App() {
         <EconomyModal
           profile={profile}
           initialFocus={economyModalState.focus}
+          initialSendMode={economyModalState.sendMode}
           initialRecipient={economyModalState.recipient ?? null}
           purchaseRequests={purchaseRequests}
           walletTransactions={walletTransactions}

@@ -595,18 +595,24 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
             <span>Enviar regalo</span>
           </button>
 
-          <InviteCodLinkButton inviterTag={currentUser.gamerTag} />
-
-          {showFounderCoinBtn && (
+          {(showFounderCoinBtn || Boolean(onOpenSendLinkCoins)) && (
             <button
               type="button"
-              onClick={() => onOpenFounderCoinTransfer?.(player)}
+              onClick={() => {
+                if (showFounderCoinBtn && onOpenFounderCoinTransfer) {
+                  onOpenFounderCoinTransfer(player);
+                } else {
+                  onOpenSendLinkCoins?.(player);
+                }
+              }}
               className="h-9 px-2.5 py-1 rounded-lg bg-[#241D0E] hover:bg-[#322813] border border-[#FACC15]/55 text-[#FDE047] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
             >
               <Coins className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Enviar Link Coins</span>
+              <span>Regalar Link Coins</span>
             </button>
           )}
+
+          <InviteCodLinkButton inviterTag={currentUser.gamerTag} />
 
           {showFounderPaidVipBtn && (
             <button

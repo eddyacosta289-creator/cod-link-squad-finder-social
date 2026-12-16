@@ -312,20 +312,18 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {isFounderAccount && (
-                <button
-                  type="button"
-                  onClick={() => setCoinsPanelOpen((prev) => !prev)}
-                  className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                    coinsPanelOpen
-                      ? 'bg-[#EA580C] text-white'
-                      : 'bg-[#F97316] hover:bg-[#EA580C] text-[#0B0D10]'
-                  }`}
-                >
-                  <Coins className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Regalar Link Coins</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setCoinsPanelOpen((prev) => !prev)}
+                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  coinsPanelOpen
+                    ? 'bg-[#EA580C] text-white'
+                    : 'bg-[#F97316] hover:bg-[#EA580C] text-[#0B0D10]'
+                }`}
+              >
+                <Coins className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Regalar Link Coins</span>
+              </button>
 
               <button
                 type="button"
@@ -427,8 +425,8 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
             )}
           </div>
 
-          {/* Panel inline de Regalar Link Coins (solo Fundador) */}
-          {isFounderAccount && coinsPanelOpen && (
+          {/* Panel inline de Regalar Link Coins */}
+          {coinsPanelOpen && (
             <form
               onSubmit={handleRequestCoinsTransfer}
               className="p-4 rounded-xl bg-[#1A130D] border border-[#F97316]/55 space-y-3"
@@ -451,12 +449,20 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
                 </button>
               </div>
 
-              {isFounderAccount && (
+              {isFounderAccount ? (
                 <p className="text-[11px] text-[#FACC15] flex items-center gap-1.5">
                   <Award className="w-3.5 h-3.5 shrink-0" />
                   <span>
                     Modo Fundador activo: tus envíos de Link Coins no descuentan saldo de tu cuenta.
                   </span>
+                </p>
+              ) : (
+                <p className="text-[11px] text-[#D1D5DB]">
+                  Saldo disponible:{' '}
+                  <strong className="text-[#4ADE80] font-mono-tabular">
+                    {profile.linkCoins.toLocaleString('es-ES')} LC
+                  </strong>
+                  . El monto enviado se descontará de tu saldo y se acreditará al instante al destinatario.
                 </p>
               )}
 

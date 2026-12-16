@@ -2776,16 +2776,14 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
               <Plus className="w-4 h-4" aria-hidden="true" />
               <span>Comprar más LC</span>
             </button>
-            {isFounder && (
-              <button
-                type="button"
-                onClick={() => onOpenEconomy('send')}
-                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-[#0B0D10] text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-              >
-                <Send className="w-4 h-4" aria-hidden="true" />
-                <span>Regalar Link Coins</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => onOpenEconomy('send')}
+              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-[#0B0D10] text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Send className="w-4 h-4" aria-hidden="true" />
+              <span>Regalar Link Coins</span>
+            </button>
           </div>
         </div>
 
@@ -3086,16 +3084,14 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
               <Send className="w-3.5 h-3.5" />
               <span>Enviar regalo</span>
             </button>
-            {isFounder && (
-              <button
-                type="button"
-                onClick={() => onOpenEconomy('send')}
-                className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-              >
-                <Coins className="w-3.5 h-3.5" />
-                <span>Regalar Link Coins</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => onOpenEconomy('send')}
+              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <Coins className="w-3.5 h-3.5" />
+              <span>Regalar Link Coins</span>
+            </button>
           </div>
         </div>
 
