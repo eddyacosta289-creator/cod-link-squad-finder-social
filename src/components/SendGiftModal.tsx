@@ -6,7 +6,10 @@ import {
   Crown,
   Gift,
   Lock,
+  Search,
   Sparkles,
+  UserCheck,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -29,6 +32,7 @@ import { GiftArtwork } from './GiftArtwork';
 interface SendGiftModalProps {
   initialRecipient?: OtherPlayerProfile | null;
   initialGiftId?: string;
+  initialMode?: 'self' | 'other';
   extraPlayers?: OtherPlayerProfile[];
   blockedIds?: string[];
   profile: UserProfile;
@@ -43,10 +47,12 @@ interface SendGiftModalProps {
 }
 
 type GiftFilter = 'Todos' | 'VIP' | 'Gratis' | 'Link Coins';
+type GiftTargetMode = 'self' | 'other';
 
 export const SendGiftModal: React.FC<SendGiftModalProps> = ({
   initialRecipient,
   initialGiftId,
+  initialMode,
   extraPlayers = [],
   blockedIds = [],
   profile,
@@ -64,11 +70,49 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
         byId.set(p.id, p);
       }
     }
-    return Array.from(byId.values());
+    return Array.from(byId.values()).sort((a, b) =>
+      a.gamerTag.localeCompare(b.gamerTag, 'es')
+    );
   }, [extraPlayers, blockedIds, profile.id, profile.gamerTag]);
 
+  const selfAsTarget = useMemo<OtherPlayerProfile>(
+    () => ({
+      id: profile.id,
+      gamerTag: profile.gamerTag,
+      codUid: profile.codUid,
+      role: profile.role,
+      gender: profile.gender ?? null,
+      statusText: profile.statusText,
+      avatarUrl: profile.avatarUrl,
+      equippedRankId: profile.equippedRankId,
+      unlockedRankIds: profile.unlockedRankIds,
+      xp: profile.xp,
+      rankLevel: profile.rankLevel,
+      isVip: profile.isVip,
+      vipExpiresAt: profile.vipExpiresAt,
+      isFounder: profile.isFounder,
+      isCreator: profile.isCreator,
+      isVerifiedCreator: profile.isVerifiedCreator,
+      founderFrameStyle: profile.founderFrameStyle,
+      friendsList: [],
+      receivedGifts: profile.receivedGifts,
+      privacy: profile.privacy,
+    }),
+    [profile]
+  );
+
+  const [targetMode, setTargetMode] = useState<GiftTargetMode>(
+    initialMode === 'self'
+      ? 'self'
+      : initialRecipient
+      ? 'other'
+      : initialMode ?? 'other'
+  );
+  const [recipientQuery, setRecipientQuery] = useState('');
   const [recipient, setRecipient] = useState<OtherPlayerProfile | null>(
-    initialRecipient ?? selectableRecipients[0] ?? null
+    initialRecipient && initialRecipient.id !== profile.id
+      ? initialRecipient
+      : selectableRecipients[0] ?? null
   );
   const [filter, setFilter] = useState<GiftFilter>('Todos');
   const [selectedGift, setSelectedGift] = useState<GiftItem>(
@@ -86,12 +130,25 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
     gift: GiftItem;
   } | null>(null);
 
+  const filteredRecipients = useMemo(() => {
+    const q = recipientQuery.trim().toLowerCase();
+    if (!q) return selectableRecipients;
+    return selectableRecipients.filter(
+      (p) =>
+        p.gamerTag.toLowerCase().includes(q) ||
+        (p.codUid ?? '').toLowerCase().includes(q)
+    );
+  }, [selectableRecipients, recipientQuery]);
+
   const isFounderAccount = isStrictFounderAccount(profile);
   const hasVipAccess = isVipActive(
     profile.isVip,
     profile.vipExpiresAt,
     isFounderAccount
   );
+
+  const isSelfMode = targetMode === 'self';
+  const effectiveTarget = isSelfMode ? selfAsTarget : recipient;
 
   const standardFiltered =
     filter === 'Todos'
@@ -111,7 +168,11 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
     selectedGift.coinCost > 0 &&
     profile.linkCoins < selectedGift.coinCost;
 
-  const selectedXpInfo = resolveGiftXpSummary(selectedGift, isFounderAccount);
+  const selectedXpInfo = resolveGiftXpSummary(
+    selectedGift,
+    isFounderAccount,
+    isSelfMode
+  );
 
   const handlePrimaryAction = () => {
     if (sending) return;
@@ -128,7 +189,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
       return;
     }
 
-    if (!recipient) {
+    if (!isSelfMode && (!recipient || recipient.id === profile.id)) {
       setFeedback({
         ok: false,
         text: 'Selecciona otro operador registrado para enviarle un regalo.',
@@ -141,10 +202,11 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
   };
 
   const handleConfirmSendGift = async () => {
-    if (sending || !recipient) return;
+    if (sending || !effectiveTarget) return;
+    if (!isSelfMode && effectiveTarget.id === profile.id) return;
     setSending(true);
     try {
-      const res = await onSendGift(recipient, selectedGift);
+      const res = await onSendGift(effectiveTarget, selectedGift);
       setFeedback({ ok: res.ok, text: res.message, gift: selectedGift });
       setConfirmOpen(false);
     } finally {
@@ -157,7 +219,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
     const isFreeGift = gift.coinCost === 0 && !gift.isVipExclusive;
     const isGiftVipLocked =
       Boolean(gift.isVipExclusive) && !hasVipAccess && !isFounderAccount;
-    const xpMeta = resolveGiftXpSummary(gift, isFounderAccount);
+    const xpMeta = resolveGiftXpSummary(gift, isFounderAccount, isSelfMode);
     const priceLabel = isFreeGift
       ? 'GRATIS'
       : `${gift.coinCost.toLocaleString('es-ES')} LC`;
@@ -177,7 +239,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
             setVipLockedNotice('');
           }
         }}
-        className={`relative p-2.5 rounded-xl border flex flex-col items-center text-center transition-colors cursor-pointer ${
+        className={`relative p-2.5 sm:p-3 rounded-xl border flex flex-col items-center text-center transition-colors cursor-pointer ${
           isGiftVipLocked
             ? selected
               ? 'bg-[#171618] border-[#EF4444]'
@@ -199,7 +261,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
         {isGiftVipLocked && (
           <span className="mb-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#2B1215] border border-[#EF4444]/60 text-[9px] font-bold text-[#FCA5A5]">
             <Lock className="w-2.5 h-2.5 text-[#EF4444]" aria-hidden="true" />
-            <span>Solo VIP Táctico</span>
+            <span>Solo VIP</span>
           </span>
         )}
         <GiftArtwork
@@ -209,7 +271,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
           hideVipBadge={isGiftVipLocked}
         />
         <span
-          className={`mt-2 text-[11px] font-semibold leading-tight line-clamp-2 ${
+          className={`mt-2 w-full text-xs font-semibold leading-snug break-words ${
             isGiftVipLocked ? 'text-[#9CA3AF]' : 'text-[#F1F3F5]'
           }`}
         >
@@ -226,11 +288,13 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
         >
           {priceLabel}
         </span>
-        <span className="mt-0.5 text-[10px] text-[#9CA3AF]">
+        <span className="mt-0.5 text-[10px] text-[#9CA3AF] leading-snug">
           {isGiftVipLocked
             ? 'Bloqueado'
             : isFreeGift
-            ? `+${xpMeta.senderXp} XP · Ilimitado`
+            ? `+${xpMeta.senderXp} XP`
+            : isSelfMode
+            ? `+${xpMeta.senderXp} XP`
             : `+${xpMeta.senderXp} XP / +${xpMeta.receiverXp} XP`}
         </span>
         {isFounderAccount && !isFreeGift && (
@@ -242,6 +306,28 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
     );
   };
 
+  const primaryButtonLabel = sending
+    ? isSelfMode
+      ? 'Procesando compra...'
+      : 'Enviando...'
+    : vipLocked
+    ? 'Suscribirse VIP ($5/mes)'
+    : insufficientCoins
+    ? 'Recargar Link Coins'
+    : isSelfMode
+    ? isFounderAccount && selectedGift.coinCost > 0
+      ? 'Exhibir gratis (Fundador)'
+      : selectedGift.coinCost === 0 && !selectedGift.isVipExclusive
+      ? 'Exhibir GRATIS (+5 XP)'
+      : `Comprar y exhibir · ${selectedGift.coinCost.toLocaleString('es-ES')} LC`
+    : isFounderAccount && selectedGift.coinCost > 0
+    ? `Regalar a ${recipient?.gamerTag || 'Operador'} (Fundador)`
+    : selectedGift.coinCost === 0 && !selectedGift.isVipExclusive
+    ? 'Enviar GRATIS (+5 XP)'
+    : recipient
+    ? `Enviar a ${recipient.gamerTag} · ${selectedGift.coinCost.toLocaleString('es-ES')} LC`
+    : `Enviar · ${selectedGift.coinCost.toLocaleString('es-ES')} LC`;
+
   return (
     <div
       role="dialog"
@@ -249,26 +335,28 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
       aria-labelledby="send-gift-title"
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4"
     >
-      <div className="w-full sm:max-w-xl bg-[#14171C] border-t sm:border border-[#282E3A] rounded-t-3xl sm:rounded-2xl max-h-[92dvh] flex flex-col overflow-hidden">
-        <div className="p-5 sm:p-6 pb-3 border-b border-[#222731]">
+      <div className="w-full sm:max-w-2xl bg-[#14171C] border-t sm:border border-[#282E3A] rounded-t-3xl sm:rounded-2xl max-h-[92dvh] flex flex-col overflow-hidden">
+        <div className="p-4 sm:p-6 pb-3 border-b border-[#222731]">
           <div className="w-10 h-1 bg-[#2E3543] rounded-full mx-auto mb-3 sm:hidden" />
-          <div className="flex items-start justify-between gap-4">
-            <div>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
               <div className="flex items-center gap-2 text-xs font-semibold text-[#E2A43B]">
-                <Gift className="w-3.5 h-3.5" aria-hidden="true" />
+                <Gift className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>
-                  Bandeja de Regalos · Puños GRATIS + 18 Link Coins + 10 VIP
+                  Catálogo de Regalos · Puños GRATIS + 18 Link Coins + 10 VIP
                 </span>
               </div>
               <h2
                 id="send-gift-title"
-                className="mt-1 font-display text-2xl font-bold text-[#F1F3F5]"
+                className="mt-1 font-display text-xl sm:text-2xl font-bold text-[#F1F3F5] leading-tight"
               >
-                {recipient
-                  ? `Enviar regalo a ${recipient.gamerTag}`
-                  : 'Enviar regalo a un operador'}
+                {isSelfMode
+                  ? 'Comprar insignia o regalo para tu Vitrina'
+                  : recipient
+                  ? `Regalar a ${recipient.gamerTag}`
+                  : 'Regalar a otro operador'}
               </h2>
-              <div className="mt-0.5 flex items-center gap-2 text-xs text-[#9CA3AF] flex-wrap">
+              <div className="mt-1 flex items-center gap-2 text-xs text-[#9CA3AF] flex-wrap">
                 <span>
                   Saldo:{' '}
                   <span className="font-mono-tabular text-[#E2A43B] font-semibold">
@@ -306,14 +394,14 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Cerrar envío de regalos"
-              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#1E232C] cursor-pointer"
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#1E232C] cursor-pointer shrink-0"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
         </div>
 
-        <div className="p-5 sm:p-6 overflow-y-auto space-y-4 flex-1">
+        <div className="p-4 sm:p-6 overflow-y-auto space-y-4 flex-1">
           {feedback && (
             <div
               className={`p-3 rounded-xl border text-xs flex items-center justify-between gap-3 ${
@@ -331,9 +419,11 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                 <div className="min-w-0">
                   <p className="font-semibold flex items-center gap-1.5">
                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">{feedback.gift.name}</span>
+                    <span className="break-words">{feedback.gift.name}</span>
                   </p>
-                  <p className="text-[11px] opacity-90">{feedback.text}</p>
+                  <p className="text-[11px] opacity-90 leading-snug">
+                    {feedback.text}
+                  </p>
                 </div>
               </div>
               {!feedback.ok && (
@@ -357,37 +447,119 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
             </div>
           )}
 
-          {/* Selector de destinatario cuando se abre desde la vitrina */}
-          {!initialRecipient && (
-            <div>
-              <label
-                htmlFor="gift-recipient"
-                className="block text-xs font-medium text-[#D1D5DB] mb-1.5"
-              >
-                Destinatario
-              </label>
+          {/* Selector explícito de modalidad: Para mí vs Regalar a otro operador */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-1.5 rounded-xl bg-[#0D1014] border border-[#222731]">
+            <button
+              type="button"
+              onClick={() => {
+                setTargetMode('self');
+                setFeedback(null);
+              }}
+              className={`min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                isSelfMode
+                  ? 'bg-[#E2A43B] text-[#0B0D10]'
+                  : 'text-[#D1D5DB] hover:bg-[#171C24]'
+              }`}
+            >
+              <UserCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Para mí (Comprar y exhibir)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTargetMode('other');
+                setFeedback(null);
+              }}
+              className={`min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                !isSelfMode
+                  ? 'bg-[#2563EB] text-white'
+                  : 'text-[#D1D5DB] hover:bg-[#171C24]'
+              }`}
+            >
+              <Users className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Regalar a otro operador</span>
+            </button>
+          </div>
+
+          {isSelfMode ? (
+            <div className="p-3 rounded-xl bg-[#111916] border border-[#22C55E]/35 text-xs text-[#D1FAE5] flex items-center gap-2.5">
+              <Sparkles
+                className="w-4 h-4 text-[#4ADE80] shrink-0"
+                aria-hidden="true"
+              />
+              <p className="leading-snug">
+                El regalo se agregará directo a{' '}
+                <strong>tu propia Vitrina del Refugio</strong> para exhibirlo en tu perfil (se registrará como{' '}
+                <em>Compra propia</em> en tu historial privado).
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="gift-recipient"
+                  className="text-xs font-medium text-[#D1D5DB]"
+                >
+                  Operador destinatario
+                </label>
+                <span className="text-[11px] text-[#8B93A1]">
+                  {selectableRecipients.length} operadores disponibles
+                </span>
+              </div>
               {selectableRecipients.length === 0 ? (
                 <p className="text-xs text-[#8B93A1] p-3 rounded-xl bg-[#0B0D10] border border-[#252B35]">
-                  Cuando otros operadores se registren en COD LINK aparecerán aquí para recibir regalos.
+                  No hay otros operadores disponibles en este momento. Puedes usar &quot;Para mí (Comprar y exhibir)&quot; mientras se conectan más jugadores.
                 </p>
               ) : (
-                <select
-                  id="gift-recipient"
-                  value={recipient?.id ?? ''}
-                  onChange={(e) => {
-                    const found = selectableRecipients.find(
-                      (p) => p.id === e.target.value
-                    );
-                    if (found) setRecipient(found);
-                  }}
-                  className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs sm:text-sm text-[#F1F3F5] focus:outline-none focus:border-[#E2A43B]"
-                >
-                  {selectableRecipients.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.gamerTag} ({p.role})
-                    </option>
-                  ))}
-                </select>
+                <div className="space-y-2">
+                  {selectableRecipients.length > 5 && (
+                    <div className="relative">
+                      <Search
+                        className="w-3.5 h-3.5 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                        aria-hidden="true"
+                      />
+                      <input
+                        type="text"
+                        value={recipientQuery}
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          setRecipientQuery(nextVal);
+                          const q = nextVal.trim().toLowerCase();
+                          const firstMatch = selectableRecipients.find(
+                            (p) =>
+                              !q ||
+                              p.gamerTag.toLowerCase().includes(q) ||
+                              (p.codUid ?? '').toLowerCase().includes(q)
+                          );
+                          if (firstMatch) setRecipient(firstMatch);
+                        }}
+                        placeholder="Buscar operador por Gamer Tag..."
+                        className="w-full min-h-[38px] pl-8 pr-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                      />
+                    </div>
+                  )}
+                  <select
+                    id="gift-recipient"
+                    value={recipient?.id ?? ''}
+                    onChange={(e) => {
+                      const found = selectableRecipients.find(
+                        (p) => p.id === e.target.value
+                      );
+                      if (found) setRecipient(found);
+                    }}
+                    className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs sm:text-sm text-[#F1F3F5] focus:outline-none focus:border-[#E2A43B]"
+                  >
+                    {filteredRecipients.length === 0 ? (
+                      <option value="">Sin coincidencias</option>
+                    ) : (
+                      filteredRecipients.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.gamerTag} ({p.role})
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
               )}
             </div>
           )}
@@ -428,10 +600,10 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                   Regalos Tácticos (19)
                 </span>
                 <span className="text-[11px] text-[#8B93A1]">
-                  Puños GRATIS ilimitado (+5 XP) · 18 con Link Coins (VIP o no)
+                  Puños GRATIS ilimitado (+5 XP) · 18 con Link Coins
                 </span>
               </div>
-              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
                 {standardFiltered.map(renderGiftCard)}
               </div>
             </div>
@@ -451,7 +623,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                     : 'Solo VIP Táctico ($5/mes)'}
                 </span>
               </div>
-              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
                 {vipFiltered.map(renderGiftCard)}
               </div>
             </div>
@@ -492,7 +664,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                   )}{' '}
                   LC
                 </strong>{' '}
-                para enviar este regalo.
+                para {isSelfMode ? 'comprar' : 'enviar'} este regalo.
               </span>
               <button
                 type="button"
@@ -507,11 +679,11 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <GiftArtwork gift={selectedGift} size="sm" />
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-[#F1F3F5] truncate">
+                <p className="text-xs font-semibold text-[#F1F3F5] break-words">
                   {selectedGift.name}
                 </p>
                 <p className="text-[11px] text-[#9CA3AF] font-mono-tabular flex items-center gap-1.5 flex-wrap">
@@ -544,33 +716,24 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0 ml-auto">
+            <div className="flex items-center gap-2 shrink-0 sm:ml-auto">
               <button
                 type="button"
-                disabled={sending || (!recipient && !vipLocked && !insufficientCoins)}
+                disabled={
+                  sending ||
+                  (!isSelfMode && !recipient && !vipLocked && !insufficientCoins)
+                }
                 onClick={handlePrimaryAction}
-                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-50 text-[#0B0D10] text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
+                className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-50 text-[#0B0D10] text-xs font-bold cursor-pointer transition-colors"
               >
-                {sending
-                  ? 'Enviando...'
-                  : vipLocked
-                  ? 'Suscribirse VIP ($5/mes)'
-                  : insufficientCoins
-                  ? 'Recargar Link Coins'
-                  : isFounderAccount
-                  ? selectedGift.coinCost === 0 && !selectedGift.isVipExclusive
-                    ? 'Enviar GRATIS (+5 XP)'
-                    : 'Enviar gratis (Fundador)'
-                  : selectedGift.coinCost === 0 && !selectedGift.isVipExclusive
-                  ? 'Enviar GRATIS (+5 XP)'
-                  : `Enviar · ${selectedGift.coinCost.toLocaleString('es-ES')} LC`}
+                {primaryButtonLabel}
               </button>
             </div>
           </div>
         </div>
       </div>
 
-      {confirmOpen && recipient && (
+      {confirmOpen && effectiveTarget && (
         <div
           role="dialog"
           aria-modal="true"
@@ -587,7 +750,11 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#FBBF24]">
                 <Gift className="w-4 h-4" aria-hidden="true" />
-                <span>Confirmar envío de regalo</span>
+                <span>
+                  {isSelfMode
+                    ? 'Confirmar compra para tu Vitrina'
+                    : 'Confirmar envío de regalo'}
+                </span>
               </span>
               <button
                 type="button"
@@ -605,15 +772,26 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
               <div className="min-w-0 flex-1">
                 <h3
                   id="confirm-gift-send-title"
-                  className="text-sm font-bold text-[#F1F3F5] truncate"
+                  className="text-sm font-bold text-[#F1F3F5] break-words"
                 >
                   {selectedGift.name}
                 </h3>
-                <p className="mt-0.5 text-xs text-[#9CA3AF] truncate">
-                  Destinatario:{' '}
-                  <span className="text-[#F1F3F5] font-semibold">
-                    {recipient.gamerTag}
-                  </span>
+                <p className="mt-0.5 text-xs text-[#9CA3AF] break-words">
+                  {isSelfMode ? (
+                    <>
+                      Destino:{' '}
+                      <span className="text-[#4ADE80] font-semibold">
+                        Tu Vitrina del Refugio (Para mí)
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      Destinatario:{' '}
+                      <span className="text-[#F1F3F5] font-semibold">
+                        {effectiveTarget.gamerTag}
+                      </span>
+                    </>
+                  )}
                 </p>
                 <p className="mt-1 text-xs font-mono-tabular font-semibold text-[#E2A43B]">
                   {isFounderAccount
@@ -641,7 +819,13 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                 className="min-h-[42px] px-4 py-2 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition-colors"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{sending ? 'Enviando...' : 'Confirmar envío'}</span>
+                <span>
+                  {sending
+                    ? 'Procesando...'
+                    : isSelfMode
+                    ? 'Confirmar compra'
+                    : 'Confirmar envío'}
+                </span>
               </button>
             </div>
           </div>

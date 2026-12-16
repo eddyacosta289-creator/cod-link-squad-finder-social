@@ -408,7 +408,18 @@ export const FeedView: React.FC<FeedViewProps> = ({
           >
             <Users className="w-4 h-4 text-[#3B82F6]" aria-hidden="true" />
             <span className="text-xs font-semibold text-[#F1F3F5] whitespace-nowrap">
-              Escuadra y Privados
+              Escuadras (5)
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('privados')}
+            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#101C28] hover:bg-[#152536] border border-[#38BDF8]/50 flex items-center gap-2.5 shrink-0 transition-colors cursor-pointer"
+          >
+            <MessageCircle className="w-4 h-4 text-[#38BDF8]" aria-hidden="true" />
+            <span className="text-xs font-semibold text-[#F1F3F5] whitespace-nowrap">
+              Privados (1 a 1)
             </span>
           </button>
 

@@ -201,22 +201,25 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
     }, 1800);
   };
 
-  // Combinar los regalos base del jugador con los nuevos enviados en la sesión
-  const mergedReceivedGifts: UserGiftRecord[] = [...player.receivedGifts];
-  for (const extra of extraReceivedGifts) {
-    const idx = mergedReceivedGifts.findIndex(
-      (g) => g.giftId === extra.giftId && g.fromOrToTag === extra.fromOrToTag
-    );
-    if (idx >= 0) {
-      mergedReceivedGifts[idx] = {
-        ...mergedReceivedGifts[idx],
-        count: mergedReceivedGifts[idx].count + extra.count,
-        lastDateLabel: extra.lastDateLabel,
-      };
+  // Agrupar regalos exhibidos por giftId únicamente (nunca revelar remitentes ni saldos a visitantes)
+  const groupedShowcaseMap = new Map<
+    string,
+    { giftId: string; count: number }
+  >();
+  for (const item of [...player.receivedGifts, ...extraReceivedGifts]) {
+    if (!item?.giftId) continue;
+    const safeCount = Math.max(1, Math.floor(item.count || 1));
+    const existing = groupedShowcaseMap.get(item.giftId);
+    if (existing) {
+      existing.count += safeCount;
     } else {
-      mergedReceivedGifts.unshift(extra);
+      groupedShowcaseMap.set(item.giftId, {
+        giftId: item.giftId,
+        count: safeCount,
+      });
     }
   }
+  const mergedReceivedGifts = Array.from(groupedShowcaseMap.values());
 
   const handleActivatePaidVipClick = async () => {
     if (
@@ -870,28 +873,26 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
             Aún no tiene regalos exhibidos. ¡Puedes enviarle el primero!
           </p>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {mergedReceivedGifts.map((rec, idx) => {
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            {mergedReceivedGifts.map((rec) => {
               const gift = getGiftById(rec.giftId);
               if (!gift) return null;
               return (
                 <div
-                  key={`${rec.giftId}-${rec.fromOrToTag}-${idx}`}
-                  className={`p-3 rounded-xl flex items-center gap-3 border ${
+                  key={rec.giftId}
+                  className={`relative p-3.5 rounded-xl flex flex-col items-center text-center border ${
                     gift.isVipExclusive
                       ? 'bg-[#14130F] border-[#E2A43B]/35'
                       : 'bg-[#0F1216] border-[#222731]'
                   }`}
                 >
-                  <GiftArtwork gift={gift} size="md" />
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-[#F1F3F5] truncate">
-                      {gift.name}
-                    </p>
-                    <p className="text-xs text-[#9CA3AF]">
-                      De {rec.fromOrToTag} · x{rec.count}
-                    </p>
-                  </div>
+                  <span className="absolute top-2 right-2 px-2 py-0.5 rounded-lg bg-[#12261C] border border-[#22C55E]/50 text-xs font-mono-tabular font-bold text-[#4ADE80]">
+                    x{rec.count}
+                  </span>
+                  <GiftArtwork gift={gift} size="lg" />
+                  <p className="mt-2.5 w-full text-xs sm:text-sm font-semibold text-[#F1F3F5] leading-snug break-words">
+                    {gift.name}
+                  </p>
                 </div>
               );
             })}

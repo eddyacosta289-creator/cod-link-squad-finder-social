@@ -2,13 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Award,
   Check,
-  CheckCheck,
   Clock,
   Crown,
   Inbox,
   Lock,
   LogOut,
-  MessageCircle,
   Plus,
   Search,
   Send,
@@ -24,7 +22,6 @@ import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
 import { CODLINK_ASSETS } from '../data/assetRegistry';
 import { SQUAD_CHANNELS } from '../data/players';
 import { getRankById } from '../data/ranks';
-import { extractPurchaseRequestFromMessageText } from '../services/purchaseRequestsService';
 import {
   FOUNDER_BADGE_LABEL,
   isFounderEmail,
@@ -56,13 +53,11 @@ import {
   ChatImageLightbox,
   VoiceChatBar,
   VoiceNotePlayer,
-  formatVoiceDuration,
 } from './VoiceChatControls';
 
 interface EscuadraViewProps {
   profile: UserProfile;
   squadMessages: Record<string, ChatMessage[]>;
-  privateChats: Record<string, ChatMessage[]>;
   tacticalSquads?: TacticalSquad[];
   allTacticalSquads?: TacticalSquad[];
   squadRequests?: SquadRequestRecord[];
@@ -100,9 +95,6 @@ interface EscuadraViewProps {
   blockedReasonsById?: Record<string, string>;
   onUnblockPlayer?: (playerId: string) => void;
   extraPlayersById?: Record<string, OtherPlayerProfile>;
-  incomingPendingPlayers?: OtherPlayerProfile[];
-  onAcceptFriendRequest?: (playerId: string) => void;
-  onRejectFriendRequest?: (playerId: string) => void;
   onSendSquadMessage: (
     channelId: string,
     text: string,
@@ -121,7 +113,7 @@ interface EscuadraViewProps {
   onVisitPlayer: (player: OtherPlayerProfile) => void;
 }
 
-type ChatSpaceTab = 'grupal' | 'privados' | 'bloqueados';
+type ChatSpaceTab = 'grupal' | 'bloqueados';
 type AvailableSquadFilter = 'all' | 'open' | 'BR' | 'MJ';
 
 const INVITE_MODES: SquadInviteMeta['mode'][] = [
@@ -154,7 +146,6 @@ function getSquadModeBadgeClasses(mode?: string): string {
 export const EscuadraView: React.FC<EscuadraViewProps> = ({
   profile,
   squadMessages,
-  privateChats,
   tacticalSquads = [],
   allTacticalSquads,
   squadRequests = [],
@@ -173,9 +164,6 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
   blockedReasonsById = {},
   onUnblockPlayer,
   extraPlayersById = {},
-  incomingPendingPlayers = [],
-  onAcceptFriendRequest,
-  onRejectFriendRequest,
   onSendSquadMessage,
   onToggleJoinSquadInvite,
   messageReactions = {},
@@ -215,9 +203,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
   const [inviteSlots, setInviteSlots] = useState<number>(1);
   const [inviteNote, setInviteNote] = useState('');
 
-  // Filtros en Mensajes 1 a 1 y Buscar Escuadras
-  const [searchQuery, setSearchQuery] = useState('');
-  const [onlyFriends, setOnlyFriends] = useState(false);
+  // Filtros en Buscar Escuadras
   const [squadSearchQuery, setSquadSearchQuery] = useState('');
   const [availableFilter, setAvailableFilter] =
     useState<AvailableSquadFilter>('all');
@@ -382,42 +368,6 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
       !blockedIds.includes(p.id)
   );
 
-  const unreadByPeerId: Record<string, number> = {};
-  let totalUnreadDirectMessages = 0;
-  for (const player of otherPlayers) {
-    const unread = (privateChats[player.id] ?? []).filter(
-      (m) => !m.isOptimistic && m.senderId !== profile.id && !m.readAt
-    ).length;
-    if (unread > 0) {
-      unreadByPeerId[player.id] = unread;
-      totalUnreadDirectMessages += unread;
-    }
-  }
-
-  const activePrivateThreadsCount = otherPlayers.filter(
-    (p) => (privateChats[p.id]?.length ?? 0) > 0
-  ).length;
-
-  const filteredPrivatePlayers = otherPlayers
-    .filter((player) => {
-      if (onlyFriends && !profile.friendIds.includes(player.id)) return false;
-      if (!searchQuery.trim()) return true;
-      const q = searchQuery.toLowerCase();
-      return (
-        player.gamerTag.toLowerCase().includes(q) ||
-        player.role.toLowerCase().includes(q)
-      );
-    })
-    .sort((a, b) => {
-      const aUnread = unreadByPeerId[a.id] ?? 0;
-      const bUnread = unreadByPeerId[b.id] ?? 0;
-      if (aUnread !== bUnread) return bUnread - aUnread;
-      const aLen = privateChats[a.id]?.length ?? 0;
-      const bLen = privateChats[b.id]?.length ?? 0;
-      if (aLen !== bLen) return bLen - aLen;
-      return 0;
-    });
-
   const isLeaderOfActiveSquad = Boolean(
     activeTacticalSquad && activeTacticalSquad.leaderId === profile.id
   );
@@ -542,38 +492,38 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
   });
 
   return (
-    <div className="space-y-4 max-w-full overflow-x-hidden">
-      {/* Encabezado de Comunicaciones y Botón Crear Escuadra */}
-      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-4 sm:p-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h1 className="font-display text-2xl font-bold text-[#F1F3F5]">
+    <div className="space-y-3 max-w-full overflow-x-hidden">
+      {/* Encabezado compacto exclusivo de Escuadras (hasta 5 jugadores) y Bloqueados */}
+      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-3.5 sm:p-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="min-w-0">
+            <h1 className="font-display text-xl sm:text-2xl font-bold text-[#F1F3F5]">
               Escuadras Tácticas y Chat
             </h1>
             <p className="mt-0.5 text-xs text-[#9CA3AF]">
-              Crea escuadras (BR o MJ), únete a equipos con cupos abiertos o chatea en 1 a 1.
+              Equipos de hasta 5 jugadores (BR o MJ), cupos abiertos y salas de escuadra.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {onOpenCreateSquad && (
               <button
                 type="button"
                 onClick={onOpenCreateSquad}
-                className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+                className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
               >
                 <Plus className="w-4 h-4" aria-hidden="true" />
                 <span>Crear Escuadra</span>
               </button>
             )}
 
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#0D1014] border border-[#222731] w-full sm:w-fit">
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#0D1014] border border-[#222731] w-full sm:w-fit">
               <button
                 type="button"
                 onClick={() => setSpaceTab('grupal')}
-                className={`min-h-[38px] px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
+                className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                   spaceTab === 'grupal'
-                    ? 'bg-[#1F252F] text-[#E2A43B]'
+                    ? 'bg-[#1F252F] text-[#E2A43B] ring-1 ring-[#E2A43B]/45'
                     : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
                 }`}
               >
@@ -582,29 +532,10 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setSpaceTab('privados')}
-                className={`min-h-[38px] px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
-                  spaceTab === 'privados'
-                    ? 'bg-[#1F252F] text-[#E2A43B]'
-                    : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
-                }`}
-              >
-                <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>1 a 1 ({activePrivateThreadsCount})</span>
-                {totalUnreadDirectMessages > 0 && (
-                  <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#EF4444] text-white text-[10px] font-bold font-mono-tabular inline-flex items-center justify-center leading-none">
-                    {totalUnreadDirectMessages > 99
-                      ? '99+'
-                      : totalUnreadDirectMessages}
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
                 onClick={() => setSpaceTab('bloqueados')}
-                className={`min-h-[38px] px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
+                className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                   spaceTab === 'bloqueados'
-                    ? 'bg-[#281518] text-[#FCA5A5]'
+                    ? 'bg-[#281518] text-[#FCA5A5] ring-1 ring-[#EF4444]/40'
                     : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
                 }`}
               >
@@ -620,108 +551,6 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
           </div>
         </div>
       </section>
-
-      {/* Solicitudes de amistad entrantes en tiempo real */}
-      {incomingPendingPlayers.length > 0 && (
-        <section className="bg-[#14171C] border border-[#E2A43B]/35 rounded-2xl p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <UserPlus className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
-              <h2 className="text-sm font-semibold text-[#F1F3F5]">
-                Solicitudes de amistad recibidas
-              </h2>
-              <span className="min-w-[20px] h-[20px] px-1.5 rounded-full bg-[#FACC15] text-[#0B0D10] text-[11px] font-bold font-mono-tabular inline-flex items-center justify-center leading-none">
-                {incomingPendingPlayers.length}
-              </span>
-            </div>
-            <span className="text-[11px] font-mono-tabular text-[#6EE7B7]">
-              +30 XP al aceptar
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {incomingPendingPlayers.map((sender) => (
-              <div
-                key={sender.id}
-                className="p-3 rounded-xl bg-[#0F1216] border border-[#242A35] flex items-center justify-between gap-2.5"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      openPhotoViewer({
-                        imageUrl: sender.avatarUrl,
-                        gamerTag: sender.gamerTag,
-                        role: sender.role,
-                        isVip: isVipActive(
-                          sender.isVip,
-                          sender.vipExpiresAt,
-                          sender.isFounder
-                        ),
-                        isFounder: Boolean(sender.isFounder),
-                        isVerifiedCreator: Boolean(sender.isVerifiedCreator),
-                        gender: sender.gender,
-                      })
-                    }
-                    aria-label={`Ver foto de ${sender.gamerTag}`}
-                    className="shrink-0 rounded-xl cursor-zoom-in"
-                  >
-                    <OperatorAvatar
-                      src={sender.avatarUrl}
-                      alt={sender.gamerTag}
-                      isVip={isVipActive(
-                        sender.isVip,
-                        sender.vipExpiresAt,
-                        sender.isFounder
-                      )}
-                      vipExpiresAt={sender.vipExpiresAt}
-                      gender={sender.gender}
-                      isFounder={Boolean(sender.isFounder)}
-                      founderFrameStyle={sender.founderFrameStyle}
-                      size="sm"
-                    />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onVisitPlayer(sender)}
-                    className="min-w-0 text-left cursor-pointer group"
-                  >
-                    <p className="text-xs font-semibold text-[#F1F3F5] group-hover:text-[#E2A43B] truncate">
-                      {sender.gamerTag}
-                    </p>
-                    <p className="text-[11px] text-[#8B93A1] truncate">
-                      {sender.role} · ID: {sender.codUid || 'Operador'}
-                    </p>
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {onAcceptFriendRequest && (
-                    <button
-                      type="button"
-                      onClick={() => onAcceptFriendRequest(sender.id)}
-                      className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Aceptar</span>
-                    </button>
-                  )}
-                  {onRejectFriendRequest && (
-                    <button
-                      type="button"
-                      onClick={() => onRejectFriendRequest(sender.id)}
-                      aria-label={`Rechazar solicitud de ${sender.gamerTag}`}
-                      className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#1A1F27] hover:bg-[#2A1B1E] border border-[#2C3442] text-xs font-medium text-[#FCA5A5] cursor-pointer"
-                    >
-                      Rechazar
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
 
       {spaceTab === 'grupal' ? (
         <div className="space-y-4">
@@ -2312,202 +2141,6 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
             </div>
           </section>
         </div>
-      ) : spaceTab === 'privados' ? (
-        <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-4 sm:p-5 space-y-3.5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="relative flex-1">
-              <Search
-                className="w-4 h-4 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2"
-                aria-hidden="true"
-              />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Buscar operador o rol..."
-                className="w-full min-h-[42px] pl-9 pr-3 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
-              />
-            </div>
-
-            <div className="flex items-center gap-1 p-1 rounded-xl bg-[#0D1014] border border-[#222731] w-fit">
-              <button
-                type="button"
-                onClick={() => setOnlyFriends(false)}
-                className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
-                  !onlyFriends
-                    ? 'bg-[#1F242D] text-[#F1F3F5]'
-                    : 'text-[#8B93A1]'
-                }`}
-              >
-                Todos
-              </button>
-              <button
-                type="button"
-                onClick={() => setOnlyFriends(true)}
-                className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
-                  onlyFriends
-                    ? 'bg-[#1F242D] text-[#E2A43B]'
-                    : 'text-[#8B93A1]'
-                }`}
-              >
-                Amigos
-              </button>
-            </div>
-          </div>
-
-          <div className="space-y-2.5">
-            {filteredPrivatePlayers.length === 0 ? (
-              <p className="text-xs text-[#8B93A1] py-6 text-center">
-                No se encontraron operadores con ese filtro.
-              </p>
-            ) : (
-              filteredPrivatePlayers.map((player) => {
-                const thread = privateChats[player.id] ?? [];
-                const lastMsg = thread[thread.length - 1];
-                const unreadCount = unreadByPeerId[player.id] ?? 0;
-                const cleanLastMsgText = lastMsg
-                  ? extractPurchaseRequestFromMessageText(lastMsg.text).cleanText
-                  : '';
-                const rank = getRankById(player.equippedRankId);
-                const isFriend = profile.friendIds.includes(player.id);
-
-                return (
-                  <div
-                    key={player.id}
-                    className={`p-3.5 rounded-xl bg-[#0F1216] border flex items-center justify-between gap-3 ${
-                      unreadCount > 0
-                        ? 'border-[#EF4444]/55 bg-[#151216]'
-                        : 'border-[#222731]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openPhotoViewer({
-                            imageUrl: player.avatarUrl,
-                            gamerTag: player.gamerTag,
-                            role: player.role,
-                            isVip: isVipActive(
-                              player.isVip,
-                              player.vipExpiresAt,
-                              player.isFounder
-                            ),
-                            isFounder: Boolean(player.isFounder),
-                            isVerifiedCreator: Boolean(player.isVerifiedCreator),
-                            gender: player.gender,
-                          })
-                        }
-                        aria-label={`Ver foto de ${player.gamerTag}`}
-                        className="shrink-0 rounded-xl cursor-zoom-in"
-                      >
-                        <OperatorAvatar
-                          src={player.avatarUrl}
-                          alt={player.gamerTag}
-                          isVip={isVipActive(
-                            player.isVip,
-                            player.vipExpiresAt,
-                            player.isFounder
-                          )}
-                          vipExpiresAt={player.vipExpiresAt}
-                          gender={player.gender}
-                          isFounder={Boolean(player.isFounder)}
-                          founderFrameStyle={player.founderFrameStyle}
-                          size="md"
-                        />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onVisitPlayer(player)}
-                        className="min-w-0 text-left cursor-pointer group"
-                      >
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-sm font-semibold text-[#F1F3F5] group-hover:text-[#E2A43B] transition-colors truncate">
-                            {player.gamerTag}
-                          </span>
-                          <RankEmblem rank={rank} size="xs" />
-                          {player.isFounder && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
-                              <Award className="w-2.5 h-2.5" aria-hidden="true" />
-                              {FOUNDER_BADGE_LABEL}
-                            </span>
-                          )}
-                          {player.isVerifiedCreator && (
-                            <VerifiedCreatorBadge size="xs" />
-                          )}
-                          {isFriend && (
-                            <span className="text-[11px] text-[#6EE7B7]">
-                              · Amigo
-                            </span>
-                          )}
-                        </div>
-                        <p
-                          className={`text-xs truncate ${
-                            unreadCount > 0
-                              ? 'text-[#F1F3F5] font-medium'
-                              : 'text-[#8B93A1]'
-                          }`}
-                        >
-                          {lastMsg
-                            ? `${
-                                lastMsg.senderId === profile.id ? 'Tú: ' : ''
-                              }${
-                                lastMsg.voiceNote && !cleanLastMsgText
-                                  ? `Nota de voz (${formatVoiceDuration(
-                                      lastMsg.voiceNote.durationSec
-                                    )})`
-                                  : lastMsg.imageUrl && !cleanLastMsgText
-                                  ? '📷 Foto o captura'
-                                  : cleanLastMsgText
-                              }`
-                            : `${player.role} · Sin mensajes aún`}
-                        </p>
-                      </button>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      {unreadCount > 0 && (
-                        <span
-                          aria-label={`${unreadCount} mensajes sin leer`}
-                          className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-[#EF4444] text-white text-[11px] font-bold font-mono-tabular inline-flex items-center justify-center leading-none"
-                        >
-                          {unreadCount > 99 ? '99+' : unreadCount}
-                        </span>
-                      )}
-                      {lastMsg && (
-                        <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-mono-tabular text-[#6B7280]">
-                          <span>{lastMsg.timestampLabel}</span>
-                          {lastMsg.senderId === profile.id &&
-                            (lastMsg.isOptimistic ||
-                            lastMsg.id.startsWith('pm-opt-') ? (
-                              <Clock className="w-3 h-3 text-[#6B7280]" />
-                            ) : lastMsg.readAt ? (
-                              <CheckCheck
-                                className="w-3.5 h-3.5 text-sky-400"
-                                aria-label="Visto"
-                              />
-                            ) : (
-                              <Check
-                                className="w-3 h-3 text-[#9CA3AF]"
-                                aria-label="Enviado"
-                              />
-                            ))}
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => onOpenPrivateChat(player)}
-                        className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
-                      >
-                        {thread.length > 0 ? 'Abrir chat' : 'Mensaje'}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </section>
       ) : (
         <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-4 sm:p-5 space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">

@@ -25,6 +25,7 @@ export interface SendLcOrGiftResult {
   updatedBalance?: number;
   isFounderUnlimited?: boolean;
   message?: string;
+  handledByAtomicRpc?: boolean;
 }
 
 export interface GrantFounderVipResult {
@@ -137,6 +138,71 @@ export async function sendLcOrGiftViaRpc(input: {
       }
     }
 
+    if (input.selectedGift) {
+      const { data: atomicData, error: atomicError } = await supabase.rpc(
+        'send_gift_atomic',
+        {
+          p_receiver_id: input.recipientId,
+          p_gift_id: input.selectedGift.id,
+          p_gift_name: input.selectedGift.name,
+          p_gift_icon:
+            input.selectedGift.iconKey || input.selectedGift.name,
+          p_coin_cost: effectiveAmount,
+          p_sender_xp: 0,
+          p_receiver_xp: 0,
+        }
+      );
+
+      if (!atomicError) {
+        if (atomicData && typeof atomicData === 'object') {
+          const payload = atomicData as Record<string, unknown>;
+          if (payload.ok === false || payload.success === false) {
+            return {
+              ok: false,
+              errorMessage: String(
+                payload.error ||
+                  payload.message ||
+                  'No se pudo entregar el regalo. Tu saldo no fue modificado.'
+              ),
+            };
+          }
+          const rawBalance =
+            payload.sender_balance ??
+            payload.new_balance ??
+            payload.balance ??
+            payload.link_coins;
+          const parsedBalance =
+            !effectiveFounder &&
+            typeof rawBalance === 'number' &&
+            Number.isFinite(rawBalance)
+              ? Math.max(0, Math.floor(rawBalance))
+              : undefined;
+
+          await insertGiftTransactionRow({
+            senderId,
+            receiverId: input.recipientId,
+            gift: input.selectedGift,
+            isFounder: effectiveFounder,
+          });
+
+          return {
+            ok: true,
+            updatedBalance: parsedBalance,
+            isFounderUnlimited:
+              Boolean(payload.is_founder) || effectiveFounder,
+            handledByAtomicRpc: true,
+          };
+        }
+      } else if (!isRpcMissingError(atomicError)) {
+        return {
+          ok: false,
+          errorMessage:
+            atomicError.message ||
+            'No se pudo entregar el regalo en Supabase. Tu saldo fue conservado.',
+        };
+      }
+    }
+
     const { data, error } = await supabase.rpc('send_lc_or_gift', {
       p_recipient_id: input.recipientId,
       p_amount: effectiveAmount,
@@ -147,14 +213,17 @@ export async function sendLcOrGiftViaRpc(input: {
     if (error) {
       if (isRpcMissingError(error)) {
         // Respaldo limpio en profiles + wallet_transactions + gift_transactions
+        let previousSenderCoins = 0;
         let updatedSenderBal: number | undefined = undefined;
+        let debitedSender = false;
+
         if (!effectiveFounder && safeAmount > 0) {
           const { data: sRow } = await supabase
             .from('profiles')
             .select('link_coins')
             .eq('id', senderId)
             .maybeSingle();
-          const currentSenderCoins = Math.max(
+          previousSenderCoins = Math.max(
             0,
             Math.floor(
               Number(
@@ -162,15 +231,15 @@ export async function sendLcOrGiftViaRpc(input: {
               )
             )
           );
-          if (currentSenderCoins < safeAmount) {
+          if (previousSenderCoins < safeAmount) {
             return {
               ok: false,
               errorMessage: `Saldo insuficiente. Te faltan ${(
-                safeAmount - currentSenderCoins
+                safeAmount - previousSenderCoins
               ).toLocaleString('es-ES')} Link Coins.`,
             };
           }
-          updatedSenderBal = currentSenderCoins - safeAmount;
+          updatedSenderBal = previousSenderCoins - safeAmount;
           const { error: debitErr } = await supabase
             .from('profiles')
             .update({
@@ -186,9 +255,11 @@ export async function sendLcOrGiftViaRpc(input: {
                 'No se pudo descontar Link Coins de tu monedero.',
             };
           }
+          debitedSender = true;
         }
 
-        if (safeAmount > 0) {
+        // Solo sumar Link Coins al destinatario cuando se transfiere LC directo (NO en regalos de catálogo)
+        if (!input.selectedGift && safeAmount > 0) {
           try {
             const { data: rRow } = await supabase
               .from('profiles')
@@ -217,13 +288,30 @@ export async function sendLcOrGiftViaRpc(input: {
         }
 
         if (input.selectedGift) {
-          await ensureGiftShowcaseRow({
+          const delivered = await ensureGiftShowcaseRow({
             senderId,
             receiverId: input.recipientId,
             gift: input.selectedGift,
             coinsSpent: effectiveAmount,
             isFounder: effectiveFounder,
           });
+          if (!delivered) {
+            if (debitedSender) {
+              await supabase
+                .from('profiles')
+                .update({
+                  link_coins: previousSenderCoins,
+                  updated_at: new Date().toISOString(),
+                })
+                .eq('id', senderId)
+                .then(() => undefined, () => undefined);
+            }
+            return {
+              ok: false,
+              errorMessage:
+                'No se pudo entregar el regalo en la Vitrina del destinatario. Tu saldo fue restaurado.',
+            };
+          }
           await insertGiftTransactionRow({
             senderId,
             receiverId: input.recipientId,
@@ -746,7 +834,7 @@ async function ensureGiftShowcaseRow(params: {
   gift: GiftItem;
   coinsSpent: number;
   isFounder: boolean;
-}): Promise<void> {
+}): Promise<boolean> {
   try {
     const cutoffIso = new Date(Date.now() - 15_000).toISOString();
     const { data: recentRows } = await supabase
@@ -759,10 +847,10 @@ async function ensureGiftShowcaseRow(params: {
       .limit(1);
 
     if (Array.isArray(recentRows) && recentRows.length > 0) {
-      return;
+      return true;
     }
 
-    await supabase.from('gift_logs').insert({
+    const { error } = await supabase.from('gift_logs').insert({
       sender_id: params.senderId,
       receiver_id: params.receiverId,
       gift_id: params.gift.id,
@@ -771,8 +859,9 @@ async function ensureGiftShowcaseRow(params: {
       is_free: params.isFounder || params.coinsSpent === 0,
       created_at: new Date().toISOString(),
     });
+    return !error;
   } catch {
-    // Non-blocking showcase sync
+    return false;
   }
 }
 
@@ -790,9 +879,16 @@ export function mapWalletTransactionRow(
   const rawType = (row.type ?? row.tx_type ?? '').trim().toLowerCase();
   const rawAmount = Number(row.amount ?? row.coins ?? 0);
   const absAmount = Math.max(0, Math.floor(Math.abs(rawAmount)));
+  const isSelfGiftPurchase =
+    rawType === 'gift_purchase' ||
+    (senderId === currentUserId &&
+      receiverId === currentUserId &&
+      Boolean(row.gift_name));
 
   let direction: 'in' | 'out' | 'neutral' = 'neutral';
-  if (senderId && senderId === currentUserId && receiverId !== currentUserId) {
+  if (isSelfGiftPurchase) {
+    direction = 'out';
+  } else if (senderId && senderId === currentUserId && receiverId !== currentUserId) {
     direction = 'out';
   } else if (
     receiverId &&
@@ -823,12 +919,13 @@ export function mapWalletTransactionRow(
         : 'neutral';
   }
 
-  const counterpartyId =
-    direction === 'out'
-      ? receiverId || undefined
-      : direction === 'in'
-      ? senderId || undefined
-      : undefined;
+  const counterpartyId = isSelfGiftPurchase
+    ? undefined
+    : direction === 'out'
+    ? receiverId || undefined
+    : direction === 'in'
+    ? senderId || undefined
+    : undefined;
   const counterpartyTag = counterpartyId
     ? playersById[counterpartyId]?.gamerTag || 'Operador'
     : undefined;
@@ -839,7 +936,9 @@ export function mapWalletTransactionRow(
   let description = row.description?.trim() || '';
   if (!description) {
     if (giftName) {
-      if (direction === 'out') {
+      if (isSelfGiftPurchase) {
+        description = `Compra para tu Vitrina: "${giftName}"`;
+      } else if (direction === 'out') {
         description = `Regalo "${giftName}" enviado a ${
           counterpartyTag || 'un jugador'
         }`;

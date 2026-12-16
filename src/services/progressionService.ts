@@ -5,7 +5,12 @@ import {
   getRankByOrder,
 } from '../data/ranks';
 import { SupabaseGiftLogRow, SupabaseProfileRow, supabase } from '../lib/supabase';
-import { GiftItem, RankItem, UserProfile } from '../types/codlink';
+import {
+  GiftItem,
+  RankItem,
+  UserGiftUnitRecord,
+  UserProfile,
+} from '../types/codlink';
 import { FOUNDER_EMAIL, FOUNDER_GAMER_TAG } from './sessionService';
 
 const UUID_REGEX =
@@ -149,6 +154,7 @@ export async function syncProgressionFieldsToSupabase(
 export async function verifyAndSyncGiftTransactionInSupabase(input: {
   senderId: string;
   receiverId: string;
+  receiverTag?: string;
   gift: GiftItem;
   usesLinkCoins: boolean;
   isFounder?: boolean;
@@ -163,10 +169,12 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
   errorMessage?: string;
   confirmedSenderCoins: number;
   giftLogId?: string;
+  handledByAtomicRpc?: boolean;
 }> {
   const {
     senderId,
     receiverId,
+    receiverTag,
     gift,
     usesLinkCoins,
     isFounder = false,
@@ -178,6 +186,11 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
     receiverXpAwarded,
   } = input;
 
+  const isSelfPurchase = senderId === receiverId;
+  const effectiveReceiverXp = isSelfPurchase ? 0 : receiverXpAwarded;
+
+  // REGLA ESTRICTA: la exención de fundador aplica ÚNICAMENTE cuando el REMITENTE es el fundador,
+  // NUNCA cuando el fundador es el destinatario.
   let verifiedFounder = false;
   if (isFounder && isSupabaseUuid(senderId)) {
     try {
@@ -212,7 +225,7 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
     } catch {
       verifiedFounder = false;
     }
-  } else if (isFounder) {
+  } else if (isFounder && !isSupabaseUuid(senderId)) {
     verifiedFounder = true;
   }
 
@@ -220,7 +233,6 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
   const isFree = verifiedFounder || gift.coinCost === 0 || !effectiveUsesCoins;
   let startingCoins = Math.max(0, Math.floor(localSenderCoinsBefore));
 
-  // Si hay sesión real de Supabase y no es Fundador, verificamos saldo actual
   if (isSupabaseUuid(senderId) && !verifiedFounder) {
     try {
       const { data: senderRow } = await supabase
@@ -249,7 +261,7 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
       ok: false,
       errorMessage: `Te faltan ${(gift.coinCost - startingCoins).toLocaleString(
         'es-ES'
-      )} Link Coins para enviar ${gift.name}.`,
+      )} Link Coins para ${isSelfPurchase ? 'comprar' : 'enviar'} ${gift.name}.`,
       confirmedSenderCoins: startingCoins,
     };
   }
@@ -267,116 +279,193 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
     };
   }
 
-  let rpcAlreadyLoggedGift = false;
-  if (effectiveUsesCoins && gift.coinCost > 0 && isSupabaseUuid(receiverId)) {
-    try {
-      const { data: rpcData, error: rpcError } = await supabase.rpc(
-        'send_lc_or_gift',
-        {
-          p_recipient_id: receiverId,
-          p_amount: gift.coinCost,
-          p_gift_name: gift.name,
-          p_gift_icon: gift.iconKey || gift.name,
-        }
-      );
+  if (!isSupabaseUuid(receiverId)) {
+    return {
+      ok: false,
+      errorMessage: 'El operador destinatario no tiene una cuenta válida en Supabase.',
+      confirmedSenderCoins: startingCoins,
+    };
+  }
 
-      if (!rpcError) {
-        if (rpcData && typeof rpcData === 'object') {
-          const payload = rpcData as Record<string, unknown>;
-          if (payload.ok === false || payload.success === false) {
-            return {
-              ok: false,
-              errorMessage: String(
-                payload.error ||
-                  payload.message ||
-                  'No se pudo enviar el regalo desde tu Monedero.'
-              ),
-              confirmedSenderCoins: startingCoins,
-            };
-          }
-          const rawBal =
-            payload.sender_balance ??
-            payload.new_balance ??
-            payload.balance ??
-            payload.link_coins;
-          if (!verifiedFounder && typeof rawBal === 'number' && Number.isFinite(rawBal)) {
-            nextSenderCoins = Math.max(0, Math.floor(rawBal));
-          }
-        }
-        // Check if RPC already created gift_logs row
-        const cutoffIso = new Date(Date.now() - 12_000).toISOString();
-        const { data: recentGift } = await supabase
-          .from('gift_logs')
-          .select('id')
-          .eq('sender_id', senderId)
-          .eq('receiver_id', receiverId)
-          .eq('gift_id', gift.id)
-          .gte('created_at', cutoffIso)
-          .limit(1);
-        if (Array.isArray(recentGift) && recentGift.length > 0) {
-          rpcAlreadyLoggedGift = true;
-        }
-      } else {
-        const missingRpc =
-          rpcError.code === 'PGRST202' ||
-          rpcError.code === '42883' ||
-          /could not find the function|function .* does not exist/i.test(
-            rpcError.message ?? ''
-          );
-        if (!missingRpc && !verifiedFounder) {
+  // 1. Intentar transacción atómica SECURITY DEFINER (send_gift_atomic)
+  let atomicRpcMissing = false;
+  try {
+    const { data: atomicData, error: atomicError } = await supabase.rpc(
+      'send_gift_atomic',
+      {
+        p_receiver_id: receiverId,
+        p_gift_id: gift.id,
+        p_gift_name: gift.name,
+        p_gift_icon: gift.iconKey || gift.name,
+        p_coin_cost: isFree ? 0 : gift.coinCost,
+        p_sender_xp: senderXpAwarded,
+        p_receiver_xp: effectiveReceiverXp,
+      }
+    );
+
+    if (!atomicError) {
+      if (atomicData && typeof atomicData === 'object') {
+        const payload = atomicData as Record<string, unknown>;
+        if (payload.ok === false || payload.success === false) {
           return {
             ok: false,
-            errorMessage:
-              rpcError.message || 'No se pudo enviar el regalo.',
+            errorMessage: String(
+              payload.error ||
+                payload.message ||
+                'No se pudo completar el envío del regalo. Tu saldo no fue descontado.'
+            ),
             confirmedSenderCoins: startingCoins,
           };
         }
+        const rawBal =
+          payload.sender_balance ??
+          payload.new_balance ??
+          payload.balance ??
+          payload.link_coins;
+        if (!verifiedFounder && typeof rawBal === 'number' && Number.isFinite(rawBal)) {
+          nextSenderCoins = Math.max(0, Math.floor(rawBal));
+        }
+        const atomicGiftLogId =
+          typeof payload.gift_log_id === 'string' && payload.gift_log_id.trim()
+            ? payload.gift_log_id.trim()
+            : undefined;
+
+        await syncProgressionFieldsToSupabase(senderId, {
+          rankLevel: senderNextRankLevel,
+          equippedRankId: senderEquippedRankId,
+        });
+
+        await insertGiftTransactionRow({
+          senderId,
+          receiverId,
+          gift,
+          isFounder: verifiedFounder,
+        });
+
+        return {
+          ok: true,
+          confirmedSenderCoins: nextSenderCoins,
+          giftLogId: atomicGiftLogId,
+          handledByAtomicRpc: true,
+        };
       }
-    } catch {
-      // fallback to profile/gift_logs sync below
+    } else {
+      atomicRpcMissing =
+        atomicError.code === 'PGRST202' ||
+        atomicError.code === '42883' ||
+        /could not find the function|function .* does not exist/i.test(
+          atomicError.message ?? ''
+        );
+      if (!atomicRpcMissing) {
+        return {
+          ok: false,
+          errorMessage:
+            atomicError.message ||
+            'No se pudo completar la entrega del regalo. Tu saldo no fue modificado.',
+          confirmedSenderCoins: startingCoins,
+        };
+      }
     }
+  } catch (err) {
+    return {
+      ok: false,
+      errorMessage:
+        err instanceof Error
+          ? err.message
+          : 'Error de conexión al procesar el regalo. Tu saldo no fue descontado.',
+      confirmedSenderCoins: startingCoins,
+    };
   }
 
-  // 1. Actualizar xp, rank_level y saldo (solo si no es Fundador y no se descontó vía RPC)
+  // 2. Respaldo atómico en cliente si send_gift_atomic aún no está creada en Supabase:
+  //    Entregar primero o revertir el descuento si falla gift_logs (nunca registrar -LC sin entrega).
+  let debitedInFallback = false;
+  if (effectiveUsesCoins && !verifiedFounder && gift.coinCost > 0) {
+    const { error: debitErr } = await supabase
+      .from('profiles')
+      .update({
+        link_coins: nextSenderCoins,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', senderId);
+
+    if (debitErr) {
+      return {
+        ok: false,
+        errorMessage:
+          debitErr.message ||
+          'No se pudo descontar Link Coins de tu monedero.',
+        confirmedSenderCoins: startingCoins,
+      };
+    }
+    debitedInFallback = true;
+  }
+
+  // Insertar en public.gift_logs de forma estricta (sin silenciar errores reales)
+  const giftLogRes = await insertGiftLogRow({
+    senderId,
+    receiverId,
+    gift,
+    isFree,
+    senderXp: senderXpAwarded,
+    receiverXp: effectiveReceiverXp,
+  });
+
+  if (!giftLogRes.id) {
+    // ROLLBACK inmediato: restaurar link_coins si hubo descuento
+    if (debitedInFallback) {
+      await supabase
+        .from('profiles')
+        .update({
+          link_coins: startingCoins,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', senderId)
+        .then(() => undefined, () => undefined);
+    }
+    return {
+      ok: false,
+      errorMessage:
+        giftLogRes.errorMessage ||
+        'No se pudo entregar el regalo en la Vitrina del destinatario. Tu saldo fue conservado.',
+      confirmedSenderCoins: startingCoins,
+    };
+  }
+
+  // Solo después de confirmar gift_logs: registrar en wallet_transactions
+  if (effectiveUsesCoins && !verifiedFounder && gift.coinCost > 0) {
+    await insertGiftWalletLedgerRow({
+      senderId,
+      receiverId,
+      receiverTag,
+      gift,
+      amount: gift.coinCost,
+      isSelfPurchase,
+    });
+  }
+
   await syncProgressionFieldsToSupabase(senderId, {
     xp: senderNextXp,
     rankLevel: senderNextRankLevel,
     equippedRankId: senderEquippedRankId,
-    linkCoins: effectiveUsesCoins && !verifiedFounder ? nextSenderCoins : undefined,
   });
 
-  // 2. Registrar transacción en public.gift_logs si aún no existe
-  let giftLogId: string | undefined;
-  if (isSupabaseUuid(receiverId) && !rpcAlreadyLoggedGift) {
-    giftLogId = await insertGiftLogRow({
-      senderId,
-      receiverId,
-      gift,
-      isFree,
-      senderXp: senderXpAwarded,
-      receiverXp: receiverXpAwarded,
-    });
-  }
+  await insertGiftTransactionRow({
+    senderId,
+    receiverId,
+    gift,
+    isFounder: verifiedFounder,
+  });
 
-  // 2b. Registrar en public.gift_transactions (usado por ranking founder_top_gifts)
-  if (isSupabaseUuid(receiverId)) {
-    await insertGiftTransactionRow({
-      senderId,
-      receiverId,
-      gift,
-      isFounder: verifiedFounder,
-    });
-  }
-
-  // 3. Otorgar XP adicional al receptor en public.profiles cuando es regalo de pago
-  if (isSupabaseUuid(receiverId) && !isFree && receiverXpAwarded > 0) {
-    await awardRecipientXpInSupabase(receiverId, receiverXpAwarded);
+  if (!isSelfPurchase && !isFree && effectiveReceiverXp > 0) {
+    await awardRecipientXpInSupabase(receiverId, effectiveReceiverXp);
   }
 
   return {
     ok: true,
     confirmedSenderCoins: nextSenderCoins,
-    giftLogId,
+    giftLogId: giftLogRes.id,
+    handledByAtomicRpc: false,
   };
 }
 
@@ -531,6 +620,55 @@ export async function insertLinkCoinsTransferTransactionRow(params: {
   return undefined;
 }
 
+async function insertGiftWalletLedgerRow(params: {
+  senderId: string;
+  receiverId: string;
+  receiverTag?: string;
+  gift: GiftItem;
+  amount: number;
+  isSelfPurchase: boolean;
+}): Promise<void> {
+  if (!isSupabaseUuid(params.senderId) || params.amount <= 0) return;
+  const nowIso = new Date().toISOString();
+  const description = params.isSelfPurchase
+    ? `Compra para tu Vitrina: "${params.gift.name}"`
+    : `Regalo "${params.gift.name}" enviado a ${params.receiverTag || 'Operador'}`;
+
+  const payloads: Record<string, unknown>[] = [
+    {
+      user_id: params.senderId,
+      sender_id: params.senderId,
+      receiver_id: params.receiverId,
+      tx_type: params.isSelfPurchase ? 'gift_purchase' : 'gift_sent',
+      amount: params.amount,
+      gift_name: params.gift.name,
+      gift_icon: params.gift.iconKey || params.gift.name,
+      description,
+      created_at: nowIso,
+    },
+    {
+      user_id: params.senderId,
+      sender_id: params.senderId,
+      recipient_id: params.receiverId,
+      type: params.isSelfPurchase ? 'gift_purchase' : 'gift_sent',
+      amount: params.amount,
+      gift_name: params.gift.name,
+      description,
+      created_at: nowIso,
+    },
+  ];
+
+  for (const payload of payloads) {
+    try {
+      const { error } = await supabase.from('wallet_transactions').insert(payload);
+      if (!error) return;
+      if (!isMissingColumnError(error)) return;
+    } catch {
+      return;
+    }
+  }
+}
+
 async function insertGiftLogRow(params: {
   senderId: string;
   receiverId: string;
@@ -538,7 +676,7 @@ async function insertGiftLogRow(params: {
   isFree: boolean;
   senderXp: number;
   receiverXp: number;
-}): Promise<string | undefined> {
+}): Promise<{ id?: string; errorMessage?: string }> {
   const nowIso = new Date().toISOString();
   const spent = params.isFree ? 0 : params.gift.coinCost;
   const payloads: Record<string, unknown>[] = [
@@ -599,6 +737,7 @@ async function insertGiftLogRow(params: {
     },
   ];
 
+  let lastErrorMessage: string | undefined;
   for (const payload of payloads) {
     try {
       const { data, error } = await supabase
@@ -608,16 +747,21 @@ async function insertGiftLogRow(params: {
         .maybeSingle();
 
       if (!error) {
-        return (data as { id?: string } | null)?.id;
+        const insertedId = (data as { id?: string } | null)?.id;
+        return { id: insertedId || `giftlog-${Date.now()}` };
       }
+      lastErrorMessage = error.message;
       if (!isMissingColumnError(error)) {
-        return undefined;
+        return { errorMessage: error.message };
       }
-    } catch {
-      return undefined;
+    } catch (err) {
+      return {
+        errorMessage:
+          err instanceof Error ? err.message : 'Error al guardar en gift_logs.',
+      };
     }
   }
-  return undefined;
+  return { errorMessage: lastErrorMessage || 'No se pudo entregar el regalo en gift_logs.' };
 }
 
 async function awardRecipientXpInSupabase(
@@ -706,10 +850,24 @@ function formatGiftDateLabel(isoDate?: string | null): string {
   });
 }
 
+export function formatGiftDateTimeLabel(isoDate?: string | null): string {
+  if (!isoDate) return 'Ahora mismo';
+  const ts = Date.parse(isoDate);
+  if (!Number.isFinite(ts)) return 'Ahora mismo';
+  return new Date(ts).toLocaleString('es-ES', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 function aggregateGiftLogs(
   rows: SupabaseGiftLogRow[],
   direction: 'received' | 'sent',
-  nameById: Record<string, string>
+  nameById: Record<string, string>,
+  targetUserId?: string
 ): import('../types/codlink').UserGiftRecord[] {
   const byGiftId = new Map<
     string,
@@ -722,7 +880,10 @@ function aggregateGiftLogs(
       direction === 'received'
         ? row.sender_id
         : row.receiver_id || row.recipient_id || '';
-    const actorTag = nameById[otherId] || 'Operador';
+    const isSelf = Boolean(targetUserId && otherId === targetUserId);
+    const actorTag = isSelf
+      ? 'Compra propia'
+      : nameById[otherId] || 'Operador';
     const dateLabel = formatGiftDateLabel(row.created_at);
     const existing = byGiftId.get(row.gift_id);
     if (existing) {
@@ -730,7 +891,7 @@ function aggregateGiftLogs(
     } else {
       byGiftId.set(row.gift_id, {
         count: 1,
-        fromOrToTag: actorTag,
+        fromOrToTag: direction === 'received' ? '' : actorTag,
         lastDateLabel: dateLabel,
       });
     }
@@ -747,14 +908,24 @@ function aggregateGiftLogs(
 
 export async function fetchUserGiftLogsSummary(
   targetUserId: string,
-  nameById: Record<string, string>
+  nameById: Record<string, string>,
+  options?: {
+    includeUnitDetails?: boolean;
+    avatarById?: Record<string, string>;
+  }
 ): Promise<{
   receivedGifts: import('../types/codlink').UserGiftRecord[];
+  receivedGiftUnits: UserGiftUnitRecord[];
   sentGifts: import('../types/codlink').UserGiftRecord[];
   receivedRawLogs: SupabaseGiftLogRow[];
 }> {
   if (!isSupabaseUuid(targetUserId)) {
-    return { receivedGifts: [], sentGifts: [], receivedRawLogs: [] };
+    return {
+      receivedGifts: [],
+      receivedGiftUnits: [],
+      sentGifts: [],
+      receivedRawLogs: [],
+    };
   }
 
   try {
@@ -773,13 +944,99 @@ export async function fetchUserGiftLogsSummary(
         ? (sentRes.data as SupabaseGiftLogRow[])
         : [];
 
+    const includeUnitDetails = Boolean(options?.includeUnitDetails);
+    const resolvedNames: Record<string, string> = { ...nameById };
+    const resolvedAvatars: Record<string, string> = {
+      ...(options?.avatarById ?? {}),
+    };
+
+    if (includeUnitDetails && receivedRawLogs.length > 0) {
+      const missingSenderIds = Array.from(
+        new Set(
+          receivedRawLogs
+            .map((r) => (r.sender_id || '').trim())
+            .filter(
+              (sid) =>
+                isSupabaseUuid(sid) &&
+                sid !== targetUserId &&
+                (!resolvedNames[sid] || !resolvedAvatars[sid])
+            )
+        )
+      );
+
+      if (missingSenderIds.length > 0) {
+        try {
+          const { data: senderRows } = await supabase
+            .from('profiles')
+            .select('id, username, gamer_tag, avatar_url')
+            .in('id', missingSenderIds);
+          if (Array.isArray(senderRows)) {
+            for (const sr of senderRows as SupabaseProfileRow[]) {
+              const tag = sr.username?.trim() || sr.gamer_tag?.trim();
+              if (tag) resolvedNames[sr.id] = tag;
+              if (sr.avatar_url) resolvedAvatars[sr.id] = sr.avatar_url;
+            }
+          }
+        } catch {
+          // keep fallback names
+        }
+      }
+    }
+
+    const receivedGiftUnits: UserGiftUnitRecord[] = includeUnitDetails
+      ? receivedRawLogs
+          .filter((row) => Boolean(row?.gift_id))
+          .map((row, idx) => {
+            const senderId = (row.sender_id || '').trim();
+            const isSelfPurchase = senderId === targetUserId;
+            const createdAtIso = row.created_at || new Date().toISOString();
+            const coinsSpent = Math.max(
+              0,
+              Math.floor(
+                Number(row.coins_spent ?? row.cost ?? row.coin_cost ?? 0) || 0
+              )
+            );
+            return {
+              id: String(row.id || `unit-${row.gift_id}-${idx}`),
+              giftId: row.gift_id,
+              senderId,
+              senderTag: isSelfPurchase
+                ? 'Compra propia'
+                : resolvedNames[senderId] || 'Operador',
+              senderAvatar: resolvedAvatars[senderId],
+              isSelfPurchase,
+              coinsSpent,
+              createdAtIso,
+              createdAtLabel: formatGiftDateTimeLabel(createdAtIso),
+            };
+          })
+      : [];
+
     return {
-      receivedGifts: aggregateGiftLogs(receivedRawLogs, 'received', nameById),
-      sentGifts: aggregateGiftLogs(sentRawLogs, 'sent', nameById),
+      receivedGifts: aggregateGiftLogs(
+        receivedRawLogs,
+        'received',
+        resolvedNames,
+        targetUserId
+      ),
+      receivedGiftUnits,
+      sentGifts: aggregateGiftLogs(
+        sentRawLogs.filter(
+          (row) => (row.receiver_id || row.recipient_id || '').trim() !== targetUserId
+        ),
+        'sent',
+        resolvedNames,
+        targetUserId
+      ),
       receivedRawLogs,
     };
   } catch {
-    return { receivedGifts: [], sentGifts: [], receivedRawLogs: [] };
+    return {
+      receivedGifts: [],
+      receivedGiftUnits: [],
+      sentGifts: [],
+      receivedRawLogs: [],
+    };
   }
 }
 
@@ -815,7 +1072,11 @@ export function subscribeToIncomingGiftLogs(
   };
 }
 
-export function resolveGiftXpSummary(gift: GiftItem, isFounder: boolean): {
+export function resolveGiftXpSummary(
+  gift: GiftItem,
+  isFounder: boolean,
+  isSelfPurchase = false
+): {
   senderXp: number;
   receiverXp: number;
   isFreeGift: boolean;
@@ -831,13 +1092,13 @@ export function resolveGiftXpSummary(gift: GiftItem, isFounder: boolean): {
   if (isFounder) {
     return {
       senderXp: XP_REWARDS.SEND_FREE_GIFT,
-      receiverXp: XP_REWARDS.SEND_PAID_GIFT_RECIPIENT,
+      receiverXp: isSelfPurchase ? 0 : XP_REWARDS.SEND_PAID_GIFT_RECIPIENT,
       isFreeGift: true,
     };
   }
   return {
     senderXp: XP_REWARDS.SEND_PAID_GIFT_SENDER,
-    receiverXp: XP_REWARDS.SEND_PAID_GIFT_RECIPIENT,
+    receiverXp: isSelfPurchase ? 0 : XP_REWARDS.SEND_PAID_GIFT_RECIPIENT,
     isFreeGift: false,
   };
 }

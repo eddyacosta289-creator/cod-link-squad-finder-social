@@ -31,11 +31,27 @@ export async function requestSystemNotificationPermission(): Promise<SystemNotif
 
 const recentSystemTags = new Map<string, number>();
 
+export interface SystemNotificationData {
+  url?: string;
+  action?:
+    | 'open_private_chat'
+    | 'open_squad'
+    | 'open_notifications'
+    | 'open_nav';
+  peerId?: string;
+  peerName?: string;
+  peerAvatar?: string;
+  squadId?: string;
+  notifId?: string;
+  nav?: string;
+}
+
 export async function dispatchSystemNotification(input: {
   title: string;
   body: string;
   tag?: string;
   url?: string;
+  data?: SystemNotificationData;
 }): Promise<void> {
   if (!isNotificationApiSupported()) return;
   if (Notification.permission !== 'granted') return;
@@ -54,6 +70,10 @@ export async function dispatchSystemNotification(input: {
 
   const title = input.title.trim() || 'COD LINK';
   const body = input.body.trim();
+  const payloadData: SystemNotificationData = {
+    ...(input.data ?? {}),
+    url: input.url || input.data?.url || '/',
+  };
   const options: NotificationOptions & {
     vibrate?: number[];
     renotify?: boolean;
@@ -64,7 +84,7 @@ export async function dispatchSystemNotification(input: {
     vibrate: [200, 100, 200],
     tag: resolvedTag,
     renotify: true,
-    data: { url: input.url || '/' },
+    data: payloadData,
   };
 
   if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
@@ -84,7 +104,25 @@ export async function dispatchSystemNotification(input: {
   }
 
   try {
-    new Notification(title, options);
+    const directNotif = new Notification(title, options);
+    directNotif.onclick = () => {
+      try {
+        window.focus();
+      } catch {
+        // ignore focus error
+      }
+      try {
+        directNotif.close();
+      } catch {
+        // ignore close error
+      }
+      window.dispatchEvent(
+        new CustomEvent<SystemNotificationData>(
+          'codlink-system-notification-click',
+          { detail: payloadData }
+        )
+      );
+    };
   } catch {
     // Fallback silent if WebView disallows constructor notifications
   }

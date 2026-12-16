@@ -6,6 +6,7 @@ export type NavDestination =
   | 'feed'
   | 'armeria'
   | 'escuadra'
+  | 'privados'
   | 'creadores'
   | 'anuncios'
   | 'refugio'
@@ -88,6 +89,18 @@ export interface UserGiftRecord {
   lastDateLabel: string;
 }
 
+export interface UserGiftUnitRecord {
+  id: string;
+  giftId: string;
+  senderId: string;
+  senderTag: string;
+  senderAvatar?: string;
+  isSelfPurchase: boolean;
+  coinsSpent: number;
+  createdAtIso: string;
+  createdAtLabel: string;
+}
+
 export type RecoveryChannel = 'email' | 'phone';
 
 export interface UserProfile {
@@ -132,6 +145,7 @@ export interface UserProfile {
   founderFrameStyle?: FounderFrameStyle | null;
   linkCoins: number;
   receivedGifts: UserGiftRecord[];
+  receivedGiftUnits?: UserGiftUnitRecord[];
   sentGifts: UserGiftRecord[];
   privacy: PrivacySettings;
   friendIds: string[];

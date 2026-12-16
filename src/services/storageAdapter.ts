@@ -135,6 +135,8 @@ export async function upsertProfileRowInSupabase(
         : true,
     link_coins: profile.linkCoins,
     contact_visibility: toSupabaseVisibility(profile.privacy.contactMode),
+    privacy_gifts: profile.privacy.gifts,
+    privacy_settings: profile.privacy as unknown as Record<string, unknown>,
     recovery_phone: profile.phone ?? null,
     recovery_email: profile.recoveryEmail ?? null,
     whatsapp_url: profile.whatsappUrl ?? null,

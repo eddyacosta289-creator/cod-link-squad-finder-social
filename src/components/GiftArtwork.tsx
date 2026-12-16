@@ -25,7 +25,7 @@ import { GiftItem } from '../types/codlink';
 
 interface GiftArtworkProps {
   gift: GiftItem;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg' | 'xl';
   className?: string;
   hideVipBadge?: boolean;
   locked?: boolean;
@@ -76,10 +76,18 @@ export const GiftArtwork: React.FC<GiftArtworkProps> = ({
       ? 'w-11 h-11 rounded-lg'
       : size === 'lg'
       ? 'w-16 h-16 rounded-xl'
+      : size === 'xl'
+      ? 'w-20 h-20 rounded-2xl'
       : 'w-14 h-14 rounded-xl';
 
   const iconSize =
-    size === 'sm' ? 'w-5 h-5' : size === 'lg' ? 'w-7 h-7' : 'w-6 h-6';
+    size === 'sm'
+      ? 'w-5 h-5'
+      : size === 'lg'
+      ? 'w-7 h-7'
+      : size === 'xl'
+      ? 'w-9 h-9'
+      : 'w-6 h-6';
 
   return (
     <div

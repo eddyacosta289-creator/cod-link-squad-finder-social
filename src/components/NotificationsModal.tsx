@@ -562,6 +562,10 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                 <div
                   key={notif.id}
                   onClick={() => {
+                    if (notif.subtype === 'private_message') {
+                      onOpenPrivateChatFromNotif(notif);
+                      return;
+                    }
                     if (!notif.read) {
                       onMarkRead(notif.id);
                     }
@@ -569,6 +573,8 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                   className={`p-3.5 sm:p-4 rounded-2xl border transition-all max-w-full overflow-hidden ${
                     isUnread
                       ? 'bg-[#171C24] border-[#E2A43B]/75 shadow-[0_0_18px_rgba(226,164,59,0.16)] ring-1 ring-[#E2A43B]/25 cursor-pointer hover:border-[#E2A43B]'
+                      : notif.subtype === 'private_message'
+                      ? 'bg-[#0D1015]/75 border-[#1E232C] opacity-85 hover:opacity-100 cursor-pointer hover:border-sky-500/45'
                       : 'bg-[#0D1015]/75 border-[#1E232C] opacity-75 hover:opacity-95'
                   }`}
                 >

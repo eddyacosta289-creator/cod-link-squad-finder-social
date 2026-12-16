@@ -551,11 +551,42 @@ function buildUserProfileFromSupabase(
     phone: row?.recovery_phone ?? fallbackProfile?.phone ?? undefined,
     recoveryEmail:
       row?.recovery_email ?? fallbackProfile?.recoveryEmail ?? undefined,
-    privacy: {
-      ...base.privacy,
-      ...fallbackProfile?.privacy,
-      contactMode,
-    },
+    privacy: (() => {
+      const rowSettings = (row?.privacy_settings ?? {}) as Record<string, unknown>;
+      const metaSettings = (
+        meta.privacy && typeof meta.privacy === 'object' ? meta.privacy : {}
+      ) as Record<string, unknown>;
+      const validLevel = (
+        val: unknown,
+        fb: 'todos' | 'amigos' | 'solo_yo'
+      ): 'todos' | 'amigos' | 'solo_yo' =>
+        val === 'todos' || val === 'amigos' || val === 'solo_yo' ? val : fb;
+      return {
+        ...base.privacy,
+        ...fallbackProfile?.privacy,
+        badges: validLevel(
+          rowSettings.badges ?? metaSettings.badges,
+          fallbackProfile?.privacy?.badges ?? base.privacy.badges
+        ),
+        rank: validLevel(
+          rowSettings.rank ?? metaSettings.rank,
+          fallbackProfile?.privacy?.rank ?? base.privacy.rank
+        ),
+        friends: validLevel(
+          rowSettings.friends ?? metaSettings.friends,
+          fallbackProfile?.privacy?.friends ?? base.privacy.friends
+        ),
+        wall: validLevel(
+          rowSettings.wall ?? metaSettings.wall,
+          fallbackProfile?.privacy?.wall ?? base.privacy.wall
+        ),
+        gifts: validLevel(
+          row?.privacy_gifts ?? rowSettings.gifts ?? metaSettings.gifts,
+          fallbackProfile?.privacy?.gifts ?? base.privacy.gifts
+        ),
+        contactMode,
+      };
+    })(),
     onboardingCompleted: profileCompleted,
     profileCompleted,
     hasSeenOnboarding: resolvedHasSeenOnboarding,
@@ -1302,6 +1333,12 @@ export async function syncProfileToServer(
       JSON.stringify(prevMetaLikes) !== JSON.stringify(nextLikedPosts)
     ) {
       metaUpdate.liked_post_xp_ids = nextLikedPosts;
+    }
+    if (
+      normalized.privacy &&
+      JSON.stringify(meta.privacy ?? null) !== JSON.stringify(normalized.privacy)
+    ) {
+      metaUpdate.privacy = normalized.privacy;
     }
     if (Object.keys(metaUpdate).length > 0) {
       await supabase.auth.updateUser({ data: metaUpdate }).catch(() => {});

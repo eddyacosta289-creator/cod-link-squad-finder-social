@@ -1,5 +1,5 @@
 import React from 'react';
-import { Award, Bell, Coins, Crown, RefreshCw, Search } from 'lucide-react';
+import { Award, Bell, Coins, Crown, MessageCircle, RefreshCw, Search } from 'lucide-react';
 import {
   isStrictFounderAccount,
   isVipActive as checkVipActive,
@@ -31,6 +31,7 @@ const BASE_NAV_ITEMS: { id: NavDestination; label: string }[] = [
   { id: 'feed', label: 'Inicio' },
   { id: 'armeria', label: 'Armería' },
   { id: 'escuadra', label: 'Escuadra' },
+  { id: 'privados', label: 'Privados' },
   { id: 'creadores', label: 'Zona Creadores' },
   { id: 'anuncios', label: 'Anuncios' },
   { id: 'refugio', label: 'Refugio' },
@@ -64,7 +65,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   ) && !isFounderAccount;
 
   const getNavBadgeCount = (dest: NavDestination): number => {
-    if (dest === 'escuadra') return unreadPrivateMessagesCount;
+    if (dest === 'privados') return unreadPrivateMessagesCount;
     if (dest === 'refugio') return pendingFriendRequestsCount;
     if (dest === 'founder' && isFounderAccount) {
       return pendingPurchaseRequestsCount;
@@ -251,6 +252,34 @@ export const TopBar: React.FC<TopBarProps> = ({
                 <span className="hidden min-[420px]:inline">$5</span>
                 <span className="hidden sm:inline">/mes</span>
               </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('privados')}
+            aria-label={
+              unreadPrivateMessagesCount > 0
+                ? `Mensajes Privados (${unreadPrivateMessagesCount} sin leer)`
+                : 'Mensajes Privados (1 a 1)'
+            }
+            title="Mensajes Privados (1 a 1)"
+            className={`relative w-8 h-8 sm:min-w-[38px] sm:min-h-[38px] px-1.5 sm:px-2 rounded-xl border flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
+              activeNav === 'privados'
+                ? 'bg-[#1D2432] border-[#3B82F6]/70 text-[#60A5FA]'
+                : 'bg-[#181C23] hover:bg-[#1F242E] border-[#2B313C] text-[#E5E7EB] hover:text-[#60A5FA]'
+            }`}
+          >
+            <MessageCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4" aria-hidden="true" />
+            {unreadPrivateMessagesCount > 0 && (
+              <span
+                aria-label={`${unreadPrivateMessagesCount} mensajes privados sin leer`}
+                className="absolute -top-1 -right-1 sm:-top-1.5 sm:-right-1.5 min-w-[16px] h-[16px] sm:min-w-[18px] sm:h-[18px] px-1 rounded-full bg-[#EF4444] text-[#FFFFFF] text-[9px] sm:text-[10px] font-bold font-mono-tabular flex items-center justify-center shadow-[0_0_8px_rgba(239,68,68,0.85)] ring-2 ring-[#0E1116]"
+              >
+                {unreadPrivateMessagesCount > 99
+                  ? '99+'
+                  : unreadPrivateMessagesCount}
+              </span>
             )}
           </button>
 

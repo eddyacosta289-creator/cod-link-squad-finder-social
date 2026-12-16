@@ -178,6 +178,8 @@ export interface SupabaseProfileRow {
   has_seen_creator_onboarding?: boolean | null;
   link_coins?: number | null;
   contact_visibility?: SupabaseContactVisibility | null;
+  privacy_gifts?: string | null;
+  privacy_settings?: Record<string, unknown> | null;
   recovery_phone?: string | null;
   recovery_email?: string | null;
   is_online?: boolean | null;

@@ -185,14 +185,19 @@ export function mapSupabaseRowToOtherPlayer(
     lastSeen: row.last_seen ?? undefined,
     friendsList: [],
     receivedGifts: [],
-    privacy: {
-      badges: 'todos',
-      rank: 'todos',
-      friends: 'todos',
-      wall: 'todos',
-      gifts: 'todos',
-      contactMode: fromSupabaseVisibility(row.contact_visibility),
-    },
+    privacy: (() => {
+      const rawSettings = (row.privacy_settings ?? {}) as Record<string, unknown>;
+      const validLevel = (val: unknown): 'todos' | 'amigos' | 'solo_yo' =>
+        val === 'amigos' || val === 'solo_yo' ? val : 'todos';
+      return {
+        badges: validLevel(rawSettings.badges),
+        rank: validLevel(rawSettings.rank),
+        friends: validLevel(rawSettings.friends),
+        wall: validLevel(rawSettings.wall),
+        gifts: validLevel(row.privacy_gifts ?? rawSettings.gifts),
+        contactMode: fromSupabaseVisibility(row.contact_visibility),
+      };
+    })(),
   };
 }
 

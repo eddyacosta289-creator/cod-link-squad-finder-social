@@ -107,7 +107,8 @@ self.addEventListener('fetch', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || '/';
+  const notifData = event.notification.data || {};
+  const targetUrl = notifData.url || '/';
 
   event.waitUntil(
     self.clients
@@ -115,6 +116,10 @@ self.addEventListener('notificationclick', (event) => {
       .then((clientList) => {
         for (const client of clientList) {
           if ('focus' in client) {
+            client.postMessage({
+              type: 'CODLINK_NOTIFICATION_CLICK',
+              data: notifData,
+            });
             return client.focus();
           }
         }

@@ -3,6 +3,7 @@ import {
   BarChart3,
   Crosshair,
   Megaphone,
+  MessageCircle,
   Shield,
   Users,
   Video,
@@ -28,6 +29,12 @@ const MOBILE_TABS: {
   { id: 'feed', label: 'Inicio' },
   { id: 'armeria', label: 'Armería', icon: Crosshair },
   { id: 'escuadra', label: 'Escuadra', icon: Users },
+  {
+    id: 'privados',
+    label: 'Privados',
+    ariaLabel: 'Mensajes Privados (1 a 1)',
+    icon: MessageCircle,
+  },
   {
     id: 'creadores',
     label: 'Creadores',
@@ -59,7 +66,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     : MOBILE_TABS;
 
   const getTabBadge = (id: NavDestination): number => {
-    if (id === 'escuadra') return unreadPrivateMessagesCount;
+    if (id === 'privados') return unreadPrivateMessagesCount;
     if (id === 'refugio') return pendingFriendRequestsCount;
     if (id === 'founder' && isFounder) return pendingPurchaseRequestsCount;
     return 0;
@@ -72,8 +79,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     >
       <div
         className={`grid ${
-          isFounder ? 'grid-cols-7' : 'grid-cols-6'
-        } h-[56px] sm:h-[58px] items-center w-full max-w-lg mx-auto px-1`}
+          isFounder ? 'grid-cols-8' : 'grid-cols-7'
+        } h-[56px] sm:h-[58px] items-center w-full max-w-lg mx-auto px-0.5 sm:px-1`}
       >
         {tabs.map((tab) => {
           const Icon = tab.icon;
@@ -110,8 +117,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                     <Icon
                       className={
                         isFounder
-                          ? 'w-[18px] h-[18px] min-[390px]:w-5 min-[390px]:h-5'
-                          : 'w-5 h-5'
+                          ? 'w-[17px] h-[17px] min-[390px]:w-[19px] min-[390px]:h-[19px]'
+                          : 'w-[18px] h-[18px] min-[390px]:w-5 min-[390px]:h-5'
                       }
                       aria-hidden="true"
                     />
@@ -132,8 +139,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               <span
                 className={`block w-full text-center font-medium tracking-tight truncate leading-tight ${
                   isFounder
-                    ? 'text-[9px] min-[390px]:text-[10px]'
-                    : 'text-[10px]'
+                    ? 'text-[8.5px] min-[390px]:text-[9.5px]'
+                    : 'text-[9px] min-[390px]:text-[10px]'
                 }`}
               >
                 {tab.label}
