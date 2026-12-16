@@ -17,10 +17,8 @@ import { CODLINK_ASSETS } from '../data/assetRegistry';
 import { OPERATOR_AVATAR_PRESETS } from '../data/seedFeed';
 import {
   completeOneTimeProfileSetup,
-  fetchAuthProviders,
   loginWithIdentifierPassword,
   registerWithEmailPassword,
-  signInWithFacebookOAuth,
   signInWithGoogleOAuth,
 } from '../services/authApi';
 import { validateFounderReservation } from '../services/sessionService';
@@ -146,19 +144,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
   const [oauthNotice, setOauthNotice] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
-  const [facebookLoading, setFacebookLoading] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
-  const [googleConfigured, setGoogleConfigured] = useState(false);
-  const [facebookConfigured, setFacebookConfigured] = useState(false);
-
-  useEffect(() => {
-    fetchAuthProviders()
-      .then((cfg) => {
-        setGoogleConfigured(cfg.googleConfigured);
-        setFacebookConfigured(cfg.facebookConfigured);
-      })
-      .catch(() => {});
-  }, []);
 
   useEffect(() => {
     if (!completionProfile) return;
@@ -348,30 +334,6 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
           : 'No se pudo iniciar el acceso con Google en Supabase.'
       );
       setGoogleLoading(false);
-    }
-  };
-
-  const handleFacebookContinue = async () => {
-    setError('');
-    setOauthNotice('');
-
-    if (!facebookConfigured) {
-      setOauthNotice(
-        'El acceso directo con Facebook requiere activar el proveedor Facebook en Authentication > Providers de Supabase. Mientras tanto puedes entrar o crear cuenta con Google o tu correo y contraseña.'
-      );
-      return;
-    }
-
-    setFacebookLoading(true);
-    try {
-      await signInWithFacebookOAuth();
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'No se pudo iniciar el acceso con Facebook en Supabase.'
-      );
-      setFacebookLoading(false);
     }
   };
 
@@ -689,71 +651,45 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
                 </button>
               </div>
 
-              {/* Botones rápidos de Google y Facebook */}
+              {/* Botón rápido de Google */}
               <div className="space-y-2.5">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={handleGoogleContinue}
-                    disabled={googleLoading || facebookLoading || submitting}
-                    className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-white hover:bg-[#F3F4F6] active:scale-[0.99] text-[#111827] font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-60"
-                  >
-                    {googleLoading ? (
-                      <Loader2
-                        className="w-4 h-4 animate-spin"
-                        aria-hidden="true"
+                <button
+                  type="button"
+                  onClick={handleGoogleContinue}
+                  disabled={googleLoading || submitting}
+                  className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-white hover:bg-[#F3F4F6] active:scale-[0.99] text-[#111827] font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-60"
+                >
+                  {googleLoading ? (
+                    <Loader2
+                      className="w-4 h-4 animate-spin"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <svg
+                      className="w-4 h-4 shrink-0"
+                      viewBox="0 0 48 48"
+                      aria-hidden="true"
+                    >
+                      <path
+                        fill="#EA4335"
+                        d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
                       />
-                    ) : (
-                      <svg
-                        className="w-4 h-4 shrink-0"
-                        viewBox="0 0 48 48"
-                        aria-hidden="true"
-                      >
-                        <path
-                          fill="#EA4335"
-                          d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
-                        />
-                        <path
-                          fill="#4285F4"
-                          d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
-                        />
-                        <path
-                          fill="#FBBC05"
-                          d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
-                        />
-                        <path
-                          fill="#34A853"
-                          d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
-                        />
-                      </svg>
-                    )}
-                    <span>Continuar con Google</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleFacebookContinue}
-                    disabled={facebookLoading || googleLoading || submitting}
-                    className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-[#1877F2] hover:bg-[#166FE5] active:scale-[0.99] text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-60"
-                  >
-                    {facebookLoading ? (
-                      <Loader2
-                        className="w-4 h-4 animate-spin"
-                        aria-hidden="true"
+                      <path
+                        fill="#4285F4"
+                        d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
                       />
-                    ) : (
-                      <svg
-                        className="w-4 h-4 shrink-0"
-                        viewBox="0 0 24 24"
-                        fill="currentColor"
-                        aria-hidden="true"
-                      >
-                        <path d="M22.675 0H1.325C.593 0 0 .593 0 1.325v21.351C0 23.407.593 24 1.325 24H12.82v-9.294H9.692v-3.622h3.128V8.413c0-3.1 1.893-4.788 4.659-4.788 1.325 0 2.463.099 2.795.143v3.24l-1.918.001c-1.504 0-1.795.715-1.795 1.763v2.313h3.587l-.467 3.622h-3.12V24h6.116C23.407 24 24 23.407 24 22.676V1.325C24 .593 23.407 0 22.675 0z" />
-                      </svg>
-                    )}
-                    <span>Continuar con Facebook</span>
-                  </button>
-                </div>
+                      <path
+                        fill="#FBBC05"
+                        d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                      />
+                      <path
+                        fill="#34A853"
+                        d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                      />
+                    </svg>
+                  )}
+                  <span>Continuar con Google</span>
+                </button>
 
                 {oauthNotice && (
                   <p
@@ -1034,7 +970,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
 
                 <button
                   type="submit"
-                  disabled={submitting || googleLoading || facebookLoading}
+                  disabled={submitting || googleLoading}
                   className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] active:scale-[0.99] text-[#0B0D10] font-semibold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-60"
                 >
                   {submitting ? (
