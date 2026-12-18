@@ -22,27 +22,1014 @@ export interface SupabaseGiftRow {
   icon_key?: string | null;
 }
 
+export interface GiftStorageCatalogEntry {
+  id: string;
+  tier: GiftTier;
+  bucket: string;
+  fileName: string;
+  displayName: string;
+  order: number;
+  coinCost: number;
+  accentColor: string;
+  iconKey: string;
+  originalBgStyle: string;
+  legacyFileNames?: string[];
+  aliases?: string[];
+}
+
+export interface GiftFallbackStorageEntry {
+  tier: GiftTier;
+  fileName: string;
+}
+
 /**
- * Limpia prefijos numéricos iniciales ("01_", "02_", "01.", etc.) y normaliza
- * separadores únicamente para mostrar el nombre del regalo en pantalla,
- * sin alterar el nombre real del archivo ni la URL en Supabase Storage.
+ * Limpia prefijos numéricos iniciales ("01_", "02_", "01.", etc.), extensión .jpg
+ * y normaliza separadores únicamente para mostrar el nombre limpio del regalo en UI,
+ * sin alterar el nombre real del archivo en Supabase Storage.
  */
 export function formatGiftDisplayName(name: string): string {
   const raw = String(name ?? '').trim();
   if (!raw) return '';
+
+  const hadExtension = /\.(jpe?g|png|webp|gif|svg)$/i.test(raw);
+  const hadRawSeparators =
+    /^(?:\d+[\s._\-):]+)+/.test(raw) || /[_]/.test(raw) || (/\./.test(raw) && !/\s/.test(raw));
 
   const withoutExt = raw.replace(/\.(jpe?g|png|webp|gif|svg)$/i, '');
   const withoutLeadingPrefix = withoutExt
     .replace(/^(?:[\s._\-):]+|\d+[\s._\-):]+)+/, '')
     .replace(/^[\s._\-):]+/, '');
 
-  const normalized = withoutLeadingPrefix
-    .replace(/[_-]+/g, ' ')
+  const cleaned = withoutLeadingPrefix
+    .replace(hadRawSeparators || hadExtension ? /[._-]+/g : /[_-]+/g, ' ')
     .replace(/\s*[-.]+\s*$/g, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
 
-  return normalized || raw;
+  if (!cleaned) return raw;
+
+  // Si venía como nombre técnico de archivo (ej. "apreton.gg", "caja.suministro.vip"),
+  // lo capitalizamos manteniendo siglas como VIP, GG, COD y LINK.
+  if (hadRawSeparators || hadExtension) {
+    const upperTokens = new Set(['vip', 'gg', 'cod', 'link']);
+    const lowerWords = new Set(['de', 'del', 'la', 'el', 'y']);
+    return cleaned
+      .split(' ')
+      .map((word, index) => {
+        const lower = word.toLowerCase();
+        if (upperTokens.has(lower)) return lower.toUpperCase();
+        if (index > 0 && lowerWords.has(lower)) return lower;
+        return lower.charAt(0).toUpperCase() + lower.slice(1);
+      })
+      .join(' ');
+  }
+
+  return cleaned;
+}
+
+/**
+ * Diccionario explícito con TODOS los archivos reales en Supabase Storage:
+ * - 39 archivos en bucket "Regalos tacticos"
+ * - 25 archivos en bucket "Regalos VIP premiun"
+ */
+export const TACTICAL_GIFT_STORAGE_ENTRIES: GiftStorageCatalogEntry[] = [
+  {
+    id: 'gift-02',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '02.punos.alianza.jpg',
+    displayName: 'Puños de Alianza',
+    order: 1,
+    coinCost: 0,
+    accentColor: '#34D399',
+    iconKey: 'hand-metal',
+    originalBgStyle: 'linear-gradient(135deg, #27221B 0%, #14110D 100%)',
+    legacyFileNames: ['02_punos_alianza.jpg'],
+    aliases: ['punos alianza', 'punos de alianza'],
+  },
+  {
+    id: 'gift-01',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '01.apreton.gg.jpg',
+    displayName: 'Apretón GG',
+    order: 2,
+    coinCost: 25,
+    accentColor: '#60A5FA',
+    iconKey: 'hand-metal',
+    originalBgStyle: 'linear-gradient(135deg, #1E293B 0%, #0F172A 100%)',
+    legacyFileNames: ['01_apreton_gg.jpg'],
+    aliases: ['apreton gg'],
+  },
+  {
+    id: 'gift-t-01',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '01_pionero.jpg',
+    displayName: 'Pionero',
+    order: 3,
+    coinCost: 30,
+    accentColor: '#38BDF8',
+    iconKey: 'award',
+    originalBgStyle: 'linear-gradient(135deg, #172536 0%, #0B121B 100%)',
+    aliases: ['pionero'],
+  },
+  {
+    id: 'gift-t-02',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '02_chispa_de_combate.jpg',
+    displayName: 'Chispa de Combate',
+    order: 4,
+    coinCost: 35,
+    accentColor: '#FB923C',
+    iconKey: 'flame',
+    originalBgStyle: 'linear-gradient(135deg, #2E1B12 0%, #140B07 100%)',
+    aliases: ['chispa de combate'],
+  },
+  {
+    id: 'gift-03',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '03.cargador.municion.jpg',
+    displayName: 'Cargador de Munición',
+    order: 5,
+    coinCost: 40,
+    accentColor: '#60A5FA',
+    iconKey: 'box',
+    originalBgStyle: 'linear-gradient(135deg, #1B2430 0%, #0E131A 100%)',
+    legacyFileNames: ['03_cargador_tactico.jpg'],
+    aliases: ['cargador tactico', 'cargador municion', 'cargador de municion'],
+  },
+  {
+    id: 'gift-t-03',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '03_balistica_ligera.jpg',
+    displayName: 'Balística Ligera',
+    order: 6,
+    coinCost: 50,
+    accentColor: '#93C5FD',
+    iconKey: 'target',
+    originalBgStyle: 'linear-gradient(135deg, #1A2433 0%, #0C1119 100%)',
+    aliases: ['balistica ligera'],
+  },
+  {
+    id: 'gift-04',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '04.placa.militar.jpg',
+    displayName: 'Placa Militar',
+    order: 7,
+    coinCost: 60,
+    accentColor: '#CBD5E1',
+    iconKey: 'tag',
+    originalBgStyle: 'linear-gradient(135deg, #22262E 0%, #111419 100%)',
+    legacyFileNames: ['04_placa_militar.jpg'],
+    aliases: ['placa militar'],
+  },
+  {
+    id: 'gift-t-04',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '04_cobertura_tactica.jpg',
+    displayName: 'Cobertura Táctica',
+    order: 8,
+    coinCost: 70,
+    accentColor: '#60A5FA',
+    iconKey: 'hard-hat',
+    originalBgStyle: 'linear-gradient(135deg, #1C2636 0%, #0D121A 100%)',
+    aliases: ['cobertura tactica'],
+  },
+  {
+    id: 'gift-05',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '05.chevron.bronce.jpg',
+    displayName: 'Chevrón de Bronce',
+    order: 9,
+    coinCost: 80,
+    accentColor: '#CD7F32',
+    iconKey: 'award',
+    originalBgStyle: 'linear-gradient(135deg, #2D1E14 0%, #150E09 100%)',
+    legacyFileNames: ['05_chevron_bronce.jpg'],
+    aliases: ['chevron bronce', 'chevron de bronce'],
+  },
+  {
+    id: 'gift-t-05',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '05_radar_activo.jpg',
+    displayName: 'Radar Activo',
+    order: 10,
+    coinCost: 90,
+    accentColor: '#34D399',
+    iconKey: 'radar',
+    originalBgStyle: 'linear-gradient(135deg, #122922 0%, #081410 100%)',
+    aliases: ['radar activo'],
+  },
+  {
+    id: 'gift-06',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '06.galon.plata.jpg',
+    displayName: 'Galón de Plata',
+    order: 11,
+    coinCost: 100,
+    accentColor: '#E2E8F0',
+    iconKey: 'award',
+    originalBgStyle: 'linear-gradient(135deg, #242A34 0%, #111419 100%)',
+    legacyFileNames: ['06_galon_plata.jpg'],
+    aliases: ['galon plata', 'galon de plata'],
+  },
+  {
+    id: 'gift-t-06',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '06_racha_corta.jpg',
+    displayName: 'Racha Corta',
+    order: 12,
+    coinCost: 115,
+    accentColor: '#F59E0B',
+    iconKey: 'zap',
+    originalBgStyle: 'linear-gradient(135deg, #2D2112 0%, #140F08 100%)',
+    aliases: ['racha corta'],
+  },
+  {
+    id: 'gift-07',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '07.galon.dorado.jpg',
+    displayName: 'Galón Dorado',
+    order: 13,
+    coinCost: 130,
+    accentColor: '#FBBF24',
+    iconKey: 'award',
+    originalBgStyle: 'linear-gradient(135deg, #332611 0%, #171107 100%)',
+    legacyFileNames: ['07_galon_dorado.jpg'],
+    aliases: ['galon dorado'],
+  },
+  {
+    id: 'gift-t-07',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '07_botiquin_de_campo.jpg',
+    displayName: 'Botiquín de Campo',
+    order: 14,
+    coinCost: 145,
+    accentColor: '#4ADE80',
+    iconKey: 'package',
+    originalBgStyle: 'linear-gradient(135deg, #152D21 0%, #09150F 100%)',
+    aliases: ['botiquin de campo'],
+  },
+  {
+    id: 'gift-08',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '08.medalla.honor.jpg',
+    displayName: 'Medalla de Honor',
+    order: 15,
+    coinCost: 160,
+    accentColor: '#F59E0B',
+    iconKey: 'award',
+    originalBgStyle: 'linear-gradient(135deg, #2A2013 0%, #120E08 100%)',
+    legacyFileNames: ['08_medalla_honor.jpg'],
+    aliases: ['medalla honor', 'medalla de honor'],
+  },
+  {
+    id: 'gift-t-08',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '08_cargador_rapido.jpg',
+    displayName: 'Cargador Rápido',
+    order: 16,
+    coinCost: 180,
+    accentColor: '#38BDF8',
+    iconKey: 'box',
+    originalBgStyle: 'linear-gradient(135deg, #182738 0%, #0B121B 100%)',
+    aliases: ['cargador rapido'],
+  },
+  {
+    id: 'gift-09',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '09.dron.reconocimiento.jpg',
+    displayName: 'Dron de Reconocimiento',
+    order: 17,
+    coinCost: 200,
+    accentColor: '#38BDF8',
+    iconKey: 'navigation',
+    originalBgStyle: 'linear-gradient(135deg, #162635 0%, #0B131C 100%)',
+    legacyFileNames: ['09_dron_reconocimiento.jpg'],
+    aliases: ['dron reconocimiento', 'dron de reconocimiento'],
+  },
+  {
+    id: 'gift-t-09',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '09_granada_de_humo.jpg',
+    displayName: 'Granada de Humo',
+    order: 18,
+    coinCost: 225,
+    accentColor: '#94A3B8',
+    iconKey: 'cloud',
+    originalBgStyle: 'linear-gradient(135deg, #232934 0%, #101319 100%)',
+    aliases: ['granada de humo'],
+  },
+  {
+    id: 'gift-10',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '10.radar.estratega.jpg',
+    displayName: 'Radar Estratega',
+    order: 19,
+    coinCost: 250,
+    accentColor: '#34D399',
+    iconKey: 'radar',
+    originalBgStyle: 'linear-gradient(135deg, #132A24 0%, #091512 100%)',
+    legacyFileNames: ['10_radar_estratega.jpg'],
+    aliases: ['radar estratega'],
+  },
+  {
+    id: 'gift-t-10',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '10_mirilla_de_precision.jpg',
+    displayName: 'Mirilla de Precisión',
+    order: 20,
+    coinCost: 275,
+    accentColor: '#60A5FA',
+    iconKey: 'crosshair',
+    originalBgStyle: 'linear-gradient(135deg, #192639 0%, #0B111B 100%)',
+    aliases: ['mirilla de precision'],
+  },
+  {
+    id: 'gift-11',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '11_chaleco_operativo.jpg',
+    displayName: 'Chaleco Operativo',
+    order: 21,
+    coinCost: 300,
+    accentColor: '#93C5FD',
+    iconKey: 'hard-hat',
+    originalBgStyle: 'linear-gradient(135deg, #1E293B 0%, #0C121D 100%)',
+    legacyFileNames: ['11_chaleco_operatovo.jpg'],
+    aliases: ['chaleco operativo'],
+  },
+  {
+    id: 'gift-12',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '12.espadas.glaciales.jpg',
+    displayName: 'Espadas Glaciales',
+    order: 22,
+    coinCost: 350,
+    accentColor: '#67E8F9',
+    iconKey: 'sword',
+    originalBgStyle: 'linear-gradient(135deg, #152D3B 0%, #09151D 100%)',
+    legacyFileNames: ['12_espadas_glaciales.jpg'],
+    aliases: ['espadas glaciales'],
+  },
+  {
+    id: 'gift-t-12',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '12_dron_explorador.jpg',
+    displayName: 'Dron Explorador',
+    order: 23,
+    coinCost: 385,
+    accentColor: '#38BDF8',
+    iconKey: 'navigation',
+    originalBgStyle: 'linear-gradient(135deg, #142838 0%, #09131C 100%)',
+    aliases: ['dron explorador'],
+  },
+  {
+    id: 'gift-13',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '13.trofeo.comunidad.jpg',
+    displayName: 'Trofeo de Comunidad',
+    order: 24,
+    coinCost: 420,
+    accentColor: '#FCD34D',
+    iconKey: 'trophy',
+    originalBgStyle: 'linear-gradient(135deg, #322410 0%, #150F06 100%)',
+    legacyFileNames: ['13_trofeo_comunidad.jpg'],
+    aliases: ['trofeo comunidad', 'trofeo de comunidad'],
+  },
+  {
+    id: 'gift-t-13',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '13_sello_de_escuadra.jpg',
+    displayName: 'Sello de Escuadra',
+    order: 25,
+    coinCost: 460,
+    accentColor: '#60A5FA',
+    iconKey: 'award',
+    originalBgStyle: 'linear-gradient(135deg, #1A273D 0%, #0C121D 100%)',
+    aliases: ['sello de escuadra'],
+  },
+  {
+    id: 'gift-14',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '14.escudo.elite.jpg',
+    displayName: 'Escudo Élite',
+    order: 26,
+    coinCost: 500,
+    accentColor: '#60A5FA',
+    iconKey: 'hard-hat',
+    originalBgStyle: 'linear-gradient(135deg, #1C273A 0%, #0C121C 100%)',
+    legacyFileNames: ['14_escudo_elite.jpg'],
+    aliases: ['escudo elite'],
+  },
+  {
+    id: 'gift-t-14',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '14_pulso_sonico.jpg',
+    displayName: 'Pulso Sónico',
+    order: 27,
+    coinCost: 550,
+    accentColor: '#38BDF8',
+    iconKey: 'radio',
+    originalBgStyle: 'linear-gradient(135deg, #13283B 0%, #08121C 100%)',
+    aliases: ['pulso sonico'],
+  },
+  {
+    id: 'gift-15',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '15.aguila.purpura.jpg',
+    displayName: 'Águila Púrpura',
+    order: 28,
+    coinCost: 600,
+    accentColor: '#C084FC',
+    iconKey: 'plane',
+    originalBgStyle: 'linear-gradient(135deg, #2B1A3D 0%, #130B1D 100%)',
+    legacyFileNames: ['15_aguila_purpura.jpg'],
+    aliases: ['aguila purpura'],
+  },
+  {
+    id: 'gift-t-15',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '15_estrella_de_campana.jpg',
+    displayName: 'Estrella de Campaña',
+    order: 29,
+    coinCost: 650,
+    accentColor: '#FBBF24',
+    iconKey: 'award',
+    originalBgStyle: 'linear-gradient(135deg, #332610 0%, #161006 100%)',
+    aliases: ['estrella de campana'],
+  },
+  {
+    id: 'gift-16',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '16.cofre.generosidad.jpg',
+    displayName: 'Cofre de Generosidad',
+    order: 30,
+    coinCost: 700,
+    accentColor: '#F59E0B',
+    iconKey: 'package',
+    originalBgStyle: 'linear-gradient(135deg, #352310 0%, #181007 100%)',
+    legacyFileNames: ['16_cofre_generosidad.jpg'],
+    aliases: ['cofre generosidad', 'cofre de generosidad'],
+  },
+  {
+    id: 'gift-t-16',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '16_pistola_tactica.jpg',
+    displayName: 'Pistola Táctica',
+    order: 31,
+    coinCost: 750,
+    accentColor: '#93C5FD',
+    iconKey: 'crosshair',
+    originalBgStyle: 'linear-gradient(135deg, #1E2838 0%, #0D121A 100%)',
+    aliases: ['pistola tactica'],
+  },
+  {
+    id: 'gift-17',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '17.llave.cod.link.jpg',
+    displayName: 'Llave COD LINK',
+    order: 32,
+    coinCost: 800,
+    accentColor: '#34D399',
+    iconKey: 'target',
+    originalBgStyle: 'linear-gradient(135deg, #1D2D27 0%, #0C1512 100%)',
+    legacyFileNames: ['17_llave_cod_link.jpg'],
+    aliases: ['llave cod link'],
+  },
+  {
+    id: 'gift-t-17',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '17_escopeta_de_combate.jpg',
+    displayName: 'Escopeta de Combate',
+    order: 33,
+    coinCost: 850,
+    accentColor: '#FB923C',
+    iconKey: 'flame',
+    originalBgStyle: 'linear-gradient(135deg, #361C12 0%, #170B06 100%)',
+    aliases: ['escopeta de combate'],
+  },
+  {
+    id: 'gift-18',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '18.calavera.solar.jpg',
+    displayName: 'Calavera Solar',
+    order: 34,
+    coinCost: 900,
+    accentColor: '#FB923C',
+    iconKey: 'flame',
+    originalBgStyle: 'linear-gradient(135deg, #3B1E11 0%, #190B06 100%)',
+    legacyFileNames: ['18_calavera_solar.jpg'],
+    aliases: ['calavera solar'],
+  },
+  {
+    id: 'gift-t-18',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '18_subfusil_agil.jpg',
+    displayName: 'Subfusil Ágil',
+    order: 35,
+    coinCost: 950,
+    accentColor: '#38BDF8',
+    iconKey: 'zap',
+    originalBgStyle: 'linear-gradient(135deg, #14273A 0%, #08121B 100%)',
+    aliases: ['subfusil agil'],
+  },
+  {
+    id: 'gift-19',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '19.emblema.legendario.jpg',
+    displayName: 'Emblema Legendario',
+    order: 36,
+    coinCost: 1000,
+    accentColor: '#FBBF24',
+    iconKey: 'crown',
+    originalBgStyle: 'linear-gradient(135deg, #3B270B 0%, #181004 100%)',
+    legacyFileNames: ['19_emblema_legendario.jpg'],
+    aliases: ['emblema legendario'],
+  },
+  {
+    id: 'gift-t-19',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '19_fusil_de_asalto.jpg',
+    displayName: 'Fusil de Asalto',
+    order: 37,
+    coinCost: 1050,
+    accentColor: '#60A5FA',
+    iconKey: 'target',
+    originalBgStyle: 'linear-gradient(135deg, #1A283D 0%, #0B121C 100%)',
+    aliases: ['fusil de asalto'],
+  },
+  {
+    id: 'gift-20',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '11.suministro.aereo.jpg',
+    displayName: 'Suministro Aéreo',
+    order: 38,
+    coinCost: 1100,
+    accentColor: '#38BDF8',
+    iconKey: 'package',
+    originalBgStyle: 'linear-gradient(135deg, #162635 0%, #0A131D 100%)',
+    legacyFileNames: ['20_suministro_aereo.jpg'],
+    aliases: ['suministro aereo'],
+  },
+  {
+    id: 'gift-t-20',
+    tier: 'normal',
+    bucket: GIFT_STORAGE_BUCKETS.normal,
+    fileName: '20_Duo_de_pistolas.jpg',
+    displayName: 'Dúo de Pistolas',
+    order: 39,
+    coinCost: 1150,
+    accentColor: '#FBBF24',
+    iconKey: 'crosshair',
+    originalBgStyle: 'linear-gradient(135deg, #2D2312 0%, #141007 100%)',
+    aliases: ['duo de pistolas'],
+  },
+];
+
+export const VIP_GIFT_STORAGE_ENTRIES: GiftStorageCatalogEntry[] = [
+  {
+    id: 'vip-ext-01',
+    tier: 'vip',
+    bucket: GIFT_STORAGE_BUCKETS.vip,
+    fileName: '01_botiquin_tactico.jpg',
+    displayName: 'Botiquín Táctico',
+    order: 1,
+    coinCost: 1200,
+    accentColor: '#4ADE80',
+    iconKey: 'package',
+    originalBgStyle: 'linear-gradient(135deg, #142B1D 0%, #09130D 100%)',
+    aliases: ['botiquin tactico', 'botiquin tactico vip'],
+  },
+  {
+    id: 'vip-01',
+    tier: 'vip',
+    bucket: GIFT_STORAGE_BUCKETS.vip,
+    fileName: '01_vip_pionero_supremo.jpg',
+    displayName: 'Pionero Supremo VIP',
+    order: 2,
+    coinCost: 1200,
+    accentColor: '#FBBF24',
+    iconKey: 'crown',
+    originalBgStyle: 'linear-gradient(135deg, #2A2010 0%, #110D06 100%)',
+    aliases: ['pionero supremo', 'pionero supremo vip', 'vip pionero supremo'],
+  },
+  {
+    id: 'vip-ext-02',
+    tier: 'vip',
+    bucket: GIFT_STORAGE_BUCKETS.vip,
+    fileName: '02.granada.toxica.jpg',
+    displayName: 'Granada Tóxica',
+    order: 3,
+    coinCost: 1300,
+    accentColor: '#A3E635',
+    iconKey: 'radiation',
+    originalBgStyle: 'linear-gradient(135deg, #1E2E12 0%, #0D1407 100%)',
+    aliases: ['granada toxica', 'granada toxica vip'],
+  },
+  {
+    id: 'vip-02',
+    tier: 'vip',
+    bucket: GIFT_STORAGE_BUCKETS.vip,
+    fileName: '02_vip_nucleo_neon.jpg',
+    displayName: 'Núcleo Neón VIP',
+    order: 4,
+    coinCost: 1400,
+    accentColor: '#38BDF8',
+    iconKey: 'zap',
+    originalBgStyle: 'linear-gradient(135deg, #112438 0%, #07111C 100%)',
+    aliases: ['nucleo neon', 'nucleo neon vip', 'vip nucleo neon'],
+  },
+  {
+    id: 'vip-ext-03',
+    tier: 'vip',
+    bucket: GIFT_STORAGE_BUCKETS.vip,
+    fileName: '03.caja.suministro.vip.jpg',
+    displayName: 'Caja Suministro VIP',
+    order: 5,
+    coinCost: 1500,
+    accentColor: '#FBBF24',
+    iconKey: 'package',
+    originalBgStyle: 'linear-gradient(135deg, #33240F 0%, #160F06 100%)',
+    aliases: ['caja suministro vip'],
+  },
+  {
+    id: 'vip-03',
+    tier: 'vip',
+    bucket: GIFT_STORAGE_BUCKETS.vip,
+    fileName: '03_vip_furia_carmesi.jpg',
+    displayName: 'Furia Carmesí VIP',
+    order: 6,
+    coinCost: 1600,
+    accentColor: '#F87171',
+    iconKey: 'flame',
+    originalBgStyle: 'linear-gradient(135deg, #381418 0%, #17080A 100%)',
+    aliases: ['furia carmesi', 'furia carmesi vip', 'vip furia carmesi'],
+  },
+  {
+    id: 'vip-ext-04',
+    tier: 'vip',
+    bucket: GIFT_STORAGE_BUCKETS.vip,
+    fileName: '04.baliza.extraccion.jpg',
+    displayName: 'Baliza de Extracción',
+    order: 7,
+    coinCost: 1700,
+    accentColor: '#38BDF8',
+    iconKey: 'radio',
+    originalBgStyle: 'linear-gradient(135deg, #12283B 0%, #07111A 100%)',
+    aliases: ['baliza extraccion', 'baliza de extraccion'],
+  },
+  {
+    id: 'vip-04',
+    tier: 'vip',
+    bucket: GIFT_STORAGE_BUCKETS.vip,
+    fileName: '04_vip_tormenta_electrica.jpg',
+    displayName: 'Tormenta Eléctrica VIP',
+    order: 8,
+    coinCost: 1800,
+    accentColor: '#60A5FA',
+    iconKey: 'zap',
+    originalBgStyle: 'linear-gradient(135deg, #1A2742 0%, #0B111E 100%)',
+    aliases: [
+      'tormenta electrica',
+      'tormenta electrica vip',
+      'vip tormenta electrica',
+    ],
+  },
+  {
+    id: 'vip-ext-05',
+    tier: 'vip',
+    bucket: GIFT_STORAGE_BUCKETS.vip,
+    fileName: '05.mira.optica.avanzada.jpg',
+    displayName: 'Mira Óptica Avanzada',
+    order: 9,
+    coinCost: 1900,
+    accentColor: '#22D3EE',
+    iconKey: 'crosshair',
+    originalBgStyle: 'linear-gradient(135deg, #102B36 0%, #061319 100%)',
+    aliases: ['mira optica avanzada'],
+  },
+  {
+    id: 'vip-05',
+    tier: 'vip',
+    bucket: GIFT_STORAGE_BUCKETS.vip,
+    fileName: '05_vip_corona_de_titanio.jpg',
+    displayName: 'Corona de Titanio VIP',
+    order: 10,
+    coinCost: 2000,
+    accentColor: '#E2E8F0',
+    iconKey: 'crown',
+    originalBgStyle: 'linear-gradient(135deg, #272D38 0%, #111419 100%)',
+    aliases: [
+      'corona de titanio',
+      'corona de titanio vip',
+      'vip corona de titanio',
+    ],
+  },
+  {
+    id: 'vip-ext-06',
+    tier: 'vip',
+    bucket: GIFT_STORAGE_BUCKETS.vip,
+    fileName: '06.placa.reconocido.jpg',
+    displayName: 'Placa Reconocido',
+    order: 11,
+    coinCost: 2100,
+    accentColor: '#E2E8F0',
+    iconKey: 'tag',
+    originalBgStyle: 'linear-gradient(135deg, #262C36 0%, #101318 100%)',
+    aliases: ['placa reconocido'],
+  },
+  {
+    id: 'vip-06',
+    tier: 'vip',
+    bucket: GIFT_STORAGE_BUCKETS.vip,
+    fileName: '06_vip_hoja_de_plasma.jpg',
+    displayName: 'Hoja de Plasma VIP',
+    order: 12,
+    coinCost: 2200,
+    accentColor: '#C084FC',
+    iconKey: 'sword',
+    originalBgStyle: 'linear-gradient(135deg, #2B1A3D 0%, #120B1B 100%)',
+    aliases: ['hoja de plasma', 'hoja de plasma vip', 'vip hoja de plasma'],
+  },
+  {
+    id: 'vip-ext-07',
+    tier: 'vip',
+    bucket: GIFT_STORAGE_BUCKETS.vip,
+    fileName: '07.condecoracion.estrella.jpg',
+    displayName: 'Condecoración Estrella',
+    order: 13,
+    coinCost: 2350,
+    accentColor: '#FBBF24',
+    iconKey: 'award',
+    originalBgStyle: 'linear-gradient(135deg, #362610 0%, #171006 100%)',
+    aliases: ['condecoracion estrella'],
+  },
+  {
+    id: 'vip-07',
+    tier: 'vip',
+    bucket: GIFT_STORAGE_BUCKETS.vip,
+    fileName: '07_vip_vortice_galactico.jpg',
+    displayName: 'Vórtice Galáctico VIP',
+    order: 14,
+    coinCost: 2500,
+    accentColor: '#A78BFA',
+    iconKey: 'radar',
+    originalBgStyle: 'linear-gradient(135deg, #231B3E 0%, #0E0B1A 100%)',
+    aliases: [
+      'vortice galactico',
+      'vortice galactico vip',
+      'vip vortice galactico',
+    ],
+  },
+  {
+    id: 'vip-ext-08',
+    tier: 'vip',
+    bucket: GIFT_STORAGE_BUCKETS.vip,
+    fileName: '08.helicoptero.dorado.jpg',
+    displayName: 'Helicóptero Dorado',
+    order: 15,
+    coinCost: 2650,
+    accentColor: '#FACC15',
+    iconKey: 'plane',
+    originalBgStyle: 'linear-gradient(135deg, #3B2B10 0%, #181106 100%)',
+    aliases: ['helicoptero dorado'],
+  },
+  {
+    id: 'vip-08',
+    tier: 'vip',
+    bucket: GIFT_STORAGE_BUCKETS.vip,
+    fileName: '08_vip_reactor_overdrive.jpg',
+    displayName: 'Reactor Overdrive VIP',
+    order: 16,
+    coinCost: 2800,
+    accentColor: '#FB923C',
+    iconKey: 'radiation',
+    originalBgStyle: 'linear-gradient(135deg, #3A1F0E 0%, #170C05 100%)',
+    aliases: [
+      'reactor overdrive',
+      'reactor overdrive vip',
+      'vip reactor overdrive',
+    ],
+  },
+  {
+    id: 'vip-ext-09',
+    tier: 'vip',
+    bucket: GIFT_STORAGE_BUCKETS.vip,
+    fileName: '09.ojiva.nuclear.dorada.jpg',
+    displayName: 'Ojiva Nuclear Dorada',
+    order: 17,
+    coinCost: 2950,
+    accentColor: '#FDE047',
+    iconKey: 'radiation',
+    originalBgStyle: 'linear-gradient(135deg, #402C0C 0%, #1A1205 100%)',
+    aliases: ['ojiva nuclear dorada'],
+  },
+  {
+    id: 'vip-09',
+    tier: 'vip',
+    bucket: GIFT_STORAGE_BUCKETS.vip,
+    fileName: '09_vip_aguila_de_neon.jpg',
+    displayName: 'Águila de Neón VIP',
+    order: 18,
+    coinCost: 3100,
+    accentColor: '#22D3EE',
+    iconKey: 'plane',
+    originalBgStyle: 'linear-gradient(135deg, #0E2B38 0%, #06131A 100%)',
+    aliases: ['aguila de neon', 'aguila de neon vip', 'vip aguila de neon'],
+  },
+  {
+    id: 'vip-ext-10',
+    tier: 'vip',
+    bucket: GIFT_STORAGE_BUCKETS.vip,
+    fileName: '10.corona.soberana.vip.jpg',
+    displayName: 'Corona Soberana VIP',
+    order: 19,
+    coinCost: 3250,
+    accentColor: '#FACC15',
+    iconKey: 'crown',
+    originalBgStyle: 'linear-gradient(135deg, #3D2B10 0%, #1A1206 100%)',
+    aliases: ['corona soberana', 'corona soberana vip'],
+  },
+  {
+    id: 'vip-10',
+    tier: 'vip',
+    bucket: GIFT_STORAGE_BUCKETS.vip,
+    fileName: '10_vip_reliquia_legendaria.jpg',
+    displayName: 'Reliquia Legendaria VIP',
+    order: 20,
+    coinCost: 3400,
+    accentColor: '#FACC15',
+    iconKey: 'trophy',
+    originalBgStyle: 'linear-gradient(135deg, #3D2B10 0%, #1A1206 100%)',
+    aliases: [
+      'reliquia legendaria',
+      'reliquia legendaria vip',
+      'vip reliquia legendaria',
+    ],
+  },
+  {
+    id: 'vip-11',
+    tier: 'vip',
+    bucket: GIFT_STORAGE_BUCKETS.vip,
+    fileName: '11_vip_pistola_de_neon.jpg',
+    displayName: 'Pistola de Neón VIP',
+    order: 21,
+    coinCost: 3800,
+    accentColor: '#F472B6',
+    iconKey: 'crosshair',
+    originalBgStyle: 'linear-gradient(135deg, #38172B 0%, #170912 100%)',
+    aliases: ['pistola de neon', 'pistola de neon vip', 'vip pistola de neon'],
+  },
+  {
+    id: 'vip-12',
+    tier: 'vip',
+    bucket: GIFT_STORAGE_BUCKETS.vip,
+    fileName: '12_vip_escopeta_furia.jpg',
+    displayName: 'Escopeta Furia VIP',
+    order: 22,
+    coinCost: 4200,
+    accentColor: '#EF4444',
+    iconKey: 'flame',
+    originalBgStyle: 'linear-gradient(135deg, #3D1414 0%, #180707 100%)',
+    legacyFileNames: ['12_escopeta_furia.jpg'],
+    aliases: ['escopeta furia', 'escopeta furia vip', 'vip escopeta furia'],
+  },
+  {
+    id: 'vip-13',
+    tier: 'vip',
+    bucket: GIFT_STORAGE_BUCKETS.vip,
+    fileName: '13_vip_subfusil_tormenta.jpg',
+    displayName: 'Subfusil Tormenta VIP',
+    order: 23,
+    coinCost: 4600,
+    accentColor: '#38BDF8',
+    iconKey: 'zap',
+    originalBgStyle: 'linear-gradient(135deg, #132A3E 0%, #07121C 100%)',
+    legacyFileNames: ['13_subfusil_tormenta.jpg'],
+    aliases: [
+      'subfusil tormenta',
+      'subfusil tormenta vip',
+      'vip subfusil tormenta',
+    ],
+  },
+  {
+    id: 'vip-14',
+    tier: 'vip',
+    bucket: GIFT_STORAGE_BUCKETS.vip,
+    fileName: '14_vip_fusil_soberano.jpg',
+    displayName: 'Fusil Soberano VIP',
+    order: 24,
+    coinCost: 5000,
+    accentColor: '#FBBF24',
+    iconKey: 'target',
+    originalBgStyle: 'linear-gradient(135deg, #42290E 0%, #1B1005 100%)',
+    legacyFileNames: ['14_fusil_soberano.jpg'],
+    aliases: ['fusil soberano', 'fusil soberano vip', 'vip fusil soberano'],
+  },
+  {
+    id: 'vip-15',
+    tier: 'vip',
+    bucket: GIFT_STORAGE_BUCKETS.vip,
+    fileName: '15_vip_arsenal_supremo.jpg',
+    displayName: 'Arsenal Supremo VIP',
+    order: 25,
+    coinCost: 6000,
+    accentColor: '#FDE047',
+    iconKey: 'crown',
+    originalBgStyle: 'linear-gradient(135deg, #47300D 0%, #1E1305 100%)',
+    legacyFileNames: ['15_arsenal_supremo.jpg'],
+    aliases: ['arsenal supremo', 'arsenal supremo vip', 'vip arsenal supremo'],
+  },
+];
+
+export const ALL_GIFT_STORAGE_ENTRIES: GiftStorageCatalogEntry[] = [
+  ...TACTICAL_GIFT_STORAGE_ENTRIES,
+  ...VIP_GIFT_STORAGE_ENTRIES,
+];
+
+function normalizeGiftLookupKey(value: string): string {
+  return formatGiftDisplayName(value)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+const ENTRY_BY_ID: Record<string, GiftStorageCatalogEntry> = {};
+const ENTRY_BY_FILENAME_LOWER: Record<string, GiftStorageCatalogEntry> = {};
+const ENTRY_BY_NORMALIZED_NAME: Record<string, GiftStorageCatalogEntry> = {};
+
+export const GIFT_STORAGE_FALLBACK_FILES: Record<string, GiftFallbackStorageEntry> =
+  {};
+
+for (const entry of ALL_GIFT_STORAGE_ENTRIES) {
+  ENTRY_BY_ID[entry.id.toLowerCase()] = entry;
+  ENTRY_BY_FILENAME_LOWER[entry.fileName.toLowerCase()] = entry;
+  GIFT_STORAGE_FALLBACK_FILES[entry.id] = {
+    tier: entry.tier,
+    fileName: entry.fileName,
+  };
+
+  for (const legacy of entry.legacyFileNames ?? []) {
+    ENTRY_BY_FILENAME_LOWER[legacy.toLowerCase()] = entry;
+  }
+
+  const normalizedDisplay = normalizeGiftLookupKey(entry.displayName);
+  if (normalizedDisplay) {
+    ENTRY_BY_NORMALIZED_NAME[normalizedDisplay] = entry;
+  }
+  const normalizedFile = normalizeGiftLookupKey(entry.fileName);
+  if (normalizedFile) {
+    ENTRY_BY_NORMALIZED_NAME[normalizedFile] = entry;
+  }
+  for (const alias of entry.aliases ?? []) {
+    const cleanAlias = alias
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+    if (cleanAlias) {
+      ENTRY_BY_NORMALIZED_NAME[cleanAlias] = entry;
+    }
+  }
 }
 
 export type GiftUrlInput = Partial<
@@ -65,110 +1052,9 @@ export type GiftUrlInput = Partial<
   storage_path?: string | null;
 };
 
-export interface GiftFallbackStorageEntry {
-  tier: GiftTier;
-  fileName: string;
-}
-
 /**
- * Mapa de respaldo por `gift.id` hacia los archivos reales en los buckets
- * "Regalos tacticos" y "Regalos VIP premiun".
- */
-export const GIFT_STORAGE_FALLBACK_FILES: Record<string, GiftFallbackStorageEntry> = {
-  'gift-01': { tier: 'normal', fileName: '01_apreton_gg.jpg' },
-  'gift-02': { tier: 'normal', fileName: '02_punos_alianza.jpg' },
-  'gift-03': { tier: 'normal', fileName: '03_cargador_tactico.jpg' },
-  'gift-04': { tier: 'normal', fileName: '04_placa_militar.jpg' },
-  'gift-05': { tier: 'normal', fileName: '05_chevron_bronce.jpg' },
-  'gift-06': { tier: 'normal', fileName: '06_galon_plata.jpg' },
-  'gift-07': { tier: 'normal', fileName: '07_galon_dorado.jpg' },
-  'gift-08': { tier: 'normal', fileName: '08_medalla_honor.jpg' },
-  'gift-09': { tier: 'normal', fileName: '09_dron_reconocimiento.jpg' },
-  'gift-10': { tier: 'normal', fileName: '10_radar_estratega.jpg' },
-  'gift-11': { tier: 'normal', fileName: '11_chaleco_operativo.jpg' },
-  'gift-12': { tier: 'normal', fileName: '12_espadas_glaciales.jpg' },
-  'gift-13': { tier: 'normal', fileName: '13_trofeo_comunidad.jpg' },
-  'gift-14': { tier: 'normal', fileName: '14_escudo_elite.jpg' },
-  'gift-15': { tier: 'normal', fileName: '15_aguila_purpura.jpg' },
-  'gift-16': { tier: 'normal', fileName: '16_cofre_generosidad.jpg' },
-  'gift-17': { tier: 'normal', fileName: '17_llave_cod_link.jpg' },
-  'gift-18': { tier: 'normal', fileName: '18_calavera_solar.jpg' },
-  'gift-19': { tier: 'normal', fileName: '19_emblema_legendario.jpg' },
-  'gift-20': { tier: 'normal', fileName: '20_suministro_aereo.jpg' },
-  'vip-01': { tier: 'vip', fileName: '01_vip_pionero_supremo.jpg' },
-  'vip-02': { tier: 'vip', fileName: '02_vip_nucleo_neon.jpg' },
-  'vip-03': { tier: 'vip', fileName: '03_vip_furia_carmesi.jpg' },
-  'vip-04': { tier: 'vip', fileName: '04_vip_tormenta_electrica.jpg' },
-  'vip-05': { tier: 'vip', fileName: '05_vip_corona_de_titanio.jpg' },
-  'vip-06': { tier: 'vip', fileName: '06_vip_hoja_de_plasma.jpg' },
-  'vip-07': { tier: 'vip', fileName: '07_vip_vortice_galactico.jpg' },
-  'vip-08': { tier: 'vip', fileName: '08_vip_reactor_overdrive.jpg' },
-  'vip-09': { tier: 'vip', fileName: '09_vip_aguila_de_neon.jpg' },
-  'vip-10': { tier: 'vip', fileName: '10_vip_reliquia_legendaria.jpg' },
-  'vip-11': { tier: 'vip', fileName: '11_vip_pistola_de_neon.jpg' },
-  'vip-12': { tier: 'vip', fileName: '12_escopeta_furia.jpg' },
-  'vip-13': { tier: 'vip', fileName: '13_subfusil_tormenta.jpg' },
-  'vip-14': { tier: 'vip', fileName: '14_fusil_soberano.jpg' },
-  'vip-15': { tier: 'vip', fileName: '15_arsenal_supremo.jpg' },
-};
-
-function normalizeGiftLookupKey(value: string): string {
-  return formatGiftDisplayName(value)
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-}
-
-const GIFT_NORMALIZED_NAME_FALLBACK: Record<string, GiftFallbackStorageEntry> = {
-  'apreton gg': GIFT_STORAGE_FALLBACK_FILES['gift-01'],
-  'punos de alianza': GIFT_STORAGE_FALLBACK_FILES['gift-02'],
-  'punos alianza': GIFT_STORAGE_FALLBACK_FILES['gift-02'],
-  'cargador tactico': GIFT_STORAGE_FALLBACK_FILES['gift-03'],
-  'placa militar': GIFT_STORAGE_FALLBACK_FILES['gift-04'],
-  'chevron de bronce': GIFT_STORAGE_FALLBACK_FILES['gift-05'],
-  'chevron bronce': GIFT_STORAGE_FALLBACK_FILES['gift-05'],
-  'galon de plata': GIFT_STORAGE_FALLBACK_FILES['gift-06'],
-  'galon plata': GIFT_STORAGE_FALLBACK_FILES['gift-06'],
-  'galon dorado': GIFT_STORAGE_FALLBACK_FILES['gift-07'],
-  'medalla de honor': GIFT_STORAGE_FALLBACK_FILES['gift-08'],
-  'medalla honor': GIFT_STORAGE_FALLBACK_FILES['gift-08'],
-  'dron de reconocimiento': GIFT_STORAGE_FALLBACK_FILES['gift-09'],
-  'dron reconocimiento': GIFT_STORAGE_FALLBACK_FILES['gift-09'],
-  'radar estratega': GIFT_STORAGE_FALLBACK_FILES['gift-10'],
-  'chaleco operativo': GIFT_STORAGE_FALLBACK_FILES['gift-11'],
-  'espadas glaciales': GIFT_STORAGE_FALLBACK_FILES['gift-12'],
-  'trofeo de comunidad': GIFT_STORAGE_FALLBACK_FILES['gift-13'],
-  'trofeo comunidad': GIFT_STORAGE_FALLBACK_FILES['gift-13'],
-  'escudo elite': GIFT_STORAGE_FALLBACK_FILES['gift-14'],
-  'aguila purpura': GIFT_STORAGE_FALLBACK_FILES['gift-15'],
-  'cofre de generosidad': GIFT_STORAGE_FALLBACK_FILES['gift-16'],
-  'cofre generosidad': GIFT_STORAGE_FALLBACK_FILES['gift-16'],
-  'llave cod link': GIFT_STORAGE_FALLBACK_FILES['gift-17'],
-  'calavera solar': GIFT_STORAGE_FALLBACK_FILES['gift-18'],
-  'emblema legendario': GIFT_STORAGE_FALLBACK_FILES['gift-19'],
-  'suministro aereo': GIFT_STORAGE_FALLBACK_FILES['gift-20'],
-  'pionero supremo vip': GIFT_STORAGE_FALLBACK_FILES['vip-01'],
-  'nucleo neon vip': GIFT_STORAGE_FALLBACK_FILES['vip-02'],
-  'furia carmesi vip': GIFT_STORAGE_FALLBACK_FILES['vip-03'],
-  'tormenta electrica vip': GIFT_STORAGE_FALLBACK_FILES['vip-04'],
-  'corona de titanio vip': GIFT_STORAGE_FALLBACK_FILES['vip-05'],
-  'hoja de plasma vip': GIFT_STORAGE_FALLBACK_FILES['vip-06'],
-  'vortice galactico vip': GIFT_STORAGE_FALLBACK_FILES['vip-07'],
-  'reactor overdrive vip': GIFT_STORAGE_FALLBACK_FILES['vip-08'],
-  'aguila de neon vip': GIFT_STORAGE_FALLBACK_FILES['vip-09'],
-  'reliquia legendaria vip': GIFT_STORAGE_FALLBACK_FILES['vip-10'],
-  'pistola de neon vip': GIFT_STORAGE_FALLBACK_FILES['vip-11'],
-  'escopeta furia vip': GIFT_STORAGE_FALLBACK_FILES['vip-12'],
-  'subfusil tormenta vip': GIFT_STORAGE_FALLBACK_FILES['vip-13'],
-  'fusil soberano vip': GIFT_STORAGE_FALLBACK_FILES['vip-14'],
-  'arsenal supremo vip': GIFT_STORAGE_FALLBACK_FILES['vip-15'],
-};
-
-/**
- * Construye una URL pública segura para Supabase Storage evitando path traversal
- * y aplicando encodeURIComponent en el nombre del bucket y en cada segmento del archivo.
+ * Construye una URL pública de Supabase Storage exactamente como:
+ * `${supabaseUrl}/storage/v1/object/public/${encodeURIComponent(bucket)}/${encodeURIComponent(filename)}`
  */
 export function resolveGiftStoragePublicUrl(
   bucketName: string,
@@ -185,10 +1071,12 @@ export function resolveGiftStoragePublicUrl(
     return '';
   }
 
-  const base = SUPABASE_URL.replace(/\/+$/, '');
+  const supabaseUrl = SUPABASE_URL.replace(/\/+$/, '');
   const encodedBucket = encodeURIComponent(cleanBucket);
-  const encodedPath = cleanSegments.map((seg) => encodeURIComponent(seg)).join('/');
-  return `${base}/storage/v1/object/public/${encodedBucket}/${encodedPath}`;
+  const encodedFile = cleanSegments
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
+  return `${supabaseUrl}/storage/v1/object/public/${encodedBucket}/${encodedFile}`;
 }
 
 export function resolveNormalGiftImageUrl(fileName: string): string {
@@ -204,34 +1092,64 @@ function normalizeGiftBucketName(rawBucket: string, isVip: boolean): string {
   if (!trimmed) {
     return isVip ? GIFT_STORAGE_BUCKETS.vip : GIFT_STORAGE_BUCKETS.normal;
   }
-  if (trimmed === 'Regalos normales') {
+  if (trimmed === 'Regalos normales' || trimmed === 'Regalos tácticos') {
     return GIFT_STORAGE_BUCKETS.normal;
   }
-  if (trimmed === 'Regalos VIP') {
+  if (trimmed === 'Regalos VIP' || trimmed === 'Regalos VIP premium') {
     return GIFT_STORAGE_BUCKETS.vip;
   }
   return trimmed;
 }
 
-export function getGiftFallbackStorageEntry(
-  gift: Pick<GiftUrlInput, 'id' | 'name'>
-): GiftFallbackStorageEntry | undefined {
+function extractFileNameFromPathOrUrl(raw?: string | null): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  const withoutQuery = trimmed.split('?')[0];
+  const lastSegment = withoutQuery.split('/').pop() || '';
+  try {
+    return decodeURIComponent(lastSegment).trim();
+  } catch {
+    return lastSegment.trim();
+  }
+}
+
+export function resolveExplicitGiftStorageEntry(
+  gift: Pick<
+    GiftUrlInput,
+    'id' | 'name' | 'storagePath' | 'storage_path' | 'originalAssetSlot'
+  >
+): GiftStorageCatalogEntry | undefined {
   const idKey = String(gift.id || '').trim().toLowerCase();
-  if (idKey && GIFT_STORAGE_FALLBACK_FILES[idKey]) {
-    return GIFT_STORAGE_FALLBACK_FILES[idKey];
+  if (idKey && ENTRY_BY_ID[idKey]) {
+    return ENTRY_BY_ID[idKey];
   }
+
+  const rawFileName = extractFileNameFromPathOrUrl(
+    gift.storage_path || gift.storagePath || gift.originalAssetSlot
+  );
+  if (rawFileName && ENTRY_BY_FILENAME_LOWER[rawFileName.toLowerCase()]) {
+    return ENTRY_BY_FILENAME_LOWER[rawFileName.toLowerCase()];
+  }
+
   const nameKey = gift.name ? normalizeGiftLookupKey(gift.name) : '';
-  if (nameKey && GIFT_NORMALIZED_NAME_FALLBACK[nameKey]) {
-    return GIFT_NORMALIZED_NAME_FALLBACK[nameKey];
+  if (nameKey && ENTRY_BY_NORMALIZED_NAME[nameKey]) {
+    return ENTRY_BY_NORMALIZED_NAME[nameKey];
   }
+
   return undefined;
 }
 
+export function getGiftFallbackStorageEntry(
+  gift: Pick<GiftUrlInput, 'id' | 'name' | 'storagePath' | 'storage_path'>
+): GiftFallbackStorageEntry | undefined {
+  const entry = resolveExplicitGiftStorageEntry(gift);
+  if (!entry) return undefined;
+  return { tier: entry.tier, fileName: entry.fileName };
+}
+
 /**
- * Función centralizada para obtener la URL pública de un regalo en Supabase Storage
- * usando los buckets reales ("Regalos tacticos" y "Regalos VIP premiun") con encodeURIComponent.
- * Si el regalo trae una image_url/storage_path explícita la usa tal cual; de lo contrario,
- * recurre al mapa de respaldo por `gift.id` o nombre normalizado.
+ * Obtiene la URL pública real de un regalo en Supabase Storage usando el diccionario explícito
+ * de archivos reales ("Regalos tacticos" y "Regalos VIP premiun") con encodeURIComponent.
  */
 export function getGiftPublicUrl(gift: GiftUrlInput): string {
   const explicitUrl = String(
@@ -242,7 +1160,17 @@ export function getGiftPublicUrl(gift: GiftUrlInput): string {
     explicitUrl.startsWith('http://') ||
     explicitUrl.startsWith('/')
   ) {
+    const fileFromUrl = extractFileNameFromPathOrUrl(explicitUrl).toLowerCase();
+    const remapped = fileFromUrl ? ENTRY_BY_FILENAME_LOWER[fileFromUrl] : undefined;
+    if (remapped) {
+      return resolveGiftStoragePublicUrl(remapped.bucket, remapped.fileName);
+    }
     return explicitUrl;
+  }
+
+  const mappedEntry = resolveExplicitGiftStorageEntry(gift);
+  if (mappedEntry) {
+    return resolveGiftStoragePublicUrl(mappedEntry.bucket, mappedEntry.fileName);
   }
 
   const isVip = Boolean(gift.isVipExclusive) || gift.tier === 'vip';
@@ -263,37 +1191,11 @@ export function getGiftPublicUrl(gift: GiftUrlInput): string {
     if (url) return url;
   }
 
-  const fallbackEntry = getGiftFallbackStorageEntry(gift);
-  if (fallbackEntry) {
-    const bucket = GIFT_STORAGE_BUCKETS[fallbackEntry.tier];
-    const url = resolveGiftStoragePublicUrl(bucket, fallbackEntry.fileName);
-    if (url) return url;
-  }
-
   return String(gift.originalAssetSlot || '').trim();
 }
 
 export function resolveGiftImageUrl(gift: GiftUrlInput): string {
   return getGiftPublicUrl(gift);
-}
-
-function buildAlternativeExtensionUrls(url: string): string[] {
-  const clean = url.trim();
-  if (!clean) return [];
-
-  const [basePart, queryPart] = clean.split('?');
-  const extMatch = basePart.match(/\.(jpe?g|png|webp)$/i);
-  if (!extMatch) return [];
-
-  const currentExt = `.${extMatch[1].toLowerCase()}`;
-  const candidates = ['.jpg', '.png', '.webp', '.jpeg'].filter(
-    (ext) => ext !== currentExt
-  );
-  const stem = basePart.slice(0, -extMatch[0].length);
-
-  return candidates.map((ext) =>
-    queryPart ? `${stem}${ext}?${queryPart}` : `${stem}${ext}`
-  );
 }
 
 export function getGiftCandidateImageUrls(gift: GiftUrlInput): string[] {
@@ -307,36 +1209,83 @@ export function getGiftCandidateImageUrls(gift: GiftUrlInput): string[] {
 
   const primary = getGiftPublicUrl(gift);
   pushUnique(primary);
-  pushUnique(gift.fallbackAssetSlot);
 
-  const mapped = getGiftFallbackStorageEntry(gift);
+  const mapped = resolveExplicitGiftStorageEntry(gift);
   if (mapped) {
-    pushUnique(
-      resolveGiftStoragePublicUrl(
-        GIFT_STORAGE_BUCKETS[mapped.tier],
-        mapped.fileName
-      )
-    );
+    pushUnique(resolveGiftStoragePublicUrl(mapped.bucket, mapped.fileName));
   }
 
-  pushUnique(gift.originalAssetSlot);
-
-  if (primary) {
-    for (const altUrl of buildAlternativeExtensionUrls(primary)) {
-      pushUnique(altUrl);
+  if (gift.fallbackAssetSlot) {
+    const fallbackFile = extractFileNameFromPathOrUrl(
+      gift.fallbackAssetSlot
+    ).toLowerCase();
+    if (!fallbackFile || !ENTRY_BY_FILENAME_LOWER[fallbackFile]) {
+      pushUnique(gift.fallbackAssetSlot);
     }
+  }
+
+  if (!mapped) {
+    pushUnique(gift.originalAssetSlot);
   }
 
   return urls;
 }
 
+function buildGiftItemFromStorageEntry(
+  entry: GiftStorageCatalogEntry,
+  existing?: GiftItem
+): GiftItem {
+  const isVip = entry.tier === 'vip';
+  const publicUrl = resolveGiftStoragePublicUrl(entry.bucket, entry.fileName);
+  const coinCost =
+    existing && typeof existing.coinCost === 'number'
+      ? existing.coinCost
+      : entry.coinCost;
+
+  return {
+    id: entry.id,
+    order: entry.order,
+    name: formatGiftDisplayName(entry.displayName) || entry.displayName,
+    tier: entry.tier,
+    isVipExclusive: isVip ? true : existing?.isVipExclusive,
+    acquisition: coinCost === 0 && !isVip ? 'Gratis' : 'Link Coins',
+    coinCost,
+    originalBgStyle: existing?.originalBgStyle ?? entry.originalBgStyle,
+    accentColor: existing?.accentColor ?? entry.accentColor,
+    iconKey: existing?.iconKey ?? entry.iconKey,
+    bucketName: entry.bucket,
+    storagePath: entry.fileName,
+    originalAssetSlot: publicUrl,
+  };
+}
+
 /**
- * Consulta la tabla `public.gifts` en Supabase y sincroniza precios/URLs activas
- * sobre el catálogo tipado local sin romper si la tabla aún no se ha sembrado.
+ * Devuelve el catálogo completo y exacto desde Supabase Storage:
+ * 39 Regalos Tácticos ("Regalos tacticos") + 25 Regalos VIP Premium ("Regalos VIP premiun"),
+ * con nombres limpios y URLs públicas exactas.
+ */
+export function getCompleteStorageGiftsCatalog(
+  baseCatalog: GiftItem[] = []
+): GiftItem[] {
+  const baseById = new Map<string, GiftItem>();
+  for (const item of baseCatalog) {
+    baseById.set(item.id, item);
+  }
+
+  return ALL_GIFT_STORAGE_ENTRIES.map((entry) =>
+    buildGiftItemFromStorageEntry(entry, baseById.get(entry.id))
+  );
+}
+
+/**
+ * Consulta la tabla `public.gifts` en Supabase (si existe y tiene filas activas)
+ * y sincroniza sobre el catálogo completo de 39 Regalos Tácticos + 25 Regalos VIP Premium.
  */
 export async function fetchSyncedGiftsCatalogFromSupabase(
   baseCatalog: GiftItem[]
 ): Promise<GiftItem[]> {
+  const completeBase = getCompleteStorageGiftsCatalog(baseCatalog);
+
   try {
     const { data, error } = await supabase
       .from('gifts')
@@ -347,25 +1296,39 @@ export async function fetchSyncedGiftsCatalogFromSupabase(
       .order('sort_order', { ascending: true });
 
     if (error || !Array.isArray(data) || data.length === 0) {
-      return baseCatalog;
+      return completeBase;
     }
 
-    const byCode = new Map<string, GiftItem>();
-    for (const item of baseCatalog) {
-      byCode.set(item.id, item);
+    const byKey = new Map<string, GiftItem>();
+    for (const item of completeBase) {
+      byKey.set(item.id, item);
+      if (item.storagePath) {
+        byKey.set(item.storagePath.toLowerCase(), item);
+      }
     }
 
-    const merged: GiftItem[] = [];
     for (const row of data as SupabaseGiftRow[]) {
       const code = String(row.code || '').trim();
       if (!code) continue;
-      const existing = byCode.get(code);
-      const isVip = String(row.tier || '').toLowerCase() === 'vip';
-      const bucket = normalizeGiftBucketName(
-        String(row.bucket_name || ''),
-        isVip
-      );
-      const path = String(row.storage_path || '').trim() || existing?.storagePath || '';
+      const matchedEntry = resolveExplicitGiftStorageEntry({
+        id: code,
+        name: row.name,
+        storage_path: row.storage_path,
+        originalAssetSlot: row.public_url,
+      });
+      const existing =
+        byKey.get(code) ??
+        (matchedEntry ? byKey.get(matchedEntry.id) : undefined);
+
+      const isVip =
+        matchedEntry?.tier === 'vip' ||
+        String(row.tier || '').toLowerCase() === 'vip';
+      const bucket = matchedEntry
+        ? matchedEntry.bucket
+        : normalizeGiftBucketName(String(row.bucket_name || ''), isVip);
+      const path = matchedEntry
+        ? matchedEntry.fileName
+        : String(row.storage_path || '').trim() || existing?.storagePath || '';
       const computedUrl = path
         ? resolveGiftStoragePublicUrl(bucket, path)
         : '';
@@ -376,17 +1339,19 @@ export async function fetchSyncedGiftsCatalogFromSupabase(
         existing?.originalAssetSlot ||
         '';
       const price = Math.max(0, Math.floor(Number(row.price_coins ?? 0)));
-      const rawDisplayName = String(row.name || existing?.name || code);
+      const rawDisplayName = String(
+        matchedEntry?.displayName || row.name || existing?.name || code
+      );
       const cleanDisplayName =
         formatGiftDisplayName(rawDisplayName) || rawDisplayName;
 
-      merged.push({
-        id: code,
-        order: Number(row.sort_order ?? existing?.order ?? merged.length + 1),
+      const updated: GiftItem = {
+        id: existing?.id ?? code,
+        order: Number(row.sort_order ?? existing?.order ?? byKey.size + 1),
         name: cleanDisplayName,
         tier: isVip ? 'vip' : 'normal',
         isVipExclusive: isVip,
-        acquisition: price === 0 ? 'Gratis' : 'Link Coins',
+        acquisition: price === 0 && !isVip ? 'Gratis' : 'Link Coins',
         coinCost: price,
         originalBgStyle:
           existing?.originalBgStyle ??
@@ -403,11 +1368,23 @@ export async function fetchSyncedGiftsCatalogFromSupabase(
         storagePath: path || undefined,
         originalAssetSlot: resolvedUrl,
         fallbackAssetSlot: existing?.fallbackAssetSlot,
-      });
+      };
+
+      byKey.set(updated.id, updated);
     }
 
-    return merged.length > 0 ? merged : baseCatalog;
+    const mergedUnique = new Map<string, GiftItem>();
+    for (const item of completeBase) {
+      mergedUnique.set(item.id, byKey.get(item.id) ?? item);
+    }
+    for (const item of byKey.values()) {
+      if (!mergedUnique.has(item.id)) {
+        mergedUnique.set(item.id, item);
+      }
+    }
+
+    return Array.from(mergedUnique.values());
   } catch {
-    return baseCatalog;
+    return completeBase;
   }
 }

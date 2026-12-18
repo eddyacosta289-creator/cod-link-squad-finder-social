@@ -14,12 +14,11 @@ import {
 } from 'lucide-react';
 import {
   ALL_GIFTS_CATALOG,
-  GIFTS_CATALOG,
-  VIP_GIFTS_CATALOG,
 } from '../data/gifts';
 import {
   fetchSyncedGiftsCatalogFromSupabase,
   formatGiftDisplayName,
+  getCompleteStorageGiftsCatalog,
 } from '../services/giftStorageService';
 import { resolveGiftXpSummary } from '../services/progressionService';
 import {
@@ -118,12 +117,16 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
       ? initialRecipient
       : selectableRecipients[0] ?? null
   );
+  const completeStorageCatalog = useMemo(
+    () => getCompleteStorageGiftsCatalog(ALL_GIFTS_CATALOG),
+    []
+  );
   const [filter, setFilter] = useState<GiftFilter>('Todos');
   const [selectedGift, setSelectedGift] = useState<GiftItem>(
     () =>
-      ALL_GIFTS_CATALOG.find((g) => g.id === initialGiftId) ??
-      GIFTS_CATALOG.find((g) => g.coinCost === 0) ??
-      ALL_GIFTS_CATALOG[0]
+      completeStorageCatalog.find((g) => g.id === initialGiftId) ??
+      completeStorageCatalog.find((g) => g.coinCost === 0 && !g.isVipExclusive) ??
+      completeStorageCatalog[0]
   );
   const [sending, setSending] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -151,8 +154,9 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
     isFounderAccount
   );
 
-  const [syncedAllGifts, setSyncedAllGifts] =
-    useState<GiftItem[]>(ALL_GIFTS_CATALOG);
+  const [syncedAllGifts, setSyncedAllGifts] = useState<GiftItem[]>(
+    completeStorageCatalog
+  );
 
   useEffect(() => {
     let active = true;
@@ -381,8 +385,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
               <div className="flex items-center gap-2 text-xs font-semibold text-[#E2A43B]">
                 <Gift className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>
-                  Catálogo de Regalos · Puños GRATIS +{' '}
-                  {normalCatalog.filter((g) => g.coinCost > 0).length} Regalos Tácticos +{' '}
+                  Catálogo de Regalos · {normalCatalog.length} Regalos Tácticos (incl. Puños GRATIS) +{' '}
                   {vipCatalog.length} Regalos VIP Premium
                 </span>
               </div>

@@ -24,6 +24,7 @@ import {
 import {
   formatGiftDisplayName,
   getGiftCandidateImageUrls,
+  resolveExplicitGiftStorageEntry,
 } from '../services/giftStorageService';
 import { GiftItem } from '../types/codlink';
 
@@ -61,9 +62,9 @@ const GIFT_ICON_MAP: Record<
 };
 
 /**
- * Renderiza cualquiera de los 20 Regalos Tácticos o 15 Regalos VIP desde Supabase Storage,
- * intentando URL principal, respaldo y extensión alternativa ante onError.
- * Si sigue fallando, registra la URL exacta del 404 en consola y muestra debug en desarrollo.
+ * Renderiza cualquiera de los 39 Regalos Tácticos o 25 Regalos VIP desde Supabase Storage
+ * usando las rutas reales del diccionario explícito. Si alguna imagen falla al cargar,
+ * imprime en console.error la URL exacta que falló.
  */
 export const GiftArtwork: React.FC<GiftArtworkProps> = ({
   gift,
@@ -97,7 +98,11 @@ export const GiftArtwork: React.FC<GiftArtworkProps> = ({
 
   const activeSrc = candidateUrls[candidateIndex] ?? '';
   const IconComponent = GIFT_ICON_MAP[gift.iconKey] ?? Award;
-  const displayName = formatGiftDisplayName(gift.name) || gift.name;
+  const matchedEntry = resolveExplicitGiftStorageEntry(gift);
+  const displayName =
+    formatGiftDisplayName(gift.name) ||
+    matchedEntry?.displayName ||
+    gift.name;
 
   const handleImageError = () => {
     const failedUrl = activeSrc;
@@ -106,7 +111,7 @@ export const GiftArtwork: React.FC<GiftArtworkProps> = ({
         setPrimaryFailedUrl(failedUrl);
       }
       console.error(
-        `[COD LINK][GiftArtwork] 404 / error al cargar imagen (${gift.id} · "${displayName}"): ${failedUrl}`
+        `[COD LINK][GiftArtwork] Error al cargar imagen (${gift.id} · "${displayName}"): ${failedUrl}`
       );
     }
 
