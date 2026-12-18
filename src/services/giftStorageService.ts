@@ -1099,19 +1099,29 @@ export type GiftUrlInput = Partial<
   storage_path?: string | null;
 };
 
+function decodeOnceSafe(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 /**
- * Construye una URL pública de Supabase Storage exactamente como:
+ * Construye una URL pública de Supabase Storage evitando doble encodeURIComponent:
+ * decodifica una vez si ya venía codificado y codifica cada segmento por separado.
  * `${supabaseUrl}/storage/v1/object/public/${encodeURIComponent(bucket)}/${encodeURIComponent(filename)}`
  */
 export function resolveGiftStoragePublicUrl(
   bucketName: string,
   storagePath: string
 ): string {
-  const cleanBucket = bucketName.trim();
+  const cleanBucket = decodeOnceSafe(bucketName.trim());
   const cleanSegments = storagePath
     .trim()
     .replace(/^\/+|\/+$/g, '')
     .split('/')
+    .map((seg) => decodeOnceSafe(seg.trim()))
     .filter((seg) => seg.length > 0 && seg !== '.' && seg !== '..');
 
   if (!cleanBucket || cleanSegments.length === 0) {
@@ -1138,7 +1148,7 @@ function normalizeGiftBucketName(rawBucket: string, isVip: boolean): string {
   if (isVip) {
     return GIFT_STORAGE_BUCKETS.vip;
   }
-  const trimmed = rawBucket.trim();
+  const trimmed = decodeOnceSafe(rawBucket.trim());
   if (!trimmed) {
     return GIFT_STORAGE_BUCKETS.normal;
   }
@@ -1156,11 +1166,7 @@ function extractFileNameFromPathOrUrl(raw?: string | null): string {
   if (!trimmed) return '';
   const withoutQuery = trimmed.split('?')[0];
   const lastSegment = withoutQuery.split('/').pop() || '';
-  try {
-    return decodeURIComponent(lastSegment).trim();
-  } catch {
-    return lastSegment.trim();
-  }
+  return decodeOnceSafe(lastSegment).trim();
 }
 
 export function resolveExplicitGiftStorageEntry(
@@ -1220,9 +1226,23 @@ export function getGiftFallbackStorageEntry(
   return { tier: entry.tier, fileName: entry.fileName };
 }
 
+function getRawExplicitGiftUrl(gift: GiftUrlInput): string {
+  const candidate = String(
+    gift.public_url || gift.image_url || gift.imageUrl || gift.originalAssetSlot || ''
+  ).trim();
+  if (
+    candidate.startsWith('https://') ||
+    candidate.startsWith('http://') ||
+    candidate.startsWith('/')
+  ) {
+    return candidate;
+  }
+  return '';
+}
+
 /**
  * Obtiene la URL pública real de un regalo en Supabase Storage usando el diccionario explícito
- * de archivos reales ("Regalos tacticos" y "Regalos VIP premiun") con encodeURIComponent.
+ * de archivos reales ("Regalos tacticos" y "Regalos VIP premiun") sin doble encodeURIComponent.
  * Los regalos VIP usan exclusivamente el bucket "Regalos VIP premiun".
  */
 export function getGiftPublicUrl(gift: GiftUrlInput): string {
@@ -1278,6 +1298,10 @@ export function resolveGiftImageUrl(gift: GiftUrlInput): string {
   return getGiftPublicUrl(gift);
 }
 
+/**
+ * Devuelve la URL principal (codificada una sola vez) y, si falla, un único fallback
+ * a la URL sin re-codificar (por si el servicio ya devolvió publicUrl).
+ */
 export function getGiftCandidateImageUrls(gift: GiftUrlInput): string[] {
   const urls: string[] = [];
   const isVip = Boolean(gift.isVipExclusive) || gift.tier === 'vip';
@@ -1291,14 +1315,23 @@ export function getGiftCandidateImageUrls(gift: GiftUrlInput): string[] {
   const primary = getGiftPublicUrl(gift);
   pushUnique(primary);
 
+  // Un solo fallback a la URL sin re-codificar (ej. publicUrl/image_url ya devuelto por el servicio).
+  const rawPublicUrl = getRawExplicitGiftUrl(gift);
+  if (rawPublicUrl && rawPublicUrl !== primary) {
+    pushUnique(rawPublicUrl);
+  }
+
+  if (isVip) {
+    return urls.slice(0, 2);
+  }
+
   const mapped = resolveExplicitGiftStorageEntry(gift);
   if (mapped) {
-    const bucket = isVip ? GIFT_STORAGE_BUCKETS.vip : mapped.bucket;
-    pushUnique(resolveGiftStoragePublicUrl(bucket, mapped.fileName));
+    pushUnique(resolveGiftStoragePublicUrl(mapped.bucket, mapped.fileName));
     return urls;
   }
 
-  if (!isVip && gift.fallbackAssetSlot) {
+  if (gift.fallbackAssetSlot) {
     const fallbackFile = extractFileNameFromPathOrUrl(
       gift.fallbackAssetSlot
     ).toLowerCase();
@@ -1307,9 +1340,7 @@ export function getGiftCandidateImageUrls(gift: GiftUrlInput): string[] {
     }
   }
 
-  if (!isVip) {
-    pushUnique(gift.originalAssetSlot);
-  }
+  pushUnique(gift.originalAssetSlot);
 
   return urls;
 }

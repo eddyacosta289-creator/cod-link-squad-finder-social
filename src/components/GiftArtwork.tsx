@@ -100,8 +100,6 @@ export const GiftArtwork: React.FC<GiftArtworkProps> = ({
   const IconComponent = GIFT_ICON_MAP[gift.iconKey] ?? Award;
   const isVipGift = Boolean(gift.isVipExclusive) || gift.tier === 'vip';
   const matchedEntry = resolveExplicitGiftStorageEntry(gift);
-  const hasMappedVipFile =
-    isVipGift && Boolean(matchedEntry?.tier === 'vip' && activeSrc);
   const displayName =
     formatGiftDisplayName(gift.name) ||
     matchedEntry?.displayName ||
@@ -114,7 +112,7 @@ export const GiftArtwork: React.FC<GiftArtworkProps> = ({
         setPrimaryFailedUrl(failedUrl);
       }
       console.error(
-        `[COD LINK][GiftArtwork] 404 / Error al cargar imagen ${isVipGift ? 'VIP' : 'Táctica'} (${gift.id} · "${displayName}"): ${failedUrl}`
+        `[COD LINK][GiftArtwork] Error al cargar imagen ${isVipGift ? 'VIP' : 'Táctica'} (${gift.id} · "${displayName}"): ${failedUrl}`
       );
     }
 
@@ -176,24 +174,14 @@ export const GiftArtwork: React.FC<GiftArtworkProps> = ({
         imgError && primaryFailedUrl ? primaryFailedUrl : undefined
       }
     >
-      {(!imgError || hasMappedVipFile) && activeSrc ? (
-        <>
-          <img
-            src={activeSrc}
-            alt={displayName}
-            referrerPolicy="no-referrer"
-            onError={imgError ? undefined : handleImageError}
-            className={`w-full h-full object-cover ${locked ? 'grayscale opacity-80' : ''}`}
-          />
-          {imgError && primaryFailedUrl && (
-            <span
-              className="absolute inset-x-0 bottom-0 z-20 px-0.5 bg-[#450A0A]/90 text-[7px] font-mono text-[#FECACA] truncate text-center leading-tight pointer-events-none"
-              title={`404: ${primaryFailedUrl}`}
-            >
-              404: {failedDebugLabel}
-            </span>
-          )}
-        </>
+      {!imgError && activeSrc ? (
+        <img
+          src={activeSrc}
+          alt={displayName}
+          referrerPolicy="no-referrer"
+          onError={handleImageError}
+          className={`w-full h-full object-cover ${locked ? 'grayscale opacity-80' : ''}`}
+        />
       ) : (
         <div
           role="img"
@@ -216,7 +204,7 @@ export const GiftArtwork: React.FC<GiftArtworkProps> = ({
               {gift.isVipExclusive ? 'VIP' : 'Táctico'}
             </span>
           )}
-          {import.meta.env.DEV && primaryFailedUrl && (
+          {primaryFailedUrl && (
             <span
               className="absolute inset-x-0 bottom-0 z-20 px-0.5 bg-[#450A0A]/90 text-[7px] font-mono text-[#FECACA] truncate text-center leading-tight"
               title={`404: ${primaryFailedUrl}`}
