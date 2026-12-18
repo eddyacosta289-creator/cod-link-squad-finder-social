@@ -3,7 +3,7 @@ import { GiftItem } from '../types/codlink';
 
 export const GIFT_STORAGE_BUCKETS = {
   normal: 'Regalos tacticos',
-  vip: 'Regalos VIP premiun',
+  vip: 'Regalos VIP premlun',
 } as const;
 
 export type GiftTier = keyof typeof GIFT_STORAGE_BUCKETS;
@@ -90,7 +90,7 @@ export function formatGiftDisplayName(name: string): string {
 /**
  * Diccionario explícito con TODOS los archivos reales en Supabase Storage:
  * - 39 archivos en bucket "Regalos tacticos"
- * - 25 archivos en bucket "Regalos VIP premiun"
+ * - 25 archivos en bucket "Regalos VIP premlun"
  */
 export const TACTICAL_GIFT_STORAGE_ENTRIES: GiftStorageCatalogEntry[] = [
   {
@@ -1155,7 +1155,11 @@ function normalizeGiftBucketName(rawBucket: string, isVip: boolean): string {
   if (trimmed === 'Regalos normales' || trimmed === 'Regalos tácticos') {
     return GIFT_STORAGE_BUCKETS.normal;
   }
-  if (trimmed === 'Regalos VIP' || trimmed === 'Regalos VIP premium') {
+  if (
+    trimmed === 'Regalos VIP' ||
+    trimmed === 'Regalos VIP premium' ||
+    trimmed === 'Regalos VIP premiun'
+  ) {
     return GIFT_STORAGE_BUCKETS.vip;
   }
   return trimmed;
@@ -1242,8 +1246,8 @@ function getRawExplicitGiftUrl(gift: GiftUrlInput): string {
 
 /**
  * Obtiene la URL pública real de un regalo en Supabase Storage usando el diccionario explícito
- * de archivos reales ("Regalos tacticos" y "Regalos VIP premiun") sin doble encodeURIComponent.
- * Los regalos VIP usan exclusivamente el bucket "Regalos VIP premiun".
+ * de archivos reales ("Regalos tacticos" y "Regalos VIP premlun") sin doble encodeURIComponent.
+ * Los regalos VIP usan exclusivamente el bucket "Regalos VIP premlun".
  */
 export function getGiftPublicUrl(gift: GiftUrlInput): string {
   const isVip = Boolean(gift.isVipExclusive) || gift.tier === 'vip';
@@ -1375,7 +1379,7 @@ function buildGiftItemFromStorageEntry(
 
 /**
  * Devuelve el catálogo completo y exacto desde Supabase Storage:
- * 39 Regalos Tácticos ("Regalos tacticos") + 25 Regalos VIP Premium ("Regalos VIP premiun"),
+ * 39 Regalos Tácticos ("Regalos tacticos") + 25 Regalos VIP Premium ("Regalos VIP premlun"),
  * con nombres limpios y URLs públicas exactas.
  */
 export function getCompleteStorageGiftsCatalog(

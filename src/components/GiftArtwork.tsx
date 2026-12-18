@@ -164,14 +164,16 @@ export const GiftArtwork: React.FC<GiftArtworkProps> = ({
       } ${boxSize} ${className}`}
       style={{ background: gift.originalBgStyle }}
       title={
-        imgError && primaryFailedUrl
+        import.meta.env.DEV && imgError && primaryFailedUrl
           ? `${displayName} · 404: ${primaryFailedUrl}`
           : locked
           ? `${displayName} (Solo VIP Táctico)`
           : displayName
       }
       data-failed-url={
-        imgError && primaryFailedUrl ? primaryFailedUrl : undefined
+        import.meta.env.DEV && imgError && primaryFailedUrl
+          ? primaryFailedUrl
+          : undefined
       }
     >
       {!imgError && activeSrc ? (
@@ -204,7 +206,7 @@ export const GiftArtwork: React.FC<GiftArtworkProps> = ({
               {gift.isVipExclusive ? 'VIP' : 'Táctico'}
             </span>
           )}
-          {primaryFailedUrl && (
+          {import.meta.env.DEV && primaryFailedUrl && (
             <span
               className="absolute inset-x-0 bottom-0 z-20 px-0.5 bg-[#450A0A]/90 text-[7px] font-mono text-[#FECACA] truncate text-center leading-tight"
               title={`404: ${primaryFailedUrl}`}
