@@ -111,8 +111,9 @@ interface CreatorZoneViewProps {
   onSubmitCreatorRequest?: (input: {
     creatorPlatform: CreatorMainPlatform;
     channelUrl: string;
+    contactBackupInput?: string;
     whatsappInput?: string;
-    creatorDisplayName: string;
+    creatorDisplayName?: string;
     creatorBio: string;
   }) => Promise<{ ok: boolean; message: string }>;
   onUpdateSocialLinks?: (input: {
@@ -281,11 +282,12 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
       profile.facebookUrl ??
       ''
   );
-  const [creatorWhatsappDraft, setCreatorWhatsappDraft] = useState(
-    profile.whatsappUrl ?? ''
-  );
-  const [creatorDisplayNameDraft, setCreatorDisplayNameDraft] = useState(
-    profile.creatorDisplayName ?? profile.gamerTag ?? ''
+  const [creatorBackupContactDraft, setCreatorBackupContactDraft] = useState(
+    profile.whatsappUrl ??
+      (normalizeCreatorPlatform(profile.creatorPlatform) !== 'Facebook'
+        ? profile.facebookUrl
+        : undefined) ??
+      ''
   );
   const [creatorBioDraft, setCreatorBioDraft] = useState(
     (profile.creatorBio ?? '').slice(0, 140)
@@ -912,8 +914,8 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
     }
     setCreatorReqFeedback(null);
     const cleanChannel = creatorChannelUrlDraft.trim();
-    const cleanDisplayName = creatorDisplayNameDraft.trim();
-    const cleanBio = creatorBioDraft.trim().slice(0, 140);
+    const cleanBackup = creatorBackupContactDraft.trim();
+    const cleanNoteOrId = creatorBioDraft.trim().slice(0, 140);
 
     if (!cleanChannel) {
       setCreatorReqFeedback({
@@ -922,18 +924,11 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
       });
       return;
     }
-    if (cleanDisplayName.length < 2) {
-      setCreatorReqFeedback({
-        ok: false,
-        message: 'Escribe tu nombre de creador o comunidad (mínimo 2 caracteres).',
-      });
-      return;
-    }
-    if (cleanBio.length < 5) {
+    if (cleanNoteOrId.length < 2) {
       setCreatorReqFeedback({
         ok: false,
         message:
-          'Cuéntanos brevemente qué eventos o contenido traerás (mínimo 5 caracteres).',
+          'Ingresa tu nombre/ID en el juego o una nota breve (mínimo 2 caracteres).',
       });
       return;
     }
@@ -943,9 +938,9 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
       const res = await onSubmitCreatorRequest({
         creatorPlatform: creatorPlatformDraft,
         channelUrl: cleanChannel,
-        whatsappInput: creatorWhatsappDraft.trim() || undefined,
-        creatorDisplayName: cleanDisplayName,
-        creatorBio: cleanBio,
+        contactBackupInput: cleanBackup || undefined,
+        creatorDisplayName: profile.gamerTag,
+        creatorBio: cleanNoteOrId,
       });
       setCreatorReqFeedback(
         res.ok && !res.message.includes('9:00 p. m.')
@@ -1605,6 +1600,564 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
 
       </section>
 
+      {/* SOLICITUD COMPACTA DE ACTIVACIÓN COMO CREADOR DE CONTENIDO DENTRO DE ZONA CREADORES (is_creator = false) */}
+      {!canUploadVideo && onSubmitCreatorRequest && (
+        <section
+          id="cz-creator-application-card"
+          className="bg-gradient-to-br from-[#101A29] via-[#14171C] to-[#1A160E] border border-[#38BDF8]/40 rounded-2xl p-4 sm:p-5 space-y-3.5 min-w-0"
+        >
+          {isCreatorRequestPending ? (
+            <div className="space-y-3">
+              {creatorReqFeedback?.ok && (
+                <div
+                  role="status"
+                  className="p-3 rounded-xl bg-[#15291E] border border-emerald-500/45 text-xs font-semibold text-[#6EE7B7] whitespace-pre-line leading-relaxed flex items-start gap-2"
+                >
+                  <CheckCircle2
+                    className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <span>{creatorReqFeedback.message}</span>
+                </div>
+              )}
+
+              <div className="p-3.5 sm:p-4 rounded-xl bg-[#241C0B] border border-[#E2A43B]/60 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <Clock
+                      className="w-4 h-4 text-[#FACC15] shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <div className="space-y-1 min-w-0">
+                      <p className="text-xs sm:text-sm font-bold text-[#FDE68A] leading-snug">
+                        ⏳ Tu solicitud de Creador está en revisión por el equipo fundador. Te notificaremos al activarse.
+                      </p>
+                      {(profile.creatorPlatform || profile.creatorBio) && (
+                        <p className="text-[11px] text-[#E5E7EB] break-words">
+                          {profile.creatorPlatform ? (
+                            <span className="font-semibold text-[#7DD3FC]">
+                              {profile.creatorPlatform}
+                            </span>
+                          ) : null}
+                          {profile.creatorPlatform && profile.creatorBio ? ' · ' : null}
+                          {profile.creatorBio ? (
+                            <span className="text-[#D1D5DB]">
+                              {profile.creatorBio}
+                            </span>
+                          ) : null}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {(profile.tiktokUrl ||
+                  profile.facebookUrl ||
+                  profile.whatsappUrl ||
+                  profile.creatorChannelUrl) && (
+                  <div className="pt-1 flex flex-wrap items-center gap-2">
+                    <SocialShortcutChips
+                      whatsappUrl={profile.whatsappUrl}
+                      tiktokUrl={profile.tiktokUrl}
+                      facebookUrl={profile.facebookUrl}
+                      compact
+                    />
+                    {profile.creatorChannelUrl &&
+                      profile.creatorChannelUrl !== profile.tiktokUrl &&
+                      profile.creatorChannelUrl !== profile.facebookUrl && (
+                        <a
+                          href={profile.creatorChannelUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[28px] px-2.5 py-1 rounded-lg bg-[#161D2A] hover:bg-[#1E283A] border border-[#38BDF8]/40 text-[11px] font-semibold text-[#BAE6FD] inline-flex items-center gap-1"
+                        >
+                          <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>{profile.creatorPlatform || 'Canal principal'}</span>
+                        </a>
+                      )}
+                  </div>
+                )}
+
+                <FounderScheduleNotice compact />
+
+                {onUpdateSocialLinks && (
+                  <div className="pt-1 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPendingSocialsFeedback(null);
+                        setPendingTiktokDraft(profile.tiktokUrl ?? '');
+                        setPendingFacebookDraft(profile.facebookUrl ?? '');
+                        setPendingWhatsappDraft(profile.whatsappUrl ?? '');
+                        setPendingSocialEditorOpen((v) => !v);
+                      }}
+                      className="min-h-[34px] px-3 py-1 rounded-lg bg-[#181E28] hover:bg-[#222A38] border border-[#E2A43B]/45 text-[11px] sm:text-xs font-semibold text-[#FDE68A] inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Edit3 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>
+                        {pendingSocialEditorOpen
+                          ? 'Cerrar edición de enlaces'
+                          : 'Editar enlaces sociales mientras esperas'}
+                      </span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {pendingSocialEditorOpen && onUpdateSocialLinks && (
+                <form
+                  onSubmit={handleSavePendingSocialLinks}
+                  className="p-3.5 rounded-xl bg-[#0D1016] border border-[#273040] space-y-2.5"
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label
+                        htmlFor="cz-pending-tiktok"
+                        className="block text-[11px] font-semibold text-[#D1D5DB] mb-1"
+                      >
+                        TikTok
+                      </label>
+                      <input
+                        id="cz-pending-tiktok"
+                        type="text"
+                        value={pendingTiktokDraft}
+                        onChange={(e) => setPendingTiktokDraft(e.target.value)}
+                        placeholder="https://www.tiktok.com/@tuusuario"
+                        className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg bg-[#090B0F] border border-[#2A3342] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="cz-pending-facebook"
+                        className="block text-[11px] font-semibold text-[#D1D5DB] mb-1"
+                      >
+                        Facebook
+                      </label>
+                      <input
+                        id="cz-pending-facebook"
+                        type="text"
+                        value={pendingFacebookDraft}
+                        onChange={(e) => setPendingFacebookDraft(e.target.value)}
+                        placeholder="https://www.facebook.com/tupagina"
+                        className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg bg-[#090B0F] border border-[#2A3342] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="cz-pending-whatsapp"
+                        className="block text-[11px] font-semibold text-[#D1D5DB] mb-1"
+                      >
+                        WhatsApp (opcional)
+                      </label>
+                      <input
+                        id="cz-pending-whatsapp"
+                        type="text"
+                        value={pendingWhatsappDraft}
+                        onChange={(e) => setPendingWhatsappDraft(e.target.value)}
+                        placeholder="https://wa.me/..."
+                        className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg bg-[#090B0F] border border-[#2A3342] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#22C55E]"
+                      />
+                    </div>
+                  </div>
+
+                  {pendingSocialsFeedback && (
+                    <p
+                      role="status"
+                      className={`text-xs font-medium ${
+                        pendingSocialsFeedback.ok
+                          ? 'text-[#6EE7B7]'
+                          : 'text-[#FCA5A5]'
+                      }`}
+                    >
+                      {pendingSocialsFeedback.message}
+                    </p>
+                  )}
+
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="submit"
+                      disabled={savingPendingSocials}
+                      className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-55 text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Save className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>
+                        {savingPendingSocials
+                          ? 'Guardando...'
+                          : 'Guardar enlaces'}
+                      </span>
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          ) : (
+            <form
+              onSubmit={handleSubmitCreatorRequestForm}
+              className="space-y-3.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Sparkles
+                    className="w-4 h-4 text-[#38BDF8] shrink-0"
+                    aria-hidden="true"
+                  />
+                  <h2 className="font-display text-base sm:text-lg font-bold tracking-wide text-[#F1F3F5]">
+                    Solicitar activación como Creador de Contenido
+                  </h2>
+                </div>
+                {isCreatorRequestRejected && (
+                  <span className="px-2 py-0.5 rounded-md bg-[#2C1618] border border-[#EF4444]/45 text-[11px] font-semibold text-[#FCA5A5]">
+                    Solicitud anterior rechazada · Puedes reenviar
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="cz-creator-platform"
+                    className="block text-xs font-semibold text-[#E5E7EB] mb-1"
+                  >
+                    1. Plataforma principal *
+                  </label>
+                  <select
+                    id="cz-creator-platform"
+                    value={creatorPlatformDraft}
+                    onChange={(e) =>
+                      setCreatorPlatformDraft(
+                        e.target.value as CreatorMainPlatform
+                      )
+                    }
+                    className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#2A3342] text-xs sm:text-sm text-[#F1F3F5] focus:outline-none focus:border-[#38BDF8]"
+                  >
+                    {CREATOR_PLATFORM_OPTIONS.map((plat) => (
+                      <option key={plat} value={plat}>
+                        {plat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="cz-creator-channel-url"
+                    className="block text-xs font-semibold text-[#E5E7EB] mb-1"
+                  >
+                    2. Enlace a tu canal / perfil principal ({creatorPlatformDraft}) *
+                  </label>
+                  <input
+                    id="cz-creator-channel-url"
+                    type="text"
+                    value={creatorChannelUrlDraft}
+                    onChange={(e) => setCreatorChannelUrlDraft(e.target.value)}
+                    placeholder={
+                      creatorPlatformDraft === 'TikTok'
+                        ? 'https://www.tiktok.com/@tuusuario o @usuario'
+                        : creatorPlatformDraft === 'Facebook'
+                        ? 'https://www.facebook.com/tupagina'
+                        : creatorPlatformDraft === 'Instagram'
+                        ? 'https://www.instagram.com/tuusuario'
+                        : creatorPlatformDraft === 'YouTube'
+                        ? 'https://www.youtube.com/@tucanal'
+                        : 'https://kick.com/tucanal'
+                    }
+                    className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#2A3342] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="cz-creator-backup-contact"
+                    className="block text-xs font-semibold text-[#E5E7EB] mb-1"
+                  >
+                    3. Enlace de contacto / respaldo (WhatsApp o Facebook)
+                  </label>
+                  <input
+                    id="cz-creator-backup-contact"
+                    type="text"
+                    value={creatorBackupContactDraft}
+                    onChange={(e) =>
+                      setCreatorBackupContactDraft(e.target.value)
+                    }
+                    placeholder="https://wa.me/521... o https://facebook.com/tupagina"
+                    className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#2A3342] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#22C55E]"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label
+                      htmlFor="cz-creator-bio"
+                      className="block text-xs font-semibold text-[#E5E7EB]"
+                    >
+                      4. Nombre / ID en el juego o nota breve *
+                    </label>
+                    <span className="text-[11px] font-mono-tabular text-[#8B93A1]">
+                      {creatorBioDraft.length}/140
+                    </span>
+                  </div>
+                  <input
+                    id="cz-creator-bio"
+                    type="text"
+                    maxLength={140}
+                    value={creatorBioDraft}
+                    onChange={(e) =>
+                      setCreatorBioDraft(e.target.value.slice(0, 140))
+                    }
+                    placeholder={
+                      profile.codUid
+                        ? `Ej. ${profile.gamerTag} · UID ${profile.codUid} | Torneos BR`
+                        : 'Ej. GhostMX · UID 6742... | Clips diarios y torneos'
+                    }
+                    className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#2A3342] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
+                  />
+                </div>
+              </div>
+
+              {creatorReqFeedback && (
+                <div
+                  role="status"
+                  className={`p-3 rounded-xl border text-xs whitespace-pre-line leading-relaxed ${
+                    creatorReqFeedback.ok
+                      ? 'bg-[#15291E] border-emerald-500/40 text-[#6EE7B7]'
+                      : 'bg-[#2C1618] border-[#5B2228] text-[#FCA5A5]'
+                  }`}
+                >
+                  {creatorReqFeedback.message}
+                </div>
+              )}
+
+              <FounderScheduleNotice compact />
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={submittingCreatorReq}
+                  className="min-h-[40px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-55 text-[#0B0D10] text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>
+                    {submittingCreatorReq
+                      ? 'Enviando solicitud...'
+                      : 'Enviar solicitud de creador'}
+                  </span>
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
+      )}
+
+      {/* PANEL DE ADMINISTRACIÓN EXCLUSIVO PARA EL FUNDADOR: Solicitudes de Creadores Pendientes */}
+      {isFounder && (
+        <section
+          id="cz-founder-pending-creators"
+          className="bg-gradient-to-br from-[#1B160D] via-[#14171C] to-[#0E1824] border border-[#E2A43B]/55 rounded-2xl p-3.5 sm:p-5 space-y-3.5 min-w-0"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-2 flex-wrap min-w-0">
+              <Sparkles className="w-4 h-4 text-[#FACC15] shrink-0" aria-hidden="true" />
+              <h2 className="font-display text-base sm:text-lg font-bold tracking-wide text-[#F1F3F5]">
+                Solicitudes de Creadores Pendientes
+              </h2>
+              <span
+                aria-label={`${pendingCreatorRequests.length} solicitudes pendientes`}
+                className="px-2 py-0.5 rounded-md bg-[#2D220F] border border-[#E2A43B]/65 text-xs font-mono-tabular tabular-nums font-bold text-[#FDE68A]"
+              >
+                {pendingCreatorRequests.length}
+              </span>
+            </div>
+
+            {onRefreshPendingCreatorRequests && (
+              <button
+                type="button"
+                disabled={pendingCreatorRequestsLoading}
+                onClick={() => onRefreshPendingCreatorRequests()}
+                className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#1A2029] hover:bg-[#232B38] border border-[#2F394A] text-[11px] font-semibold text-[#BAE6FD] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 text-[#38BDF8] ${
+                    pendingCreatorRequestsLoading ? 'animate-spin' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>Actualizar</span>
+              </button>
+            )}
+          </div>
+
+          {pendingCreatorRequestsLoading && pendingCreatorRequests.length === 0 ? (
+            <div className="p-3.5 rounded-xl bg-[#0D1015] border border-[#232934] text-xs text-[#9CA3AF]">
+              Cargando solicitudes de creadores pendientes...
+            </div>
+          ) : pendingCreatorRequests.length === 0 ? (
+            <div className="p-3.5 rounded-xl bg-[#0D1015] border border-[#232934] text-xs text-[#9CA3AF]">
+              No hay solicitudes de Creadores pendientes en este momento.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {pendingCreatorRequests.map((reqUser) => {
+                const displayPlatform =
+                  reqUser.creatorPlatform ||
+                  (reqUser.tiktokUrl
+                    ? 'TikTok'
+                    : reqUser.facebookUrl
+                    ? 'Facebook'
+                    : 'Creador');
+                const otherChannelUrl =
+                  reqUser.creatorChannelUrl &&
+                  reqUser.creatorChannelUrl !== reqUser.tiktokUrl &&
+                  reqUser.creatorChannelUrl !== reqUser.facebookUrl
+                    ? reqUser.creatorChannelUrl
+                    : undefined;
+                const reqFeedback = pendingReviewFeedbackById[reqUser.id];
+                const isBusyThis =
+                  pendingReviewBusyId?.startsWith(`${reqUser.id}-`) ?? false;
+
+                return (
+                  <article
+                    key={reqUser.id}
+                    className="p-3.5 rounded-xl bg-[#0C1016] border border-[#E2A43B]/40 space-y-2.5 min-w-0"
+                  >
+                    <div className="flex items-start justify-between gap-2 min-w-0">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <OperatorAvatar
+                          src={reqUser.avatarUrl}
+                          alt={reqUser.gamerTag}
+                          isVip={reqUser.isVip}
+                          vipExpiresAt={reqUser.vipExpiresAt}
+                          isFounder={reqUser.isFounder}
+                          founderFrameStyle={reqUser.founderFrameStyle}
+                          gender={reqUser.gender}
+                          size="sm"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-xs sm:text-sm font-bold text-[#F1F3F5] truncate">
+                            {reqUser.creatorDisplayName &&
+                            reqUser.creatorDisplayName !== reqUser.gamerTag
+                              ? `${reqUser.creatorDisplayName} · @${reqUser.gamerTag}`
+                              : reqUser.gamerTag}
+                          </p>
+                          <p className="text-[11px] text-[#9CA3AF] truncate">
+                            @{reqUser.gamerTag}
+                            {reqUser.codUid ? ` · UID ${reqUser.codUid}` : ''} · {reqUser.role}
+                          </p>
+                        </div>
+                      </div>
+
+                      <span className="px-2 py-0.5 rounded-md bg-[#0F233A] border border-[#38BDF8]/50 text-[10px] font-bold text-[#7DD3FC] shrink-0">
+                        {displayPlatform}
+                      </span>
+                    </div>
+
+                    {reqUser.creatorBio && (
+                      <p className="p-2.5 rounded-lg bg-[#121720] border border-[#222A38] text-xs text-[#E5E7EB] break-words">
+                        {reqUser.creatorBio}
+                      </p>
+                    )}
+
+                    {/* Enlaces de canal principal y contacto/respaldo */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {reqUser.tiktokUrl && (
+                        <a
+                          href={reqUser.tiktokUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#161B24] hover:bg-[#1E2532] border border-[#38BDF8]/45 text-[11px] font-semibold text-[#BAE6FD] inline-flex items-center gap-1"
+                        >
+                          <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>TikTok</span>
+                        </a>
+                      )}
+                      {reqUser.facebookUrl && (
+                        <a
+                          href={reqUser.facebookUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#111D30] hover:bg-[#182942] border border-[#3B82F6]/45 text-[11px] font-semibold text-[#93C5FD] inline-flex items-center gap-1"
+                        >
+                          <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>Facebook</span>
+                        </a>
+                      )}
+                      {reqUser.whatsappUrl && (
+                        <a
+                          href={reqUser.whatsappUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#12261C] hover:bg-[#183326] border border-[#22C55E]/45 text-[11px] font-semibold text-[#86EFAC] inline-flex items-center gap-1"
+                        >
+                          <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>WhatsApp</span>
+                        </a>
+                      )}
+                      {otherChannelUrl && (
+                        <a
+                          href={otherChannelUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#1C1826] hover:bg-[#262034] border border-[#A855F7]/45 text-[11px] font-semibold text-[#E9D5FF] inline-flex items-center gap-1"
+                        >
+                          <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>{displayPlatform}</span>
+                        </a>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[#1D232E]">
+                      <button
+                        type="button"
+                        disabled={Boolean(pendingReviewBusyId)}
+                        onClick={() =>
+                          handleFounderPendingDecision(reqUser, 'approved')
+                        }
+                        className="min-h-[34px] px-3 py-1 rounded-lg bg-[#15291E] hover:bg-[#1D3829] disabled:opacity-50 border border-emerald-500/55 text-[#6EE7B7] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>
+                          {pendingReviewBusyId === `${reqUser.id}-approved`
+                            ? 'Aprobando...'
+                            : 'Aprobar Creador'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={Boolean(pendingReviewBusyId)}
+                        onClick={() =>
+                          handleFounderPendingDecision(reqUser, 'rejected')
+                        }
+                        className="min-h-[34px] px-3 py-1 rounded-lg bg-[#2C1618] hover:bg-[#3D1D20] disabled:opacity-50 border border-[#EF4444]/45 text-[#FCA5A5] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <XCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>
+                          {pendingReviewBusyId === `${reqUser.id}-rejected`
+                            ? 'Rechazando...'
+                            : 'Rechazar'}
+                        </span>
+                      </button>
+                    </div>
+
+                    {reqFeedback && !isBusyThis && (
+                      <p
+                        role="status"
+                        className={`text-[11px] font-medium ${
+                          reqFeedback.ok ? 'text-[#6EE7B7]' : 'text-[#FCA5A5]'
+                        }`}
+                      >
+                        {reqFeedback.message}
+                      </p>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Perfiles destacados de Creadores Verificados */}
       <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-4 sm:p-5 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1782,211 +2335,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
         )}
       </section>
 
-      {/* PANEL DE REVISIÓN EXCLUSIVO PARA EL FUNDADOR: Solicitudes de Creadores Pendientes */}
-      {isFounder && (
-        <section
-          id="cz-founder-pending-creators"
-          className="bg-gradient-to-br from-[#1B160D] via-[#14171C] to-[#0E1824] border border-[#E2A43B]/55 rounded-2xl p-3.5 sm:p-5 space-y-3.5 min-w-0"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-            <div className="flex items-center gap-2 flex-wrap min-w-0">
-              <Sparkles className="w-4 h-4 text-[#FACC15] shrink-0" aria-hidden="true" />
-              <h2 className="font-display text-base sm:text-lg font-bold tracking-wide text-[#F1F3F5]">
-                Solicitudes de Creadores Pendientes
-              </h2>
-              <span
-                aria-label={`${pendingCreatorRequests.length} solicitudes pendientes`}
-                className="px-2 py-0.5 rounded-md bg-[#2D220F] border border-[#E2A43B]/65 text-xs font-mono-tabular tabular-nums font-bold text-[#FDE68A]"
-              >
-                {pendingCreatorRequests.length}
-              </span>
-            </div>
 
-            {onRefreshPendingCreatorRequests && (
-              <button
-                type="button"
-                disabled={pendingCreatorRequestsLoading}
-                onClick={() => onRefreshPendingCreatorRequests()}
-                className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#1A2029] hover:bg-[#232B38] border border-[#2F394A] text-[11px] font-semibold text-[#BAE6FD] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55"
-              >
-                <RefreshCw
-                  className={`w-3.5 h-3.5 text-[#38BDF8] ${
-                    pendingCreatorRequestsLoading ? 'animate-spin' : ''
-                  }`}
-                  aria-hidden="true"
-                />
-                <span>Actualizar</span>
-              </button>
-            )}
-          </div>
-
-          {pendingCreatorRequestsLoading && pendingCreatorRequests.length === 0 ? (
-            <div className="p-3.5 rounded-xl bg-[#0D1015] border border-[#232934] text-xs text-[#9CA3AF]">
-              Cargando solicitudes de creadores pendientes...
-            </div>
-          ) : pendingCreatorRequests.length === 0 ? (
-            <div className="p-3.5 rounded-xl bg-[#0D1015] border border-[#232934] text-xs text-[#9CA3AF]">
-              No hay solicitudes de Creadores pendientes en este momento.
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {pendingCreatorRequests.map((reqUser) => {
-                const displayPlatform =
-                  reqUser.creatorPlatform ||
-                  (reqUser.tiktokUrl
-                    ? 'TikTok'
-                    : reqUser.facebookUrl
-                    ? 'Facebook'
-                    : 'Creador');
-                const otherChannelUrl =
-                  reqUser.creatorChannelUrl &&
-                  reqUser.creatorChannelUrl !== reqUser.tiktokUrl &&
-                  reqUser.creatorChannelUrl !== reqUser.facebookUrl
-                    ? reqUser.creatorChannelUrl
-                    : undefined;
-                const reqFeedback = pendingReviewFeedbackById[reqUser.id];
-                const isBusyThis =
-                  pendingReviewBusyId?.startsWith(`${reqUser.id}-`) ?? false;
-
-                return (
-                  <article
-                    key={reqUser.id}
-                    className="p-3.5 rounded-xl bg-[#0C1016] border border-[#E2A43B]/40 space-y-2.5 min-w-0"
-                  >
-                    <div className="flex items-start justify-between gap-2 min-w-0">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <OperatorAvatar
-                          src={reqUser.avatarUrl}
-                          alt={reqUser.gamerTag}
-                          isVip={reqUser.isVip}
-                          vipExpiresAt={reqUser.vipExpiresAt}
-                          isFounder={reqUser.isFounder}
-                          founderFrameStyle={reqUser.founderFrameStyle}
-                          gender={reqUser.gender}
-                          size="sm"
-                        />
-                        <div className="min-w-0">
-                          <p className="text-xs sm:text-sm font-bold text-[#F1F3F5] truncate">
-                            {reqUser.creatorDisplayName
-                              ? `${reqUser.creatorDisplayName} · @${reqUser.gamerTag}`
-                              : reqUser.gamerTag}
-                          </p>
-                          <p className="text-[11px] text-[#9CA3AF] truncate">
-                            @{reqUser.gamerTag} · {reqUser.role}
-                          </p>
-                        </div>
-                      </div>
-
-                      <span className="px-2 py-0.5 rounded-md bg-[#0F233A] border border-[#38BDF8]/50 text-[10px] font-bold text-[#7DD3FC] shrink-0">
-                        {displayPlatform}
-                      </span>
-                    </div>
-
-                    {reqUser.creatorBio && (
-                      <p className="p-2.5 rounded-lg bg-[#121720] border border-[#222A38] text-xs text-[#E5E7EB] break-words">
-                        {reqUser.creatorBio}
-                      </p>
-                    )}
-
-                    {/* Enlaces directos pequeños en pestaña nueva */}
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {reqUser.tiktokUrl && (
-                        <a
-                          href={reqUser.tiktokUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#161B24] hover:bg-[#1E2532] border border-[#38BDF8]/45 text-[11px] font-semibold text-[#BAE6FD] inline-flex items-center gap-1"
-                        >
-                          <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
-                          <span>TikTok</span>
-                        </a>
-                      )}
-                      {reqUser.facebookUrl && (
-                        <a
-                          href={reqUser.facebookUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#111D30] hover:bg-[#182942] border border-[#3B82F6]/45 text-[11px] font-semibold text-[#93C5FD] inline-flex items-center gap-1"
-                        >
-                          <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
-                          <span>Facebook</span>
-                        </a>
-                      )}
-                      {reqUser.whatsappUrl && (
-                        <a
-                          href={reqUser.whatsappUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#12261C] hover:bg-[#183326] border border-[#22C55E]/45 text-[11px] font-semibold text-[#86EFAC] inline-flex items-center gap-1"
-                        >
-                          <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
-                          <span>WhatsApp</span>
-                        </a>
-                      )}
-                      {otherChannelUrl && (
-                        <a
-                          href={otherChannelUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#1C1826] hover:bg-[#262034] border border-[#A855F7]/45 text-[11px] font-semibold text-[#E9D5FF] inline-flex items-center gap-1"
-                        >
-                          <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
-                          <span>{displayPlatform}</span>
-                        </a>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[#1D232E]">
-                      <button
-                        type="button"
-                        disabled={Boolean(pendingReviewBusyId)}
-                        onClick={() =>
-                          handleFounderPendingDecision(reqUser, 'approved')
-                        }
-                        className="min-h-[34px] px-3 py-1 rounded-lg bg-[#15291E] hover:bg-[#1D3829] disabled:opacity-50 border border-emerald-500/55 text-[#6EE7B7] text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        <span>
-                          {pendingReviewBusyId === `${reqUser.id}-approved`
-                            ? 'Activando...'
-                            : '✅ Activar Creador'}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={Boolean(pendingReviewBusyId)}
-                        onClick={() =>
-                          handleFounderPendingDecision(reqUser, 'rejected')
-                        }
-                        className="min-h-[34px] px-3 py-1 rounded-lg bg-[#2C1618] hover:bg-[#3D1D20] disabled:opacity-50 border border-[#EF4444]/45 text-[#FCA5A5] text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
-                      >
-                        <XCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        <span>
-                          {pendingReviewBusyId === `${reqUser.id}-rejected`
-                            ? 'Rechazando...'
-                            : '❌ Rechazar'}
-                        </span>
-                      </button>
-                    </div>
-
-                    {reqFeedback && !isBusyThis && (
-                      <p
-                        role="status"
-                        className={`text-[11px] font-medium ${
-                          reqFeedback.ok ? 'text-[#6EE7B7]' : 'text-[#FCA5A5]'
-                        }`}
-                      >
-                        {reqFeedback.message}
-                      </p>
-                    )}
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      )}
 
       {/* PANEL COMPLETO DE CREACIÓN Y GESTIÓN DE EVENTOS DENTRO DE ZONA CREADORES */}
       {canUploadVideo && (
@@ -3125,323 +3474,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
         </section>
       )}
 
-      {/* SOLICITUD RÁPIDA DE CREADOR DE CONTENIDO DENTRO DE ZONA CREADORES (is_creator = false) */}
-      {!canUploadVideo && onSubmitCreatorRequest && (
-        <section
-          id="cz-creator-application-card"
-          className="bg-gradient-to-br from-[#101A29] via-[#14171C] to-[#1A160E] border border-[#38BDF8]/40 rounded-2xl p-4 sm:p-5 space-y-3.5 min-w-0"
-        >
-          {isCreatorRequestPending ? (
-            <div className="space-y-3">
-              <div className="p-3.5 sm:p-4 rounded-xl bg-[#241C0B] border border-[#E2A43B]/60 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-start gap-2.5 min-w-0">
-                    <Clock
-                      className="w-4 h-4 text-[#FACC15] shrink-0 mt-0.5"
-                      aria-hidden="true"
-                    />
-                    <p className="text-xs sm:text-sm font-bold text-[#FDE68A] leading-snug">
-                      ⏳ Tu solicitud de Creador está en revisión por el equipo fundador. Te notificaremos al activarse.
-                    </p>
-                  </div>
-                </div>
 
-                {(profile.tiktokUrl ||
-                  profile.facebookUrl ||
-                  profile.whatsappUrl) && (
-                  <div className="pt-1">
-                    <SocialShortcutChips
-                      whatsappUrl={profile.whatsappUrl}
-                      tiktokUrl={profile.tiktokUrl}
-                      facebookUrl={profile.facebookUrl}
-                      compact
-                    />
-                  </div>
-                )}
-
-                <FounderScheduleNotice compact />
-
-                {onUpdateSocialLinks && (
-                  <div className="pt-1 flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPendingSocialsFeedback(null);
-                        setPendingTiktokDraft(profile.tiktokUrl ?? '');
-                        setPendingFacebookDraft(profile.facebookUrl ?? '');
-                        setPendingWhatsappDraft(profile.whatsappUrl ?? '');
-                        setPendingSocialEditorOpen((v) => !v);
-                      }}
-                      className="min-h-[34px] px-3 py-1 rounded-lg bg-[#181E28] hover:bg-[#222A38] border border-[#E2A43B]/45 text-[11px] sm:text-xs font-semibold text-[#FDE68A] inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Edit3 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>
-                        {pendingSocialEditorOpen
-                          ? 'Cerrar edición de enlaces'
-                          : 'Editar enlaces sociales mientras esperas'}
-                      </span>
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {pendingSocialEditorOpen && onUpdateSocialLinks && (
-                <form
-                  onSubmit={handleSavePendingSocialLinks}
-                  className="p-3.5 rounded-xl bg-[#0D1016] border border-[#273040] space-y-2.5"
-                >
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    <div>
-                      <label
-                        htmlFor="cz-pending-tiktok"
-                        className="block text-[11px] font-semibold text-[#D1D5DB] mb-1"
-                      >
-                        TikTok
-                      </label>
-                      <input
-                        id="cz-pending-tiktok"
-                        type="text"
-                        value={pendingTiktokDraft}
-                        onChange={(e) => setPendingTiktokDraft(e.target.value)}
-                        placeholder="https://www.tiktok.com/@tuusuario"
-                        className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg bg-[#090B0F] border border-[#2A3342] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
-                      />
-                    </div>
-                    <div>
-                      <label
-                        htmlFor="cz-pending-facebook"
-                        className="block text-[11px] font-semibold text-[#D1D5DB] mb-1"
-                      >
-                        Facebook
-                      </label>
-                      <input
-                        id="cz-pending-facebook"
-                        type="text"
-                        value={pendingFacebookDraft}
-                        onChange={(e) => setPendingFacebookDraft(e.target.value)}
-                        placeholder="https://www.facebook.com/tupagina"
-                        className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg bg-[#090B0F] border border-[#2A3342] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
-                      />
-                    </div>
-                    <div>
-                      <label
-                        htmlFor="cz-pending-whatsapp"
-                        className="block text-[11px] font-semibold text-[#D1D5DB] mb-1"
-                      >
-                        WhatsApp (opcional)
-                      </label>
-                      <input
-                        id="cz-pending-whatsapp"
-                        type="text"
-                        value={pendingWhatsappDraft}
-                        onChange={(e) => setPendingWhatsappDraft(e.target.value)}
-                        placeholder="https://wa.me/..."
-                        className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg bg-[#090B0F] border border-[#2A3342] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#22C55E]"
-                      />
-                    </div>
-                  </div>
-
-                  {pendingSocialsFeedback && (
-                    <p
-                      role="status"
-                      className={`text-xs font-medium ${
-                        pendingSocialsFeedback.ok
-                          ? 'text-[#6EE7B7]'
-                          : 'text-[#FCA5A5]'
-                      }`}
-                    >
-                      {pendingSocialsFeedback.message}
-                    </p>
-                  )}
-
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="submit"
-                      disabled={savingPendingSocials}
-                      className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-55 text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Save className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>
-                        {savingPendingSocials
-                          ? 'Guardando...'
-                          : 'Guardar enlaces'}
-                      </span>
-                    </button>
-                  </div>
-                </form>
-              )}
-            </div>
-          ) : (
-            <form
-              onSubmit={handleSubmitCreatorRequestForm}
-              className="space-y-3.5"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Sparkles
-                    className="w-4 h-4 text-[#38BDF8] shrink-0"
-                    aria-hidden="true"
-                  />
-                  <h2 className="font-display text-base sm:text-lg font-bold tracking-wide text-[#F1F3F5]">
-                    Solicitar activación como Creador de Contenido
-                  </h2>
-                </div>
-                {isCreatorRequestRejected && (
-                  <span className="px-2 py-0.5 rounded-md bg-[#2C1618] border border-[#EF4444]/45 text-[11px] font-semibold text-[#FCA5A5]">
-                    Solicitud anterior rechazada · Puedes reenviar
-                  </span>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label
-                    htmlFor="cz-creator-platform"
-                    className="block text-xs font-semibold text-[#E5E7EB] mb-1"
-                  >
-                    1. Plataforma principal *
-                  </label>
-                  <select
-                    id="cz-creator-platform"
-                    value={creatorPlatformDraft}
-                    onChange={(e) =>
-                      setCreatorPlatformDraft(
-                        e.target.value as CreatorMainPlatform
-                      )
-                    }
-                    className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#2A3342] text-xs sm:text-sm text-[#F1F3F5] focus:outline-none focus:border-[#38BDF8]"
-                  >
-                    {CREATOR_PLATFORM_OPTIONS.map((plat) => (
-                      <option key={plat} value={plat}>
-                        {plat}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="cz-creator-display-name"
-                    className="block text-xs font-semibold text-[#E5E7EB] mb-1"
-                  >
-                    3. Nombre de creador o comunidad *
-                  </label>
-                  <input
-                    id="cz-creator-display-name"
-                    type="text"
-                    maxLength={60}
-                    value={creatorDisplayNameDraft}
-                    onChange={(e) => setCreatorDisplayNameDraft(e.target.value)}
-                    placeholder="Ej. EddyGaming LATAM"
-                    className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#2A3342] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label
-                    htmlFor="cz-creator-channel-url"
-                    className="block text-xs font-semibold text-[#E5E7EB] mb-1"
-                  >
-                    2. Enlace a tu canal / perfil de {creatorPlatformDraft} *
-                  </label>
-                  <input
-                    id="cz-creator-channel-url"
-                    type="text"
-                    value={creatorChannelUrlDraft}
-                    onChange={(e) => setCreatorChannelUrlDraft(e.target.value)}
-                    placeholder={
-                      creatorPlatformDraft === 'TikTok'
-                        ? 'https://www.tiktok.com/@tuusuario o @usuario'
-                        : creatorPlatformDraft === 'Facebook'
-                        ? 'https://www.facebook.com/tupagina'
-                        : creatorPlatformDraft === 'Instagram'
-                        ? 'https://www.instagram.com/tuusuario'
-                        : creatorPlatformDraft === 'YouTube'
-                        ? 'https://www.youtube.com/@tucanal'
-                        : 'https://kick.com/tucanal'
-                    }
-                    className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#2A3342] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="cz-creator-whatsapp"
-                    className="block text-xs font-semibold text-[#E5E7EB] mb-1"
-                  >
-                    WhatsApp (opcional)
-                  </label>
-                  <input
-                    id="cz-creator-whatsapp"
-                    type="text"
-                    value={creatorWhatsappDraft}
-                    onChange={(e) => setCreatorWhatsappDraft(e.target.value)}
-                    placeholder="https://wa.me/521..."
-                    className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#090B0F] border border-[#2A3342] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#22C55E]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <label
-                    htmlFor="cz-creator-bio"
-                    className="block text-xs font-semibold text-[#E5E7EB]"
-                  >
-                    4. ¿Qué eventos o contenido quieres traer a COD LINK? *
-                  </label>
-                  <span className="text-[11px] font-mono-tabular text-[#8B93A1]">
-                    {creatorBioDraft.length}/140
-                  </span>
-                </div>
-                <textarea
-                  id="cz-creator-bio"
-                  rows={2}
-                  maxLength={140}
-                  value={creatorBioDraft}
-                  onChange={(e) =>
-                    setCreatorBioDraft(e.target.value.slice(0, 140))
-                  }
-                  placeholder="Ej. Torneos nocturnos de BR y clips de clases meta cada semana."
-                  className="w-full px-3 py-2 rounded-xl bg-[#090B0F] border border-[#2A3342] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
-                />
-              </div>
-
-              {creatorReqFeedback && (
-                <div
-                  role="status"
-                  className={`p-3 rounded-xl border text-xs whitespace-pre-line leading-relaxed ${
-                    creatorReqFeedback.ok
-                      ? 'bg-[#15291E] border-emerald-500/40 text-[#6EE7B7]'
-                      : 'bg-[#2C1618] border-[#5B2228] text-[#FCA5A5]'
-                  }`}
-                >
-                  {creatorReqFeedback.message}
-                </div>
-              )}
-
-              <FounderScheduleNotice compact />
-
-              <div className="flex justify-end">
-                <button
-                  type="submit"
-                  disabled={submittingCreatorReq}
-                  className="min-h-[40px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-55 text-[#0B0D10] text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <Send className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>
-                    {submittingCreatorReq
-                      ? 'Enviando solicitud...'
-                      : '🚀 Enviar solicitud de creador'}
-                  </span>
-                </button>
-              </div>
-            </form>
-          )}
-        </section>
-      )}
 
       {/* Sorteos, Torneos y Eventos de la Comunidad */}
       <section className="bg-[#14171C] border border-[#E2A43B]/35 rounded-2xl p-4 sm:p-5 space-y-4">

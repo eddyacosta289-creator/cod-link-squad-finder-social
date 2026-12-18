@@ -647,9 +647,52 @@ function mapFounderCreatorAccountRows(
 export interface QuickCreatorApplicationInput {
   creatorPlatform: CreatorMainPlatform;
   channelUrl: string;
+  contactBackupInput?: string;
   whatsappInput?: string;
-  creatorDisplayName: string;
+  creatorDisplayName?: string;
   creatorBio: string;
+}
+
+function resolveCreatorBackupContact(rawInput: string): {
+  ok: boolean;
+  kind: 'whatsapp' | 'facebook' | null;
+  url?: string;
+  message?: string;
+} {
+  const trimmed = rawInput.trim();
+  if (!trimmed) {
+    return { ok: true, kind: null, url: undefined };
+  }
+
+  const looksLikeFacebook =
+    /(?:facebook\.com|fb\.com|fb\.watch|m\.facebook\.com|fb\.me)/i.test(
+      trimmed
+    ) || /^(?:fb:|facebook:)/i.test(trimmed);
+
+  if (looksLikeFacebook) {
+    const cleanedFb = trimmed.replace(/^(?:fb:|facebook:)\s*/i, '').trim();
+    const fbUrl = sanitizeSocialProfileUrl('facebook', cleanedFb);
+    if (!fbUrl) {
+      return {
+        ok: false,
+        kind: null,
+        message:
+          'Enlace de Facebook de respaldo inválido. Usa https://www.facebook.com/tupagina.',
+      };
+    }
+    return { ok: true, kind: 'facebook', url: fbUrl };
+  }
+
+  const waUrl = sanitizeSocialProfileUrl('whatsapp', trimmed);
+  if (!waUrl) {
+    return {
+      ok: false,
+      kind: null,
+      message:
+        'Enlace de contacto/respaldo inválido. Usa WhatsApp (https://wa.me/... o teléfono) o Facebook (https://www.facebook.com/...).',
+    };
+  }
+  return { ok: true, kind: 'whatsapp', url: waUrl };
 }
 
 export async function submitCreatorVerificationRequestInSupabase(
@@ -694,34 +737,36 @@ export async function submitCreatorVerificationRequestInSupabase(
     };
   }
 
-  const rawWa = (input.whatsappInput ?? '').trim();
-  const cleanWhatsappUrl = rawWa
-    ? sanitizeSocialProfileUrl('whatsapp', rawWa)
-    : profile.whatsappUrl;
-  if (rawWa && !cleanWhatsappUrl) {
+  const rawBackup = (
+    input.contactBackupInput ??
+    input.whatsappInput ??
+    ''
+  ).trim();
+  const backupContact = resolveCreatorBackupContact(rawBackup);
+  if (!backupContact.ok) {
     return {
       ok: false,
       message:
-        'Enlace de WhatsApp inválido. Usa https://wa.me/... o tu número con código de país.',
-    };
-  }
-
-  const cleanDisplayName = input.creatorDisplayName.trim().slice(0, 60);
-  if (cleanDisplayName.length < 2) {
-    return {
-      ok: false,
-      message: 'Ingresa tu nombre de creador o comunidad (mínimo 2 caracteres).',
+        backupContact.message ??
+        'Enlace de contacto/respaldo inválido.',
     };
   }
 
   const cleanBio = input.creatorBio.trim().slice(0, 140);
-  if (cleanBio.length < 5) {
+  if (cleanBio.length < 2) {
     return {
       ok: false,
       message:
-        'Cuéntanos brevemente qué eventos o contenido traerás (mínimo 5 caracteres).',
+        'Ingresa tu nombre/ID en el juego o una nota breve (mínimo 2 caracteres).',
     };
   }
+
+  const cleanDisplayName = (
+    input.creatorDisplayName?.trim() ||
+    profile.creatorDisplayName?.trim() ||
+    profile.gamerTag ||
+    'Operador'
+  ).slice(0, 60);
 
   const sessionRes = await ensureActiveSupabaseSession();
   const authUid = sessionRes.userId || profile.id;
@@ -737,7 +782,15 @@ export async function submitCreatorVerificationRequestInSupabase(
   const nextTiktokUrl =
     platform === 'TikTok' ? cleanChannelUrl : profile.tiktokUrl;
   const nextFacebookUrl =
-    platform === 'Facebook' ? cleanChannelUrl : profile.facebookUrl;
+    backupContact.kind === 'facebook'
+      ? backupContact.url
+      : platform === 'Facebook'
+      ? cleanChannelUrl
+      : profile.facebookUrl;
+  const nextWhatsappUrl =
+    backupContact.kind === 'whatsapp'
+      ? backupContact.url
+      : profile.whatsappUrl;
 
   const nowIso = new Date().toISOString();
   const dynamicPayload: Record<string, unknown> = {
@@ -749,7 +802,7 @@ export async function submitCreatorVerificationRequestInSupabase(
     creator_requested_at: nowIso,
     tiktok_url: nextTiktokUrl ?? null,
     facebook_url: nextFacebookUrl ?? null,
-    whatsapp_url: cleanWhatsappUrl ?? null,
+    whatsapp_url: nextWhatsappUrl ?? null,
     updated_at: nowIso,
   };
 
@@ -802,7 +855,7 @@ export async function submitCreatorVerificationRequestInSupabase(
         creatorRequestedAt: nowIso,
         tiktokUrl: nextTiktokUrl,
         facebookUrl: nextFacebookUrl,
-        whatsappUrl: cleanWhatsappUrl,
+        whatsappUrl: nextWhatsappUrl,
       };
     }
 

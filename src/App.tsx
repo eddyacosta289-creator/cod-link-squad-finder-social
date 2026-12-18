@@ -5940,14 +5940,23 @@ export default function App() {
   const handleSubmitCreatorRequest = async (input: {
     creatorPlatform: CreatorMainPlatform;
     channelUrl: string;
+    contactBackupInput?: string;
     whatsappInput?: string;
-    creatorDisplayName: string;
+    creatorDisplayName?: string;
     creatorBio: string;
   }): Promise<{ ok: boolean; message: string }> => {
     if (!profile) {
       return { ok: false, message: 'Debes iniciar sesión primero.' };
     }
-    const res = await submitCreatorVerificationRequestInSupabase(profile, input);
+    const resolvedDisplayName = (
+      input.creatorDisplayName?.trim() ||
+      profile.creatorDisplayName?.trim() ||
+      profile.gamerTag
+    ).slice(0, 60);
+    const res = await submitCreatorVerificationRequestInSupabase(profile, {
+      ...input,
+      creatorDisplayName: resolvedDisplayName,
+    });
     if (res.ok) {
       setProfile((prev) =>
         prev
@@ -5956,7 +5965,7 @@ export default function App() {
               creatorStatus: res.creatorStatus ?? 'pending',
               creatorPlatform: res.creatorPlatform ?? input.creatorPlatform,
               creatorDisplayName:
-                res.creatorDisplayName ?? input.creatorDisplayName.trim(),
+                res.creatorDisplayName ?? resolvedDisplayName,
               creatorChannelUrl:
                 res.creatorChannelUrl ??
                 sanitizeCreatorPlatformUrl(
@@ -5979,14 +5988,14 @@ export default function App() {
           senderId: profile.id,
           type: 'creator_request',
           title: `Solicitud de Creador (${input.creatorPlatform})`,
-          message: `${profile.gamerTag} (${input.creatorDisplayName.trim()}) solicitó activación como Creador de Contenido.`,
+          message: `${profile.gamerTag} (${resolvedDisplayName}) solicitó activación como Creador de Contenido.`,
         }).catch(() => {});
       }
       enqueueUserConfirmNotification(profile.id, {
         id: `confirm-creator-req-${Date.now()}`,
         subtype: 'creator_status',
         title: 'Solicitud de Creador de Contenido recibida',
-        preview: `Tu solicitud (${input.creatorDisplayName.trim()} · ${
+        preview: `Tu solicitud (${resolvedDisplayName} · ${
           input.creatorPlatform
         }) quedó en revisión por ${FOUNDER_GAMER_TAG}.\n${FOUNDER_ACTIVATION_SCHEDULE_NOTICE}`,
       });
