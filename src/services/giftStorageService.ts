@@ -33,12 +33,11 @@ export function formatGiftDisplayName(name: string): string {
 
   const withoutExt = raw.replace(/\.(jpe?g|png|webp|gif|svg)$/i, '');
   const withoutLeadingPrefix = withoutExt
-    .replace(/^(?:[\s._-]+|\d+[\s._-]+)+/, '')
-    .replace(/^[\s._-]+/, '');
+    .replace(/^(?:[\s._\-):]+|\d+[\s._\-):]+)+/, '')
+    .replace(/^[\s._\-):]+/, '');
 
   const normalized = withoutLeadingPrefix
-    .replace(/[_]+/g, ' ')
-    .replace(/(?<=\S)-(?=\S)/g, ' ')
+    .replace(/[_-]+/g, ' ')
     .replace(/\s*[-.]+\s*$/g, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
@@ -80,11 +79,16 @@ export function resolveVipGiftImageUrl(fileName: string): string {
 }
 
 export function resolveGiftImageUrl(
-  gift: Pick<GiftItem, 'bucketName' | 'storagePath' | 'originalAssetSlot'>
+  gift: Pick<
+    GiftItem,
+    'bucketName' | 'storagePath' | 'originalAssetSlot' | 'isVipExclusive' | 'tier'
+  >
 ): string {
   if (gift.bucketName && gift.storagePath) {
+    const isVip = Boolean(gift.isVipExclusive) || gift.tier === 'vip';
+    const normalizedBucket = normalizeGiftBucketName(gift.bucketName, isVip);
     const storageUrl = resolveGiftStoragePublicUrl(
-      gift.bucketName,
+      normalizedBucket,
       gift.storagePath
     );
     if (storageUrl) return storageUrl;
