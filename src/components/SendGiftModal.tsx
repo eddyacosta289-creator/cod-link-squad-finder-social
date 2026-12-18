@@ -17,7 +17,10 @@ import {
   GIFTS_CATALOG,
   VIP_GIFTS_CATALOG,
 } from '../data/gifts';
-import { fetchSyncedGiftsCatalogFromSupabase } from '../services/giftStorageService';
+import {
+  fetchSyncedGiftsCatalogFromSupabase,
+  formatGiftDisplayName,
+} from '../services/giftStorageService';
 import { resolveGiftXpSummary } from '../services/progressionService';
 import {
   isStrictFounderAccount,
@@ -47,7 +50,7 @@ interface SendGiftModalProps {
   onClose: () => void;
 }
 
-type GiftFilter = 'Todos' | 'Tácticos' | 'VIP' | 'Gratis';
+type GiftFilter = 'Todos' | 'Regalos Tácticos' | 'Regalos VIP Premium' | 'Gratis';
 type GiftTargetMode = 'self' | 'other';
 
 export const SendGiftModal: React.FC<SendGiftModalProps> = ({
@@ -182,14 +185,14 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
   const effectiveTarget = isSelfMode ? selfAsTarget : recipient;
 
   const standardFiltered =
-    filter === 'Todos' || filter === 'Tácticos'
+    filter === 'Todos' || filter === 'Regalos Tácticos'
       ? normalCatalog
-      : filter === 'VIP'
+      : filter === 'Regalos VIP Premium'
       ? []
       : normalCatalog.filter((g) => g.acquisition === filter);
 
   const vipFiltered =
-    filter === 'Todos' || filter === 'VIP' ? vipCatalog : [];
+    filter === 'Todos' || filter === 'Regalos VIP Premium' ? vipCatalog : [];
 
   const vipLocked =
     Boolean(selectedGift.isVipExclusive) && !hasVipAccess && !isFounderAccount;
@@ -237,8 +240,12 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
     if (!isSelfMode && effectiveTarget.id === profile.id) return;
     setSending(true);
     try {
-      const res = await onSendGift(effectiveTarget, selectedGift);
-      setFeedback({ ok: res.ok, text: res.message, gift: selectedGift });
+      const normalizedGift: GiftItem = {
+        ...selectedGift,
+        name: formatGiftDisplayName(selectedGift.name) || selectedGift.name,
+      };
+      const res = await onSendGift(effectiveTarget, normalizedGift);
+      setFeedback({ ok: res.ok, text: res.message, gift: normalizedGift });
       setConfirmOpen(false);
     } finally {
       setSending(false);
@@ -306,7 +313,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
             isGiftVipLocked ? 'text-[#9CA3AF]' : 'text-[#F1F3F5]'
           }`}
         >
-          {gift.name}
+          {formatGiftDisplayName(gift.name)}
         </span>
         <span
           className={`mt-1 text-[11px] font-mono-tabular font-bold ${
@@ -375,8 +382,8 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                 <Gift className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>
                   Catálogo de Regalos · Puños GRATIS +{' '}
-                  {normalCatalog.filter((g) => g.coinCost > 0).length} Tácticos +{' '}
-                  {vipCatalog.length} VIP
+                  {normalCatalog.filter((g) => g.coinCost > 0).length} Regalos Tácticos +{' '}
+                  {vipCatalog.length} Regalos VIP Premium
                 </span>
               </div>
               <h2
@@ -452,7 +459,9 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                 <div className="min-w-0">
                   <p className="font-semibold flex items-center gap-1.5">
                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    <span className="break-words">{feedback.gift.name}</span>
+                    <span className="break-words">
+                      {formatGiftDisplayName(feedback.gift.name)}
+                    </span>
                   </p>
                   <p className="text-[11px] opacity-90 leading-snug">
                     {feedback.text}
@@ -606,12 +615,12 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                   label: `Todos (${normalCatalog.length + vipCatalog.length})`,
                 },
                 {
-                  id: 'Tácticos',
-                  label: `Tácticos (${normalCatalog.length})`,
+                  id: 'Regalos Tácticos',
+                  label: `Regalos Tácticos (${normalCatalog.length})`,
                 },
                 {
-                  id: 'VIP',
-                  label: `VIP (${vipCatalog.length})`,
+                  id: 'Regalos VIP Premium',
+                  label: `Regalos VIP Premium (${vipCatalog.length})`,
                 },
                 {
                   id: 'Gratis',
@@ -631,7 +640,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                     : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
                 }`}
               >
-                {t.id === 'VIP' && (
+                {t.id === 'Regalos VIP Premium' && (
                   <Crown className="w-3 h-3 text-[#FACC15]" />
                 )}
                 <span>{t.label}</span>
@@ -639,12 +648,12 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
             ))}
           </div>
 
-          {/* Catálogo Estándar: Tácticos */}
+          {/* Catálogo Estándar: Regalos Tácticos */}
           {standardFiltered.length > 0 && (
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <span className="text-xs font-bold text-[#60A5FA]">
-                  Tácticos ({normalCatalog.length})
+                  Regalos Tácticos ({normalCatalog.length})
                 </span>
                 <span className="text-[11px] text-[#8B93A1]">
                   Puños GRATIS (+5 XP) ·{' '}
@@ -658,13 +667,13 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
             </div>
           )}
 
-          {/* Sección Exclusiva: VIP */}
+          {/* Sección Exclusiva: Regalos VIP Premium */}
           {vipFiltered.length > 0 && (
             <div className="space-y-2.5 pt-2 border-t border-[#20252E]">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-1.5 text-xs font-bold text-[#FB923C]">
                   <Crown className="w-3.5 h-3.5 text-[#FACC15]" aria-hidden="true" />
-                  <span>VIP ({vipCatalog.length})</span>
+                  <span>Regalos VIP Premium ({vipCatalog.length})</span>
                 </div>
                 <span className="text-[11px] text-[#9CA3AF]">
                   {hasVipAccess
@@ -733,7 +742,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
               <GiftArtwork gift={selectedGift} size="sm" />
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-[#F1F3F5] break-words">
-                  {selectedGift.name}
+                  {formatGiftDisplayName(selectedGift.name)}
                 </p>
                 <p className="text-[11px] text-[#9CA3AF] font-mono-tabular flex items-center gap-1.5 flex-wrap">
                   <Coins className="w-3 h-3 text-[#E2A43B] shrink-0" />
@@ -823,7 +832,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                   id="confirm-gift-send-title"
                   className="text-sm font-bold text-[#F1F3F5] break-words"
                 >
-                  {selectedGift.name}
+                  {formatGiftDisplayName(selectedGift.name)}
                 </h3>
                 <p className="mt-0.5 text-xs text-[#9CA3AF] break-words">
                   {isSelfMode ? (

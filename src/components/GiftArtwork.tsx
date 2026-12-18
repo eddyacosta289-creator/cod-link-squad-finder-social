@@ -21,7 +21,10 @@ import {
   Trophy,
   Zap,
 } from 'lucide-react';
-import { resolveGiftImageUrl } from '../services/giftStorageService';
+import {
+  formatGiftDisplayName,
+  resolveGiftImageUrl,
+} from '../services/giftStorageService';
 import { GiftItem } from '../types/codlink';
 
 interface GiftArtworkProps {
@@ -106,6 +109,7 @@ export const GiftArtwork: React.FC<GiftArtworkProps> = ({
   };
 
   const IconComponent = GIFT_ICON_MAP[gift.iconKey] ?? Award;
+  const displayName = formatGiftDisplayName(gift.name) || gift.name;
 
   const boxSize =
     size === 'sm'
@@ -135,12 +139,12 @@ export const GiftArtwork: React.FC<GiftArtworkProps> = ({
           : 'border-white/15'
       } ${boxSize} ${className}`}
       style={{ background: gift.originalBgStyle }}
-      title={locked ? `${gift.name} (Solo VIP Táctico)` : gift.name}
+      title={locked ? `${displayName} (Solo VIP Táctico)` : displayName}
     >
       {!imgError && activeSrc ? (
         <img
           src={activeSrc}
-          alt={gift.name}
+          alt={displayName}
           referrerPolicy="no-referrer"
           onError={handleImageError}
           className={`w-full h-full object-cover ${locked ? 'grayscale opacity-80' : ''}`}
@@ -148,7 +152,7 @@ export const GiftArtwork: React.FC<GiftArtworkProps> = ({
       ) : (
         <div
           role="img"
-          aria-label={gift.name}
+          aria-label={displayName}
           className="relative w-full h-full flex flex-col items-center justify-center p-1"
         >
           <div

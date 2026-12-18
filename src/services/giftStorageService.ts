@@ -2,8 +2,8 @@ import { SUPABASE_URL, supabase } from '../lib/supabase';
 import { GiftItem } from '../types/codlink';
 
 export const GIFT_STORAGE_BUCKETS = {
-  normal: 'Regalos normales',
-  vip: 'Regalos VIP',
+  normal: 'Regalos tacticos',
+  vip: 'Regalos VIP premiun',
 } as const;
 
 export type GiftTier = keyof typeof GIFT_STORAGE_BUCKETS;
@@ -20,6 +20,30 @@ export interface SupabaseGiftRow {
   sort_order?: number | null;
   accent_color?: string | null;
   icon_key?: string | null;
+}
+
+/**
+ * Limpia prefijos numéricos iniciales ("01_", "02_", "01.", etc.) y normaliza
+ * separadores únicamente para mostrar el nombre del regalo en pantalla,
+ * sin alterar el nombre real del archivo ni la URL en Supabase Storage.
+ */
+export function formatGiftDisplayName(name: string): string {
+  const raw = String(name ?? '').trim();
+  if (!raw) return '';
+
+  const withoutExt = raw.replace(/\.(jpe?g|png|webp|gif|svg)$/i, '');
+  const withoutLeadingPrefix = withoutExt
+    .replace(/^(?:[\s._-]+|\d+[\s._-]+)+/, '')
+    .replace(/^[\s._-]+/, '');
+
+  const normalized = withoutLeadingPrefix
+    .replace(/[_]+/g, ' ')
+    .replace(/(?<=\S)-(?=\S)/g, ' ')
+    .replace(/\s*[-.]+\s*$/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
+  return normalized || raw;
 }
 
 /**
@@ -68,6 +92,20 @@ export function resolveGiftImageUrl(
   return gift.originalAssetSlot || '';
 }
 
+function normalizeGiftBucketName(rawBucket: string, isVip: boolean): string {
+  const trimmed = rawBucket.trim();
+  if (!trimmed) {
+    return isVip ? GIFT_STORAGE_BUCKETS.vip : GIFT_STORAGE_BUCKETS.normal;
+  }
+  if (trimmed === 'Regalos normales') {
+    return GIFT_STORAGE_BUCKETS.normal;
+  }
+  if (trimmed === 'Regalos VIP') {
+    return GIFT_STORAGE_BUCKETS.vip;
+  }
+  return trimmed;
+}
+
 /**
  * Consulta la tabla `public.gifts` en Supabase y sincroniza precios/URLs activas
  * sobre el catálogo tipado local sin romper si la tabla aún no se ha sembrado.
@@ -99,9 +137,10 @@ export async function fetchSyncedGiftsCatalogFromSupabase(
       if (!code) continue;
       const existing = byCode.get(code);
       const isVip = String(row.tier || '').toLowerCase() === 'vip';
-      const bucket =
-        String(row.bucket_name || '').trim() ||
-        (isVip ? GIFT_STORAGE_BUCKETS.vip : GIFT_STORAGE_BUCKETS.normal);
+      const bucket = normalizeGiftBucketName(
+        String(row.bucket_name || ''),
+        isVip
+      );
       const path = String(row.storage_path || '').trim() || existing?.storagePath || '';
       const computedUrl = path
         ? resolveGiftStoragePublicUrl(bucket, path)
@@ -113,11 +152,14 @@ export async function fetchSyncedGiftsCatalogFromSupabase(
         existing?.originalAssetSlot ||
         '';
       const price = Math.max(0, Math.floor(Number(row.price_coins ?? 0)));
+      const rawDisplayName = String(row.name || existing?.name || code);
+      const cleanDisplayName =
+        formatGiftDisplayName(rawDisplayName) || rawDisplayName;
 
       merged.push({
         id: code,
         order: Number(row.sort_order ?? existing?.order ?? merged.length + 1),
-        name: String(row.name || existing?.name || code),
+        name: cleanDisplayName,
         tier: isVip ? 'vip' : 'normal',
         isVipExclusive: isVip,
         acquisition: price === 0 ? 'Gratis' : 'Link Coins',
