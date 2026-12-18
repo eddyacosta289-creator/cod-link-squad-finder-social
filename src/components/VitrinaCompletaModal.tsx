@@ -6,7 +6,6 @@ import {
   Gift,
   Lock,
   Send,
-  Shield,
   Sparkles,
   Trophy,
   UserCheck,
@@ -14,11 +13,14 @@ import {
   X,
 } from 'lucide-react';
 import {
-  GIFTS_CATALOG,
-  VIP_GIFTS_CATALOG,
+  ALL_GIFTS_CATALOG,
   getGiftById,
 } from '../data/gifts';
-import { isStrictFounderAccount, isVipActive } from '../services/sessionService';
+import {
+  formatGiftDisplayName,
+  getCompleteStorageGiftsCatalog,
+} from '../services/giftStorageService';
+import { isStrictFounderAccount } from '../services/sessionService';
 import {
   GiftItem,
   PrivacyLevel,
@@ -28,6 +30,15 @@ import {
 } from '../types/codlink';
 import { GiftArtwork } from './GiftArtwork';
 import { OperatorAvatar } from './OperatorAvatar';
+
+const COMPLETE_GIFTS_CATALOG: GiftItem[] =
+  getCompleteStorageGiftsCatalog(ALL_GIFTS_CATALOG);
+
+function resolveGiftForDisplay(giftId: string): GiftItem | undefined {
+  return (
+    COMPLETE_GIFTS_CATALOG.find((g) => g.id === giftId) ?? getGiftById(giftId)
+  );
+}
 
 export type VitrinaTab = 'vitrina' | 'enviados' | 'tacticos' | 'vip';
 
@@ -45,7 +56,7 @@ export function groupReceivedGiftsByGiftId(
 
   if (Array.isArray(receivedGiftUnits) && receivedGiftUnits.length > 0) {
     for (const unit of receivedGiftUnits) {
-      const gift = getGiftById(unit.giftId);
+      const gift = resolveGiftForDisplay(unit.giftId);
       if (!gift) continue;
       const existing = byId.get(gift.id);
       if (existing) {
@@ -62,7 +73,7 @@ export function groupReceivedGiftsByGiftId(
   }
 
   for (const rec of receivedGifts) {
-    const gift = getGiftById(rec.giftId);
+    const gift = resolveGiftForDisplay(rec.giftId);
     if (!gift) continue;
     const safeCount = Math.max(1, Math.floor(rec.count || 1));
     const existing = byId.get(gift.id);
@@ -85,8 +96,6 @@ interface GiftUnitsDetailModalProps {
   totalCount: number;
   units: UserGiftUnitRecord[];
   ownerAvatarUrl: string;
-  onBuyForSelf: (giftId: string) => void;
-  onSendGift: (giftId: string) => void;
   onClose: () => void;
 }
 
@@ -95,8 +104,6 @@ export const GiftUnitsDetailModal: React.FC<GiftUnitsDetailModalProps> = ({
   totalCount,
   units,
   ownerAvatarUrl,
-  onBuyForSelf,
-  onSendGift,
   onClose,
 }) => {
   const matchingUnits = useMemo(
@@ -130,7 +137,7 @@ export const GiftUnitsDetailModal: React.FC<GiftUnitsDetailModalProps> = ({
                   id="gift-units-detail-title"
                   className="text-base sm:text-lg font-bold text-[#F1F3F5] leading-tight break-words"
                 >
-                  {gift.name}
+                  {formatGiftDisplayName(gift.name)}
                 </h3>
                 <p className="text-xs font-mono-tabular text-[#4ADE80] font-semibold">
                   Total en tu Vitrina: x{Math.max(totalCount, matchingUnits.length)}
@@ -206,28 +213,19 @@ export const GiftUnitsDetailModal: React.FC<GiftUnitsDetailModalProps> = ({
           )}
         </div>
 
-        <div className="p-4 border-t border-[#222731] bg-[#101318] flex flex-wrap items-center justify-end gap-2">
+        <div className="p-4 border-t border-[#222731] bg-[#101318] flex flex-wrap items-center justify-between gap-2.5">
+          <p className="text-[11px] text-[#9CA3AF] leading-snug inline-flex items-center gap-1.5">
+            <Lock className="w-3.5 h-3.5 text-[#E2A43B] shrink-0" aria-hidden="true" />
+            <span>
+              Solo exhibición: los regalos de tu vitrina no se pueden reenviar ni regalar.
+            </span>
+          </p>
           <button
             type="button"
-            onClick={() => {
-              onClose();
-              onBuyForSelf(gift.id);
-            }}
-            className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#1A241E] hover:bg-[#223229] border border-[#22C55E]/45 text-[#6EE7B7] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            onClick={onClose}
+            className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#1F2530] hover:bg-[#2A3240] border border-[#343E4F] text-[#F1F3F5] text-xs font-semibold cursor-pointer shrink-0"
           >
-            <UserCheck className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Comprar otro para mí</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onSendGift(gift.id);
-            }}
-            className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Send className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Regalar a operador</span>
+            Cerrar
           </button>
         </div>
       </div>
@@ -255,7 +253,7 @@ export const VitrinaCompletaModal: React.FC<VitrinaCompletaModalProps> = ({
   initialTab = 'vitrina',
   onUpdateGiftsPrivacy,
   onOpenSendGift,
-  onOpenEconomy,
+  onOpenEconomy: _onOpenEconomy,
   onClose,
 }) => {
   const [activeTab, setActiveTab] = useState<VitrinaTab>(initialTab);
@@ -263,13 +261,21 @@ export const VitrinaCompletaModal: React.FC<VitrinaCompletaModalProps> = ({
     gift: GiftItem;
     count: number;
   } | null>(null);
-  const [vipNotice, setVipNotice] = useState('');
 
   const isFounder = isStrictFounderAccount(profile);
-  const effectiveVip = isVipActive(
-    profile.isVip,
-    profile.vipExpiresAt,
-    isFounder
+  const tacticalCatalog = useMemo(
+    () =>
+      COMPLETE_GIFTS_CATALOG.filter(
+        (g) => !g.isVipExclusive && g.tier !== 'vip'
+      ),
+    []
+  );
+  const vipCatalog = useMemo(
+    () =>
+      COMPLETE_GIFTS_CATALOG.filter(
+        (g) => Boolean(g.isVipExclusive) || g.tier === 'vip'
+      ),
+    []
   );
 
   const groupedReceived = useMemo(
@@ -315,7 +321,7 @@ export const VitrinaCompletaModal: React.FC<VitrinaCompletaModalProps> = ({
                 Vitrina Completa de {profile.gamerTag}
               </h2>
               <p className="mt-1 text-xs text-[#9CA3AF]">
-                Toca cualquier insignia o contador (<strong className="text-[#4ADE80]">x1, x2, x3...</strong>) para ver quién te la regaló o cuándo la compraste. Los visitantes solo ven los regalos exhibidos y cantidades.
+                Los regalos en tu vitrina son <strong className="text-[#F1F3F5]">solo de exhibición</strong> (no se pueden reenviar ni regalar). Toca cualquier insignia o contador (<strong className="text-[#4ADE80]">x1, x2, x3...</strong>) para ver su historial privado.
               </p>
             </div>
             <button
@@ -388,17 +394,14 @@ export const VitrinaCompletaModal: React.FC<VitrinaCompletaModalProps> = ({
               [
                 { id: 'vitrina', label: `Mi Vitrina (${totalReceivedUnits})` },
                 { id: 'enviados', label: `Enviados (${totalSentUnits})` },
-                { id: 'tacticos', label: `Regalos Normales (${GIFTS_CATALOG.length})` },
-                { id: 'vip', label: `Regalos VIP (${VIP_GIFTS_CATALOG.length})` },
+                { id: 'tacticos', label: `Regalos Tácticos (${tacticalCatalog.length})` },
+                { id: 'vip', label: `Regalos VIP Premium (${vipCatalog.length})` },
               ] as { id: VitrinaTab; label: string }[]
             ).map((t) => (
               <button
                 key={t.id}
                 type="button"
-                onClick={() => {
-                  setActiveTab(t.id);
-                  setVipNotice('');
-                }}
+                onClick={() => setActiveTab(t.id)}
                 className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 transition-colors ${
                   activeTab === t.id
                     ? 'bg-[#2563EB] text-white'
@@ -462,12 +465,15 @@ export const VitrinaCompletaModal: React.FC<VitrinaCompletaModalProps> = ({
                       </span>
                       <GiftArtwork gift={gift} size="xl" />
                       <p className="mt-3 w-full text-xs sm:text-sm font-bold text-[#F1F3F5] leading-snug break-words">
-                        {gift.name}
+                        {formatGiftDisplayName(gift.name)}
                       </p>
                       <p className="mt-1 text-[11px] text-[#9CA3AF]">
                         Último: {lastDateLabel}
                       </p>
-                      <span className="mt-2 text-[11px] font-semibold text-[#60A5FA] group-hover:underline inline-flex items-center gap-1">
+                      <span className="mt-1.5 text-[10px] font-semibold text-[#9CA3AF]">
+                        Solo exhibición
+                      </span>
+                      <span className="mt-1 text-[11px] font-semibold text-[#60A5FA] group-hover:underline inline-flex items-center gap-1">
                         <Users className="w-3 h-3" aria-hidden="true" />
                         <span>Ver detalle (x{count})</span>
                       </span>
@@ -492,7 +498,7 @@ export const VitrinaCompletaModal: React.FC<VitrinaCompletaModalProps> = ({
               ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
                   {profile.sentGifts.map((rec, idx) => {
-                    const gift = getGiftById(rec.giftId);
+                    const gift = resolveGiftForDisplay(rec.giftId);
                     if (!gift) return null;
                     return (
                       <div
@@ -504,7 +510,7 @@ export const VitrinaCompletaModal: React.FC<VitrinaCompletaModalProps> = ({
                         </span>
                         <GiftArtwork gift={gift} size="xl" />
                         <p className="mt-3 w-full text-xs sm:text-sm font-bold text-[#F1F3F5] leading-snug break-words">
-                          {gift.name}
+                          {formatGiftDisplayName(gift.name)}
                         </p>
                         <p className="mt-1 text-[11px] text-[#9CA3AF] break-words">
                           Para {rec.fromOrToTag} · {rec.lastDateLabel}
@@ -519,7 +525,7 @@ export const VitrinaCompletaModal: React.FC<VitrinaCompletaModalProps> = ({
 
           {activeTab === 'tacticos' && (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-              {GIFTS_CATALOG.map((gift) => {
+              {tacticalCatalog.map((gift) => {
                 const isFreeGift = gift.coinCost === 0;
                 return (
                   <div
@@ -537,7 +543,7 @@ export const VitrinaCompletaModal: React.FC<VitrinaCompletaModalProps> = ({
                     )}
                     <GiftArtwork gift={gift} size="xl" />
                     <p className="mt-3 w-full text-xs sm:text-sm font-bold text-[#F1F3F5] leading-snug break-words">
-                      {gift.name}
+                      {formatGiftDisplayName(gift.name)}
                     </p>
                     <p
                       className={`mt-1 text-xs font-mono-tabular font-bold ${
@@ -548,6 +554,11 @@ export const VitrinaCompletaModal: React.FC<VitrinaCompletaModalProps> = ({
                         ? 'GRATIS (0 LC)'
                         : `${gift.coinCost.toLocaleString('es-ES')} LC`}
                     </p>
+                    {isFounder && !isFreeGift && (
+                      <span className="mt-1 px-1.5 py-0.5 rounded bg-[#FACC15]/15 border border-[#FACC15]/45 text-[10px] font-semibold text-[#FACC15]">
+                        Libre (Fundador)
+                      </span>
+                    )}
                     <div className="mt-2.5 w-full grid grid-cols-2 gap-1.5">
                       <button
                         type="button"
@@ -578,92 +589,55 @@ export const VitrinaCompletaModal: React.FC<VitrinaCompletaModalProps> = ({
 
           {activeTab === 'vip' && (
             <div className="space-y-3">
-              {vipNotice && (
-                <div
-                  role="alert"
-                  className="p-3 rounded-xl bg-[#2B1215] border border-[#EF4444]/65 flex flex-wrap items-center justify-between gap-2 text-xs text-[#FECACA]"
-                >
-                  <span className="inline-flex items-center gap-1.5 font-semibold">
-                    <Shield className="w-4 h-4 text-[#EF4444]" />
-                    <span>{vipNotice}</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onOpenEconomy('vip');
-                    }}
-                    className="px-3 py-1 rounded-lg bg-[#FACC15] text-[#0B0D10] font-bold cursor-pointer"
-                  >
-                    Activar VIP ($5/mes)
-                  </button>
-                </div>
-              )}
+              <div className="p-3 rounded-xl bg-[#1A130D] border border-[#F97316]/40 text-xs text-[#FDBA74] flex items-center gap-2">
+                <Crown className="w-4 h-4 text-[#FACC15] shrink-0" aria-hidden="true" />
+                <span>
+                  Todos los usuarios pueden comprar y enviar los {vipCatalog.length} Regalos VIP Premium pagando su precio en Link Coins.
+                </span>
+              </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-                {VIP_GIFTS_CATALOG.map((gift) => {
-                  const locked = !effectiveVip && !isFounder;
-                  return (
-                    <div
-                      key={gift.id}
-                      className={`p-3.5 rounded-2xl border flex flex-col items-center text-center ${
-                        locked
-                          ? 'bg-[#121316] border-[#2E3036] opacity-90'
-                          : 'bg-gradient-to-b from-[#1D150E] to-[#131419] border-[#F97316]/45'
-                      }`}
-                    >
-                      <GiftArtwork
-                        gift={gift}
-                        size="xl"
-                        locked={locked}
-                        hideVipBadge={locked}
-                      />
-                      <p className="mt-3 w-full text-xs sm:text-sm font-bold text-[#F1F3F5] leading-snug break-words">
-                        {gift.name}
-                      </p>
-                      <p className="mt-1 text-xs font-mono-tabular font-bold text-[#FACC15]">
-                        {gift.coinCost.toLocaleString('es-ES')} LC
-                      </p>
-                      {locked ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setVipNotice(
-                              'Activa tu suscripción VIP para desbloquear este regalo'
-                            )
-                          }
-                          className="mt-2.5 w-full min-h-[32px] px-2 py-1 rounded-lg bg-[#2B1215] border border-[#EF4444]/60 text-[#FCA5A5] text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
-                        >
-                          <Lock className="w-3 h-3" />
-                          <span>Solo VIP</span>
-                        </button>
-                      ) : (
-                        <div className="mt-2.5 w-full grid grid-cols-2 gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onClose();
-                              onOpenSendGift(gift.id, 'self');
-                            }}
-                            className="min-h-[32px] px-2 py-1 rounded-lg bg-[#16271D] hover:bg-[#1E3528] border border-[#22C55E]/40 text-[#6EE7B7] text-[11px] font-semibold cursor-pointer"
-                          >
-                            Para mí
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onClose();
-                              onOpenSendGift(gift.id, 'other');
-                            }}
-                            className="min-h-[32px] px-2 py-1 rounded-lg bg-[#2A1D11] hover:bg-[#3A2816] border border-[#F97316]/50 text-[#FDBA74] text-[11px] font-semibold cursor-pointer"
-                          >
-                            Regalar
-                          </button>
-                        </div>
-                      )}
+                {vipCatalog.map((gift) => (
+                  <div
+                    key={gift.id}
+                    className="p-3.5 rounded-2xl border flex flex-col items-center text-center bg-gradient-to-b from-[#1D150E] to-[#131419] border-[#F97316]/45"
+                  >
+                    <GiftArtwork gift={gift} size="xl" />
+                    <p className="mt-3 w-full text-xs sm:text-sm font-bold text-[#F1F3F5] leading-snug break-words">
+                      {formatGiftDisplayName(gift.name)}
+                    </p>
+                    <p className="mt-1 text-xs font-mono-tabular font-bold text-[#FACC15]">
+                      {gift.coinCost.toLocaleString('es-ES')} LC
+                    </p>
+                    {isFounder && (
+                      <span className="mt-1 px-1.5 py-0.5 rounded bg-[#FACC15]/15 border border-[#FACC15]/45 text-[10px] font-semibold text-[#FACC15]">
+                        Libre (Fundador)
+                      </span>
+                    )}
+                    <div className="mt-2.5 w-full grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenSendGift(gift.id, 'self');
+                        }}
+                        className="min-h-[32px] px-2 py-1 rounded-lg bg-[#16271D] hover:bg-[#1E3528] border border-[#22C55E]/40 text-[#6EE7B7] text-[11px] font-semibold cursor-pointer"
+                      >
+                        Para mí
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenSendGift(gift.id, 'other');
+                        }}
+                        className="min-h-[32px] px-2 py-1 rounded-lg bg-[#2A1D11] hover:bg-[#3A2816] border border-[#F97316]/50 text-[#FDBA74] text-[11px] font-semibold cursor-pointer"
+                      >
+                        Regalar
+                      </button>
                     </div>
-                  );
-                })}
+                  </div>
+                ))}
               </div>
             </div>
           )}
@@ -676,16 +650,6 @@ export const VitrinaCompletaModal: React.FC<VitrinaCompletaModalProps> = ({
           totalCount={selectedDetailGift.count}
           units={profile.receivedGiftUnits ?? []}
           ownerAvatarUrl={profile.avatarUrl}
-          onBuyForSelf={(giftId) => {
-            setSelectedDetailGift(null);
-            onClose();
-            onOpenSendGift(giftId, 'self');
-          }}
-          onSendGift={(giftId) => {
-            setSelectedDetailGift(null);
-            onClose();
-            onOpenSendGift(giftId, 'other');
-          }}
           onClose={() => setSelectedDetailGift(null)}
         />
       )}

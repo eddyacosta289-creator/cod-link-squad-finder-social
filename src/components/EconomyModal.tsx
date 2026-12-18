@@ -36,6 +36,10 @@ import {
   VIP_SUBSCRIPTION_PRICE_USDT,
 } from '../data/seedFeed';
 import {
+  formatGiftDisplayName,
+  getCompleteStorageGiftsCatalog,
+} from '../services/giftStorageService';
+import {
   uploadPaymentReceiptMedia,
   validatePaymentReceiptFile,
 } from '../services/mediaStorageService';
@@ -284,7 +288,10 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
   }, [initialFocus, initialSendMode]);
 
   const paidGiftsList = useMemo(
-    () => ALL_GIFTS_CATALOG.filter((g) => g.coinCost > 0),
+    () =>
+      getCompleteStorageGiftsCatalog(ALL_GIFTS_CATALOG).filter(
+        (g) => g.coinCost > 0
+      ),
     []
   );
 
@@ -515,18 +522,6 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
         `Saldo insuficiente. Te faltan ${(
           amountToSend - profile.linkCoins
         ).toLocaleString('es-ES')} LC. Puedes recargar en "Comprar LC".`
-      );
-      return;
-    }
-
-    if (
-      sendMode === 'gift' &&
-      selectedGift.isVipExclusive &&
-      !effectiveVip &&
-      !isFounderAccount
-    ) {
-      setTransferError(
-        'Activa tu suscripción VIP para desbloquear este regalo'
       );
       return;
     }
@@ -1099,7 +1094,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                     <li className="flex items-center gap-2">
                       <Check className="w-3.5 h-3.5 text-[#E2A43B] shrink-0" />
                       <span>
-                        Desbloquea los 10 Regalos VIP exclusivos (canjeables con Link Coins)
+                        Insignia VIP y acceso destacado junto a tu nombre en perfiles y chats (los Regalos VIP están disponibles para todos con Link Coins)
                       </span>
                     </li>
                     <li className="flex items-center gap-2">
@@ -1458,58 +1453,27 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-56 overflow-y-auto pr-1">
                   {paidGiftsList.map((gift) => {
                     const active = selectedGift.id === gift.id;
-                    const giftVipLocked =
-                      Boolean(gift.isVipExclusive) &&
-                      !effectiveVip &&
-                      !isFounderAccount;
                     return (
                       <button
                         key={gift.id}
                         type="button"
                         onClick={() => {
                           setSelectedGift(gift);
-                          if (giftVipLocked) {
-                            setTransferError(
-                              'Activa tu suscripción VIP para desbloquear este regalo'
-                            );
-                          } else {
-                            setTransferError('');
-                          }
+                          setTransferError('');
                         }}
                         className={`p-2 rounded-xl border flex flex-col items-center text-center cursor-pointer transition-colors ${
-                          giftVipLocked
-                            ? active
-                              ? 'bg-[#171618] border-[#EF4444]'
-                              : 'bg-[#121316] border-[#2E3036] opacity-90 hover:border-[#EF4444]/60'
-                            : active
+                          active
                             ? 'bg-[#1D222B] border-[#3B82F6]'
+                            : gift.isVipExclusive
+                            ? 'bg-[#1B140E] border-[#F97316]/40 hover:border-[#FACC15]'
                             : 'bg-[#0F1216] border-[#222731] hover:border-[#3B82F6]/50'
                         }`}
                       >
-                        {giftVipLocked && (
-                          <span className="mb-1 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#2B1215] border border-[#EF4444]/60 text-[8px] font-bold text-[#FCA5A5]">
-                            <Lock className="w-2.5 h-2.5 text-[#EF4444]" />
-                            <span>Solo VIP Táctico</span>
-                          </span>
-                        )}
-                        <GiftArtwork
-                          gift={gift}
-                          size="sm"
-                          locked={giftVipLocked}
-                          hideVipBadge={giftVipLocked}
-                        />
-                        <span
-                          className={`mt-1.5 text-[11px] font-semibold line-clamp-1 ${
-                            giftVipLocked ? 'text-[#9CA3AF]' : 'text-[#F1F3F5]'
-                          }`}
-                        >
-                          {gift.name}
+                        <GiftArtwork gift={gift} size="sm" />
+                        <span className="mt-1.5 text-[11px] font-semibold line-clamp-1 text-[#F1F3F5]">
+                          {formatGiftDisplayName(gift.name)}
                         </span>
-                        <span
-                          className={`text-[10px] font-mono-tabular font-bold ${
-                            giftVipLocked ? 'text-[#9CA3AF]' : 'text-[#FACC15]'
-                          }`}
-                        >
+                        <span className="text-[10px] font-mono-tabular font-bold text-[#FACC15]">
                           {isFounderAccount
                             ? 'Libre'
                             : `${gift.coinCost.toLocaleString('es-ES')} LC`}

@@ -8,7 +8,6 @@ import {
   Coins,
   Crown,
   Gift,
-  Lock,
   Search,
   Send,
   ShoppingBag,
@@ -17,10 +16,12 @@ import {
 } from 'lucide-react';
 import {
   ALL_GIFTS_CATALOG,
-  GIFTS_CATALOG,
-  VIP_GIFTS_CATALOG,
 } from '../data/gifts';
-import { fetchSyncedGiftsCatalogFromSupabase } from '../services/giftStorageService';
+import {
+  fetchSyncedGiftsCatalogFromSupabase,
+  formatGiftDisplayName,
+  getCompleteStorageGiftsCatalog,
+} from '../services/giftStorageService';
 import { searchPlayersInSupabase } from '../services/presenceService';
 import { resolveGiftXpSummary } from '../services/progressionService';
 import {
@@ -72,8 +73,7 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
   const [coinsPanelOpen, setCoinsPanelOpen] = useState(false);
   const [coinsAmountInput, setCoinsAmountInput] = useState('100');
 
-  // Lock notice & action feedback
-  const [vipNoticeText, setVipNoticeText] = useState('');
+  // Action feedback
   const [feedback, setFeedback] = useState<{
     ok: boolean;
     text: string;
@@ -87,8 +87,13 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
   );
   const [sending, setSending] = useState(false);
   const [tierTab, setTierTab] = useState<'all' | 'normal' | 'vip'>('all');
-  const [syncedAllGifts, setSyncedAllGifts] =
-    useState<GiftItem[]>(ALL_GIFTS_CATALOG);
+  const completeStorageCatalog = useMemo(
+    () => getCompleteStorageGiftsCatalog(ALL_GIFTS_CATALOG),
+    []
+  );
+  const [syncedAllGifts, setSyncedAllGifts] = useState<GiftItem[]>(
+    completeStorageCatalog
+  );
 
   useEffect(() => {
     let active = true;
@@ -180,13 +185,6 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
   const handleGiftCardClick = (gift: GiftItem) => {
     setFeedback(null);
 
-    if (gift.isVipExclusive && !hasVipAccess && !isFounderAccount) {
-      setVipNoticeText('Activa tu suscripción VIP para desbloquear este regalo');
-      return;
-    }
-
-    setVipNoticeText('');
-
     if (!selectedRecipient) {
       setFeedback({
         ok: false,
@@ -216,7 +214,13 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
     if (!pendingGiftConfirm || !selectedRecipient || sending) return;
     setSending(true);
     try {
-      const res = await onSendGift(selectedRecipient, pendingGiftConfirm);
+      const normalizedGift: GiftItem = {
+        ...pendingGiftConfirm,
+        name:
+          formatGiftDisplayName(pendingGiftConfirm.name) ||
+          pendingGiftConfirm.name,
+      };
+      const res = await onSendGift(selectedRecipient, normalizedGift);
       setFeedback({ ok: res.ok, text: res.message });
       setPendingGiftConfirm(null);
     } finally {
@@ -227,7 +231,6 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
   const handleRequestCoinsTransfer = (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
-    setVipNoticeText('');
 
     if (!selectedRecipient) {
       setFeedback({
@@ -331,17 +334,12 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
                 </span>
               </div>
 
-              {hasVipAccess ? (
+              {hasVipAccess && (
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FACC15]/15 border border-[#FACC15]/50 text-[#FACC15] text-[11px] font-bold">
                   <Crown className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>
                     {isFounderAccount ? 'Acceso Fundador' : 'VIP Táctico Activo'}
                   </span>
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EF4444]/15 border border-[#EF4444]/45 text-[#FCA5A5] text-[11px] font-semibold">
-                  <Lock className="w-3 h-3 text-[#EF4444]" aria-hidden="true" />
-                  <span>Sin VIP activo</span>
                 </span>
               )}
             </div>
@@ -547,26 +545,6 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
             </form>
           )}
 
-          {/* Aviso claro de bloqueo VIP si se toca un Regalo VIP Táctico sin VIP activo */}
-          {vipNoticeText && (
-            <div
-              role="alert"
-              className="p-3 rounded-xl bg-[#2B1215] border border-[#EF4444]/65 flex flex-wrap items-center justify-between gap-2.5 text-xs text-[#FECACA]"
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                <Lock className="w-4 h-4 text-[#EF4444] shrink-0" aria-hidden="true" />
-                <span className="font-semibold">{vipNoticeText}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => onOpenEconomy('vip')}
-                className="min-h-[34px] px-3 py-1 rounded-lg bg-[#FACC15] hover:bg-[#EAB308] text-[#0B0D10] text-xs font-bold whitespace-nowrap cursor-pointer shrink-0"
-              >
-                Activar VIP ($5/mes)
-              </button>
-            </div>
-          )}
-
           {/* Feedback de envío o validación */}
           {feedback && (
             <div
@@ -669,7 +647,7 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
                     )}
                     <GiftArtwork gift={gift} size="md" />
                     <p className="mt-2 text-xs font-semibold text-[#F1F3F5] leading-tight line-clamp-2">
-                      {gift.name}
+                      {formatGiftDisplayName(gift.name)}
                     </p>
                     <p
                       className={`mt-1 text-[11px] font-mono-tabular font-bold ${
@@ -698,108 +676,55 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
           </div>
           )}
 
-          {/* CATEGORÍA 2: REGALOS VIP */}
+          {/* CATEGORÍA 2: REGALOS VIP PREMIUM */}
           {(tierTab === 'all' || tierTab === 'vip') && (
           <div className="pt-4 border-t border-[#232832] space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Crown
-                  className={`w-4 h-4 ${
-                    hasVipAccess ? 'text-[#FACC15]' : 'text-[#9CA3AF]'
-                  }`}
+                  className="w-4 h-4 text-[#FACC15]"
                   aria-hidden="true"
                 />
                 <h3 className="font-display text-base sm:text-lg font-bold tracking-wide text-[#F1F3F5]">
-                  Regalos VIP
+                  Regalos VIP Premium
                 </h3>
-                <span
-                  className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${
-                    hasVipAccess
-                      ? 'bg-[#F97316]/20 border-[#F97316]/55 text-[#FB923C]'
-                      : 'bg-[#EF4444]/15 border-[#EF4444]/50 text-[#FCA5A5]'
-                  }`}
-                >
-                  {hasVipAccess
-                    ? `${vipGifts.length} desbloqueados`
-                    : 'Solo VIP Táctico'}
+                <span className="px-2 py-0.5 rounded-md border text-[10px] font-bold bg-[#F97316]/20 border-[#F97316]/55 text-[#FB923C]">
+                  {vipGifts.length} disponibles
                 </span>
               </div>
-
-              {!hasVipAccess && (
-                <button
-                  type="button"
-                  onClick={() => onOpenEconomy('vip')}
-                  className="text-xs font-bold text-[#FACC15] hover:underline cursor-pointer"
-                >
-                  Activar VIP ($5/mes) para desbloquear
-                </button>
-              )}
+              <span className="text-[11px] text-[#9CA3AF]">
+                Compra y envío directo con Link Coins para todos
+              </span>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-2.5">
-              {vipGifts.map((gift) => {
-                const locked = !hasVipAccess && !isFounderAccount;
-                return (
-                  <button
-                    key={gift.id}
-                    type="button"
-                    onClick={() => handleGiftCardClick(gift)}
-                    className={`relative p-3 rounded-xl border flex flex-col items-center text-center transition-all cursor-pointer ${
-                      locked
-                        ? 'bg-[#121316] border-[#303238] hover:border-[#EF4444]/60 opacity-90'
-                        : 'bg-gradient-to-b from-[#1D150E] to-[#14171C] hover:from-[#261B11] border-[#F97316]/50 hover:border-[#FACC15]'
-                    }`}
-                  >
-                    {locked && (
-                      <span className="mb-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#2B1215] border border-[#EF4444]/55 text-[9px] font-bold text-[#FCA5A5]">
-                        <Lock className="w-2.5 h-2.5 text-[#EF4444]" />
-                        <span>Solo VIP Táctico</span>
-                      </span>
-                    )}
+              {vipGifts.map((gift) => (
+                <button
+                  key={gift.id}
+                  type="button"
+                  onClick={() => handleGiftCardClick(gift)}
+                  className="relative p-3 rounded-xl border flex flex-col items-center text-center transition-all cursor-pointer bg-gradient-to-b from-[#1D150E] to-[#14171C] hover:from-[#261B11] border-[#F97316]/50 hover:border-[#FACC15]"
+                >
+                  <GiftArtwork gift={gift} size="md" />
 
-                    <GiftArtwork
-                      gift={gift}
-                      size="md"
-                      locked={locked}
-                      hideVipBadge={locked}
-                    />
+                  <p className="mt-2 text-xs font-semibold leading-tight line-clamp-2 text-[#F1F3F5]">
+                    {formatGiftDisplayName(gift.name)}
+                  </p>
+                  <p className="mt-1 text-[11px] font-mono-tabular font-bold text-[#FACC15]">
+                    {gift.coinCost.toLocaleString('es-ES')} LC
+                  </p>
 
-                    <p
-                      className={`mt-2 text-xs font-semibold leading-tight line-clamp-2 ${
-                        locked ? 'text-[#9CA3AF]' : 'text-[#F1F3F5]'
-                      }`}
-                    >
-                      {gift.name}
-                    </p>
-                    <p
-                      className={`mt-1 text-[11px] font-mono-tabular font-bold ${
-                        locked ? 'text-[#9CA3AF]' : 'text-[#FACC15]'
-                      }`}
-                    >
-                      {gift.coinCost.toLocaleString('es-ES')} LC
-                    </p>
-
-                    {locked ? (
-                      <span className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-semibold text-[#EF4444]">
-                        <Lock className="w-3 h-3" aria-hidden="true" />
-                        <span>Bloqueado</span>
-                      </span>
-                    ) : (
-                      <>
-                        {isFounderAccount && (
-                          <span className="mt-1 px-1.5 py-0.5 rounded bg-[#FACC15]/15 border border-[#FACC15]/45 text-[9px] font-bold text-[#FACC15]">
-                            Libre (Fundador)
-                          </span>
-                        )}
-                        <span className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-bold text-[#FB923C]">
-                          <Sparkles className="w-3 h-3" aria-hidden="true" />
-                          <span>Enviar VIP</span>
-                        </span>
-                      </>
-                    )}
-                  </button>
-                );
-              })}
+                  {isFounderAccount && (
+                    <span className="mt-1 px-1.5 py-0.5 rounded bg-[#FACC15]/15 border border-[#FACC15]/45 text-[9px] font-bold text-[#FACC15]">
+                      Libre (Fundador)
+                    </span>
+                  )}
+                  <span className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-bold text-[#FB923C]">
+                    <Sparkles className="w-3 h-3" aria-hidden="true" />
+                    <span>Enviar VIP</span>
+                  </span>
+                </button>
+              ))}
             </div>
           </div>
           )}
@@ -844,7 +769,7 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
                   id="collapsible-confirm-gift-title"
                   className="text-sm font-bold text-[#F1F3F5] truncate"
                 >
-                  {pendingGiftConfirm.name}
+                  {formatGiftDisplayName(pendingGiftConfirm.name)}
                 </h3>
                 <p className="mt-0.5 text-xs text-[#9CA3AF] truncate">
                   Destinatario:{' '}

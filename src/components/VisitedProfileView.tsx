@@ -23,8 +23,12 @@ import {
 } from 'lucide-react';
 import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
 import { CODLINK_ASSETS } from '../data/assetRegistry';
-import { getGiftById } from '../data/gifts';
+import { ALL_GIFTS_CATALOG, getGiftById } from '../data/gifts';
 import { RANKS_CATALOG, getRankById } from '../data/ranks';
+import {
+  formatGiftDisplayName,
+  getCompleteStorageGiftsCatalog,
+} from '../services/giftStorageService';
 import {
   FOUNDER_BADGE_LABEL,
   isFounderGamerTag,
@@ -881,7 +885,11 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             {mergedReceivedGifts.map((rec) => {
-              const gift = getGiftById(rec.giftId);
+              const completeGifts =
+                getCompleteStorageGiftsCatalog(ALL_GIFTS_CATALOG);
+              const gift =
+                completeGifts.find((g) => g.id === rec.giftId) ??
+                getGiftById(rec.giftId);
               if (!gift) return null;
               return (
                 <div
@@ -897,7 +905,7 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
                   </span>
                   <GiftArtwork gift={gift} size="lg" />
                   <p className="mt-2.5 w-full text-xs sm:text-sm font-semibold text-[#F1F3F5] leading-snug break-words">
-                    {gift.name}
+                    {formatGiftDisplayName(gift.name)}
                   </p>
                 </div>
               );

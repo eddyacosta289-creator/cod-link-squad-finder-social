@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowLeft,
@@ -35,7 +35,7 @@ import {
   X,
 } from 'lucide-react';
 import { CODLINK_ASSETS } from '../data/assetRegistry';
-import { GIFTS_CATALOG, VIP_GIFTS_CATALOG, getGiftById } from '../data/gifts';
+import { ALL_GIFTS_CATALOG, getGiftById } from '../data/gifts';
 import {
   RANKS_CATALOG,
   XP_TASKS_CATALOG,
@@ -44,6 +44,10 @@ import {
 } from '../data/ranks';
 import { OPERATOR_AVATAR_PRESETS } from '../data/seedFeed';
 import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
+import {
+  formatGiftDisplayName,
+  getCompleteStorageGiftsCatalog,
+} from '../services/giftStorageService';
 import {
   uploadAvatarMedia,
   uploadPostImageMedia,
@@ -291,7 +295,26 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     ok: boolean;
     message: string;
   } | null>(null);
-  const [vipShowcaseNotice, setVipShowcaseNotice] = useState('');
+  const completeGiftsCatalog = useMemo(
+    () => getCompleteStorageGiftsCatalog(ALL_GIFTS_CATALOG),
+    []
+  );
+  const tacticalGiftsCatalog = useMemo(
+    () =>
+      completeGiftsCatalog.filter(
+        (g) => !g.isVipExclusive && g.tier !== 'vip'
+      ),
+    [completeGiftsCatalog]
+  );
+  const vipGiftsCatalog = useMemo(
+    () =>
+      completeGiftsCatalog.filter(
+        (g) => Boolean(g.isVipExclusive) || g.tier === 'vip'
+      ),
+    [completeGiftsCatalog]
+  );
+  const resolveDisplayGift = (giftId: string): GiftItem | undefined =>
+    completeGiftsCatalog.find((g) => g.id === giftId) ?? getGiftById(giftId);
   const [socialEditorOpen, setSocialEditorOpen] = useState(false);
   const [whatsappDraft, setWhatsappDraft] = useState(profile.whatsappUrl ?? '');
   const [tiktokDraft, setTiktokDraft] = useState(profile.tiktokUrl ?? '');
@@ -3219,7 +3242,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
               </h2>
             </div>
             <p className="mt-1 text-xs sm:text-sm text-[#9CA3AF]">
-              Toca cualquier regalo o contador (<strong className="text-[#4ADE80]">x1, x2, x3...</strong>) para ver quién te lo envió y la fecha exacta. Visibilidad: <strong className="text-[#F1F3F5]">{PRIVACY_LABEL[profile.privacy.gifts]}</strong>.
+              Los regalos en tu vitrina son <strong className="text-[#F1F3F5]">solo de exhibición</strong> (no se pueden reenviar ni regalar). Toca cualquier insignia (<strong className="text-[#4ADE80]">x1, x2, x3...</strong>) para ver su historial privado. Visibilidad: <strong className="text-[#F1F3F5]">{PRIVACY_LABEL[profile.privacy.gifts]}</strong>.
             </p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
@@ -3309,17 +3332,14 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
             [
               { id: 'recibidos', label: `Mi Vitrina (${totalReceivedCount})` },
               { id: 'enviados', label: `Enviados (${totalSentCount})` },
-              { id: 'catalogo', label: `Regalos Normales (${GIFTS_CATALOG.length})` },
-              { id: 'vip', label: `Regalos VIP (${VIP_GIFTS_CATALOG.length})` },
+              { id: 'catalogo', label: `Regalos Tácticos (${tacticalGiftsCatalog.length})` },
+              { id: 'vip', label: `Regalos VIP Premium (${vipGiftsCatalog.length})` },
             ] as { id: GiftTab; label: string }[]
           ).map((t) => (
             <button
               key={t.id}
               type="button"
-              onClick={() => {
-                setGiftTab(t.id);
-                setVipShowcaseNotice('');
-              }}
+              onClick={() => setGiftTab(t.id)}
               className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 ${
                 giftTab === t.id
                   ? 'bg-[#2563EB] text-white'
@@ -3367,10 +3387,13 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                     </span>
                     <GiftArtwork gift={gift} size="lg" />
                     <p className="mt-2.5 w-full text-xs sm:text-sm font-semibold text-[#F1F3F5] leading-snug break-words">
-                      {gift.name}
+                      {formatGiftDisplayName(gift.name)}
+                    </p>
+                    <p className="mt-0.5 text-[10px] font-semibold text-[#9CA3AF]">
+                      Solo exhibición
                     </p>
                     <p className="mt-0.5 text-[11px] text-[#9CA3AF]">
-                      {lastDateLabel} · Toca para ver detalle
+                      {lastDateLabel} · Ver detalle
                     </p>
                   </button>
                 ))}
@@ -3382,7 +3405,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
         {giftTab === 'enviados' && (
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             {profile.sentGifts.map((rec, idx) => {
-              const gift = getGiftById(rec.giftId);
+              const gift = resolveDisplayGift(rec.giftId);
               if (!gift) return null;
               return (
                 <div
@@ -3394,7 +3417,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                   </span>
                   <GiftArtwork gift={gift} size="lg" />
                   <p className="mt-2.5 w-full text-xs sm:text-sm font-semibold text-[#F1F3F5] leading-snug break-words">
-                    {gift.name}
+                    {formatGiftDisplayName(gift.name)}
                   </p>
                   <p className="mt-0.5 text-[11px] text-[#9CA3AF] break-words">
                     Para {rec.fromOrToTag} · {rec.lastDateLabel}
@@ -3408,10 +3431,10 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
         {giftTab === 'catalogo' && (
           <div className="space-y-3">
             <p className="text-xs text-[#9CA3AF]">
-              <strong className="text-[#4ADE80]">Puños de Alianza</strong> es GRATIS ilimitado (+5 XP). Los otros {GIFTS_CATALOG.filter((g) => g.coinCost > 0).length} regalos normales funcionan con Link Coins para cualquier jugador (VIP o no).
+              <strong className="text-[#4ADE80]">Puños de Alianza</strong> es GRATIS ilimitado (+5 XP). Los otros {tacticalGiftsCatalog.filter((g) => g.coinCost > 0).length} regalos tácticos se compran o envían en el momento con Link Coins para cualquier jugador.
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-              {GIFTS_CATALOG.map((gift) => {
+              {tacticalGiftsCatalog.map((gift) => {
                 const isFreeGift = gift.coinCost === 0;
                 return (
                   <button
@@ -3431,7 +3454,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                     )}
                     <GiftArtwork gift={gift} size="lg" />
                     <p className="mt-2.5 w-full text-xs font-semibold text-[#F1F3F5] leading-snug break-words">
-                      {gift.name}
+                      {formatGiftDisplayName(gift.name)}
                     </p>
                     <p
                       className={`mt-1 text-[11px] font-mono-tabular font-bold ${
@@ -3463,108 +3486,36 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
               <div className="flex items-center gap-2 text-[#FACC15] font-semibold">
                 <Crown className="w-4 h-4 shrink-0" />
                 <span>
-                  Regalos VIP Tácticos · Requiere Suscripción VIP ($5 USD/mes) · Canjeables con Link Coins
+                  Regalos VIP Premium · Disponibles para todos los usuarios con Link Coins (envío directo)
                 </span>
               </div>
-              {!effectiveVip && (
-                <button
-                  type="button"
-                  onClick={() => onOpenEconomy('vip')}
-                  className="px-3 py-1 rounded-lg bg-[#FACC15] hover:bg-[#EAB308] text-[#0B0D10] text-xs font-bold cursor-pointer"
-                >
-                  Activar VIP ($5/mes)
-                </button>
-              )}
             </div>
 
-            {vipShowcaseNotice && (
-              <div
-                role="alert"
-                className="p-3 rounded-xl bg-[#2B1215] border border-[#EF4444]/65 flex flex-wrap items-center justify-between gap-2 text-xs text-[#FECACA]"
-              >
-                <span className="inline-flex items-center gap-1.5 font-semibold">
-                  <Lock className="w-4 h-4 text-[#EF4444] shrink-0" />
-                  <span>{vipShowcaseNotice}</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onOpenEconomy('vip')}
-                  className="px-3 py-1 rounded-lg bg-[#FACC15] hover:bg-[#EAB308] text-[#0B0D10] font-bold cursor-pointer"
-                >
-                  Activar VIP ($5/mes)
-                </button>
-              </div>
-            )}
-
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-              {VIP_GIFTS_CATALOG.map((gift) => {
-                const locked = !effectiveVip && !isFounder;
-                return (
-                  <button
-                    key={gift.id}
-                    type="button"
-                    onClick={() => {
-                      if (locked) {
-                        setVipShowcaseNotice(
-                          'Activa tu suscripción VIP para desbloquear este regalo'
-                        );
-                        return;
-                      }
-                      setVipShowcaseNotice('');
-                      onOpenSendGiftFromShowcase(gift.id, 'other');
-                    }}
-                    className={`p-3 rounded-xl border flex flex-col items-center text-center transition-colors cursor-pointer ${
-                      locked
-                        ? 'bg-[#121316] border-[#2E3036] hover:border-[#EF4444]/60 opacity-90'
-                        : 'bg-gradient-to-b from-[#1D150E] to-[#131419] hover:from-[#261B11] border-[#F97316]/45 hover:border-[#FACC15]'
-                    }`}
-                  >
-                    {locked && (
-                      <span className="mb-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#2B1215] border border-[#EF4444]/60 text-[9px] font-bold text-[#FCA5A5]">
-                        <Lock className="w-2.5 h-2.5 text-[#EF4444]" />
-                        <span>Solo VIP Táctico</span>
-                      </span>
-                    )}
-                    <GiftArtwork
-                      gift={gift}
-                      size="lg"
-                      locked={locked}
-                      hideVipBadge={locked}
-                    />
-                    <p
-                      className={`mt-2.5 w-full text-xs font-semibold leading-snug break-words ${
-                        locked ? 'text-[#9CA3AF]' : 'text-[#F1F3F5]'
-                      }`}
-                    >
-                      {gift.name}
-                    </p>
-                    <p
-                      className={`mt-1 text-[11px] font-mono-tabular font-semibold ${
-                        locked ? 'text-[#9CA3AF]' : 'text-[#FACC15]'
-                      }`}
-                    >
-                      {gift.coinCost.toLocaleString('es-ES')} LC
-                    </p>
-                    {locked ? (
-                      <span className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-[#EF4444]">
-                        <Lock className="w-3 h-3" />
-                        <span>Bloqueado</span>
-                      </span>
-                    ) : (
-                      <>
-                        {isFounder && (
-                          <span className="mt-1 px-1.5 py-0.5 rounded bg-[#FACC15]/15 border border-[#FACC15]/45 text-[10px] font-semibold text-[#FACC15]">
-                            Libre (Fundador)
-                          </span>
-                        )}
-                        <span className="mt-1.5 text-[11px] font-bold text-[#FB923C]">
-                          Comprar / Regalar VIP
-                        </span>
-                      </>
-                    )}
-                  </button>
-                );
-              })}
+              {vipGiftsCatalog.map((gift) => (
+                <button
+                  key={gift.id}
+                  type="button"
+                  onClick={() => onOpenSendGiftFromShowcase(gift.id, 'other')}
+                  className="p-3 rounded-xl border flex flex-col items-center text-center transition-colors cursor-pointer bg-gradient-to-b from-[#1D150E] to-[#131419] hover:from-[#261B11] border-[#F97316]/45 hover:border-[#FACC15]"
+                >
+                  <GiftArtwork gift={gift} size="lg" />
+                  <p className="mt-2.5 w-full text-xs font-semibold leading-snug break-words text-[#F1F3F5]">
+                    {formatGiftDisplayName(gift.name)}
+                  </p>
+                  <p className="mt-1 text-[11px] font-mono-tabular font-semibold text-[#FACC15]">
+                    {gift.coinCost.toLocaleString('es-ES')} LC
+                  </p>
+                  {isFounder && (
+                    <span className="mt-1 px-1.5 py-0.5 rounded bg-[#FACC15]/15 border border-[#FACC15]/45 text-[10px] font-semibold text-[#FACC15]">
+                      Libre (Fundador)
+                    </span>
+                  )}
+                  <span className="mt-1.5 text-[11px] font-bold text-[#FB923C]">
+                    Comprar / Regalar VIP
+                  </span>
+                </button>
+              ))}
             </div>
           </div>
         )}
@@ -3602,14 +3553,6 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           totalCount={selectedGiftDetail.count}
           units={profile.receivedGiftUnits ?? []}
           ownerAvatarUrl={profile.avatarUrl}
-          onBuyForSelf={(giftId) => {
-            setSelectedGiftDetail(null);
-            onOpenSendGiftFromShowcase(giftId, 'self');
-          }}
-          onSendGift={(giftId) => {
-            setSelectedGiftDetail(null);
-            onOpenSendGiftFromShowcase(giftId, 'other');
-          }}
           onClose={() => setSelectedGiftDetail(null)}
         />
       )}

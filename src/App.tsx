@@ -5218,19 +5218,8 @@ export default function App() {
       };
     }
 
-    // Los 10 Regalos VIP exigen Suscripción VIP ($5/mes) activa (o cuenta Fundador Eddyboom28)
-    if (
-      gift.isVipExclusive &&
-      !isVipActive(profile.isVip, profile.vipExpiresAt, isFounderAccount)
-    ) {
-      return {
-        ok: false,
-        message: `Para ${isSelfPurchase ? 'exhibir' : 'enviar'} ${
-          gift.name
-        } necesitas Suscripción VIP mensual ($5 USD/mes) activa.`,
-      };
-    }
-
+    // Acceso universal: cualquier usuario puede comprar y enviar Regalos Tácticos y VIP
+    // pagando su precio en Link Coins (la cuenta Fundador Eddyboom28 conserva exención total).
     const usesLinkCoins = !isFounderAccount && gift.coinCost > 0;
 
     if (usesLinkCoins && profile.linkCoins < gift.coinCost) {
@@ -5594,7 +5583,7 @@ export default function App() {
         senderId: profile.id,
         type: 'vip_paid',
         title: 'Suscripción VIP activada por 1 mes',
-        message: `Tu Suscripción VIP pagada ($5/mes) fue activada hasta el ${expiryLabel}. Ya tienes activo tu marco VIP y regalos exclusivos.`,
+        message: `Tu Suscripción VIP pagada ($5/mes) fue activada hasta el ${expiryLabel}. Ya tienes activo tu marco VIP animado y distintivo dorado.`,
       }).catch(() => {});
       showXpFeedback(res.message);
     }

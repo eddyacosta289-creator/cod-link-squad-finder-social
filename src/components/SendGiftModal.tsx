@@ -5,7 +5,6 @@ import {
   Coins,
   Crown,
   Gift,
-  Lock,
   Search,
   Sparkles,
   UserCheck,
@@ -130,7 +129,6 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
   );
   const [sending, setSending] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [vipLockedNotice, setVipLockedNotice] = useState('');
   const [feedback, setFeedback] = useState<{
     ok: boolean;
     text: string;
@@ -198,11 +196,9 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
   const vipFiltered =
     filter === 'Todos' || filter === 'Regalos VIP Premium' ? vipCatalog : [];
 
-  const vipLocked =
-    Boolean(selectedGift.isVipExclusive) && !hasVipAccess && !isFounderAccount;
+  // Acceso universal: todos los usuarios pueden comprar/enviar los 25 Regalos VIP pagando LC.
   const insufficientCoins =
     !isFounderAccount &&
-    !vipLocked &&
     selectedGift.coinCost > 0 &&
     profile.linkCoins < selectedGift.coinCost;
 
@@ -214,12 +210,6 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
 
   const handlePrimaryAction = () => {
     if (sending) return;
-
-    if (vipLocked) {
-      onClose();
-      onOpenEconomy('vip');
-      return;
-    }
 
     if (insufficientCoins) {
       onClose();
@@ -259,8 +249,6 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
   const renderGiftCard = (gift: GiftItem) => {
     const selected = selectedGift.id === gift.id;
     const isFreeGift = gift.coinCost === 0 && !gift.isVipExclusive;
-    const isGiftVipLocked =
-      Boolean(gift.isVipExclusive) && !hasVipAccess && !isFounderAccount;
     const xpMeta = resolveGiftXpSummary(gift, isFounderAccount, isSelfMode);
     const priceLabel = isFreeGift
       ? 'GRATIS'
@@ -273,20 +261,9 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
         onClick={() => {
           setSelectedGift(gift);
           setFeedback(null);
-          if (isGiftVipLocked) {
-            setVipLockedNotice(
-              'Activa tu suscripción VIP para desbloquear este regalo'
-            );
-          } else {
-            setVipLockedNotice('');
-          }
         }}
         className={`relative p-2.5 sm:p-3 rounded-xl border flex flex-col items-center text-center transition-colors cursor-pointer ${
-          isGiftVipLocked
-            ? selected
-              ? 'bg-[#171618] border-[#EF4444]'
-              : 'bg-[#121316] border-[#2E3036] hover:border-[#EF4444]/65 opacity-90'
-            : selected
+          selected
             ? 'bg-[#1D222B] border-[#3B82F6] ring-1 ring-[#3B82F6]/40'
             : isFreeGift
             ? 'bg-[#101E17] border-[#22C55E]/45 hover:border-[#22C55E]'
@@ -300,40 +277,19 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
             GRATIS
           </span>
         )}
-        {isGiftVipLocked && (
-          <span className="mb-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#2B1215] border border-[#EF4444]/60 text-[9px] font-bold text-[#FCA5A5]">
-            <Lock className="w-2.5 h-2.5 text-[#EF4444]" aria-hidden="true" />
-            <span>Solo VIP</span>
-          </span>
-        )}
-        <GiftArtwork
-          gift={gift}
-          size="md"
-          locked={isGiftVipLocked}
-          hideVipBadge={isGiftVipLocked}
-        />
-        <span
-          className={`mt-2 w-full text-xs font-semibold leading-snug break-words ${
-            isGiftVipLocked ? 'text-[#9CA3AF]' : 'text-[#F1F3F5]'
-          }`}
-        >
+        <GiftArtwork gift={gift} size="md" />
+        <span className="mt-2 w-full text-xs font-semibold leading-snug break-words text-[#F1F3F5]">
           {formatGiftDisplayName(gift.name)}
         </span>
         <span
           className={`mt-1 text-[11px] font-mono-tabular font-bold ${
-            isGiftVipLocked
-              ? 'text-[#9CA3AF]'
-              : isFreeGift
-              ? 'text-[#4ADE80]'
-              : 'text-[#FACC15]'
+            isFreeGift ? 'text-[#4ADE80]' : 'text-[#FACC15]'
           }`}
         >
           {priceLabel}
         </span>
         <span className="mt-0.5 text-[10px] text-[#9CA3AF] leading-snug">
-          {isGiftVipLocked
-            ? 'Bloqueado'
-            : isFreeGift
+          {isFreeGift
             ? `+${xpMeta.senderXp} XP`
             : isSelfMode
             ? `+${xpMeta.senderXp} XP`
@@ -344,7 +300,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
             Libre (Fundador)
           </span>
         )}
-        {gift.isVipExclusive && !isGiftVipLocked && (
+        {gift.isVipExclusive && (
           <span className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-bold text-[#FB923C]">
             <Sparkles className="w-3 h-3" aria-hidden="true" />
             <span>Enviar VIP</span>
@@ -358,8 +314,6 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
     ? isSelfMode
       ? 'Procesando compra...'
       : 'Enviando...'
-    : vipLocked
-    ? 'Suscribirse VIP ($5/mes)'
     : insufficientCoins
     ? 'Recargar Link Coins'
     : isSelfMode
@@ -488,17 +442,11 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                   type="button"
                   onClick={() => {
                     onClose();
-                    onOpenEconomy(
-                      feedback.gift.isVipExclusive && !hasVipAccess
-                        ? 'vip'
-                        : 'coins'
-                    );
+                    onOpenEconomy('coins');
                   }}
                   className="px-2.5 py-1.5 rounded-lg bg-[#E2A43B] text-[#0B0D10] font-semibold whitespace-nowrap cursor-pointer shrink-0"
                 >
-                  {feedback.gift.isVipExclusive && !hasVipAccess
-                    ? 'VIP $5/mes'
-                    : 'Recargar LC'}
+                  Recargar LC
                 </button>
               )}
             </div>
@@ -691,9 +639,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                   <span>Regalos VIP Premium ({vipCatalog.length})</span>
                 </div>
                 <span className="text-[11px] text-[#9CA3AF]">
-                  {hasVipAccess
-                    ? 'Canje exclusivo VIP con Link Coins'
-                    : 'Solo VIP Táctico ($5/mes)'}
+                  Compra y envío directo con Link Coins para todos
                 </span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
@@ -703,29 +649,8 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
           )}
         </div>
 
-        {/* Barra inferior con validación de VIP ($5/mes) o Link Coins insuficientes */}
+        {/* Barra inferior con validación de Link Coins */}
         <div className="p-4 sm:p-5 border-t border-[#222731] bg-[#101318] space-y-2.5">
-          {(vipLocked || vipLockedNotice) && (
-            <div className="p-2.5 rounded-xl bg-[#2B1215] border border-[#EF4444]/60 flex items-center justify-between gap-2 text-xs text-[#FECACA]">
-              <span className="flex items-center gap-1.5 min-w-0 font-semibold">
-                <Lock className="w-3.5 h-3.5 text-[#EF4444] shrink-0" />
-                <span>
-                  {vipLockedNotice ||
-                    'Activa tu suscripción VIP para desbloquear este regalo'}
-                </span>
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenEconomy('vip');
-                }}
-                className="px-2.5 py-1 rounded-lg bg-[#FACC15] hover:bg-[#EAB308] text-[#0B0D10] font-bold whitespace-nowrap cursor-pointer shrink-0"
-              >
-                Activar VIP ($5/mes)
-              </button>
-            </div>
-          )}
 
           {insufficientCoins && (
             <div className="p-2.5 rounded-xl bg-[#271819] border border-[#5B2228] flex items-center justify-between gap-2 text-xs text-[#FCA5A5]">
@@ -794,7 +719,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                 type="button"
                 disabled={
                   sending ||
-                  (!isSelfMode && !recipient && !vipLocked && !insufficientCoins)
+                  (!isSelfMode && !recipient && !insufficientCoins)
                 }
                 onClick={handlePrimaryAction}
                 className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-50 text-[#0B0D10] text-xs font-bold cursor-pointer transition-colors"
