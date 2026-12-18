@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Award,
   Box,
@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import {
   formatGiftDisplayName,
-  resolveGiftImageUrl,
+  getGiftCandidateImageUrls,
 } from '../services/giftStorageService';
 import { GiftItem } from '../types/codlink';
 
@@ -62,8 +62,8 @@ const GIFT_ICON_MAP: Record<
 
 /**
  * Renderiza cualquiera de los 20 Regalos Tácticos o 15 Regalos VIP desde Supabase Storage,
- * resolviendo URLs con encodeURIComponent y mostrando un fallback visible si una imagen falla.
- * Cuando `locked` es true (usuario sin VIP activo), se muestra en blanco y negro (grayscale) con candado.
+ * intentando URL principal, respaldo y extensión alternativa ante onError.
+ * Si sigue fallando, registra la URL exacta del 404 en consola y muestra debug en desarrollo.
  */
 export const GiftArtwork: React.FC<GiftArtworkProps> = ({
   gift,
@@ -72,44 +72,52 @@ export const GiftArtwork: React.FC<GiftArtworkProps> = ({
   hideVipBadge = false,
   locked = false,
 }) => {
-  const resolvedPrimarySrc = resolveGiftImageUrl(gift);
-  const [activeSrc, setActiveSrc] = useState<string>(resolvedPrimarySrc);
-  const [usedFallback, setUsedFallback] = useState(false);
-  const [imgError, setImgError] = useState(!resolvedPrimarySrc);
+  const candidateUrls = useMemo(
+    () => getGiftCandidateImageUrls(gift),
+    [
+      gift.id,
+      gift.name,
+      gift.tier,
+      gift.isVipExclusive,
+      gift.bucketName,
+      gift.storagePath,
+      gift.originalAssetSlot,
+      gift.fallbackAssetSlot,
+    ]
+  );
+  const [candidateIndex, setCandidateIndex] = useState(0);
+  const [imgError, setImgError] = useState(candidateUrls.length === 0);
+  const [primaryFailedUrl, setPrimaryFailedUrl] = useState<string>('');
 
   useEffect(() => {
-    const nextSrc = resolveGiftImageUrl(gift);
-    setActiveSrc(nextSrc);
-    setUsedFallback(false);
-    setImgError(!nextSrc);
-  }, [
-    gift.id,
-    gift.bucketName,
-    gift.storagePath,
-    gift.originalAssetSlot,
-    gift.fallbackAssetSlot,
-  ]);
+    setCandidateIndex(0);
+    setImgError(candidateUrls.length === 0);
+    setPrimaryFailedUrl('');
+  }, [candidateUrls]);
 
-  const handleImageError = () => {
-    if (activeSrc) {
-      console.error(
-        `[COD LINK] Error al cargar imagen de regalo (${gift.id}): ${activeSrc}`
-      );
-    }
-    if (
-      !usedFallback &&
-      gift.fallbackAssetSlot &&
-      gift.fallbackAssetSlot !== activeSrc
-    ) {
-      setUsedFallback(true);
-      setActiveSrc(gift.fallbackAssetSlot);
-      return;
-    }
-    setImgError(true);
-  };
-
+  const activeSrc = candidateUrls[candidateIndex] ?? '';
   const IconComponent = GIFT_ICON_MAP[gift.iconKey] ?? Award;
   const displayName = formatGiftDisplayName(gift.name) || gift.name;
+
+  const handleImageError = () => {
+    const failedUrl = activeSrc;
+    if (failedUrl) {
+      if (!primaryFailedUrl) {
+        setPrimaryFailedUrl(failedUrl);
+      }
+      console.error(
+        `[COD LINK][GiftArtwork] 404 / error al cargar imagen (${gift.id} · "${displayName}"): ${failedUrl}`
+      );
+    }
+
+    const nextIndex = candidateIndex + 1;
+    if (nextIndex < candidateUrls.length) {
+      setCandidateIndex(nextIndex);
+      return;
+    }
+
+    setImgError(true);
+  };
 
   const boxSize =
     size === 'sm'
@@ -129,6 +137,16 @@ export const GiftArtwork: React.FC<GiftArtworkProps> = ({
       ? 'w-9 h-9'
       : 'w-6 h-6';
 
+  const failedDebugLabel = (() => {
+    if (!primaryFailedUrl) return 'sin URL';
+    const rawSegment = primaryFailedUrl.split('/').pop() || primaryFailedUrl;
+    try {
+      return decodeURIComponent(rawSegment);
+    } catch {
+      return rawSegment;
+    }
+  })();
+
   return (
     <div
       className={`relative overflow-hidden shrink-0 flex items-center justify-center border ${
@@ -139,7 +157,18 @@ export const GiftArtwork: React.FC<GiftArtworkProps> = ({
           : 'border-white/15'
       } ${boxSize} ${className}`}
       style={{ background: gift.originalBgStyle }}
-      title={locked ? `${displayName} (Solo VIP Táctico)` : displayName}
+      title={
+        import.meta.env.DEV && imgError && primaryFailedUrl
+          ? `${displayName} · 404: ${primaryFailedUrl}`
+          : locked
+          ? `${displayName} (Solo VIP Táctico)`
+          : displayName
+      }
+      data-failed-url={
+        import.meta.env.DEV && imgError && primaryFailedUrl
+          ? primaryFailedUrl
+          : undefined
+      }
     >
       {!imgError && activeSrc ? (
         <img
@@ -169,6 +198,14 @@ export const GiftArtwork: React.FC<GiftArtworkProps> = ({
           {size !== 'sm' && (
             <span className="relative z-10 mt-0.5 px-1 rounded bg-black/55 text-[8px] font-bold uppercase tracking-wider text-[#E5E7EB] leading-tight">
               {gift.isVipExclusive ? 'VIP' : 'Táctico'}
+            </span>
+          )}
+          {import.meta.env.DEV && primaryFailedUrl && (
+            <span
+              className="absolute inset-x-0 bottom-0 z-20 px-0.5 bg-[#450A0A]/90 text-[7px] font-mono text-[#FECACA] truncate text-center leading-tight"
+              title={`404: ${primaryFailedUrl}`}
+            >
+              404: {failedDebugLabel}
             </span>
           )}
         </div>
