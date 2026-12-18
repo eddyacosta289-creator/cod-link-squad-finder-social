@@ -3309,8 +3309,8 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
             [
               { id: 'recibidos', label: `Mi Vitrina (${totalReceivedCount})` },
               { id: 'enviados', label: `Enviados (${totalSentCount})` },
-              { id: 'catalogo', label: 'Regalos Tácticos (19)' },
-              { id: 'vip', label: 'Regalos VIP (10)' },
+              { id: 'catalogo', label: `Regalos Normales (${GIFTS_CATALOG.length})` },
+              { id: 'vip', label: `Regalos VIP (${VIP_GIFTS_CATALOG.length})` },
             ] as { id: GiftTab; label: string }[]
           ).map((t) => (
             <button
@@ -3408,7 +3408,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
         {giftTab === 'catalogo' && (
           <div className="space-y-3">
             <p className="text-xs text-[#9CA3AF]">
-              <strong className="text-[#4ADE80]">Puños de Alianza</strong> es GRATIS ilimitado (+5 XP). Los otros 18 regalos funcionan con Link Coins para cualquier jugador (VIP o no).
+              <strong className="text-[#4ADE80]">Puños de Alianza</strong> es GRATIS ilimitado (+5 XP). Los otros {GIFTS_CATALOG.filter((g) => g.coinCost > 0).length} regalos normales funcionan con Link Coins para cualquier jugador (VIP o no).
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
               {GIFTS_CATALOG.map((gift) => {

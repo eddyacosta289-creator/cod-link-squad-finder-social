@@ -15,7 +15,12 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { GIFTS_CATALOG, VIP_GIFTS_CATALOG } from '../data/gifts';
+import {
+  ALL_GIFTS_CATALOG,
+  GIFTS_CATALOG,
+  VIP_GIFTS_CATALOG,
+} from '../data/gifts';
+import { fetchSyncedGiftsCatalogFromSupabase } from '../services/giftStorageService';
 import { searchPlayersInSupabase } from '../services/presenceService';
 import { resolveGiftXpSummary } from '../services/progressionService';
 import {
@@ -81,6 +86,36 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
     null
   );
   const [sending, setSending] = useState(false);
+  const [tierTab, setTierTab] = useState<'all' | 'normal' | 'vip'>('all');
+  const [syncedAllGifts, setSyncedAllGifts] =
+    useState<GiftItem[]>(ALL_GIFTS_CATALOG);
+
+  useEffect(() => {
+    let active = true;
+    fetchSyncedGiftsCatalogFromSupabase(ALL_GIFTS_CATALOG).then((items) => {
+      if (active && items.length > 0) {
+        setSyncedAllGifts(items);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const normalGifts = useMemo(
+    () =>
+      syncedAllGifts.filter(
+        (g) => !g.isVipExclusive && g.tier !== 'vip'
+      ),
+    [syncedAllGifts]
+  );
+  const vipGifts = useMemo(
+    () =>
+      syncedAllGifts.filter(
+        (g) => Boolean(g.isVipExclusive) || g.tier === 'vip'
+      ),
+    [syncedAllGifts]
+  );
 
   const isFounderAccount = isStrictFounderAccount(profile);
   const hasVipAccess = isVipActive(
@@ -261,13 +296,13 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
                 Regalos / Comprar Regalos
               </span>
               <span className="px-2 py-0.5 rounded-md bg-[#FACC15]/15 border border-[#FACC15]/45 text-[10px] font-bold text-[#FACC15] whitespace-nowrap">
-                29 artículos
+                {normalGifts.length + vipGifts.length} artículos
               </span>
             </div>
             <p className="text-[11px] sm:text-xs text-[#9CA3AF] truncate">
               {isFounderAccount
-                ? 'Regalos Tácticos, Regalos VIP Tácticos y envío directo de Link Coins'
-                : 'Regalos Tácticos y Regalos VIP Tácticos para otros operadores'}
+                ? 'Regalos Normales, Regalos VIP y envío directo de Link Coins'
+                : 'Regalos Normales y Regalos VIP para otros operadores'}
             </p>
           </div>
         </div>
@@ -555,25 +590,65 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
             </div>
           )}
 
-          {/* CATEGORÍA 1: REGALOS TÁCTICOS (19) */}
+          {/* Pestañas separadas por nivel: Normales vs VIP */}
+          <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[#14171C] border border-[#232832] w-fit max-w-full overflow-x-auto no-scrollbar">
+            <button
+              type="button"
+              onClick={() => setTierTab('all')}
+              className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                tierTab === 'all'
+                  ? 'bg-[#2563EB] text-white'
+                  : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
+              }`}
+            >
+              Todos ({normalGifts.length + vipGifts.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTierTab('normal')}
+              className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                tierTab === 'normal'
+                  ? 'bg-[#2563EB] text-white'
+                  : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
+              }`}
+            >
+              Regalos Normales ({normalGifts.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTierTab('vip')}
+              className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
+                tierTab === 'vip'
+                  ? 'bg-[#F97316] text-[#0B0D10]'
+                  : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
+              }`}
+            >
+              <Crown className="w-3.5 h-3.5 text-[#FACC15]" aria-hidden="true" />
+              <span>Regalos VIP ({vipGifts.length})</span>
+            </button>
+          </div>
+
+          {/* CATEGORÍA 1: REGALOS NORMALES */}
+          {(tierTab === 'all' || tierTab === 'normal') && (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#3B82F6]" />
                 <h3 className="font-display text-base sm:text-lg font-bold tracking-wide text-[#F1F3F5]">
-                  Regalos Tácticos
+                  Regalos Normales
                 </h3>
                 <span className="px-2 py-0.5 rounded-md bg-[#2563EB]/20 border border-[#3B82F6]/45 text-[10px] font-bold text-[#93C5FD]">
-                  19 disponibles
+                  {normalGifts.length} disponibles
                 </span>
               </div>
               <span className="text-[11px] text-[#9CA3AF]">
-                Puños GRATIS (0 LC) · 18 con Link Coins para todos los jugadores
+                Puños GRATIS (0 LC) ·{' '}
+                {normalGifts.filter((g) => g.coinCost > 0).length} con Link Coins
               </span>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-2.5">
-              {GIFTS_CATALOG.map((gift) => {
+              {normalGifts.map((gift) => {
                 const isFree = gift.coinCost === 0;
                 const xpMeta = resolveGiftXpSummary(gift, isFounderAccount);
                 return (
@@ -621,8 +696,10 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
               })}
             </div>
           </div>
+          )}
 
-          {/* CATEGORÍA 2: REGALOS VIP TÁCTICOS (10) */}
+          {/* CATEGORÍA 2: REGALOS VIP */}
+          {(tierTab === 'all' || tierTab === 'vip') && (
           <div className="pt-4 border-t border-[#232832] space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -633,7 +710,7 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
                   aria-hidden="true"
                 />
                 <h3 className="font-display text-base sm:text-lg font-bold tracking-wide text-[#F1F3F5]">
-                  Regalos VIP Tácticos
+                  Regalos VIP
                 </h3>
                 <span
                   className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${
@@ -642,7 +719,9 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
                       : 'bg-[#EF4444]/15 border-[#EF4444]/50 text-[#FCA5A5]'
                   }`}
                 >
-                  {hasVipAccess ? '10 desbloqueados' : 'Solo VIP Táctico'}
+                  {hasVipAccess
+                    ? `${vipGifts.length} desbloqueados`
+                    : 'Solo VIP Táctico'}
                 </span>
               </div>
 
@@ -658,7 +737,7 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-2.5">
-              {VIP_GIFTS_CATALOG.map((gift) => {
+              {vipGifts.map((gift) => {
                 const locked = !hasVipAccess && !isFounderAccount;
                 return (
                   <button
@@ -723,6 +802,7 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
               })}
             </div>
           </div>
+          )}
         </div>
       )}
 

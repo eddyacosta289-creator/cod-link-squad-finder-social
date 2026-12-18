@@ -138,6 +138,7 @@ import {
   acceptFriendRequestInSupabase,
   blockUserInSupabase,
   fetchAcceptedFriendsForPlayer,
+  fetchPublicProfilesByIds,
   fetchSocialRealtimeSnapshot,
   mapSupabaseRowToOtherPlayer,
   removeFriendshipInSupabase,
@@ -2585,16 +2586,11 @@ export default function App() {
               isSupabaseUuid(mapped.actorId) &&
               !playersByIdRef.current[mapped.actorId]
             ) {
-              supabase
-                .from('profiles')
-                .select('*')
-                .eq('id', mapped.actorId)
-                .maybeSingle()
-                .then(({ data }) => {
+              fetchPublicProfilesByIds([mapped.actorId])
+                .then((rows) => {
+                  const data = rows[0];
                   if (!active || !data) return;
-                  const resolvedActor = mapSupabaseRowToOtherPlayer(
-                    data as SupabaseProfileRow
-                  );
+                  const resolvedActor = mapSupabaseRowToOtherPlayer(data);
                   if (!resolvedActor) return;
                   playersByIdRef.current = {
                     ...playersByIdRef.current,

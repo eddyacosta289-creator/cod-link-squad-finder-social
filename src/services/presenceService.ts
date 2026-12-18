@@ -80,6 +80,109 @@ function sanitizeRole(raw: string | null | undefined): PlayerRole {
     : 'Rusher';
 }
 
+export const PUBLIC_PROFILE_SAFE_COLUMNS = [
+  'id',
+  'username',
+  'gamer_tag',
+  'cod_uid',
+  'role',
+  'gender',
+  'status_text',
+  'avatar_url',
+  'xp',
+  'rank_level',
+  'equipped_rank_id',
+  'is_vip',
+  'vip_expires_at',
+  'is_founder',
+  'founder_frame_style',
+  'is_creator',
+  'is_verified_creator',
+  'creator_status',
+  'creator_platform',
+  'creator_display_name',
+  'creator_channel_url',
+  'creator_bio',
+  'whatsapp_url',
+  'tiktok_url',
+  'facebook_url',
+  'is_online',
+  'last_seen',
+  'created_at',
+  'contact_visibility',
+  'privacy_gifts',
+  'privacy_settings',
+].join(', ');
+
+export async function fetchPublicProfilesByIds(
+  ids: string[]
+): Promise<SupabaseProfileRow[]> {
+  if (ids.length === 0) return [];
+  const publicViewRes = await supabase
+    .from('public_profiles')
+    .select('*')
+    .in('id', ids);
+
+  if (!publicViewRes.error && Array.isArray(publicViewRes.data)) {
+    return publicViewRes.data as SupabaseProfileRow[];
+  }
+
+  const colRes = await supabase
+    .from('profiles')
+    .select(PUBLIC_PROFILE_SAFE_COLUMNS)
+    .in('id', ids);
+  if (!colRes.error && Array.isArray(colRes.data)) {
+    return colRes.data as unknown as SupabaseProfileRow[];
+  }
+
+  const fallbackRes = await supabase.from('profiles').select('*').in('id', ids);
+  return !fallbackRes.error && Array.isArray(fallbackRes.data)
+    ? (fallbackRes.data as SupabaseProfileRow[])
+    : [];
+}
+
+async function fetchPublicProfileDirectoryRows(): Promise<{
+  data: SupabaseProfileRow[] | null;
+  error: { code?: string; message?: string } | null;
+}> {
+  const viewRes = await supabase
+    .from('public_profiles')
+    .select('*')
+    .order('last_seen', { ascending: false, nullsFirst: false })
+    .limit(300);
+
+  if (!viewRes.error && Array.isArray(viewRes.data)) {
+    return {
+      data: viewRes.data as SupabaseProfileRow[],
+      error: null,
+    };
+  }
+
+  const colRes = await supabase
+    .from('profiles')
+    .select(PUBLIC_PROFILE_SAFE_COLUMNS)
+    .order('last_seen', { ascending: false, nullsFirst: false })
+    .limit(300);
+
+  if (!colRes.error && Array.isArray(colRes.data)) {
+    return {
+      data: colRes.data as unknown as SupabaseProfileRow[],
+      error: null,
+    };
+  }
+
+  const fallback = await supabase
+    .from('profiles')
+    .select('*')
+    .order('last_seen', { ascending: false, nullsFirst: false })
+    .limit(300);
+
+  return {
+    data: (fallback.data as SupabaseProfileRow[] | null) ?? null,
+    error: fallback.error,
+  };
+}
+
 export function mapSupabaseRowToOtherPlayer(
   row: SupabaseProfileRow
 ): OtherPlayerProfile | null {
@@ -488,11 +591,7 @@ export async function fetchSocialRealtimeSnapshot(
 
   try {
     const [profilesRes, friendships, blockedUsersRes] = await Promise.all([
-      supabase
-        .from('profiles')
-        .select('*')
-        .order('last_seen', { ascending: false, nullsFirst: false })
-        .limit(300),
+      fetchPublicProfileDirectoryRows(),
       fetchFriendshipsForUser(currentUserId),
       supabase
         .from('blocked_users')
@@ -906,12 +1005,34 @@ export async function searchPlayersInSupabase(
   if (safeQ.length < 2 || !currentUserId) return [];
 
   try {
-    const { data, error } = await supabase
-      .from('profiles')
+    let { data, error } = await supabase
+      .from('public_profiles')
       .select('*')
       .neq('id', currentUserId)
       .or(`username.ilike.%${safeQ}%,cod_uid.ilike.%${safeQ}%`)
       .limit(25);
+
+    if (error) {
+      const colRes = await supabase
+        .from('profiles')
+        .select(PUBLIC_PROFILE_SAFE_COLUMNS)
+        .neq('id', currentUserId)
+        .or(`username.ilike.%${safeQ}%,cod_uid.ilike.%${safeQ}%`)
+        .limit(25);
+      data = colRes.data as unknown as typeof data;
+      error = colRes.error;
+    }
+
+    if (error) {
+      const fbRes = await supabase
+        .from('profiles')
+        .select('*')
+        .neq('id', currentUserId)
+        .or(`username.ilike.%${safeQ}%,cod_uid.ilike.%${safeQ}%`)
+        .limit(25);
+      data = fbRes.data;
+      error = fbRes.error;
+    }
 
     if (error || !Array.isArray(data)) {
       return [];

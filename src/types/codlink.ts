@@ -70,6 +70,7 @@ export interface GiftItem {
   id: string;
   order: number;
   name: string;
+  tier?: 'normal' | 'vip';
   isVipExclusive?: boolean;
   acquisition: GiftAcquisitionType;
   coinCost: number;
@@ -78,7 +79,10 @@ export interface GiftItem {
   originalBgStyle: string;
   accentColor: string;
   iconKey: string;
+  bucketName?: string;
+  storagePath?: string;
   originalAssetSlot: string;
+  fallbackAssetSlot?: string;
 }
 
 export interface UserGiftRecord {

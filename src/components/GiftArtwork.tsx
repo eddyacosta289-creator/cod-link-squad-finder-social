@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Award,
   Box,
@@ -57,8 +57,8 @@ const GIFT_ICON_MAP: Record<
 };
 
 /**
- * Renderiza cualquiera de los 19 Regalos Estándar o 10 Regalos VIP
- * conservando su FONDO ORIGINAL completo con object-cover y bordes redondeados.
+ * Renderiza cualquiera de los 20 Regalos Normales o 15 Regalos VIP desde Supabase Storage,
+ * conservando fallback automático a ruta alternativa y a ícono vectorial si una imagen no carga.
  * Cuando `locked` es true (usuario sin VIP activo), se muestra en blanco y negro (grayscale) con candado.
  */
 export const GiftArtwork: React.FC<GiftArtworkProps> = ({
@@ -68,7 +68,25 @@ export const GiftArtwork: React.FC<GiftArtworkProps> = ({
   hideVipBadge = false,
   locked = false,
 }) => {
-  const [imgError, setImgError] = useState(false);
+  const [activeSrc, setActiveSrc] = useState<string>(gift.originalAssetSlot);
+  const [usedFallback, setUsedFallback] = useState(false);
+  const [imgError, setImgError] = useState(!gift.originalAssetSlot);
+
+  useEffect(() => {
+    setActiveSrc(gift.originalAssetSlot);
+    setUsedFallback(false);
+    setImgError(!gift.originalAssetSlot);
+  }, [gift.id, gift.originalAssetSlot, gift.fallbackAssetSlot]);
+
+  const handleImageError = () => {
+    if (!usedFallback && gift.fallbackAssetSlot && gift.fallbackAssetSlot !== activeSrc) {
+      setUsedFallback(true);
+      setActiveSrc(gift.fallbackAssetSlot);
+      return;
+    }
+    setImgError(true);
+  };
+
   const IconComponent = GIFT_ICON_MAP[gift.iconKey] ?? Award;
 
   const boxSize =
@@ -101,12 +119,12 @@ export const GiftArtwork: React.FC<GiftArtworkProps> = ({
       style={{ background: gift.originalBgStyle }}
       title={locked ? `${gift.name} (Solo VIP Táctico)` : gift.name}
     >
-      {!imgError ? (
+      {!imgError && activeSrc ? (
         <img
-          src={gift.originalAssetSlot}
+          src={activeSrc}
           alt={gift.name}
           referrerPolicy="no-referrer"
-          onError={() => setImgError(true)}
+          onError={handleImageError}
           className={`w-full h-full object-cover ${locked ? 'grayscale opacity-80' : ''}`}
         />
       ) : (
@@ -145,4 +163,3 @@ export const GiftArtwork: React.FC<GiftArtworkProps> = ({
     </div>
   );
 };
-

@@ -19,7 +19,10 @@ import {
   UserProfile,
 } from '../types/codlink';
 import { formatRelativeTimeLabel } from './feedService';
-import { mapSupabaseRowToOtherPlayer } from './presenceService';
+import {
+  fetchPublicProfilesByIds,
+  mapSupabaseRowToOtherPlayer,
+} from './presenceService';
 import { isSupabaseUuid } from './progressionService';
 import {
   FOUNDER_EMAIL,
@@ -133,16 +136,11 @@ async function fetchMissingProfiles(
   if (missing.length === 0) return knownMap;
   const nextMap = { ...knownMap };
   try {
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('*')
-      .in('id', missing);
-    if (!error && Array.isArray(data)) {
-      for (const row of data as SupabaseProfileRow[]) {
-        const mapped = mapSupabaseRowToOtherPlayer(row);
-        if (mapped) {
-          nextMap[mapped.id] = mapped;
-        }
+    const rows = await fetchPublicProfilesByIds(missing);
+    for (const row of rows) {
+      const mapped = mapSupabaseRowToOtherPlayer(row);
+      if (mapped) {
+        nextMap[mapped.id] = mapped;
       }
     }
   } catch {
@@ -1421,8 +1419,10 @@ export async function fetchNotificationsFromSupabase(
 
     const items: NotificationItem[] = [];
     for (const row of res.data as SupabaseNotificationRow[]) {
+      const rawSender = String(row.sender_id || row.actor_id || '').trim();
+      if (rawSender === currentUserId) continue;
       const mapped = mapSupabaseNotificationRow(row, currentUserId, playersById);
-      if (mapped) items.push(mapped);
+      if (mapped && mapped.actorId !== currentUserId) items.push(mapped);
     }
     return items;
   } catch {

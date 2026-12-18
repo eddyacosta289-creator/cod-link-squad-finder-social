@@ -388,8 +388,8 @@ export const VitrinaCompletaModal: React.FC<VitrinaCompletaModalProps> = ({
               [
                 { id: 'vitrina', label: `Mi Vitrina (${totalReceivedUnits})` },
                 { id: 'enviados', label: `Enviados (${totalSentUnits})` },
-                { id: 'tacticos', label: 'Regalos Tácticos (19)' },
-                { id: 'vip', label: 'Regalos VIP (10)' },
+                { id: 'tacticos', label: `Regalos Normales (${GIFTS_CATALOG.length})` },
+                { id: 'vip', label: `Regalos VIP (${VIP_GIFTS_CATALOG.length})` },
               ] as { id: VitrinaTab; label: string }[]
             ).map((t) => (
               <button
