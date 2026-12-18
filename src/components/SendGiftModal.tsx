@@ -344,6 +344,12 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
             Libre (Fundador)
           </span>
         )}
+        {gift.isVipExclusive && !isGiftVipLocked && (
+          <span className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-bold text-[#FB923C]">
+            <Sparkles className="w-3 h-3" aria-hidden="true" />
+            <span>Enviar VIP</span>
+          </span>
+        )}
       </button>
     );
   };
@@ -362,6 +368,12 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
       : selectedGift.coinCost === 0 && !selectedGift.isVipExclusive
       ? 'Exhibir GRATIS (+5 XP)'
       : `Comprar y exhibir · ${selectedGift.coinCost.toLocaleString('es-ES')} LC`
+    : selectedGift.isVipExclusive
+    ? isFounderAccount
+      ? `Enviar VIP a ${recipient?.gamerTag || 'Operador'} (Fundador)`
+      : recipient
+      ? `Enviar VIP a ${recipient.gamerTag} · ${selectedGift.coinCost.toLocaleString('es-ES')} LC`
+      : `Enviar VIP · ${selectedGift.coinCost.toLocaleString('es-ES')} LC`
     : isFounderAccount && selectedGift.coinCost > 0
     ? `Regalar a ${recipient?.gamerTag || 'Operador'} (Fundador)`
     : selectedGift.coinCost === 0 && !selectedGift.isVipExclusive

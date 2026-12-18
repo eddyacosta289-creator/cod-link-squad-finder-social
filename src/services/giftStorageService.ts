@@ -992,6 +992,14 @@ function normalizeGiftLookupKey(value: string): string {
     .trim();
 }
 
+const TACTICAL_ENTRY_BY_ID: Record<string, GiftStorageCatalogEntry> = {};
+const TACTICAL_ENTRY_BY_FILENAME_LOWER: Record<string, GiftStorageCatalogEntry> = {};
+const TACTICAL_ENTRY_BY_NORMALIZED_NAME: Record<string, GiftStorageCatalogEntry> = {};
+
+const VIP_ENTRY_BY_ID: Record<string, GiftStorageCatalogEntry> = {};
+const VIP_ENTRY_BY_FILENAME_LOWER: Record<string, GiftStorageCatalogEntry> = {};
+const VIP_ENTRY_BY_NORMALIZED_NAME: Record<string, GiftStorageCatalogEntry> = {};
+
 const ENTRY_BY_ID: Record<string, GiftStorageCatalogEntry> = {};
 const ENTRY_BY_FILENAME_LOWER: Record<string, GiftStorageCatalogEntry> = {};
 const ENTRY_BY_NORMALIZED_NAME: Record<string, GiftStorageCatalogEntry> = {};
@@ -999,25 +1007,26 @@ const ENTRY_BY_NORMALIZED_NAME: Record<string, GiftStorageCatalogEntry> = {};
 export const GIFT_STORAGE_FALLBACK_FILES: Record<string, GiftFallbackStorageEntry> =
   {};
 
-for (const entry of ALL_GIFT_STORAGE_ENTRIES) {
-  ENTRY_BY_ID[entry.id.toLowerCase()] = entry;
-  ENTRY_BY_FILENAME_LOWER[entry.fileName.toLowerCase()] = entry;
-  GIFT_STORAGE_FALLBACK_FILES[entry.id] = {
-    tier: entry.tier,
-    fileName: entry.fileName,
-  };
+function registerEntryInMaps(
+  entry: GiftStorageCatalogEntry,
+  byId: Record<string, GiftStorageCatalogEntry>,
+  byFile: Record<string, GiftStorageCatalogEntry>,
+  byName: Record<string, GiftStorageCatalogEntry>
+) {
+  byId[entry.id.toLowerCase()] = entry;
+  byFile[entry.fileName.toLowerCase()] = entry;
 
   for (const legacy of entry.legacyFileNames ?? []) {
-    ENTRY_BY_FILENAME_LOWER[legacy.toLowerCase()] = entry;
+    byFile[legacy.toLowerCase()] = entry;
   }
 
   const normalizedDisplay = normalizeGiftLookupKey(entry.displayName);
   if (normalizedDisplay) {
-    ENTRY_BY_NORMALIZED_NAME[normalizedDisplay] = entry;
+    byName[normalizedDisplay] = entry;
   }
   const normalizedFile = normalizeGiftLookupKey(entry.fileName);
   if (normalizedFile) {
-    ENTRY_BY_NORMALIZED_NAME[normalizedFile] = entry;
+    byName[normalizedFile] = entry;
   }
   for (const alias of entry.aliases ?? []) {
     const cleanAlias = alias
@@ -1027,9 +1036,47 @@ for (const entry of ALL_GIFT_STORAGE_ENTRIES) {
       .replace(/[^a-z0-9]+/g, ' ')
       .trim();
     if (cleanAlias) {
-      ENTRY_BY_NORMALIZED_NAME[cleanAlias] = entry;
+      byName[cleanAlias] = entry;
     }
   }
+}
+
+for (const entry of TACTICAL_GIFT_STORAGE_ENTRIES) {
+  GIFT_STORAGE_FALLBACK_FILES[entry.id] = {
+    tier: entry.tier,
+    fileName: entry.fileName,
+  };
+  registerEntryInMaps(
+    entry,
+    TACTICAL_ENTRY_BY_ID,
+    TACTICAL_ENTRY_BY_FILENAME_LOWER,
+    TACTICAL_ENTRY_BY_NORMALIZED_NAME
+  );
+  registerEntryInMaps(
+    entry,
+    ENTRY_BY_ID,
+    ENTRY_BY_FILENAME_LOWER,
+    ENTRY_BY_NORMALIZED_NAME
+  );
+}
+
+for (const entry of VIP_GIFT_STORAGE_ENTRIES) {
+  GIFT_STORAGE_FALLBACK_FILES[entry.id] = {
+    tier: entry.tier,
+    fileName: entry.fileName,
+  };
+  registerEntryInMaps(
+    entry,
+    VIP_ENTRY_BY_ID,
+    VIP_ENTRY_BY_FILENAME_LOWER,
+    VIP_ENTRY_BY_NORMALIZED_NAME
+  );
+  registerEntryInMaps(
+    entry,
+    ENTRY_BY_ID,
+    ENTRY_BY_FILENAME_LOWER,
+    ENTRY_BY_NORMALIZED_NAME
+  );
 }
 
 export type GiftUrlInput = Partial<
@@ -1088,9 +1135,12 @@ export function resolveVipGiftImageUrl(fileName: string): string {
 }
 
 function normalizeGiftBucketName(rawBucket: string, isVip: boolean): string {
+  if (isVip) {
+    return GIFT_STORAGE_BUCKETS.vip;
+  }
   const trimmed = rawBucket.trim();
   if (!trimmed) {
-    return isVip ? GIFT_STORAGE_BUCKETS.vip : GIFT_STORAGE_BUCKETS.normal;
+    return GIFT_STORAGE_BUCKETS.normal;
   }
   if (trimmed === 'Regalos normales' || trimmed === 'Regalos tácticos') {
     return GIFT_STORAGE_BUCKETS.normal;
@@ -1116,22 +1166,42 @@ function extractFileNameFromPathOrUrl(raw?: string | null): string {
 export function resolveExplicitGiftStorageEntry(
   gift: Pick<
     GiftUrlInput,
-    'id' | 'name' | 'storagePath' | 'storage_path' | 'originalAssetSlot'
+    | 'id'
+    | 'name'
+    | 'tier'
+    | 'isVipExclusive'
+    | 'storagePath'
+    | 'storage_path'
+    | 'originalAssetSlot'
   >
 ): GiftStorageCatalogEntry | undefined {
+  const isVip = Boolean(gift.isVipExclusive) || gift.tier === 'vip';
   const idKey = String(gift.id || '').trim().toLowerCase();
-  if (idKey && ENTRY_BY_ID[idKey]) {
-    return ENTRY_BY_ID[idKey];
-  }
-
   const rawFileName = extractFileNameFromPathOrUrl(
     gift.storage_path || gift.storagePath || gift.originalAssetSlot
   );
-  if (rawFileName && ENTRY_BY_FILENAME_LOWER[rawFileName.toLowerCase()]) {
-    return ENTRY_BY_FILENAME_LOWER[rawFileName.toLowerCase()];
+  const fileKey = rawFileName.toLowerCase();
+  const nameKey = gift.name ? normalizeGiftLookupKey(gift.name) : '';
+
+  if (isVip) {
+    if (idKey && VIP_ENTRY_BY_ID[idKey]) {
+      return VIP_ENTRY_BY_ID[idKey];
+    }
+    if (fileKey && VIP_ENTRY_BY_FILENAME_LOWER[fileKey]) {
+      return VIP_ENTRY_BY_FILENAME_LOWER[fileKey];
+    }
+    if (nameKey && VIP_ENTRY_BY_NORMALIZED_NAME[nameKey]) {
+      return VIP_ENTRY_BY_NORMALIZED_NAME[nameKey];
+    }
+    return undefined;
   }
 
-  const nameKey = gift.name ? normalizeGiftLookupKey(gift.name) : '';
+  if (idKey && ENTRY_BY_ID[idKey]) {
+    return ENTRY_BY_ID[idKey];
+  }
+  if (fileKey && ENTRY_BY_FILENAME_LOWER[fileKey]) {
+    return ENTRY_BY_FILENAME_LOWER[fileKey];
+  }
   if (nameKey && ENTRY_BY_NORMALIZED_NAME[nameKey]) {
     return ENTRY_BY_NORMALIZED_NAME[nameKey];
   }
@@ -1140,7 +1210,10 @@ export function resolveExplicitGiftStorageEntry(
 }
 
 export function getGiftFallbackStorageEntry(
-  gift: Pick<GiftUrlInput, 'id' | 'name' | 'storagePath' | 'storage_path'>
+  gift: Pick<
+    GiftUrlInput,
+    'id' | 'name' | 'tier' | 'isVipExclusive' | 'storagePath' | 'storage_path'
+  >
 ): GiftFallbackStorageEntry | undefined {
   const entry = resolveExplicitGiftStorageEntry(gift);
   if (!entry) return undefined;
@@ -1150,8 +1223,16 @@ export function getGiftFallbackStorageEntry(
 /**
  * Obtiene la URL pública real de un regalo en Supabase Storage usando el diccionario explícito
  * de archivos reales ("Regalos tacticos" y "Regalos VIP premiun") con encodeURIComponent.
+ * Los regalos VIP usan exclusivamente el bucket "Regalos VIP premiun".
  */
 export function getGiftPublicUrl(gift: GiftUrlInput): string {
+  const isVip = Boolean(gift.isVipExclusive) || gift.tier === 'vip';
+  const mappedEntry = resolveExplicitGiftStorageEntry(gift);
+  if (mappedEntry) {
+    const bucket = isVip ? GIFT_STORAGE_BUCKETS.vip : mappedEntry.bucket;
+    return resolveGiftStoragePublicUrl(bucket, mappedEntry.fileName);
+  }
+
   const explicitUrl = String(
     gift.image_url || gift.imageUrl || gift.public_url || ''
   ).trim();
@@ -1160,20 +1241,19 @@ export function getGiftPublicUrl(gift: GiftUrlInput): string {
     explicitUrl.startsWith('http://') ||
     explicitUrl.startsWith('/')
   ) {
-    const fileFromUrl = extractFileNameFromPathOrUrl(explicitUrl).toLowerCase();
-    const remapped = fileFromUrl ? ENTRY_BY_FILENAME_LOWER[fileFromUrl] : undefined;
+    const fileFromUrl = extractFileNameFromPathOrUrl(explicitUrl);
+    if (isVip && fileFromUrl) {
+      return resolveVipGiftImageUrl(fileFromUrl);
+    }
+    const remapped = fileFromUrl
+      ? ENTRY_BY_FILENAME_LOWER[fileFromUrl.toLowerCase()]
+      : undefined;
     if (remapped) {
       return resolveGiftStoragePublicUrl(remapped.bucket, remapped.fileName);
     }
     return explicitUrl;
   }
 
-  const mappedEntry = resolveExplicitGiftStorageEntry(gift);
-  if (mappedEntry) {
-    return resolveGiftStoragePublicUrl(mappedEntry.bucket, mappedEntry.fileName);
-  }
-
-  const isVip = Boolean(gift.isVipExclusive) || gift.tier === 'vip';
   const explicitStoragePath = String(
     gift.storage_path || gift.storagePath || ''
   ).trim();
@@ -1200,6 +1280,7 @@ export function resolveGiftImageUrl(gift: GiftUrlInput): string {
 
 export function getGiftCandidateImageUrls(gift: GiftUrlInput): string[] {
   const urls: string[] = [];
+  const isVip = Boolean(gift.isVipExclusive) || gift.tier === 'vip';
   const pushUnique = (value?: string | null) => {
     const trimmed = String(value || '').trim();
     if (trimmed && !urls.includes(trimmed)) {
@@ -1212,19 +1293,21 @@ export function getGiftCandidateImageUrls(gift: GiftUrlInput): string[] {
 
   const mapped = resolveExplicitGiftStorageEntry(gift);
   if (mapped) {
-    pushUnique(resolveGiftStoragePublicUrl(mapped.bucket, mapped.fileName));
+    const bucket = isVip ? GIFT_STORAGE_BUCKETS.vip : mapped.bucket;
+    pushUnique(resolveGiftStoragePublicUrl(bucket, mapped.fileName));
+    return urls;
   }
 
-  if (gift.fallbackAssetSlot) {
+  if (!isVip && gift.fallbackAssetSlot) {
     const fallbackFile = extractFileNameFromPathOrUrl(
       gift.fallbackAssetSlot
     ).toLowerCase();
-    if (!fallbackFile || !ENTRY_BY_FILENAME_LOWER[fallbackFile]) {
+    if (!fallbackFile || !TACTICAL_ENTRY_BY_FILENAME_LOWER[fallbackFile]) {
       pushUnique(gift.fallbackAssetSlot);
     }
   }
 
-  if (!mapped) {
+  if (!isVip) {
     pushUnique(gift.originalAssetSlot);
   }
 
