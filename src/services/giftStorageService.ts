@@ -24,7 +24,7 @@ export interface SupabaseGiftRow {
 
 /**
  * Construye una URL pública segura para Supabase Storage evitando path traversal
- * y codificando correctamente espacios y nombres de bucket (`Regalos%20normales`, `Regalos%20VIP`).
+ * y aplicando encodeURIComponent en el nombre del bucket y en cada segmento del archivo.
  */
 export function resolveGiftStoragePublicUrl(
   bucketName: string,
@@ -53,6 +53,19 @@ export function resolveNormalGiftImageUrl(fileName: string): string {
 
 export function resolveVipGiftImageUrl(fileName: string): string {
   return resolveGiftStoragePublicUrl(GIFT_STORAGE_BUCKETS.vip, fileName);
+}
+
+export function resolveGiftImageUrl(
+  gift: Pick<GiftItem, 'bucketName' | 'storagePath' | 'originalAssetSlot'>
+): string {
+  if (gift.bucketName && gift.storagePath) {
+    const storageUrl = resolveGiftStoragePublicUrl(
+      gift.bucketName,
+      gift.storagePath
+    );
+    if (storageUrl) return storageUrl;
+  }
+  return gift.originalAssetSlot || '';
 }
 
 /**
@@ -89,13 +102,16 @@ export async function fetchSyncedGiftsCatalogFromSupabase(
       const bucket =
         String(row.bucket_name || '').trim() ||
         (isVip ? GIFT_STORAGE_BUCKETS.vip : GIFT_STORAGE_BUCKETS.normal);
-      const path = String(row.storage_path || '').trim();
+      const path = String(row.storage_path || '').trim() || existing?.storagePath || '';
       const computedUrl = path
         ? resolveGiftStoragePublicUrl(bucket, path)
         : '';
       const rawPublicUrl = String(row.public_url || '').trim();
       const resolvedUrl =
-        rawPublicUrl.startsWith('https://') ? rawPublicUrl : computedUrl;
+        computedUrl ||
+        (rawPublicUrl.startsWith('https://') ? rawPublicUrl : '') ||
+        existing?.originalAssetSlot ||
+        '';
       const price = Math.max(0, Math.floor(Number(row.price_coins ?? 0)));
 
       merged.push({
@@ -118,8 +134,8 @@ export async function fetchSyncedGiftsCatalogFromSupabase(
         iconKey:
           String(row.icon_key || '').trim() || existing?.iconKey || 'award',
         bucketName: bucket,
-        storagePath: path || existing?.storagePath,
-        originalAssetSlot: resolvedUrl || existing?.originalAssetSlot || '',
+        storagePath: path || undefined,
+        originalAssetSlot: resolvedUrl,
         fallbackAssetSlot: existing?.fallbackAssetSlot,
       });
     }

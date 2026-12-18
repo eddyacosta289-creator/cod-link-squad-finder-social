@@ -21,6 +21,7 @@ import {
   Trophy,
   Zap,
 } from 'lucide-react';
+import { resolveGiftImageUrl } from '../services/giftStorageService';
 import { GiftItem } from '../types/codlink';
 
 interface GiftArtworkProps {
@@ -57,8 +58,8 @@ const GIFT_ICON_MAP: Record<
 };
 
 /**
- * Renderiza cualquiera de los 20 Regalos Normales o 15 Regalos VIP desde Supabase Storage,
- * conservando fallback automático a ruta alternativa y a ícono vectorial si una imagen no carga.
+ * Renderiza cualquiera de los 20 Regalos Tácticos o 15 Regalos VIP desde Supabase Storage,
+ * resolviendo URLs con encodeURIComponent y mostrando un fallback visible si una imagen falla.
  * Cuando `locked` es true (usuario sin VIP activo), se muestra en blanco y negro (grayscale) con candado.
  */
 export const GiftArtwork: React.FC<GiftArtworkProps> = ({
@@ -68,18 +69,35 @@ export const GiftArtwork: React.FC<GiftArtworkProps> = ({
   hideVipBadge = false,
   locked = false,
 }) => {
-  const [activeSrc, setActiveSrc] = useState<string>(gift.originalAssetSlot);
+  const resolvedPrimarySrc = resolveGiftImageUrl(gift);
+  const [activeSrc, setActiveSrc] = useState<string>(resolvedPrimarySrc);
   const [usedFallback, setUsedFallback] = useState(false);
-  const [imgError, setImgError] = useState(!gift.originalAssetSlot);
+  const [imgError, setImgError] = useState(!resolvedPrimarySrc);
 
   useEffect(() => {
-    setActiveSrc(gift.originalAssetSlot);
+    const nextSrc = resolveGiftImageUrl(gift);
+    setActiveSrc(nextSrc);
     setUsedFallback(false);
-    setImgError(!gift.originalAssetSlot);
-  }, [gift.id, gift.originalAssetSlot, gift.fallbackAssetSlot]);
+    setImgError(!nextSrc);
+  }, [
+    gift.id,
+    gift.bucketName,
+    gift.storagePath,
+    gift.originalAssetSlot,
+    gift.fallbackAssetSlot,
+  ]);
 
   const handleImageError = () => {
-    if (!usedFallback && gift.fallbackAssetSlot && gift.fallbackAssetSlot !== activeSrc) {
+    if (activeSrc) {
+      console.error(
+        `[COD LINK] Error al cargar imagen de regalo (${gift.id}): ${activeSrc}`
+      );
+    }
+    if (
+      !usedFallback &&
+      gift.fallbackAssetSlot &&
+      gift.fallbackAssetSlot !== activeSrc
+    ) {
       setUsedFallback(true);
       setActiveSrc(gift.fallbackAssetSlot);
       return;
@@ -128,19 +146,28 @@ export const GiftArtwork: React.FC<GiftArtworkProps> = ({
           className={`w-full h-full object-cover ${locked ? 'grayscale opacity-80' : ''}`}
         />
       ) : (
-        <>
+        <div
+          role="img"
+          aria-label={gift.name}
+          className="relative w-full h-full flex flex-col items-center justify-center p-1"
+        >
           <div
-            className="absolute inset-0 opacity-25 pointer-events-none"
+            className="absolute inset-0 opacity-30 pointer-events-none"
             style={{
               backgroundImage:
-                'radial-gradient(circle at 75% 20%, rgba(255,255,255,0.22), transparent 55%)',
+                'radial-gradient(circle at 75% 20%, rgba(255,255,255,0.25), transparent 55%)',
             }}
           />
           <IconComponent
-            className={`${iconSize} relative z-10 drop-shadow-[0_2px_4px_rgba(0,0,0,0.6)]`}
+            className={`${iconSize} relative z-10 drop-shadow-[0_2px_4px_rgba(0,0,0,0.65)]`}
             style={{ color: locked ? '#9CA3AF' : gift.accentColor }}
           />
-        </>
+          {size !== 'sm' && (
+            <span className="relative z-10 mt-0.5 px-1 rounded bg-black/55 text-[8px] font-bold uppercase tracking-wider text-[#E5E7EB] leading-tight">
+              {gift.isVipExclusive ? 'VIP' : 'Táctico'}
+            </span>
+          )}
+        </div>
       )}
 
       {locked ? (
