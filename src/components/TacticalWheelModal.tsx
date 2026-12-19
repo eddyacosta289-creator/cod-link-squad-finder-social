@@ -1,7 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ChevronDown,
-  ChevronUp,
   Coins,
   Crown,
   Gift,
@@ -12,7 +10,8 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { VIP_GIFTS_CATALOG } from '../data/gifts';
+import { ALL_GIFTS_CATALOG } from '../data/gifts';
+import { getCompleteStorageGiftsCatalog } from '../services/giftStorageService';
 import {
   FREE_DAILY_WHEEL_SPINS,
   WHEEL_TICKET_PACKS,
@@ -20,9 +19,8 @@ import {
   WheelSpinSource,
   WheelState,
   WheelTicketPack,
-  getWheelChancePercent,
 } from '../services/tacticalWheelService';
-import { UserProfile } from '../types/codlink';
+import { GiftItem, UserProfile } from '../types/codlink';
 import { GiftArtwork } from './GiftArtwork';
 
 export interface WheelSpinActionResult {
@@ -72,10 +70,12 @@ function buildSlicePath(
   return `M ${cx} ${cy} L ${start.x} ${start.y} A ${r} ${r} 0 ${largeArc} 0 ${end.x} ${end.y} Z`;
 }
 
-function resolveGift(prize: WheelPrize) {
+function resolveGift(prize: WheelPrize): GiftItem | undefined {
   if (prize.gift) return prize.gift;
   if (!prize.giftId) return undefined;
-  return VIP_GIFTS_CATALOG.find((g) => g.id === prize.giftId);
+  return getCompleteStorageGiftsCatalog(ALL_GIFTS_CATALOG).find(
+    (g) => g.id === prize.giftId
+  );
 }
 
 function getSourceBadge(source: WheelSpinSource) {
@@ -115,7 +115,6 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
   const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(
     null
   );
-  const [showOdds, setShowOdds] = useState(false);
   const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -199,6 +198,9 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
   const wonGift = lastResult?.winningPrize
     ? resolveGift(lastResult.winningPrize)
     : undefined;
+  const isWonGift =
+    lastResult?.winningPrize?.type === 'vip_gift' ||
+    lastResult?.winningPrize?.type === 'tactical_gift';
 
   return (
     <div
@@ -236,7 +238,7 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
               )}
             </div>
             <p className="text-[11px] text-[#9CA3AF] mt-0.5">
-              3 tiros gratis diarios · Premios en LC, XP y Regalos VIP Premium directo a tu vitrina.
+              3 tiros gratis diarios · LC, XP, Regalos Tácticos y VIP al azar directo a tu vitrina.
             </p>
           </div>
 
@@ -253,7 +255,7 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
 
         {/* Contenido scrollable */}
         <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
-          {/* Contadores rápidos */}
+          {/* Contadores separados estrictamente */}
           <div className="grid grid-cols-3 gap-2">
             <div className="rounded-xl bg-[#13191F] border border-emerald-500/35 px-2.5 py-2 text-center">
               <p className="text-[10px] font-semibold text-emerald-300 uppercase tracking-wide">
@@ -285,7 +287,7 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
 
           {/* Ruleta SVG + puntero */}
           <div className="flex flex-col items-center gap-3 pt-1">
-            <div className="relative w-[268px] h-[268px] sm:w-[310px] sm:h-[310px] select-none">
+            <div className="relative w-[272px] h-[272px] sm:w-[314px] sm:h-[314px] select-none">
               {/* Puntero superior */}
               <div
                 aria-hidden="true"
@@ -313,6 +315,7 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
                       const mid = start + sliceAngle / 2;
                       const labelPos = polarToCartesian(150, 150, 96, mid);
                       const isVip = prize.type === 'vip_gift';
+                      const isTactical = prize.type === 'tactical_gift';
 
                       return (
                         <g key={prize.id}>
@@ -322,49 +325,51 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
                             stroke="#2D3545"
                             strokeWidth="2"
                           />
-                          {/* Línea de acento en el borde exterior */}
                           <path
                             d={buildSlicePath(150, 150, 148, start, end)}
                             fill="none"
                             stroke={prize.accentColor}
-                            strokeOpacity={isVip ? '0.9' : '0.45'}
-                            strokeWidth={isVip ? '3.5' : '2'}
+                            strokeOpacity={isVip ? '0.95' : isTactical ? '0.75' : '0.45'}
+                            strokeWidth={isVip ? '3.5' : isTactical ? '2.5' : '2'}
                           />
                           <g
                             transform={`translate(${labelPos.x}, ${labelPos.y}) rotate(${mid})`}
                           >
                             <text
                               x="0"
-                              y="-4"
+                              y="-5"
                               textAnchor="middle"
                               fill={prize.accentColor}
                               fontSize={isVip ? '12' : '11'}
                               fontWeight="800"
                               style={{ letterSpacing: '0.03em' }}
                             >
-                              {prize.type === 'vip_gift'
+                              {isVip
                                 ? '★ VIP'
+                                : isTactical
+                                ? 'REGALO'
                                 : prize.type === 'lc'
                                 ? 'LC'
                                 : 'XP'}
                             </text>
                             <text
                               x="0"
-                              y="12"
+                              y="11"
                               textAnchor="middle"
                               fill="#F9FAFB"
-                              fontSize={isVip ? '11' : '13'}
+                              fontSize={isVip || isTactical ? '11' : '13'}
                               fontWeight="800"
                             >
-                              {prize.type === 'vip_gift'
-                                ? prize.shortLabel.replace(/^VIP\s*/i, 'Premio ')
+                              {isVip
+                                ? 'Al azar'
+                                : isTactical
+                                ? 'Táctico'
                                 : String(prize.value)}
                             </text>
                           </g>
                         </g>
                       );
                     })}
-                    {/* Centro de la ruleta */}
                     <circle
                       cx="150"
                       cy="150"
@@ -375,7 +380,6 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
                     />
                   </svg>
 
-                  {/* Emblema fijo central */}
                   <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
                     <div className="w-12 h-12 rounded-full bg-gradient-to-br from-[#2B2210] to-[#12161E] border border-[#FACC15]/70 flex items-center justify-center shadow-[0_0_18px_rgba(250,204,21,0.3)]">
                       <Sparkles
@@ -402,12 +406,12 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
             </button>
           </div>
 
-          {/* Resultado / Feedback */}
+          {/* Tarjeta "¡PREMIO OBTENIDO!" */}
           {lastResult?.ok && lastResult.winningPrize && (
-            <div className="rounded-2xl p-3.5 bg-gradient-to-r from-[#1A160C] via-[#131822] to-[#11211B] border border-[#FACC15]/55 flex flex-wrap items-center gap-3">
+            <div className="rounded-2xl p-3.5 bg-gradient-to-r from-[#1A160C] via-[#131822] to-[#11211B] border border-[#FACC15]/55 flex flex-wrap items-center gap-3.5">
               {wonGift ? (
-                <div className="w-14 h-14 rounded-xl bg-[#0D1016] border border-[#FACC15]/50 p-1 shrink-0 flex items-center justify-center">
-                  <GiftArtwork gift={wonGift} size="sm" hideVipBadge />
+                <div className="w-16 h-16 rounded-xl bg-[#0D1016] border border-[#FACC15]/50 p-1 shrink-0 flex items-center justify-center">
+                  <GiftArtwork gift={wonGift} size="lg" hideVipBadge />
                 </div>
               ) : (
                 <div className="w-12 h-12 rounded-xl bg-[#0E131B] border border-[#E2A43B]/45 flex items-center justify-center shrink-0">
@@ -421,18 +425,20 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
               <div className="flex-1 min-w-0">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-[#FACC15]">
                   {lastResult.spinSource === 'founder_test'
-                    ? 'Resultado de prueba (Fundador)'
-                    : '¡Premio obtenido!'}
+                    ? '¡PREMIO OBTENIDO! (Prueba Fundador)'
+                    : '¡PREMIO OBTENIDO!'}
                 </p>
                 <p className="text-sm sm:text-base font-bold text-[#F9FAFB] break-words">
                   {lastResult.winningPrize.label}
                 </p>
-                {lastResult.winningPrize.type === 'vip_gift' ? (
+                {isWonGift ? (
                   <p className="text-[11px] text-emerald-300 mt-0.5 flex items-center gap-1">
                     <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
                     <span>
                       {isFounder
-                        ? 'Premio VIP validado en modo prueba (sin alterar economía real).'
+                        ? lastResult.winningPrize.type === 'vip_gift'
+                          ? 'Regalo VIP validado en modo prueba (sin alterar economía real).'
+                          : 'Regalo Táctico validado en modo prueba (sin alterar economía real).'
                         : 'Entregado directo a tu Vitrina del Refugio · Solo exhibición (no reenviable).'}
                     </span>
                   </p>
@@ -458,7 +464,7 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
             </p>
           )}
 
-          {/* Comprar tickets extra */}
+          {/* Compra de tickets extra */}
           <section className="rounded-2xl bg-[#141820] border border-[#252C38] p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2">
@@ -510,66 +516,6 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
             </div>
           </section>
 
-          {/* Tabla desplegable de premios y probabilidades */}
-          <section className="rounded-2xl bg-[#13171F] border border-[#232934] overflow-hidden">
-            <button
-              type="button"
-              onClick={() => setShowOdds((v) => !v)}
-              className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer hover:bg-[#181D27]"
-            >
-              <span className="inline-flex items-center gap-2 text-xs font-bold text-[#E5E7EB]">
-                <Gift className="w-3.5 h-3.5 text-[#FACC15]" aria-hidden="true" />
-                Premios y probabilidades ({prizes.length})
-              </span>
-              {showOdds ? (
-                <ChevronUp className="w-4 h-4 text-[#9CA3AF]" aria-hidden="true" />
-              ) : (
-                <ChevronDown className="w-4 h-4 text-[#9CA3AF]" aria-hidden="true" />
-              )}
-            </button>
-
-            {showOdds && (
-              <div className="p-3 pt-0 grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {prizes.map((p) => {
-                  const g = resolveGift(p);
-                  return (
-                    <div
-                      key={`odd-${p.id}`}
-                      className="rounded-xl bg-[#0D1016] border border-[#232934] p-2 flex flex-col items-center text-center gap-1"
-                    >
-                      {g ? (
-                        <div className="w-10 h-10 flex items-center justify-center">
-                          <GiftArtwork gift={g} size="sm" hideVipBadge />
-                        </div>
-                      ) : p.type === 'lc' ? (
-                        <Coins
-                          className="w-5 h-5 my-2"
-                          style={{ color: p.accentColor }}
-                          aria-hidden="true"
-                        />
-                      ) : (
-                        <Zap
-                          className="w-5 h-5 my-2"
-                          style={{ color: p.accentColor }}
-                          aria-hidden="true"
-                        />
-                      )}
-                      <p className="text-[11px] font-semibold text-[#F1F3F5] leading-tight line-clamp-2">
-                        {p.label}
-                      </p>
-                      <span
-                        className="text-[10px] font-mono-tabular font-bold"
-                        style={{ color: p.accentColor }}
-                      >
-                        {getWheelChancePercent(p, prizes)}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
           {/* Historial reciente */}
           <section className="rounded-2xl bg-[#13171F] border border-[#232934] p-3.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
@@ -590,7 +536,7 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
                 Aún no has girado la Ruleta Táctica. Usa tus 3 tiros gratis de hoy.
               </p>
             ) : (
-              <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
+              <div className="max-h-44 overflow-y-auto space-y-1.5 pr-1">
                 {wheelState.history.slice(0, 12).map((item) => {
                   const badge = getSourceBadge(item.source);
                   return (
@@ -602,6 +548,11 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
                         {item.prizeType === 'vip_gift' ? (
                           <Gift
                             className="w-3.5 h-3.5 text-[#FACC15] shrink-0"
+                            aria-hidden="true"
+                          />
+                        ) : item.prizeType === 'tactical_gift' ? (
+                          <Gift
+                            className="w-3.5 h-3.5 text-[#38BDF8] shrink-0"
                             aria-hidden="true"
                           />
                         ) : item.prizeType === 'lc' ? (
@@ -639,7 +590,7 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
           <p className="text-[10px] text-[#8B93A1] text-center flex items-center justify-center gap-1">
             <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
             <span>
-              Los Regalos VIP ganados entran directo a tu vitrina solo para exhibición (no reenviables).
+              Los regalos ganados entran directo a tu vitrina solo para exhibición (no reenviables).
             </span>
           </p>
         </div>

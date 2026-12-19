@@ -9070,7 +9070,10 @@ export default function App() {
                 rankedUp = applied.rankedUp;
                 newRankName = applied.newRank.name;
                 handleUpdateProfile(applied.profile);
-              } else if (prize.type === 'vip_gift' && prize.gift) {
+              } else if (
+                (prize.type === 'vip_gift' || prize.type === 'tactical_gift') &&
+                prize.gift
+              ) {
                 const gift = prize.gift;
                 const existingIdx = profile.receivedGifts.findIndex(
                   (item) => item.giftId === gift.id

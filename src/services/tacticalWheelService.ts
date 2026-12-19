@@ -1,11 +1,12 @@
-import { VIP_GIFTS_CATALOG } from '../data/gifts';
+import { ALL_GIFTS_CATALOG } from '../data/gifts';
 import { supabase } from '../lib/supabase';
 import { GiftItem } from '../types/codlink';
+import { getCompleteStorageGiftsCatalog } from './giftStorageService';
 import { formatGiftDateTimeLabel, isSupabaseUuid } from './progressionService';
 
 export const FREE_DAILY_WHEEL_SPINS = 3;
 
-export type WheelPrizeType = 'lc' | 'xp' | 'vip_gift';
+export type WheelPrizeType = 'lc' | 'xp' | 'vip_gift' | 'tactical_gift';
 export type WheelSpinSource = 'free' | 'ticket' | 'founder_test';
 
 export interface WheelPrize {
@@ -19,6 +20,7 @@ export interface WheelPrize {
   accentColor: string;
   giftId?: string;
   gift?: GiftItem;
+  isRandomGiftPool?: boolean;
 }
 
 export interface WheelHistoryItem {
@@ -35,7 +37,9 @@ export interface WheelHistoryItem {
 
 export interface WheelState {
   spinDate: string;
+  /** Tiros gratis consumidos hoy (free_used: 0..3) */
   freeSpinsUsed: number;
+  /** Tickets comprados con LC (paid_tickets: >= 0) — estrictamente separado de free_used */
   extraTickets: number;
   history: WheelHistoryItem[];
   source: 'supabase' | 'local';
@@ -67,13 +71,43 @@ export const WHEEL_TICKET_PACKS: WheelTicketPack[] = [
 
 const LOCAL_STORAGE_PREFIX = 'codlink_wheel_state_v1_';
 
-function resolveVipGiftById(giftId?: string | null): GiftItem | undefined {
-  if (!giftId) return undefined;
-  return VIP_GIFTS_CATALOG.find(
-    (g) => g.id === giftId || g.name.toLowerCase() === giftId.toLowerCase()
+function getCompleteGiftCatalog(): GiftItem[] {
+  return getCompleteStorageGiftsCatalog(ALL_GIFTS_CATALOG);
+}
+
+export function getAllVipGiftsPool(): GiftItem[] {
+  return getCompleteGiftCatalog().filter(
+    (g) => g.tier === 'vip' || Boolean(g.isVipExclusive)
   );
 }
 
+export function getAllTacticalGiftsPool(): GiftItem[] {
+  return getCompleteGiftCatalog().filter(
+    (g) => g.tier !== 'vip' && !g.isVipExclusive
+  );
+}
+
+function resolveGiftById(giftId?: string | null): GiftItem | undefined {
+  if (!giftId) return undefined;
+  const clean = giftId.trim().toLowerCase();
+  return getCompleteGiftCatalog().find(
+    (g) => g.id.toLowerCase() === clean || g.name.toLowerCase() === clean
+  );
+}
+
+function pickRandomItem<T>(items: T[]): T | undefined {
+  if (!items.length) return undefined;
+  const idx = Math.floor(Math.random() * items.length);
+  return items[idx];
+}
+
+/**
+ * Estructura exacta de los 8 segmentos de la Ruleta Táctica:
+ * - 2 segmentos: "Regalo VIP al azar" (25 Regalos VIP Premium reales)
+ * - 2 segmentos: "Regalo Táctico al azar" (39 Regalos Tácticos reales)
+ * - 2 segmentos: Link Coins (40 LC y 120 LC)
+ * - 2 segmentos: XP Táctico (50 XP y 150 XP)
+ */
 export const DEFAULT_WHEEL_PRIZES: WheelPrize[] = [
   {
     id: 'wp-lc-40',
@@ -81,9 +115,20 @@ export const DEFAULT_WHEEL_PRIZES: WheelPrize[] = [
     shortLabel: '40 LC',
     type: 'lc',
     value: 40,
-    weight: 26,
+    weight: 22,
     color: '#13241D',
     accentColor: '#34D399',
+  },
+  {
+    id: 'wp-tactical-1',
+    label: 'Regalo Táctico al azar',
+    shortLabel: 'Táctico',
+    type: 'tactical_gift',
+    value: 1,
+    weight: 10,
+    color: '#181E2B',
+    accentColor: '#38BDF8',
+    isRandomGiftPool: true,
   },
   {
     id: 'wp-xp-50',
@@ -91,73 +136,62 @@ export const DEFAULT_WHEEL_PRIZES: WheelPrize[] = [
     shortLabel: '50 XP',
     type: 'xp',
     value: 50,
-    weight: 24,
-    color: '#111E2E',
-    accentColor: '#60A5FA',
-  },
-  {
-    id: 'wp-lc-100',
-    label: '100 Link Coins',
-    shortLabel: '100 LC',
-    type: 'lc',
-    value: 100,
-    weight: 16,
-    color: '#241D0F',
-    accentColor: '#F59E0B',
-  },
-  {
-    id: 'wp-xp-120',
-    label: '120 XP Táctico',
-    shortLabel: '120 XP',
-    type: 'xp',
-    value: 120,
-    weight: 14,
-    color: '#181A30',
+    weight: 22,
+    color: '#141B30',
     accentColor: '#818CF8',
   },
   {
-    id: 'wp-lc-220',
-    label: '220 Link Coins',
-    shortLabel: '220 LC',
+    id: 'wp-vip-1',
+    label: 'Regalo VIP al azar',
+    shortLabel: 'VIP',
+    type: 'vip_gift',
+    value: 1,
+    weight: 4,
+    color: '#2E1F0C',
+    accentColor: '#FBBF24',
+    isRandomGiftPool: true,
+  },
+  {
+    id: 'wp-lc-120',
+    label: '120 Link Coins',
+    shortLabel: '120 LC',
     type: 'lc',
-    value: 220,
-    weight: 9,
-    color: '#2B200B',
+    value: 120,
+    weight: 14,
+    color: '#261E0D',
     accentColor: '#FACC15',
   },
   {
-    id: 'wp-xp-250',
-    label: '250 XP Táctico',
-    shortLabel: '250 XP',
-    type: 'xp',
-    value: 250,
-    weight: 7,
-    color: '#0E242B',
+    id: 'wp-tactical-2',
+    label: 'Regalo Táctico al azar',
+    shortLabel: 'Táctico',
+    type: 'tactical_gift',
+    value: 1,
+    weight: 10,
+    color: '#11242B',
     accentColor: '#22D3EE',
+    isRandomGiftPool: true,
   },
   {
-    id: 'wp-vip-01',
-    label: 'Pionero Supremo VIP',
-    shortLabel: 'VIP I',
-    type: 'vip_gift',
-    value: 1,
-    weight: 2.5,
-    color: '#2E1F0C',
-    accentColor: '#FBBF24',
-    giftId: 'vip-01',
-    gift: resolveVipGiftById('vip-01'),
+    id: 'wp-xp-150',
+    label: '150 XP Táctico',
+    shortLabel: '150 XP',
+    type: 'xp',
+    value: 150,
+    weight: 14,
+    color: '#1C1630',
+    accentColor: '#A78BFA',
   },
   {
-    id: 'wp-vip-02',
-    label: 'Núcleo Neón VIP',
-    shortLabel: 'VIP II',
+    id: 'wp-vip-2',
+    label: 'Regalo VIP al azar',
+    shortLabel: 'VIP',
     type: 'vip_gift',
     value: 1,
-    weight: 1.5,
-    color: '#10213A',
-    accentColor: '#38BDF8',
-    giftId: 'vip-02',
-    gift: resolveVipGiftById('vip-02'),
+    weight: 4,
+    color: '#301A12',
+    accentColor: '#F59E0B',
+    isRandomGiftPool: true,
   },
 ];
 
@@ -167,16 +201,6 @@ export function getTodayWheelDateKey(): string {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
-}
-
-export function getWheelChancePercent(
-  prize: WheelPrize,
-  prizes: WheelPrize[]
-): string {
-  const total = prizes.reduce((sum, p) => sum + Math.max(0, p.weight), 0);
-  if (total <= 0) return '0%';
-  const pct = (Math.max(0, prize.weight) / total) * 100;
-  return pct < 10 ? `${pct.toFixed(1)}%` : `${Math.round(pct)}%`;
 }
 
 export function createEmptyWheelState(): WheelState {
@@ -193,6 +217,16 @@ function getLocalStorageKey(userId: string): string {
   return `${LOCAL_STORAGE_PREFIX}${userId || 'guest'}`;
 }
 
+function clampFreeUsed(val: unknown): number {
+  const n = Math.floor(Number(val) || 0);
+  return Math.max(0, Math.min(FREE_DAILY_WHEEL_SPINS, n));
+}
+
+function clampPaidTickets(val: unknown): number {
+  const n = Math.floor(Number(val) || 0);
+  return Math.max(0, n);
+}
+
 function readLocalWheelState(userId: string): WheelState {
   const today = getTodayWheelDateKey();
   if (typeof window === 'undefined') {
@@ -201,14 +235,15 @@ function readLocalWheelState(userId: string): WheelState {
   try {
     const raw = window.localStorage.getItem(getLocalStorageKey(userId));
     if (!raw) return createEmptyWheelState();
-    const parsed = JSON.parse(raw) as Partial<WheelState>;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
     const savedDate = String(parsed.spinDate || '');
-    const freeSpinsUsed =
-      savedDate === today
-        ? Math.max(0, Math.min(FREE_DAILY_WHEEL_SPINS, Number(parsed.freeSpinsUsed) || 0))
-        : 0;
-    const extraTickets = Math.max(0, Math.floor(Number(parsed.extraTickets) || 0));
-    const history = Array.isArray(parsed.history) ? parsed.history.slice(0, 20) : [];
+    const rawFree = parsed.freeUsed ?? parsed.freeSpinsUsed ?? 0;
+    const rawPaid = parsed.paidTickets ?? parsed.extraTickets ?? 0;
+    const freeSpinsUsed = savedDate === today ? clampFreeUsed(rawFree) : 0;
+    const extraTickets = clampPaidTickets(rawPaid);
+    const history = Array.isArray(parsed.history)
+      ? (parsed.history as WheelHistoryItem[]).slice(0, 20)
+      : [];
     return {
       spinDate: today,
       freeSpinsUsed,
@@ -228,7 +263,9 @@ function writeLocalWheelState(userId: string, state: WheelState): void {
       getLocalStorageKey(userId),
       JSON.stringify({
         spinDate: state.spinDate,
+        freeUsed: state.freeSpinsUsed,
         freeSpinsUsed: state.freeSpinsUsed,
+        paidTickets: state.extraTickets,
         extraTickets: state.extraTickets,
         history: state.history.slice(0, 25),
       })
@@ -247,13 +284,27 @@ function isMissingTableOrRpcError(
     err.code === 'PGRST205' ||
     err.code === 'PGRST202' ||
     err.code === '42883' ||
-    /does not exist|could not find|schema cache/i.test(err.message ?? '')
+    err.code === 'PGRST204' ||
+    err.code === '42703' ||
+    /does not exist|could not find|schema cache|column .* does not exist/i.test(
+      err.message ?? ''
+    )
   );
 }
 
 function normalizePrizeType(raw: unknown): WheelPrizeType {
   const tok = String(raw || '').trim().toLowerCase();
-  if (tok === 'vip_gift' || tok === 'vip' || tok === 'gift') return 'vip_gift';
+  if (tok === 'vip_gift' || tok === 'vip' || tok === 'vip_random') {
+    return 'vip_gift';
+  }
+  if (
+    tok === 'tactical_gift' ||
+    tok === 'tactical' ||
+    tok === 'normal_gift' ||
+    tok === 'gift'
+  ) {
+    return 'tactical_gift';
+  }
   if (tok === 'xp') return 'xp';
   return 'lc';
 }
@@ -263,38 +314,6 @@ function normalizeSpinSource(raw: unknown): WheelSpinSource {
   if (tok === 'ticket' || tok === 'paid') return 'ticket';
   if (tok === 'founder_test' || tok === 'founder') return 'founder_test';
   return 'free';
-}
-
-function mapPrizeRow(row: Record<string, unknown>, idx: number): WheelPrize {
-  const type = normalizePrizeType(row.prize_type ?? row.type);
-  const value = Math.max(1, Number(row.prize_value ?? row.value ?? 1) || 1);
-  const giftIdRaw = String(row.gift_id ?? '').trim() || undefined;
-  const gift = type === 'vip_gift' ? resolveVipGiftById(giftIdRaw) : undefined;
-  const fallback = DEFAULT_WHEEL_PRIZES[idx % DEFAULT_WHEEL_PRIZES.length];
-  const label = String(
-    row.label ?? row.name ?? gift?.name ?? (type === 'xp' ? `${value} XP` : `${value} LC`)
-  ).trim();
-  const shortLabel = String(
-    row.short_label ??
-      (type === 'vip_gift'
-        ? `VIP ${idx + 1}`
-        : type === 'xp'
-        ? `${value} XP`
-        : `${value} LC`)
-  ).trim();
-
-  return {
-    id: String(row.id ?? `wp-db-${idx}`),
-    label,
-    shortLabel,
-    type,
-    value,
-    weight: Math.max(0.1, Number(row.weight ?? row.probability ?? fallback.weight) || fallback.weight),
-    color: String(row.color ?? fallback.color),
-    accentColor: String(row.accent_color ?? row.accentColor ?? fallback.accentColor),
-    giftId: gift?.id ?? giftIdRaw,
-    gift,
-  };
 }
 
 function mapHistoryRow(row: Record<string, unknown>): WheelHistoryItem {
@@ -314,6 +333,20 @@ function mapHistoryRow(row: Record<string, unknown>): WheelHistoryItem {
   };
 }
 
+function readCountersFromRow(
+  row: Record<string, unknown>,
+  today: string
+): { freeUsed: number; paidTickets: number; dbDate: string } {
+  const dbDate = String(row.spin_date ?? row.last_spin_date ?? today);
+  const rawFree = row.free_used ?? row.free_spins_used ?? 0;
+  const rawPaid = row.paid_tickets ?? row.extra_tickets ?? row.tickets ?? 0;
+  return {
+    dbDate,
+    freeUsed: dbDate === today ? clampFreeUsed(rawFree) : 0,
+    paidTickets: clampPaidTickets(rawPaid),
+  };
+}
+
 function pickWeightedPrizeIndex(prizes: WheelPrize[]): number {
   const totalWeight = prizes.reduce((sum, p) => sum + Math.max(0, p.weight), 0);
   if (totalWeight <= 0) return 0;
@@ -325,38 +358,58 @@ function pickWeightedPrizeIndex(prizes: WheelPrize[]): number {
   return prizes.length - 1;
 }
 
+function resolveSegmentPrize(
+  segment: WheelPrize,
+  forcedGiftId?: string | null
+): WheelPrize {
+  if (segment.type === 'vip_gift') {
+    const forced = resolveGiftById(forcedGiftId);
+    const chosen =
+      forced && (forced.tier === 'vip' || forced.isVipExclusive)
+        ? forced
+        : pickRandomItem(getAllVipGiftsPool());
+    if (chosen) {
+      return {
+        ...segment,
+        label: chosen.name,
+        giftId: chosen.id,
+        gift: chosen,
+      };
+    }
+  }
+  if (segment.type === 'tactical_gift') {
+    const forced = resolveGiftById(forcedGiftId);
+    const chosen =
+      forced && forced.tier !== 'vip' && !forced.isVipExclusive
+        ? forced
+        : pickRandomItem(getAllTacticalGiftsPool());
+    if (chosen) {
+      return {
+        ...segment,
+        label: chosen.name,
+        giftId: chosen.id,
+        gift: chosen,
+      };
+    }
+  }
+  return segment;
+}
+
 export async function fetchWheelStateAndPrizes(userId: string): Promise<{
   prizes: WheelPrize[];
   state: WheelState;
 }> {
   const today = getTodayWheelDateKey();
   const localState = readLocalWheelState(userId);
-  let prizes = DEFAULT_WHEEL_PRIZES;
+  // Siempre garantiza la estructura exacta de 8 segmentos:
+  // 2 VIP al azar, 2 Táctico al azar, 2 LC, 2 XP.
+  const prizes = DEFAULT_WHEEL_PRIZES;
 
   if (!isSupabaseUuid(userId)) {
     return { prizes, state: localState };
   }
 
   let dbConnected = false;
-
-  try {
-    const prizeRes = await supabase
-      .from('wheel_prizes')
-      .select('*')
-      .order('sort_order', { ascending: true });
-    if (!prizeRes.error && Array.isArray(prizeRes.data) && prizeRes.data.length >= 2) {
-      const activeRows = (prizeRes.data as Record<string, unknown>[]).filter(
-        (r) => r.is_active !== false
-      );
-      if (activeRows.length >= 2) {
-        prizes = activeRows.map((row, idx) => mapPrizeRow(row, idx));
-        dbConnected = true;
-      }
-    }
-  } catch {
-    // use DEFAULT_WHEEL_PRIZES
-  }
-
   let freeSpinsUsed = localState.freeSpinsUsed;
   let extraTickets = localState.extraTickets;
   let history = localState.history;
@@ -371,16 +424,12 @@ export async function fetchWheelStateAndPrizes(userId: string): Promise<{
     if (!spinsRes.error) {
       dbConnected = true;
       if (spinsRes.data) {
-        const row = spinsRes.data as Record<string, unknown>;
-        const dbDate = String(row.spin_date ?? row.last_spin_date ?? '');
-        freeSpinsUsed =
-          dbDate === today
-            ? Math.max(
-                0,
-                Math.min(FREE_DAILY_WHEEL_SPINS, Number(row.free_spins_used ?? 0) || 0)
-              )
-            : 0;
-        extraTickets = Math.max(0, Math.floor(Number(row.extra_tickets ?? row.tickets ?? 0) || 0));
+        const parsed = readCountersFromRow(
+          spinsRes.data as Record<string, unknown>,
+          today
+        );
+        freeSpinsUsed = parsed.freeUsed;
+        extraTickets = parsed.paidTickets;
       }
     }
   } catch {
@@ -414,6 +463,10 @@ export async function fetchWheelStateAndPrizes(userId: string): Promise<{
   return { prizes, state: nextState };
 }
 
+/**
+ * Compra de tickets extra con LC:
+ * Incrementa ÚNICAMENTE paid_tickets (extraTickets) y NUNCA reinicia ni altera free_used.
+ */
 export async function buyWheelTickets(input: {
   userId: string;
   isFounder: boolean;
@@ -441,6 +494,10 @@ export async function buyWheelTickets(input: {
     };
   }
 
+  // Preserva estrictamente free_used actual (no lo reinicia ni lo recarga)
+  const preservedFreeUsed = clampFreeUsed(currentState.freeSpinsUsed);
+  const preservedSpinDate = currentState.spinDate || getTodayWheelDateKey();
+
   // 1) Intenta RPC autoritativo en Supabase si existe
   if (isSupabaseUuid(userId)) {
     try {
@@ -460,13 +517,26 @@ export async function buyWheelTickets(input: {
             handledByRpc: true,
           };
         }
-        const nextTickets =
-          typeof data.extra_tickets === 'number'
-            ? data.extra_tickets
+        const nextPaidTickets =
+          typeof data.paid_tickets === 'number'
+            ? clampPaidTickets(data.paid_tickets)
+            : typeof data.extra_tickets === 'number'
+            ? clampPaidTickets(data.extra_tickets)
             : currentState.extraTickets + pack.tickets;
+
+        // Nunca baja ni reinicia free_used al comprar tickets
+        const rpcFree =
+          typeof data.free_used === 'number'
+            ? Math.max(preservedFreeUsed, clampFreeUsed(data.free_used))
+            : typeof data.free_spins_used === 'number'
+            ? Math.max(preservedFreeUsed, clampFreeUsed(data.free_spins_used))
+            : preservedFreeUsed;
+
         const nextState: WheelState = {
           ...currentState,
-          extraTickets: nextTickets,
+          spinDate: preservedSpinDate,
+          freeSpinsUsed: rpcFree,
+          extraTickets: nextPaidTickets,
           source: 'supabase',
         };
         writeLocalWheelState(userId, nextState);
@@ -482,35 +552,78 @@ export async function buyWheelTickets(input: {
           handledByRpc: true,
         };
       }
-      if (rpcRes.error && !isMissingTableOrRpcError(rpcRes.error)) {
-        // continuar con fallback limpio si RPC no coincide en firma
-      }
     } catch {
       // fallback below
     }
   }
 
-  // 2) Persistencia en wheel_user_spins si la tabla existe + espejo local
-  const today = getTodayWheelDateKey();
-  const nextFreeUsed =
-    currentState.spinDate === today ? currentState.freeSpinsUsed : 0;
-  const nextTickets = currentState.extraTickets + pack.tickets;
+  // 2) Persistencia estricta en wheel_user_spins: SOLO incrementa paid_tickets sin tocar free_used
+  let nextFreeUsed = preservedFreeUsed;
+  let nextPaidTickets = currentState.extraTickets + pack.tickets;
   let usedDb = false;
+  const nowIso = new Date().toISOString();
+  const today = getTodayWheelDateKey();
 
   if (isSupabaseUuid(userId)) {
     try {
-      const upRes = await supabase.from('wheel_user_spins').upsert(
-        {
-          user_id: userId,
-          spin_date: today,
-          free_spins_used: nextFreeUsed,
-          extra_tickets: nextTickets,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'user_id' }
-      );
-      if (!upRes.error) {
-        usedDb = true;
+      const existingRes = await supabase
+        .from('wheel_user_spins')
+        .select('*')
+        .eq('user_id', userId)
+        .maybeSingle();
+
+      if (!existingRes.error && existingRes.data) {
+        const existingRow = readCountersFromRow(
+          existingRes.data as Record<string, unknown>,
+          today
+        );
+        // Preservar siempre el free_used real registrado en servidor
+        nextFreeUsed = Math.max(preservedFreeUsed, existingRow.freeUsed);
+        nextPaidTickets = existingRow.paidTickets + pack.tickets;
+
+        // Solo actualiza paid_tickets/extra_tickets — NO toca free_used ni spin_date
+        const updateCandidates: Record<string, unknown>[] = [
+          { paid_tickets: nextPaidTickets, updated_at: nowIso },
+          { extra_tickets: nextPaidTickets, updated_at: nowIso },
+          { paid_tickets: nextPaidTickets },
+          { extra_tickets: nextPaidTickets },
+        ];
+        for (const payload of updateCandidates) {
+          const upd = await supabase
+            .from('wheel_user_spins')
+            .update(payload)
+            .eq('user_id', userId);
+          if (!upd.error) {
+            usedDb = true;
+            break;
+          }
+          if (!isMissingTableOrRpcError(upd.error)) break;
+        }
+      } else if (!existingRes.error && !existingRes.data) {
+        const insertCandidates: Record<string, unknown>[] = [
+          {
+            user_id: userId,
+            spin_date: preservedSpinDate,
+            free_used: nextFreeUsed,
+            paid_tickets: nextPaidTickets,
+            updated_at: nowIso,
+          },
+          {
+            user_id: userId,
+            spin_date: preservedSpinDate,
+            free_spins_used: nextFreeUsed,
+            extra_tickets: nextPaidTickets,
+            updated_at: nowIso,
+          },
+        ];
+        for (const payload of insertCandidates) {
+          const ins = await supabase.from('wheel_user_spins').insert(payload);
+          if (!ins.error) {
+            usedDb = true;
+            break;
+          }
+          if (!isMissingTableOrRpcError(ins.error)) break;
+        }
       }
     } catch {
       // fallback local
@@ -519,9 +632,9 @@ export async function buyWheelTickets(input: {
 
   const nextState: WheelState = {
     ...currentState,
-    spinDate: today,
+    spinDate: preservedSpinDate,
     freeSpinsUsed: nextFreeUsed,
-    extraTickets: nextTickets,
+    extraTickets: nextPaidTickets,
     source: usedDb ? 'supabase' : currentState.source,
   };
   writeLocalWheelState(userId, nextState);
@@ -540,6 +653,13 @@ export async function buyWheelTickets(input: {
   };
 }
 
+/**
+ * Giro de la Ruleta Táctica:
+ * - Consume primero los tiros gratis diarios mientras free_used < 3.
+ * - Solo cuando estén en 0/3 gratis, consume paid_tickets (extraTickets).
+ * - Los segmentos "Regalo VIP al azar" eligen entre los 25 VIP reales;
+ *   los segmentos "Regalo Táctico al azar" eligen entre los 39 Tácticos reales.
+ */
 export async function spinTacticalWheel(input: {
   userId: string;
   isFounder: boolean;
@@ -556,29 +676,34 @@ export async function spinTacticalWheel(input: {
   handledByRpc: boolean;
 }> {
   const { userId, isFounder, prizes, currentState } = input;
+  const activePrizes = prizes.length === 8 ? prizes : DEFAULT_WHEEL_PRIZES;
   const today = getTodayWheelDateKey();
-  const freeSpinsUsed =
-    currentState.spinDate === today ? currentState.freeSpinsUsed : 0;
-  const freeRemaining = Math.max(0, FREE_DAILY_WHEEL_SPINS - freeSpinsUsed);
+
+  const freeUsed =
+    currentState.spinDate === today ? clampFreeUsed(currentState.freeSpinsUsed) : 0;
+  const paidTickets = clampPaidTickets(currentState.extraTickets);
+  const freeRemaining = Math.max(0, FREE_DAILY_WHEEL_SPINS - freeUsed);
   const hasFree = freeRemaining > 0;
-  const hasTicket = currentState.extraTickets > 0;
+  const hasTicket = paidTickets > 0;
 
   if (!hasFree && !hasTicket && !isFounder) {
     return {
       ok: false,
-      message: 'Agotaste tus 3 tiros gratis de hoy. Compra un ticket con LC para seguir girando.',
+      message:
+        'Agotaste tus 3 tiros gratis de hoy. Compra un ticket con LC para seguir girando.',
       winningIndex: 0,
       spinSource: 'free',
       nextState: {
         ...currentState,
         spinDate: today,
-        freeSpinsUsed,
+        freeSpinsUsed: freeUsed,
+        extraTickets: paidTickets,
       },
       handledByRpc: false,
     };
   }
 
-  // 1) Intenta RPC server-side autoritativo si está desplegado en Supabase
+  // 1) Intenta RPC server-side autoritativo si existe
   if (isSupabaseUuid(userId)) {
     try {
       const rpcRes = await supabase.rpc('spin_tactical_wheel', {
@@ -596,19 +721,44 @@ export async function spinTacticalWheel(input: {
             handledByRpc: true,
           };
         }
+
         const prizeId = String(data.prize_id ?? '');
-        let winningIndex = prizes.findIndex((p) => p.id === prizeId);
-        if (winningIndex < 0 && data.prize_label) {
-          winningIndex = prizes.findIndex(
-            (p) =>
-              p.label.toLowerCase() === String(data.prize_label).toLowerCase()
-          );
+        const rpcType = data.prize_type ? normalizePrizeType(data.prize_type) : undefined;
+        let winningIndex = activePrizes.findIndex((p) => p.id === prizeId);
+        if (winningIndex < 0 && rpcType) {
+          winningIndex = activePrizes.findIndex((p) => p.type === rpcType);
         }
-        if (winningIndex < 0) winningIndex = 0;
-        const winningPrize = prizes[winningIndex];
-        const spinSource = normalizeSpinSource(
-          data.spin_source ?? (isFounder ? 'founder_test' : hasFree ? 'free' : 'ticket')
+        if (winningIndex < 0) winningIndex = pickWeightedPrizeIndex(activePrizes);
+
+        const winningPrize = resolveSegmentPrize(
+          activePrizes[winningIndex],
+          data.gift_id ? String(data.gift_id) : undefined
         );
+        const spinSource: WheelSpinSource = hasFree
+          ? 'free'
+          : hasTicket
+          ? 'ticket'
+          : isFounder
+          ? 'founder_test'
+          : normalizeSpinSource(data.spin_source);
+
+        const nextFreeUsed =
+          typeof data.free_used === 'number'
+            ? clampFreeUsed(data.free_used)
+            : typeof data.free_spins_used === 'number'
+            ? clampFreeUsed(data.free_spins_used)
+            : spinSource === 'free'
+            ? Math.min(FREE_DAILY_WHEEL_SPINS, freeUsed + 1)
+            : freeUsed;
+        const nextPaidTickets =
+          typeof data.paid_tickets === 'number'
+            ? clampPaidTickets(data.paid_tickets)
+            : typeof data.extra_tickets === 'number'
+            ? clampPaidTickets(data.extra_tickets)
+            : spinSource === 'ticket'
+            ? Math.max(0, paidTickets - 1)
+            : paidTickets;
+
         const nowIso = new Date().toISOString();
         const historyEntry: WheelHistoryItem = {
           id: String(data.history_id ?? `wh-${Date.now()}`),
@@ -621,30 +771,20 @@ export async function spinTacticalWheel(input: {
           createdAtIso: nowIso,
           createdAtLabel: formatGiftDateTimeLabel(nowIso),
         };
-        const nextFreeUsed =
-          typeof data.free_spins_used === 'number'
-            ? data.free_spins_used
-            : spinSource === 'free'
-            ? Math.min(FREE_DAILY_WHEEL_SPINS, freeSpinsUsed + 1)
-            : freeSpinsUsed;
-        const nextTickets =
-          typeof data.extra_tickets === 'number'
-            ? data.extra_tickets
-            : spinSource === 'ticket'
-            ? Math.max(0, currentState.extraTickets - 1)
-            : currentState.extraTickets;
-
         const nextState: WheelState = {
           spinDate: today,
           freeSpinsUsed: nextFreeUsed,
-          extraTickets: nextTickets,
+          extraTickets: nextPaidTickets,
           history: [historyEntry, ...currentState.history].slice(0, 20),
           source: 'supabase',
         };
         writeLocalWheelState(userId, nextState);
         return {
           ok: true,
-          message: `¡Ganaste ${winningPrize.label}!`,
+          message:
+            isFounder && spinSource === 'founder_test'
+              ? `[Prueba Fundador] Resultado: ${winningPrize.label}`
+              : `¡Ganaste ${winningPrize.label}!`,
           winningPrize,
           winningIndex,
           spinSource,
@@ -658,49 +798,58 @@ export async function spinTacticalWheel(input: {
     }
   }
 
-  // 2) Fallback verificado con tablas wheel_user_spins / wheel_history si existen + espejo local
-  const winningIndex = pickWeightedPrizeIndex(prizes);
-  const winningPrize = prizes[winningIndex];
-  const spinSource: WheelSpinSource = isFounder
-    ? hasFree
-      ? 'free'
-      : hasTicket
-      ? 'ticket'
-      : 'founder_test'
-    : hasFree
+  // 2) Fallback verificado con separación estricta de contadores:
+  // primero consume free_used (< 3), luego paid_tickets.
+  const winningIndex = pickWeightedPrizeIndex(activePrizes);
+  const winningPrize = resolveSegmentPrize(activePrizes[winningIndex]);
+
+  const spinSource: WheelSpinSource = hasFree
     ? 'free'
-    : 'ticket';
+    : hasTicket
+    ? 'ticket'
+    : 'founder_test';
 
   const nextFreeUsed =
     spinSource === 'free'
-      ? Math.min(FREE_DAILY_WHEEL_SPINS, freeSpinsUsed + 1)
-      : freeSpinsUsed;
-  const nextTickets =
-    spinSource === 'ticket'
-      ? Math.max(0, currentState.extraTickets - 1)
-      : currentState.extraTickets;
+      ? Math.min(FREE_DAILY_WHEEL_SPINS, freeUsed + 1)
+      : freeUsed;
+  const nextPaidTickets =
+    spinSource === 'ticket' ? Math.max(0, paidTickets - 1) : paidTickets;
 
   const nowIso = new Date().toISOString();
   let historyId = `wh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   let usedDb = false;
 
   if (isSupabaseUuid(userId)) {
-    try {
-      const upRes = await supabase.from('wheel_user_spins').upsert(
-        {
-          user_id: userId,
-          spin_date: today,
-          free_spins_used: nextFreeUsed,
-          extra_tickets: nextTickets,
-          updated_at: nowIso,
-        },
-        { onConflict: 'user_id' }
-      );
-      if (!upRes.error) {
-        usedDb = true;
+    const spinPayloadCandidates: Record<string, unknown>[] = [
+      {
+        user_id: userId,
+        spin_date: today,
+        free_used: nextFreeUsed,
+        paid_tickets: nextPaidTickets,
+        updated_at: nowIso,
+      },
+      {
+        user_id: userId,
+        spin_date: today,
+        free_spins_used: nextFreeUsed,
+        extra_tickets: nextPaidTickets,
+        updated_at: nowIso,
+      },
+    ];
+    for (const payload of spinPayloadCandidates) {
+      try {
+        const upRes = await supabase
+          .from('wheel_user_spins')
+          .upsert(payload, { onConflict: 'user_id' });
+        if (!upRes.error) {
+          usedDb = true;
+          break;
+        }
+        if (!isMissingTableOrRpcError(upRes.error)) break;
+      } catch {
+        break;
       }
-    } catch {
-      // ignore if table absent
     }
 
     try {
@@ -742,7 +891,7 @@ export async function spinTacticalWheel(input: {
   const nextState: WheelState = {
     spinDate: today,
     freeSpinsUsed: nextFreeUsed,
-    extraTickets: nextTickets,
+    extraTickets: nextPaidTickets,
     history: [historyEntry, ...currentState.history].slice(0, 20),
     source: usedDb ? 'supabase' : currentState.source,
   };
