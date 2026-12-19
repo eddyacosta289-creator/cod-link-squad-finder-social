@@ -235,6 +235,7 @@ import {
   subscribeToNotificationsTable,
   subscribeToSquadRequests,
   subscribeToTacticalSquads,
+  updateTacticalSquadInSupabase,
 } from './services/tacticalSquadService';
 import {
   activatePaidVipViaRpc,
@@ -6828,6 +6829,8 @@ export default function App() {
     joinMode?: SquadJoinMode;
     specialty: string;
     description?: string;
+    coverImageUrl?: string;
+    leaderName?: string;
   }): Promise<boolean> => {
     if (!profile) return false;
     setCreatingSquad(true);
@@ -6839,14 +6842,16 @@ export default function App() {
       joinMode: input.joinMode,
       specialty: input.specialty,
       description: input.description,
+      coverImageUrl: input.coverImageUrl,
+      leaderName: input.leaderName,
       currentUser: profile,
     });
     setCreatingSquad(false);
 
     if (!res.ok || !res.squad) {
-      setCreateSquadError(
-        res.errorMessage || 'No se pudo crear la escuadra.'
-      );
+      const msg = res.errorMessage || 'No se pudo crear la escuadra.';
+      setCreateSquadError(msg);
+      showXpFeedback(msg);
       return false;
     }
 
@@ -6867,6 +6872,37 @@ export default function App() {
       true
     );
     return true;
+  };
+
+  const handleUpdateTacticalSquad = async (input: {
+    squad: TacticalSquad;
+    name: string;
+    mode: string;
+    specialty: string;
+    maxMembers: number;
+    joinMode?: SquadJoinMode;
+    description?: string;
+    coverImageUrl?: string | null;
+    newLeaderId?: string;
+  }): Promise<{ ok: boolean; message: string }> => {
+    if (!profile) {
+      return { ok: false, message: 'Sesión no disponible.' };
+    }
+    const res = await updateTacticalSquadInSupabase({
+      ...input,
+      currentUser: profile,
+    });
+    if (res.ok && res.squad) {
+      const updated = res.squad;
+      setTacticalSquads((prev) =>
+        prev.map((s) => (s.id === updated.id ? updated : s))
+      );
+      setAllTacticalSquads((prev) =>
+        prev.map((s) => (s.id === updated.id ? updated : s))
+      );
+      showXpFeedback(res.message, true);
+    }
+    return { ok: res.ok, message: res.message };
   };
 
   const handleJoinTacticalSquad = async (
@@ -6977,6 +7013,7 @@ export default function App() {
       squad,
       targetUserId,
       currentUserId: profile.id,
+      isFounder: isFounderAccount,
     });
     if (res.ok) {
       await refreshSquadListsForCurrentUser();
@@ -6994,6 +7031,7 @@ export default function App() {
     const res = await dissolveTacticalSquadInSupabase({
       squad,
       currentUserId: profile.id,
+      isFounder: isFounderAccount,
     });
     if (res.ok) {
       setTacticalSquads((prev) => prev.filter((s) => s.id !== squad.id));
@@ -8097,6 +8135,8 @@ export default function App() {
                     )}
                     blockedReasonsById={socialSnapshot.blockedReasonsById}
                     onCreateSquad={handleCreateTacticalSquad}
+                    onUpdateSquad={handleUpdateTacticalSquad}
+                    createSquadError={createSquadError}
                     onBlockPlayer={handleBlockPlayer}
                     onUnblockPlayer={handleUnblockPlayer}
                     extraPlayersById={socialSnapshot.playersById}
@@ -8735,6 +8775,7 @@ export default function App() {
         open={createSquadOpen}
         creating={creatingSquad}
         errorMessage={createSquadError}
+        leaderName={profile.gamerTag}
         onCreate={handleCreateTacticalSquad}
         onClose={() => setCreateSquadOpen(false)}
       />

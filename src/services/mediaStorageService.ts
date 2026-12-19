@@ -312,6 +312,26 @@ export async function uploadPostImageMedia(file: File): Promise<string> {
   });
 }
 
+export async function uploadSquadCoverMedia(
+  file: File
+): Promise<{ url: string; source: 'supabase' | 'local' }> {
+  const { mime, ext } = validateImageFile(file);
+  try {
+    const authUid = await requireAuthenticatedUserId();
+    const path = `squads/${authUid}/${Date.now()}-${randomSuffix()}.${ext}`;
+    const url = await uploadToCodlinkBucket({
+      path,
+      file,
+      contentType: mime,
+      upsert: false,
+    });
+    return { url, source: 'supabase' };
+  } catch {
+    const dataUrl = await readFileAsDataUrl(file);
+    return { url: dataUrl, source: 'local' };
+  }
+}
+
 const MAX_EVENT_COVER_RAW_BYTES = 25 * 1024 * 1024; // 25 MB antes de comprimir
 const TARGET_EVENT_COVER_MAX_BYTES = 400 * 1024; // < 400 KB
 const EVENT_COVER_MAX_WIDTH = 1200;

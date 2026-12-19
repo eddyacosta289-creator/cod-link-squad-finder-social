@@ -27,6 +27,7 @@ import { isSupabaseUuid } from './progressionService';
 import {
   FOUNDER_EMAIL,
   FOUNDER_GAMER_TAG,
+  isStrictFounderAccount,
   isVipActive,
 } from './sessionService';
 
@@ -49,6 +50,41 @@ export const TACTICAL_SQUAD_SPECIALTIES = [
 ] as const;
 
 export const MAX_SQUAD_MEMBERS = 5;
+export const MAX_OWNED_SQUADS_PER_USER = 5;
+
+const LOCAL_SQUAD_COVERS_KEY = 'codlink_squad_covers_v1';
+
+function readLocalSquadCovers(): Record<string, string> {
+  if (typeof window === 'undefined' || !window.localStorage) return {};
+  try {
+    const raw = window.localStorage.getItem(LOCAL_SQUAD_COVERS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function getLocalSquadCover(squadId: string): string | undefined {
+  if (!squadId) return undefined;
+  return readLocalSquadCovers()[squadId] || undefined;
+}
+
+export function setLocalSquadCover(squadId: string, url?: string): void {
+  if (!squadId || typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    const map = readLocalSquadCovers();
+    if (url && url.trim()) {
+      map[squadId] = url.trim();
+    } else {
+      delete map[squadId];
+    }
+    window.localStorage.setItem(LOCAL_SQUAD_COVERS_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 function isMissingColumnError(
   err: { code?: string; message?: string } | null
@@ -217,14 +253,23 @@ async function hydrateSquadRows(
       ? Math.max(2, Math.min(MAX_SQUAD_MEMBERS, Math.floor(parsedMax)))
       : MAX_SQUAD_MEMBERS;
 
+    const leaderProfile = enrichedMap[leaderId];
+    const resolvedCover =
+      (row.cover_image_url && String(row.cover_image_url).trim()) ||
+      (row.image_url && String(row.image_url).trim()) ||
+      getLocalSquadCover(String(row.id)) ||
+      undefined;
+
     return {
       id: String(row.id),
       name: String(row.name || 'Escuadra Táctica').trim(),
       mode: resolveSquadMode(row),
       specialty: resolveSquadSpecialty(row),
       description: row.description ?? undefined,
+      coverImageUrl: resolvedCover,
       leaderId:
         leaderId || members.find((m) => m.role === 'leader')?.userId || '',
+      leaderName: leaderProfile?.gamerTag || undefined,
       joinMode: resolveSquadJoinMode(row),
       maxMembers: Math.min(
         MAX_SQUAD_MEMBERS,
@@ -395,12 +440,18 @@ export async function createTacticalSquadInSupabase(input: {
   joinMode?: SquadJoinMode;
   specialty: string;
   description?: string;
+  coverImageUrl?: string;
+  leaderName?: string;
   currentUser: UserProfile;
 }): Promise<{ ok: boolean; squad?: TacticalSquad; errorMessage?: string }> {
   const cleanName = input.name.trim();
   const cleanMode = (input.mode ?? 'BR').trim() || 'BR';
   const cleanSpecialty = input.specialty.trim() || 'Escuadra Ranked';
   const cleanDescription = input.description?.trim() || undefined;
+  const cleanCover = input.coverImageUrl?.trim() || undefined;
+  const resolvedLeaderName =
+    input.leaderName?.trim() || input.currentUser.gamerTag;
+  const isFounder = isStrictFounderAccount(input.currentUser);
   const resolvedJoinMode: SquadJoinMode =
     input.joinMode === 'solicitud' ? 'solicitud' : 'abierta';
   const resolvedMaxMembers = Math.max(
@@ -430,7 +481,54 @@ export async function createTacticalSquadInSupabase(input: {
     };
   }
 
+  // Límite de hasta 5 escuadras administradas por usuario normal (Fundador sin tope estricto)
+  if (!isFounder) {
+    try {
+      const ownedRes = await supabase
+        .from('squads')
+        .select('id', { count: 'exact', head: true })
+        .eq('leader_id', authUid);
+      if (
+        !ownedRes.error &&
+        typeof ownedRes.count === 'number' &&
+        ownedRes.count >= MAX_OWNED_SQUADS_PER_USER
+      ) {
+        return {
+          ok: false,
+          errorMessage: `Has alcanzado el límite de ${MAX_OWNED_SQUADS_PER_USER} escuadras administradas. Elimina una para crear otra.`,
+        };
+      }
+    } catch {
+      // ignore count check failure
+    }
+  }
+
   const payloadCandidates: Record<string, unknown>[] = [
+    ...(cleanCover
+      ? [
+          {
+            name: cleanName,
+            mode: cleanMode,
+            specialty: cleanSpecialty,
+            description: cleanDescription ?? null,
+            cover_image_url: cleanCover,
+            leader_id: authUid,
+            leader_user_id: authUid,
+            join_mode: resolvedJoinMode,
+            max_members: resolvedMaxMembers,
+          },
+          {
+            name: cleanName,
+            mode: cleanMode,
+            specialty: cleanSpecialty,
+            description: cleanDescription ?? null,
+            image_url: cleanCover,
+            leader_id: authUid,
+            join_mode: resolvedJoinMode,
+            max_members: resolvedMaxMembers,
+          },
+        ]
+      : []),
     {
       name: cleanName,
       mode: cleanMode,
@@ -605,6 +703,10 @@ export async function createTacticalSquadInSupabase(input: {
     privacy: input.currentUser.privacy,
   };
 
+  if (cleanCover) {
+    setLocalSquadCover(String(createdSquadRow.id), cleanCover);
+  }
+
   return {
     ok: true,
     squad: {
@@ -613,7 +715,9 @@ export async function createTacticalSquadInSupabase(input: {
       mode: cleanMode,
       specialty: cleanSpecialty,
       description: cleanDescription,
+      coverImageUrl: cleanCover,
       leaderId: authUid,
+      leaderName: resolvedLeaderName,
       joinMode: resolvedJoinMode,
       maxMembers: resolvedMaxMembers,
       createdAt: createdSquadRow.created_at ?? new Date().toISOString(),
@@ -630,6 +734,160 @@ export async function createTacticalSquadInSupabase(input: {
           profile: creatorAsOther,
         },
       ],
+    },
+  };
+}
+
+export async function updateTacticalSquadInSupabase(input: {
+  squad: TacticalSquad;
+  name: string;
+  mode?: string;
+  specialty: string;
+  maxMembers?: number;
+  joinMode?: SquadJoinMode;
+  description?: string;
+  coverImageUrl?: string | null;
+  newLeaderId?: string;
+  currentUser: UserProfile;
+}): Promise<{ ok: boolean; squad?: TacticalSquad; message: string }> {
+  const { squad, currentUser } = input;
+  const isFounder = isStrictFounderAccount(currentUser);
+  const isLeader = squad.leaderId === currentUser.id;
+  if (!isLeader && !isFounder) {
+    return {
+      ok: false,
+      message: 'Solo el líder de la escuadra o el Fundador pueden editarla.',
+    };
+  }
+
+  const cleanName = input.name.trim();
+  if (cleanName.length < 2) {
+    return {
+      ok: false,
+      message: 'El nombre de la escuadra debe tener al menos 2 caracteres.',
+    };
+  }
+
+  const cleanMode = (input.mode ?? squad.mode ?? 'BR').trim() || 'BR';
+  const cleanSpecialty = input.specialty.trim() || squad.specialty;
+  const cleanDescription =
+    input.description !== undefined
+      ? input.description.trim() || undefined
+      : squad.description;
+  const resolvedJoinMode: SquadJoinMode =
+    input.joinMode === 'solicitud'
+      ? 'solicitud'
+      : input.joinMode === 'abierta'
+      ? 'abierta'
+      : squad.joinMode;
+  const resolvedMax = Math.max(
+    Math.max(2, Math.min(MAX_SQUAD_MEMBERS, squad.members.length)),
+    Math.min(
+      MAX_SQUAD_MEMBERS,
+      Math.floor(Number(input.maxMembers ?? squad.maxMembers ?? MAX_SQUAD_MEMBERS))
+    )
+  );
+  const resolvedCover =
+    input.coverImageUrl === null
+      ? undefined
+      : input.coverImageUrl !== undefined
+      ? input.coverImageUrl.trim() || undefined
+      : squad.coverImageUrl;
+  const resolvedLeaderId =
+    isFounder && input.newLeaderId && input.newLeaderId.trim()
+      ? input.newLeaderId.trim()
+      : squad.leaderId;
+  const specialtyWithMode = `[${cleanMode}] ${cleanSpecialty}`;
+
+  const updateCandidates: Record<string, unknown>[] = [
+    {
+      name: cleanName,
+      mode: cleanMode,
+      specialty: cleanSpecialty,
+      description: cleanDescription ?? null,
+      cover_image_url: resolvedCover ?? null,
+      join_mode: resolvedJoinMode,
+      max_members: resolvedMax,
+      leader_id: resolvedLeaderId,
+    },
+    {
+      name: cleanName,
+      mode: cleanMode,
+      specialty: cleanSpecialty,
+      description: cleanDescription ?? null,
+      image_url: resolvedCover ?? null,
+      join_mode: resolvedJoinMode,
+      max_members: resolvedMax,
+      leader_id: resolvedLeaderId,
+    },
+    {
+      name: cleanName,
+      mode: cleanMode,
+      specialty: cleanSpecialty,
+      description: cleanDescription ?? null,
+      join_mode: resolvedJoinMode,
+      max_members: resolvedMax,
+      leader_id: resolvedLeaderId,
+    },
+    {
+      name: cleanName,
+      mode: cleanMode,
+      specialty: cleanSpecialty,
+      description: cleanDescription ?? null,
+      max_members: resolvedMax,
+    },
+    {
+      name: cleanName,
+      specialty: specialtyWithMode,
+      description: cleanDescription ?? null,
+    },
+    {
+      name: cleanName,
+      specialty: specialtyWithMode,
+    },
+  ];
+
+  let lastError: { code?: string; message?: string } | null = null;
+  let updated = false;
+  for (const payload of updateCandidates) {
+    const res = await supabase
+      .from('squads')
+      .update(payload)
+      .eq('id', squad.id);
+    if (!res.error) {
+      updated = true;
+      lastError = null;
+      break;
+    }
+    lastError = res.error;
+    if (!isMissingColumnError(res.error)) {
+      break;
+    }
+  }
+
+  if (!updated) {
+    return {
+      ok: false,
+      message:
+        lastError?.message || 'No se pudieron guardar los cambios de la escuadra.',
+    };
+  }
+
+  setLocalSquadCover(squad.id, resolvedCover);
+
+  return {
+    ok: true,
+    message: `Escuadra "${cleanName}" actualizada correctamente.`,
+    squad: {
+      ...squad,
+      name: cleanName,
+      mode: cleanMode,
+      specialty: cleanSpecialty,
+      description: cleanDescription,
+      coverImageUrl: resolvedCover,
+      joinMode: resolvedJoinMode,
+      maxMembers: resolvedMax,
+      leaderId: resolvedLeaderId,
     },
   };
 }
@@ -1045,11 +1303,12 @@ export async function inviteFriendToSquadInSupabase(input: {
   currentUser: UserProfile;
 }): Promise<{ ok: boolean; message: string }> {
   const { squad, friend, currentUser } = input;
+  const isFounder = isStrictFounderAccount(currentUser);
 
-  if (squad.leaderId !== currentUser.id) {
+  if (squad.leaderId !== currentUser.id && !isFounder) {
     return {
       ok: false,
-      message: 'Solo el líder de la escuadra puede invitar operadores.',
+      message: 'Solo el líder de la escuadra o el Fundador pueden invitar operadores.',
     };
   }
   if (friend.id === currentUser.id) {
@@ -1127,18 +1386,19 @@ export async function removeSquadMemberInSupabase(input: {
   squad: TacticalSquad;
   targetUserId: string;
   currentUserId: string;
+  isFounder?: boolean;
 }): Promise<{ ok: boolean; message: string }> {
-  const { squad, targetUserId, currentUserId } = input;
+  const { squad, targetUserId, currentUserId, isFounder = false } = input;
   const isLeader = squad.leaderId === currentUserId;
   const isSelfLeave = targetUserId === currentUserId;
 
-  if (!isLeader && !isSelfLeave) {
+  if (!isLeader && !isSelfLeave && !isFounder) {
     return {
       ok: false,
-      message: 'Solo el líder puede expulsar miembros de la escuadra.',
+      message: 'Solo el líder o el Fundador pueden expulsar miembros de la escuadra.',
     };
   }
-  if (targetUserId === squad.leaderId) {
+  if (targetUserId === squad.leaderId && !isFounder) {
     return {
       ok: false,
       message: 'El líder no puede salir sin disolver la escuadra.',
@@ -1177,12 +1437,13 @@ export async function removeSquadMemberInSupabase(input: {
 export async function dissolveTacticalSquadInSupabase(input: {
   squad: TacticalSquad;
   currentUserId: string;
+  isFounder?: boolean;
 }): Promise<{ ok: boolean; message: string }> {
-  const { squad, currentUserId } = input;
-  if (squad.leaderId !== currentUserId) {
+  const { squad, currentUserId, isFounder = false } = input;
+  if (squad.leaderId !== currentUserId && !isFounder) {
     return {
       ok: false,
-      message: 'Solo el líder puede disolver esta escuadra.',
+      message: 'Solo el líder o el Fundador pueden eliminar esta escuadra.',
     };
   }
 
@@ -1207,13 +1468,15 @@ export async function dissolveTacticalSquadInSupabase(input: {
   if (res.error) {
     return {
       ok: false,
-      message: res.error.message || 'No se pudo disolver la escuadra.',
+      message: res.error.message || 'No se pudo eliminar la escuadra.',
     };
   }
 
+  setLocalSquadCover(squad.id, undefined);
+
   return {
     ok: true,
-    message: `Escuadra "${squad.name}" disuelta.`,
+    message: `Escuadra "${squad.name}" eliminada.`,
   };
 }
 
@@ -2113,10 +2376,11 @@ export async function sendSquadInvitationInSupabase(input: {
   currentUser: UserProfile;
 }): Promise<{ ok: boolean; message: string; request?: SquadRequestRecord }> {
   const { squad, targetPlayer, currentUser } = input;
-  if (squad.leaderId !== currentUser.id) {
+  const isFounder = isStrictFounderAccount(currentUser);
+  if (squad.leaderId !== currentUser.id && !isFounder) {
     return {
       ok: false,
-      message: 'Solo el dueño de la escuadra puede invitar jugadores.',
+      message: 'Solo el dueño de la escuadra o el Fundador pueden invitar jugadores.',
     };
   }
   if (targetPlayer.id === currentUser.id) {
@@ -2235,16 +2499,17 @@ export async function respondToSquadRequestInSupabase(input: {
   currentUser: UserProfile;
 }): Promise<{ ok: boolean; message: string }> {
   const { request, squad, decision, currentUser } = input;
+  const isFounder = isStrictFounderAccount(currentUser);
   const isLeader = squad.leaderId === currentUser.id;
   const isTargetUser = request.userId === currentUser.id;
 
-  if (request.requestType === 'solicitud' && !isLeader) {
+  if (request.requestType === 'solicitud' && !isLeader && !isFounder) {
     return {
       ok: false,
-      message: 'Solo el dueño de la escuadra puede aprobar o rechazar solicitudes.',
+      message: 'Solo el dueño de la escuadra o el Fundador pueden aprobar o rechazar solicitudes.',
     };
   }
-  if (request.requestType === 'invitacion' && !isTargetUser && !isLeader) {
+  if (request.requestType === 'invitacion' && !isTargetUser && !isLeader && !isFounder) {
     return {
       ok: false,
       message: 'No tienes permiso para responder esta invitación.',

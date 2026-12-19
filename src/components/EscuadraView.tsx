@@ -5,9 +5,11 @@ import {
   Check,
   Clock,
   Crown,
+  ImagePlus,
   Inbox,
   Lock,
   LogOut,
+  Pencil,
   Plus,
   Search,
   Send,
@@ -25,12 +27,14 @@ import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
 import { CODLINK_ASSETS } from '../data/assetRegistry';
 import { SQUAD_CHANNELS } from '../data/players';
 import { getRankById } from '../data/ranks';
+import { uploadSquadCoverMedia } from '../services/mediaStorageService';
 import {
   FOUNDER_BADGE_LABEL,
   isFounderEmail,
   isFounderGamerTag,
   isVipActive,
 } from '../services/sessionService';
+import { MAX_OWNED_SQUADS_PER_USER } from '../services/tacticalSquadService';
 import {
   ChatMessage,
   ChatMessageReactionSummary,
@@ -75,7 +79,21 @@ interface EscuadraViewProps {
     joinMode?: SquadJoinMode;
     specialty: string;
     description?: string;
+    coverImageUrl?: string;
+    leaderName?: string;
   }) => Promise<boolean>;
+  onUpdateSquad?: (input: {
+    squad: TacticalSquad;
+    name: string;
+    mode: string;
+    specialty: string;
+    maxMembers: number;
+    joinMode?: SquadJoinMode;
+    description?: string;
+    coverImageUrl?: string | null;
+    newLeaderId?: string;
+  }) => Promise<{ ok: boolean; message: string }>;
+  createSquadError?: string;
   onJoinSquad?: (
     squad: TacticalSquad
   ) => Promise<{ ok: boolean; message: string }>;
@@ -176,6 +194,8 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
   onSelectChannelId,
   onOpenCreateSquad,
   onCreateSquad,
+  onUpdateSquad,
+  createSquadError = '',
   onJoinSquad,
   onRequestJoinSquad,
   onInviteFriendToSquad,
@@ -231,9 +251,29 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
     SQUAD_CLASS_ROLES[0]
   );
   const [newSquadMode, setNewSquadMode] = useState<'BR' | 'MJ'>('BR');
+  const [newSquadJoinMode, setNewSquadJoinMode] =
+    useState<SquadJoinMode>('abierta');
+  const [newSquadCoverUrl, setNewSquadCoverUrl] = useState('');
+  const [uploadingInlineCover, setUploadingInlineCover] = useState(false);
+  const inlineCoverInputRef = useRef<HTMLInputElement | null>(null);
   const [creatingInline, setCreatingInline] = useState(false);
   const [inlineCreateError, setInlineCreateError] = useState('');
   const [inlineCreateSuccess, setInlineCreateSuccess] = useState('');
+
+  // Modal de edición de escuadra (dueño/líder o Fundador)
+  const [editingSquad, setEditingSquad] = useState<TacticalSquad | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editRole, setEditRole] = useState<string>(SQUAD_CLASS_ROLES[0]);
+  const [editMode, setEditMode] = useState<string>('BR');
+  const [editJoinMode, setEditJoinMode] = useState<SquadJoinMode>('abierta');
+  const [editMaxMembers, setEditMaxMembers] = useState<number>(5);
+  const [editDescription, setEditDescription] = useState('');
+  const [editCoverUrl, setEditCoverUrl] = useState<string>('');
+  const [editNewLeaderId, setEditNewLeaderId] = useState<string>('');
+  const [uploadingEditCover, setUploadingEditCover] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState('');
+  const editCoverInputRef = useRef<HTMLInputElement | null>(null);
 
   // Panel de administración (solo líder/creador o Fundador)
   const [adminPanelOpen, setAdminPanelOpen] = useState(true);
@@ -409,10 +449,112 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
     setSquadBusyAction(null);
   };
 
+  const openEditSquadModal = (squad: TacticalSquad) => {
+    setEditingSquad(squad);
+    setEditName(squad.name);
+    setEditRole(squad.specialty || SQUAD_CLASS_ROLES[0]);
+    setEditMode(squad.mode || 'BR');
+    setEditJoinMode(squad.joinMode === 'solicitud' ? 'solicitud' : 'abierta');
+    setEditMaxMembers(Math.min(5, Math.max(2, squad.maxMembers || 5)));
+    setEditDescription(squad.description || '');
+    setEditCoverUrl(squad.coverImageUrl || '');
+    setEditNewLeaderId(squad.leaderId || '');
+    setEditError('');
+  };
+
+  const handleInlineCoverUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setInlineCreateError('');
+    setUploadingInlineCover(true);
+    try {
+      const res = await uploadSquadCoverMedia(file);
+      setNewSquadCoverUrl(res.url);
+    } catch (err) {
+      setInlineCreateError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo cargar la imagen de portada.'
+      );
+    } finally {
+      setUploadingInlineCover(false);
+      if (inlineCoverInputRef.current) inlineCoverInputRef.current.value = '';
+    }
+  };
+
+  const handleEditCoverUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setEditError('');
+    setUploadingEditCover(true);
+    try {
+      const res = await uploadSquadCoverMedia(file);
+      setEditCoverUrl(res.url);
+    } catch (err) {
+      setEditError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo cargar la imagen de portada.'
+      );
+    } finally {
+      setUploadingEditCover(false);
+      if (editCoverInputRef.current) editCoverInputRef.current.value = '';
+    }
+  };
+
+  const handleSaveEditedSquad = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingSquad || !onUpdateSquad) return;
+    setEditError('');
+    const cleanName = editName.trim();
+    if (cleanName.length < 2) {
+      setEditError('El nombre debe tener al menos 2 caracteres.');
+      return;
+    }
+    setSavingEdit(true);
+    try {
+      const res = await onUpdateSquad({
+        squad: editingSquad,
+        name: cleanName,
+        mode: editMode,
+        specialty: editRole.trim() || 'Rusher',
+        maxMembers: Math.min(5, Math.max(editingSquad.members.length, editMaxMembers)),
+        joinMode: editJoinMode,
+        description: editDescription.trim() || undefined,
+        coverImageUrl: editCoverUrl ? editCoverUrl : null,
+        newLeaderId:
+          isFounderUser && editNewLeaderId && editNewLeaderId !== editingSquad.leaderId
+            ? editNewLeaderId
+            : undefined,
+      });
+      if (!res.ok) {
+        setEditError(res.message);
+        return;
+      }
+      setSquadFeedback({ ok: true, message: res.message });
+      setEditingSquad(null);
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
   const handleInlineCreateSquad = async (e: React.FormEvent) => {
     e.preventDefault();
     setInlineCreateError('');
     setInlineCreateSuccess('');
+    if (
+      !isFounderUser &&
+      ownedSquadsCount >= MAX_OWNED_SQUADS_PER_USER
+    ) {
+      setInlineCreateError(
+        `Has alcanzado el límite de ${MAX_OWNED_SQUADS_PER_USER} escuadras administradas. Elimina una para crear otra.`
+      );
+      return;
+    }
     const cleanLeader = creatorNameInput.trim() || profile.gamerTag;
     const cleanName = newSquadName.trim();
     if (cleanName.length < 2) {
@@ -431,17 +573,20 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
         name: cleanName,
         mode: newSquadMode,
         maxMembers: 5,
-        joinMode: 'abierta',
+        joinMode: newSquadJoinMode,
         specialty: newSquadRole,
         description: `Creada por ${cleanLeader} · Clase principal: ${newSquadRole}`,
+        coverImageUrl: newSquadCoverUrl || undefined,
+        leaderName: cleanLeader,
       });
       if (ok) {
         setNewSquadName('');
+        setNewSquadCoverUrl('');
         setInlineCreateSuccess(`Escuadra "${cleanName}" creada correctamente.`);
         setInlineCreateOpen(false);
       } else {
         setInlineCreateError(
-          'No se pudo crear la escuadra. Intenta nuevamente.'
+          createSquadError || 'No se pudo crear la escuadra. Intenta nuevamente.'
         );
       }
     } finally {
@@ -497,6 +642,13 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
     Boolean(
       profile.isFounder && isFounderGamerTag(profile.gamerTag, profile.email)
     );
+  const ownedSquadsCount = (
+    allTacticalSquads && allTacticalSquads.length > 0
+      ? allTacticalSquads
+      : tacticalSquads
+  ).filter((s) => s.leaderId === profile.id).length;
+  const reachedOwnedSquadsLimit =
+    !isFounderUser && ownedSquadsCount >= MAX_OWNED_SQUADS_PER_USER;
   const isLeaderOfActiveSquad = Boolean(
     activeTacticalSquad && activeTacticalSquad.leaderId === profile.id
   );
@@ -692,11 +844,16 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
           {/* Lista "Mis Escuadras" */}
           <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-4 space-y-3">
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <Shield className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
                 <h2 className="text-sm font-bold text-[#F1F3F5]">
                   Mis Escuadras ({tacticalSquads.length})
                 </h2>
+                <span className="px-2 py-0.5 rounded-md bg-[#1A202B] border border-[#2C3546] text-[10px] font-semibold text-[#CBD5E1]">
+                  {isFounderUser
+                    ? `Administradas: ${ownedSquadsCount} · Sin límite (Fundador)`
+                    : `Administradas: ${ownedSquadsCount}/${MAX_OWNED_SQUADS_PER_USER}`}
+                </span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {onOpenCreateSquad && (
@@ -742,124 +899,213 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
             {inlineCreateOpen && (
               <form
                 onSubmit={handleInlineCreateSquad}
-                className="p-3.5 sm:p-4 rounded-xl bg-[#0F1218] border border-[#E2A43B]/45 space-y-3"
+                className="rounded-xl bg-[#0F1218] border border-[#E2A43B]/45 overflow-hidden"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#FBBF24]">
-                    <Crown className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Crear nueva escuadra (máx. 5 jugadores)</span>
+                {/* Encabezado con nombre grande y líder/creador a un lado */}
+                <div className="relative bg-[#131722] border-b border-[#252D3D]">
+                  {newSquadCoverUrl && (
+                    <div className="relative h-28 sm:h-36 w-full bg-[#090B0E]">
+                      <img
+                        src={newSquadCoverUrl}
+                        alt="Portada de la nueva escuadra"
+                        className="w-full h-full object-cover"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#0F1218] via-[#0F1218]/35 to-transparent" />
+                      <button
+                        type="button"
+                        onClick={() => setNewSquadCoverUrl('')}
+                        aria-label="Quitar portada"
+                        className="absolute top-2 right-2 w-8 h-8 rounded-lg bg-black/75 hover:bg-[#7F1D1D] text-white flex items-center justify-center cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+                  <div className="p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="min-w-0">
+                      <p className="font-display text-xl sm:text-2xl font-bold text-[#F1F3F5] leading-tight truncate">
+                        {newSquadName.trim() || 'Nueva Escuadra'}
+                      </p>
+                      <p className="text-[11px] text-[#E2A43B]">
+                        {newSquadRole} · {newSquadMode} · Máx. 5 integrantes · Permanente
+                      </p>
+                    </div>
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#E2A43B]/15 border border-[#E2A43B]/45 text-xs font-bold text-[#FBBF24] shrink-0">
+                      <Crown className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>
+                        Líder: {creatorNameInput.trim() || profile.gamerTag}
+                      </span>
+                    </span>
                   </div>
-                  <span className="text-[10px] text-[#9CA3AF]">
-                    Serás el líder y administrador
-                  </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                  <div>
-                    <label
-                      htmlFor="inline-squad-leader"
-                      className="block text-[11px] font-medium text-[#CBD5E1] mb-1"
-                    >
-                      Nombre del líder / creador
-                    </label>
+                <div className="p-3.5 sm:p-4 space-y-3">
+                  {/* Carga de portada / captura */}
+                  <div className="flex flex-wrap items-center gap-2">
                     <input
-                      id="inline-squad-leader"
-                      type="text"
-                      value={creatorNameInput}
-                      onChange={(e) => setCreatorNameInput(e.target.value)}
-                      placeholder="Tu nombre de operador"
-                      maxLength={32}
-                      className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-[#141820] border border-[#283040] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                      ref={inlineCoverInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleInlineCoverUpload}
+                      className="hidden"
                     />
+                    <button
+                      type="button"
+                      disabled={uploadingInlineCover}
+                      onClick={() => inlineCoverInputRef.current?.click()}
+                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#191F29] hover:bg-[#222A38] border border-[#313A4B] text-xs font-semibold text-[#E5E7EB] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <ImagePlus
+                        className="w-4 h-4 text-[#E2A43B]"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        {uploadingInlineCover
+                          ? 'Subiendo imagen...'
+                          : newSquadCoverUrl
+                          ? 'Cambiar imagen / captura'
+                          : 'Subir imagen o captura de portada'}
+                      </span>
+                    </button>
+                    {reachedOwnedSquadsLimit && (
+                      <span className="text-[11px] font-semibold text-[#FCA5A5]">
+                        Límite alcanzado ({MAX_OWNED_SQUADS_PER_USER}/
+                        {MAX_OWNED_SQUADS_PER_USER} escuadras).
+                      </span>
+                    )}
                   </div>
 
-                  <div>
-                    <label
-                      htmlFor="inline-squad-name"
-                      className="block text-[11px] font-medium text-[#CBD5E1] mb-1"
-                    >
-                      Nombre de la escuadra
-                    </label>
-                    <input
-                      id="inline-squad-name"
-                      type="text"
-                      required
-                      value={newSquadName}
-                      onChange={(e) => setNewSquadName(e.target.value)}
-                      placeholder="Ej. Lobos Tácticos"
-                      maxLength={40}
-                      className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-[#141820] border border-[#283040] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
-                    />
-                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                    <div>
+                      <label
+                        htmlFor="inline-squad-leader"
+                        className="block text-[11px] font-medium text-[#CBD5E1] mb-1"
+                      >
+                        Líder / creador
+                      </label>
+                      <input
+                        id="inline-squad-leader"
+                        type="text"
+                        value={creatorNameInput}
+                        onChange={(e) => setCreatorNameInput(e.target.value)}
+                        placeholder="Tu nombre de operador"
+                        maxLength={32}
+                        className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-[#141820] border border-[#283040] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                      />
+                    </div>
 
-                  <div>
-                    <label
-                      htmlFor="inline-squad-role"
-                      className="block text-[11px] font-medium text-[#CBD5E1] mb-1"
-                    >
-                      Clase / Rol principal
-                    </label>
-                    <select
-                      id="inline-squad-role"
-                      value={newSquadRole}
-                      onChange={(e) => setNewSquadRole(e.target.value)}
-                      className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-[#141820] border border-[#283040] text-xs text-[#F1F3F5] focus:outline-none focus:border-[#E2A43B]"
-                    >
-                      {SQUAD_CLASS_ROLES.map((roleOpt) => (
-                        <option key={roleOpt} value={roleOpt}>
-                          {roleOpt}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                    <div>
+                      <label
+                        htmlFor="inline-squad-name"
+                        className="block text-[11px] font-medium text-[#CBD5E1] mb-1"
+                      >
+                        Nombre de la escuadra
+                      </label>
+                      <input
+                        id="inline-squad-name"
+                        type="text"
+                        required
+                        value={newSquadName}
+                        onChange={(e) => setNewSquadName(e.target.value)}
+                        placeholder="Ej. Lobos Tácticos"
+                        maxLength={40}
+                        className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-[#141820] border border-[#283040] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                      />
+                    </div>
 
-                  <div>
-                    <span className="block text-[11px] font-medium text-[#CBD5E1] mb-1">
-                      Modo de juego
-                    </span>
-                    <div className="grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-[#141820] border border-[#283040] min-h-[38px]">
-                      {(['BR', 'MJ'] as const).map((m) => (
-                        <button
-                          key={m}
-                          type="button"
-                          onClick={() => setNewSquadMode(m)}
-                          className={`rounded-lg text-xs font-bold cursor-pointer transition-colors ${
-                            newSquadMode === m
-                              ? 'bg-[#E2A43B] text-[#0B0D10]'
-                              : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
-                          }`}
-                        >
-                          {m}
-                        </button>
-                      ))}
+                    <div>
+                      <label
+                        htmlFor="inline-squad-role"
+                        className="block text-[11px] font-medium text-[#CBD5E1] mb-1"
+                      >
+                        Rol / clase principal
+                      </label>
+                      <select
+                        id="inline-squad-role"
+                        value={newSquadRole}
+                        onChange={(e) => setNewSquadRole(e.target.value)}
+                        className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-[#141820] border border-[#283040] text-xs text-[#F1F3F5] focus:outline-none focus:border-[#E2A43B]"
+                      >
+                        {SQUAD_CLASS_ROLES.map((roleOpt) => (
+                          <option key={roleOpt} value={roleOpt}>
+                            {roleOpt}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <span className="block text-[11px] font-medium text-[#CBD5E1] mb-1">
+                        Modo
+                      </span>
+                      <div className="grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-[#141820] border border-[#283040] min-h-[38px]">
+                        {(['BR', 'MJ'] as const).map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => setNewSquadMode(m)}
+                            className={`rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                              newSquadMode === m
+                                ? 'bg-[#E2A43B] text-[#0B0D10]'
+                                : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
+                            }`}
+                          >
+                            {m}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="inline-squad-access"
+                        className="block text-[11px] font-medium text-[#CBD5E1] mb-1"
+                      >
+                        Acceso
+                      </label>
+                      <select
+                        id="inline-squad-access"
+                        value={newSquadJoinMode}
+                        onChange={(e) =>
+                          setNewSquadJoinMode(
+                            e.target.value === 'solicitud'
+                              ? 'solicitud'
+                              : 'abierta'
+                          )
+                        }
+                        className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-[#141820] border border-[#283040] text-xs text-[#F1F3F5] focus:outline-none focus:border-[#E2A43B]"
+                      >
+                        <option value="abierta">Entrada libre</option>
+                        <option value="solicitud">Con aprobación</option>
+                      </select>
                     </div>
                   </div>
-                </div>
 
-                {inlineCreateError && (
-                  <p className="text-xs text-[#FCA5A5] font-medium">
-                    {inlineCreateError}
-                  </p>
-                )}
+                  {inlineCreateError && (
+                    <p className="text-xs text-[#FCA5A5] font-medium">
+                      {inlineCreateError}
+                    </p>
+                  )}
 
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setInlineCreateOpen(false)}
-                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#1C212A] hover:bg-[#262D3A] text-xs font-semibold text-[#D1D5DB] cursor-pointer"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={creatingInline}
-                    className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-50 text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>
-                      {creatingInline ? 'Creando...' : 'Crear escuadra'}
-                    </span>
-                  </button>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setInlineCreateOpen(false)}
+                      className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#1C212A] hover:bg-[#262D3A] text-xs font-semibold text-[#D1D5DB] cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={creatingInline || reachedOwnedSquadsLimit}
+                      className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-50 text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>
+                        {creatingInline ? 'Creando...' : 'Crear escuadra'}
+                      </span>
+                    </button>
+                  </div>
                 </div>
               </form>
             )}
@@ -1150,11 +1396,27 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                   const hasSentRequest = myPendingRequestSquadIds.has(squad.id);
                   const incomingInvite = incomingInviteBySquadId[squad.id];
 
+                  const canManageCard = isLeader || isFounderUser;
+                  const cardLeaderName =
+                    squad.leaderName ||
+                    (isLeader
+                      ? profile.gamerTag
+                      : extraPlayersById[squad.leaderId]?.gamerTag ||
+                        squad.members.find((m) => m.userId === squad.leaderId)
+                          ?.profile?.gamerTag ||
+                        'Líder');
+                  const pendingCountForCard = squadRequests.filter(
+                    (r) =>
+                      r.squadId === squad.id &&
+                      r.requestType === 'solicitud' &&
+                      r.status === 'pendiente'
+                  ).length;
+
                   return (
                     <article
                       key={`avail-${squad.id}`}
-                      className={`p-3.5 rounded-xl bg-[#0F1216] border space-y-3 ${
-                        isMember
+                      className={`rounded-xl bg-[#0F1216] border overflow-hidden ${
+                        isMember || canManageCard
                           ? 'border-[#E2A43B]/45'
                           : isFull
                           ? 'border-[#2D2124] opacity-90'
@@ -1163,10 +1425,26 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                           : 'border-emerald-500/35'
                       }`}
                     >
+                      {/* Portada configurada de la escuadra */}
+                      {squad.coverImageUrl && (
+                        <div className="relative h-32 sm:h-36 w-full bg-[#090B0E] overflow-hidden">
+                          <img
+                            src={squad.coverImageUrl}
+                            alt={`Portada de ${squad.name}`}
+                            className="w-full h-full object-cover"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-[#0F1216] via-[#0F1216]/25 to-transparent" />
+                          <span className="absolute top-2 right-2 px-2 py-0.5 rounded-md bg-black/75 border border-white/15 text-[11px] font-mono-tabular font-bold text-[#F1F3F5]">
+                            {squad.members.length}/{maxSlots}
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="p-3.5 space-y-3">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <h3 className="text-sm font-bold text-[#F1F3F5] truncate">
+                            <h3 className="font-display text-lg sm:text-xl font-bold text-[#F1F3F5] leading-tight truncate">
                               {squad.name}
                             </h3>
                             <span
@@ -1197,9 +1475,15 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                               </span>
                             )}
                           </div>
-                          <p className="mt-0.5 text-[11px] text-[#E2A43B]">
-                            {squad.specialty}
-                          </p>
+                          <div className="mt-1 flex items-center gap-2 flex-wrap text-[11px]">
+                            <span className="text-[#E2A43B] font-semibold">
+                              Rol: {squad.specialty}
+                            </span>
+                            <span className="text-[#CBD5E1] inline-flex items-center gap-1">
+                              <Crown className="w-3 h-3 text-[#FBBF24]" aria-hidden="true" />
+                              Líder: <strong className="text-[#F1F3F5]">{cardLeaderName}</strong>
+                            </span>
+                          </div>
                           {squad.description && (
                             <p className="mt-1 text-[11px] text-[#9CA3AF] line-clamp-2">
                               {squad.description}
@@ -1209,7 +1493,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
 
                         <div className="text-right shrink-0 space-y-1">
                           <span className="inline-block px-2 py-0.5 rounded-md bg-[#181D26] border border-[#2A313E] text-[11px] font-mono-tabular font-bold text-[#F1F3F5]">
-                            {squad.members.length}/{maxSlots} jugadores
+                            {squad.members.length}/{maxSlots}
                           </span>
                           <p
                             className={`text-[10px] font-semibold ${
@@ -1217,11 +1501,16 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                             }`}
                           >
                             {isFull
-                              ? 'Escuadra Completa'
+                              ? 'Completa (5/5)'
                               : `${openSlots} ${
                                   openSlots === 1 ? 'lugar libre' : 'lugares libres'
                                 }`}
                           </p>
+                          {canManageCard && pendingCountForCard > 0 && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FACC15]">
+                              {pendingCountForCard} solic.
+                            </span>
+                          )}
                         </div>
                       </div>
 
@@ -1486,6 +1775,67 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                           </div>
                         )}
                       </div>
+
+                      {/* Acciones de administración (dueño/líder o Fundador) */}
+                      {canManageCard && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[#1D222B]">
+                          <button
+                            type="button"
+                            onClick={() => openEditSquadModal(squad)}
+                            className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#1A2130] hover:bg-[#242E42] border border-[#3B82F6]/45 text-[11px] font-semibold text-[#93C5FD] inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Pencil className="w-3 h-3" aria-hidden="true" />
+                            <span>Editar escuadra</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveChannel(squad.id);
+                              setAdminPanelOpen(true);
+                            }}
+                            className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#1F1A10] hover:bg-[#2B2416] border border-[#E2A43B]/45 text-[11px] font-semibold text-[#FBBF24] inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Shield className="w-3 h-3" aria-hidden="true" />
+                            <span>
+                              Gestionar
+                              {pendingCountForCard > 0
+                                ? ` (${pendingCountForCard})`
+                                : ''}
+                            </span>
+                          </button>
+                          {confirmDissolveId === squad.id ? (
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={
+                                  squadBusyAction === `dissolve-${squad.id}`
+                                }
+                                onClick={() => handleDissolve(squad)}
+                                className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#991B1B] hover:bg-[#B91C1C] text-white text-[11px] font-bold cursor-pointer"
+                              >
+                                Confirmar eliminar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDissolveId(null)}
+                                className="min-h-[32px] px-2 py-1 rounded-lg bg-[#1C212A] text-[11px] text-[#D1D5DB] cursor-pointer"
+                              >
+                                No
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDissolveId(squad.id)}
+                              className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#261619] hover:bg-[#341D21] border border-[#5B2228] text-[11px] font-semibold text-[#FCA5A5] inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" aria-hidden="true" />
+                              <span>Eliminar escuadra</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      </div>
                     </article>
                   );
                 })}
@@ -1525,13 +1875,31 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
 
             {/* Cabecera de Escuadra Táctica o Sala Comunitaria */}
             {activeTacticalSquad ? (
-              <div className="p-4 border-b border-[#222731] bg-[#12151B] space-y-3">
+              <div className="border-b border-[#222731] bg-[#12151B]">
+                {activeTacticalSquad.coverImageUrl && (
+                  <div className="relative h-36 sm:h-44 w-full bg-[#090B0E] overflow-hidden">
+                    <img
+                      src={activeTacticalSquad.coverImageUrl}
+                      alt={`Portada de ${activeTacticalSquad.name}`}
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#12151B] via-[#12151B]/35 to-transparent" />
+                  </div>
+                )}
+                <div className="p-4 space-y-3">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
-                      <h2 className="font-display text-lg font-bold text-[#F1F3F5]">
+                      <h2 className="font-display text-xl sm:text-2xl font-bold text-[#F1F3F5]">
                         {activeTacticalSquad.name}
                       </h2>
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#E2A43B]/15 border border-[#E2A43B]/45 text-[11px] font-bold text-[#FBBF24]">
+                        <Crown className="w-3 h-3" aria-hidden="true" />
+                        Líder:{' '}
+                        {activeTacticalSquad.leaderName ||
+                          extraPlayersById[activeTacticalSquad.leaderId]?.gamerTag ||
+                          (isLeaderOfActiveSquad ? profile.gamerTag : 'Líder')}
+                      </span>
                       {activeTacticalSquad.mode && (
                         <span
                           className={`px-2 py-0.5 rounded-md border text-[11px] font-bold ${getSquadModeBadgeClasses(
@@ -1557,8 +1925,17 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {isLeaderOfActiveSquad ? (
+                    {canAdminActiveSquad ? (
                       <>
+                        <button
+                          type="button"
+                          onClick={() => openEditSquadModal(activeTacticalSquad)}
+                          className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#1A2130] hover:bg-[#242E42] border border-[#3B82F6]/45 text-xs font-semibold text-[#93C5FD] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Editar escuadra</span>
+                        </button>
+
                         <button
                           type="button"
                           disabled={activeSquadIsFull}
@@ -1588,7 +1965,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                               onClick={() => handleDissolve(activeTacticalSquad)}
                               className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#991B1B] hover:bg-[#B91C1C] text-white text-xs font-bold cursor-pointer"
                             >
-                              Confirmar disolver
+                              Confirmar eliminar
                             </button>
                             <button
                               type="button"
@@ -1607,7 +1984,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                             className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#261619] hover:bg-[#341D21] border border-[#5B2228] text-xs font-semibold text-[#FCA5A5] inline-flex items-center gap-1.5 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>Disolver</span>
+                            <span>Eliminar escuadra</span>
                           </button>
                         )}
                       </>
@@ -1633,7 +2010,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                   currentUser={profile}
                   extraPlayersById={extraPlayersById}
                   isMemberOfSquad={isMemberOfActiveSquad}
-                  isLeaderOfSquad={isLeaderOfActiveSquad}
+                  isLeaderOfSquad={canAdminActiveSquad}
                   busyRemoveAction={squadBusyAction}
                   onVisitPlayer={onVisitPlayer}
                   onRemoveMember={
@@ -1641,8 +2018,8 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                   }
                 />
 
-                {/* Bandeja exclusiva del Dueño: Solicitudes pendientes */}
-                {isLeaderOfActiveSquad &&
+                {/* Bandeja exclusiva del Dueño o Fundador: Solicitudes pendientes */}
+                {canAdminActiveSquad &&
                   pendingJoinRequestsForActiveSquad.length > 0 && (
                     <div className="p-3.5 rounded-xl bg-[#16150E] border border-[#E2A43B]/45 space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
@@ -1795,8 +2172,8 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                     </div>
                   )}
 
-                {/* Buscador rápido del Dueño: Invitar jugadores registrados */}
-                {isLeaderOfActiveSquad &&
+                {/* Buscador rápido del Dueño o Fundador: Invitar jugadores registrados */}
+                {canAdminActiveSquad &&
                   inviteFriendOpen &&
                   !activeSquadIsFull && (
                     <div className="p-3.5 rounded-xl bg-[#0F1216] border border-[#E2A43B]/40 space-y-2.5">
@@ -2281,6 +2658,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                     {squadFeedback.message}
                   </p>
                 )}
+                </div>
               </div>
             ) : (
               activePublicChannel && (
@@ -2856,6 +3234,294 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
         imageUrl={expandedImageUrl}
         onClose={() => setExpandedImageUrl(null)}
       />
+
+      {/* Modal para editar escuadra (dueño/líder o Fundador) */}
+      {editingSquad && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-squad-modal-title"
+          className="fixed inset-0 z-[75] flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-5 overflow-y-auto"
+          onClick={() => {
+            if (!savingEdit) setEditingSquad(null);
+          }}
+        >
+          <form
+            onSubmit={handleSaveEditedSquad}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-2xl bg-[#14171C] border border-[#E2A43B]/55 overflow-hidden shadow-2xl my-auto"
+          >
+            {/* Encabezado grande con nombre y líder */}
+            <div className="relative bg-[#0E1117] border-b border-[#252B36]">
+              {editCoverUrl && (
+                <div className="relative h-36 w-full bg-[#090B0E]">
+                  <img
+                    src={editCoverUrl}
+                    alt={`Portada de ${editName || editingSquad.name}`}
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#0E1117] via-[#0E1117]/35 to-transparent" />
+                  <button
+                    type="button"
+                    onClick={() => setEditCoverUrl('')}
+                    aria-label="Quitar imagen de portada"
+                    className="absolute top-2.5 right-2.5 w-8 h-8 rounded-lg bg-black/75 hover:bg-[#7F1D1D] text-white flex items-center justify-center cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+              <div className="px-5 py-3.5 flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2
+                      id="edit-squad-modal-title"
+                      className="font-display text-2xl font-bold text-[#F1F3F5] truncate"
+                    >
+                      {editName.trim() || editingSquad.name}
+                    </h2>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#E2A43B]/15 border border-[#E2A43B]/45 text-[11px] font-bold text-[#FBBF24]">
+                      <Crown className="w-3 h-3" aria-hidden="true" />
+                      <span>
+                        Líder:{' '}
+                        {editingSquad.leaderName ||
+                          extraPlayersById[editingSquad.leaderId]?.gamerTag ||
+                          (editingSquad.leaderId === profile.id
+                            ? profile.gamerTag
+                            : 'Líder')}
+                      </span>
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#9CA3AF]">
+                    Editar escuadra · Permanencia activa hasta que el dueño o Fundador la elimine.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={savingEdit}
+                  onClick={() => setEditingSquad(null)}
+                  aria-label="Cerrar edición"
+                  className="w-8 h-8 rounded-lg bg-[#1C212A] text-[#9CA3AF] hover:text-white flex items-center justify-center cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-5 space-y-3.5 max-h-[72dvh] overflow-y-auto">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={editCoverInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleEditCoverUpload}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={uploadingEditCover}
+                  onClick={() => editCoverInputRef.current?.click()}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#191F29] hover:bg-[#222A38] border border-[#313A4B] text-xs font-semibold text-[#E5E7EB] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <ImagePlus
+                    className="w-4 h-4 text-[#E2A43B]"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {uploadingEditCover
+                      ? 'Subiendo portada...'
+                      : editCoverUrl
+                      ? 'Cambiar imagen / captura'
+                      : 'Subir imagen o captura de portada'}
+                  </span>
+                </button>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="edit-squad-name"
+                  className="block text-[11px] font-medium text-[#CBD5E1] mb-1"
+                >
+                  Nombre de la escuadra
+                </label>
+                <input
+                  id="edit-squad-name"
+                  type="text"
+                  required
+                  maxLength={40}
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#0B0D10] border border-[#283040] text-sm text-[#F1F3F5] focus:outline-none focus:border-[#E2A43B]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label
+                    htmlFor="edit-squad-role"
+                    className="block text-[11px] font-medium text-[#CBD5E1] mb-1"
+                  >
+                    Rol / tipo
+                  </label>
+                  <select
+                    id="edit-squad-role"
+                    value={editRole}
+                    onChange={(e) => setEditRole(e.target.value)}
+                    className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#283040] text-xs text-[#F1F3F5]"
+                  >
+                    {!SQUAD_CLASS_ROLES.includes(
+                      editRole as (typeof SQUAD_CLASS_ROLES)[number]
+                    ) && <option value={editRole}>{editRole}</option>}
+                    {SQUAD_CLASS_ROLES.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="edit-squad-mode"
+                    className="block text-[11px] font-medium text-[#CBD5E1] mb-1"
+                  >
+                    Modo
+                  </label>
+                  <select
+                    id="edit-squad-mode"
+                    value={editMode}
+                    onChange={(e) => setEditMode(e.target.value)}
+                    className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#283040] text-xs text-[#F1F3F5]"
+                  >
+                    <option value="BR">BR</option>
+                    <option value="MJ">MJ</option>
+                    <option value="Ranked">Ranked</option>
+                    <option value="Buscar y Destruir">Buscar y Destruir</option>
+                    <option value="Torneo / Scrim">Torneo / Scrim</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="edit-squad-max"
+                    className="block text-[11px] font-medium text-[#CBD5E1] mb-1"
+                  >
+                    Cupo máximo (hasta 5)
+                  </label>
+                  <select
+                    id="edit-squad-max"
+                    value={editMaxMembers}
+                    onChange={(e) => setEditMaxMembers(Number(e.target.value))}
+                    className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#283040] text-xs text-[#F1F3F5]"
+                  >
+                    {[2, 3, 4, 5].map((n) => (
+                      <option
+                        key={n}
+                        value={n}
+                        disabled={n < editingSquad.members.length}
+                      >
+                        {n} integrantes
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="edit-squad-access"
+                    className="block text-[11px] font-medium text-[#CBD5E1] mb-1"
+                  >
+                    Acceso
+                  </label>
+                  <select
+                    id="edit-squad-access"
+                    value={editJoinMode}
+                    onChange={(e) =>
+                      setEditJoinMode(
+                        e.target.value === 'solicitud' ? 'solicitud' : 'abierta'
+                      )
+                    }
+                    className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#283040] text-xs text-[#F1F3F5]"
+                  >
+                    <option value="abierta">Entrada libre</option>
+                    <option value="solicitud">Con aprobación</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="edit-squad-desc"
+                  className="block text-[11px] font-medium text-[#CBD5E1] mb-1"
+                >
+                  Descripción / nota táctica
+                </label>
+                <input
+                  id="edit-squad-desc"
+                  type="text"
+                  maxLength={100}
+                  value={editDescription}
+                  onChange={(e) => setEditDescription(e.target.value)}
+                  className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#283040] text-xs text-[#F1F3F5]"
+                />
+              </div>
+
+              {isFounderUser && editingSquad.members.length > 1 && (
+                <div>
+                  <label
+                    htmlFor="edit-squad-leader-transfer"
+                    className="block text-[11px] font-medium text-[#FBBF24] mb-1"
+                  >
+                    Transferir liderazgo (Fundador)
+                  </label>
+                  <select
+                    id="edit-squad-leader-transfer"
+                    value={editNewLeaderId}
+                    onChange={(e) => setEditNewLeaderId(e.target.value)}
+                    className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#E2A43B]/45 text-xs text-[#F1F3F5]"
+                  >
+                    {editingSquad.members.map((m) => {
+                      const mp =
+                        m.profile ?? extraPlayersById[m.userId];
+                      const mTag =
+                        m.userId === profile.id
+                          ? profile.gamerTag
+                          : mp?.gamerTag || 'Operador';
+                      return (
+                        <option key={m.userId} value={m.userId}>
+                          {mTag}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              )}
+
+              {editError && (
+                <p className="text-xs text-[#FCA5A5] font-medium">{editError}</p>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#222731]">
+                <button
+                  type="button"
+                  disabled={savingEdit}
+                  onClick={() => setEditingSquad(null)}
+                  className="min-h-[40px] px-4 py-2 rounded-xl bg-[#1C212A] hover:bg-[#262D3A] text-xs font-semibold text-[#D1D5DB] cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="min-h-[40px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-50 text-[#0B0D10] text-xs font-bold cursor-pointer"
+                >
+                  {savingEdit ? 'Guardando...' : 'Guardar cambios'}
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 };

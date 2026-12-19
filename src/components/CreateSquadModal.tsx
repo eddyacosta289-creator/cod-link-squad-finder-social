@@ -1,5 +1,15 @@
-import React, { useState } from 'react';
-import { Crown, Lock, Shield, Unlock, Users, X } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import {
+  Crown,
+  ImagePlus,
+  Lock,
+  Shield,
+  Trash2,
+  Unlock,
+  Users,
+  X,
+} from 'lucide-react';
+import { uploadSquadCoverMedia } from '../services/mediaStorageService';
 import {
   MAX_SQUAD_MEMBERS,
   TACTICAL_SQUAD_MODES,
@@ -11,6 +21,7 @@ interface CreateSquadModalProps {
   open: boolean;
   creating?: boolean;
   errorMessage?: string;
+  leaderName?: string;
   onCreate: (input: {
     name: string;
     mode: string;
@@ -18,6 +29,8 @@ interface CreateSquadModalProps {
     joinMode: SquadJoinMode;
     specialty: string;
     description?: string;
+    coverImageUrl?: string;
+    leaderName?: string;
   }) => Promise<boolean>;
   onClose: () => void;
 }
@@ -33,6 +46,7 @@ export const CreateSquadModal: React.FC<CreateSquadModalProps> = ({
   open,
   creating = false,
   errorMessage = '',
+  leaderName = 'Operador',
   onCreate,
   onClose,
 }) => {
@@ -45,9 +59,34 @@ export const CreateSquadModal: React.FC<CreateSquadModalProps> = ({
   );
   const [customSpecialty, setCustomSpecialty] = useState('');
   const [description, setDescription] = useState('');
+  const [coverImageUrl, setCoverImageUrl] = useState<string>('');
+  const [uploadingCover, setUploadingCover] = useState(false);
   const [localError, setLocalError] = useState('');
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   if (!open) return null;
+
+  const handleCoverFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setLocalError('');
+    setUploadingCover(true);
+    try {
+      const res = await uploadSquadCoverMedia(file);
+      setCoverImageUrl(res.url);
+    } catch (err) {
+      setLocalError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo cargar la imagen de portada.'
+      );
+    } finally {
+      setUploadingCover(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -72,6 +111,8 @@ export const CreateSquadModal: React.FC<CreateSquadModalProps> = ({
       joinMode,
       specialty: resolvedSpecialty,
       description: description.trim() || undefined,
+      coverImageUrl: coverImageUrl || undefined,
+      leaderName,
     });
     if (ok) {
       setName('');
@@ -80,6 +121,7 @@ export const CreateSquadModal: React.FC<CreateSquadModalProps> = ({
       setJoinMode('abierta');
       setCustomSpecialty('');
       setDescription('');
+      setCoverImageUrl('');
       onClose();
     }
   };
@@ -122,6 +164,70 @@ export const CreateSquadModal: React.FC<CreateSquadModalProps> = ({
           onSubmit={handleSubmit}
           className="p-5 sm:p-6 overflow-y-auto space-y-4"
         >
+          {/* Vista previa de encabezado con nombre grande y líder */}
+          <div className="rounded-2xl bg-[#0D1016] border border-[#252B36] overflow-hidden">
+            {coverImageUrl ? (
+              <div className="relative h-32 w-full bg-[#090B0E]">
+                <img
+                  src={coverImageUrl}
+                  alt="Portada de la escuadra"
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#0D1016] via-[#0D1016]/35 to-transparent" />
+                <button
+                  type="button"
+                  onClick={() => setCoverImageUrl('')}
+                  aria-label="Quitar portada"
+                  className="absolute top-2 right-2 w-8 h-8 rounded-lg bg-black/70 hover:bg-[#7F1D1D] text-white flex items-center justify-center cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            ) : null}
+            <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="font-display text-xl sm:text-2xl font-bold text-[#F1F3F5] leading-tight truncate">
+                  {name.trim() || 'Nombre de tu Escuadra'}
+                </p>
+                <p className="text-[11px] text-[#E2A43B]">
+                  {specialty === '__custom__'
+                    ? customSpecialty.trim() || 'Escuadra Táctica'
+                    : specialty}{' '}
+                  · {mode} · máx. {maxMembers}
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#E2A43B]/15 border border-[#E2A43B]/45 text-xs font-bold text-[#FBBF24] shrink-0">
+                <Crown className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Líder: {leaderName}</span>
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleCoverFileChange}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={uploadingCover}
+              onClick={() => fileInputRef.current?.click()}
+              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#191F29] hover:bg-[#222A38] border border-[#313A4B] text-xs font-semibold text-[#E5E7EB] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <ImagePlus className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+              <span>
+                {uploadingCover
+                  ? 'Cargando portada...'
+                  : coverImageUrl
+                  ? 'Cambiar imagen / captura'
+                  : 'Subir imagen o captura de portada'}
+              </span>
+            </button>
+          </div>
+
           <div>
             <label
               htmlFor="tactical-squad-name"

@@ -426,7 +426,9 @@ export interface TacticalSquad {
   mode?: string;
   specialty: string;
   description?: string;
+  coverImageUrl?: string;
   leaderId: string;
+  leaderName?: string;
   joinMode: SquadJoinMode;
   maxMembers: number;
   createdAt?: string | null;

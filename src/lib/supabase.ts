@@ -370,6 +370,8 @@ export interface SupabaseSquadRow {
   tactical_role?: string | null;
   role?: string | null;
   description?: string | null;
+  cover_image_url?: string | null;
+  image_url?: string | null;
   leader_id?: string | null;
   leader_user_id?: string | null;
   creator_id?: string | null;
