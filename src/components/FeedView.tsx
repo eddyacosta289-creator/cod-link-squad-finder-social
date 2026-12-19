@@ -21,6 +21,8 @@ import {
   Plus,
   Search,
   Shield,
+  Sparkles,
+  Ticket,
   Trophy,
   UserCheck,
   UserPlus,
@@ -118,6 +120,9 @@ interface FeedViewProps {
   ) => Promise<{ ok: boolean; message: string }>;
   onOpenTutorial?: () => void;
   onOpenCreatorEvent?: (eventId?: string) => void;
+  wheelFreeRemaining?: number;
+  wheelExtraTickets?: number;
+  onOpenWheel?: () => void;
 }
 
 const FILTER_TABS: FeedCategory[] = [
@@ -208,6 +213,9 @@ export const FeedView: React.FC<FeedViewProps> = ({
   onTransferLinkCoins,
   onOpenTutorial,
   onOpenCreatorEvent,
+  wheelFreeRemaining = 3,
+  wheelExtraTickets = 0,
+  onOpenWheel,
 }) => {
   const { openPhotoViewer } = useProfilePhotoViewer();
   const [activeFilter, setActiveFilter] = useState<FeedCategory>('Todo');
@@ -499,6 +507,64 @@ export const FeedView: React.FC<FeedViewProps> = ({
           </button>
         </div>
       </section>
+
+      {/* Tarjeta principal compacta de Ruleta Táctica */}
+      {onOpenWheel && (
+        <section
+          aria-label="Ruleta Táctica"
+          className="rounded-2xl bg-gradient-to-r from-[#1D170B] via-[#151A24] to-[#111F1B] border border-[#E2A43B]/55 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-[0_8px_28px_rgba(0,0,0,0.35)]"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#E2A43B]/25 to-[#FACC15]/10 border border-[#FACC15]/55 flex items-center justify-center shrink-0">
+              <Sparkles
+                className="w-5 h-5 text-[#FACC15]"
+                aria-hidden="true"
+              />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="font-display text-base sm:text-lg font-bold text-[#F9FAFB] leading-tight">
+                  Ruleta Táctica
+                </h2>
+                <span
+                  className={`px-2 py-0.5 rounded-md border text-[10px] font-bold font-mono-tabular ${
+                    wheelFreeRemaining > 0
+                      ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-300'
+                      : 'bg-[#1D222C] border-[#313949] text-[#9CA3AF]'
+                  }`}
+                >
+                  {wheelFreeRemaining}/3 gratis hoy
+                </span>
+                {wheelExtraTickets > 0 && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#3B82F6]/15 border border-[#3B82F6]/45 text-[10px] font-bold text-[#93C5FD]">
+                    <Ticket className="w-2.5 h-2.5" aria-hidden="true" />+
+                    {wheelExtraTickets} ticket
+                    {wheelExtraTickets === 1 ? '' : 's'}
+                  </span>
+                )}
+                {isCurrentUserFounder && (
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FDE68A]">
+                    <Crown className="w-2.5 h-2.5" aria-hidden="true" />
+                    Fundador
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-[#B4BCC8] mt-0.5">
+                Gira y gana LC, XP y Regalos VIP Premium directo a tu vitrina.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenWheel}
+            className="min-h-[42px] px-4 py-2 rounded-xl bg-gradient-to-r from-[#E2A43B] to-[#FACC15] hover:brightness-105 text-[#0B0D10] text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-all shadow-[0_4px_16px_rgba(226,164,59,0.28)]"
+          >
+            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Abrir ruleta</span>
+          </button>
+        </section>
+      )}
 
       {/* Apartado desplegable visible para todos: Regalos / Comprar Regalos */}
       {onSendGiftDirect && onTransferLinkCoins && (

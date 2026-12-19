@@ -44,6 +44,10 @@ import { PrivateMessagesView } from './components/PrivateMessagesView';
 import { RankEmblem } from './components/RankEmblem';
 import { RefugioProfile } from './components/RefugioProfile';
 import { SendGiftModal } from './components/SendGiftModal';
+import {
+  TacticalWheelModal,
+  WheelSpinActionResult,
+} from './components/TacticalWheelModal';
 import { TopBar } from './components/TopBar';
 import { VerifiedCreatorBadge } from './components/VerifiedCreatorBadge';
 import { VisitedProfileView } from './components/VisitedProfileView';
@@ -155,6 +159,7 @@ import {
   formatGiftDateTimeLabel,
   getGiftFinalPrice,
   grantProfileCompletionTaskIfEligible,
+  insertGiftTransactionRow,
   isSupabaseUuid,
   resolveGiftXpSummary,
   subscribeToIncomingGiftLogs,
@@ -240,6 +245,17 @@ import {
   subscribeToTacticalSquads,
   updateTacticalSquadInSupabase,
 } from './services/tacticalSquadService';
+import {
+  DEFAULT_WHEEL_PRIZES,
+  FREE_DAILY_WHEEL_SPINS,
+  WheelPrize,
+  WheelState,
+  WheelTicketPack,
+  buyWheelTickets,
+  createEmptyWheelState,
+  fetchWheelStateAndPrizes,
+  spinTacticalWheel,
+} from './services/tacticalWheelService';
 import {
   activatePaidVipViaRpc,
   fetchActiveVipSubscriptionForUser,
@@ -522,6 +538,14 @@ export default function App() {
   );
   const [passwordRecoveryModalOpen, setPasswordRecoveryModalOpen] =
     useState(false);
+  const [wheelModalOpen, setWheelModalOpen] = useState(false);
+  const [wheelPrizes, setWheelPrizes] = useState<WheelPrize[]>(
+    DEFAULT_WHEEL_PRIZES
+  );
+  const [wheelState, setWheelState] = useState<WheelState>(() =>
+    createEmptyWheelState()
+  );
+  const [wheelLoading, setWheelLoading] = useState(false);
   const [socialSnapshot, setSocialSnapshot] = useState<SocialRealtimeSnapshot>({
     onlinePublicPlayers: [],
     onlineFriends: [],
@@ -586,6 +610,27 @@ export default function App() {
 
   const activeNavRef = useRef<NavDestination>(activeNav);
   activeNavRef.current = activeNav;
+
+  // Carga de estado, premios e historial de la Ruleta Táctica
+  useEffect(() => {
+    const uid = profile?.id;
+    if (!uid) return;
+    let active = true;
+    setWheelLoading(true);
+    fetchWheelStateAndPrizes(uid)
+      .then((res) => {
+        if (!active) return;
+        setWheelPrizes(res.prizes);
+        setWheelState(res.state);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setWheelLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [profile?.id]);
 
   // Escucha global de llamadas entrantes 1 a 1 (WebRTC + Supabase Realtime)
   useEffect(() => {
@@ -8239,6 +8284,12 @@ export default function App() {
                       setFocusedCreatorEventId(eventId ?? null);
                       handleNavigate('creadores');
                     }}
+                    wheelFreeRemaining={Math.max(
+                      0,
+                      FREE_DAILY_WHEEL_SPINS - wheelState.freeSpinsUsed
+                    )}
+                    wheelExtraTickets={wheelState.extraTickets}
+                    onOpenWheel={() => setWheelModalOpen(true)}
                   />
                 )}
 
@@ -8951,6 +9002,136 @@ export default function App() {
           onComplete={handleFinishOrSkipCreatorTutorial}
           onSkip={handleFinishOrSkipCreatorTutorial}
           onNavigate={handleNavigate}
+        />
+      )}
+
+      {wheelModalOpen && (
+        <TacticalWheelModal
+          open={wheelModalOpen}
+          profile={profile}
+          isFounder={isFounderAccount}
+          prizes={wheelPrizes}
+          wheelState={wheelState}
+          loading={wheelLoading}
+          onClose={() => setWheelModalOpen(false)}
+          onBuyTickets={async (pack: WheelTicketPack) => {
+            const res = await buyWheelTickets({
+              userId: profile.id,
+              isFounder: isFounderAccount,
+              pack,
+              currentLinkCoins: profile.linkCoins,
+              currentState: wheelState,
+            });
+            setWheelState(res.nextState);
+            if (res.ok && !isFounderAccount && res.lcSpent > 0) {
+              const nextCoins =
+                typeof res.newLinkCoins === 'number'
+                  ? res.newLinkCoins
+                  : Math.max(0, profile.linkCoins - res.lcSpent);
+              handleUpdateProfile({
+                ...profile,
+                linkCoins: nextCoins,
+              });
+            }
+            if (res.ok) {
+              showXpFeedback(res.message);
+            }
+            return { ok: res.ok, message: res.message };
+          }}
+          onSpin={async (): Promise<WheelSpinActionResult> => {
+            const res = await spinTacticalWheel({
+              userId: profile.id,
+              isFounder: isFounderAccount,
+              prizes: wheelPrizes,
+              currentState: wheelState,
+            });
+            setWheelState(res.nextState);
+            if (!res.ok || !res.winningPrize) {
+              return {
+                ok: false,
+                message: res.message,
+                winningIndex: 0,
+              };
+            }
+
+            const prize = res.winningPrize;
+            let rankedUp = false;
+            let newRankName: string | undefined;
+
+            // Cuenta Fundador: exención/modo prueba para no alterar la economía real
+            if (!isFounderAccount) {
+              if (prize.type === 'lc' && !res.handledByRpc) {
+                handleUpdateProfile({
+                  ...profile,
+                  linkCoins: (profile.linkCoins ?? 0) + prize.value,
+                });
+              } else if (prize.type === 'xp') {
+                const applied = applyXpGainToProfile(profile, prize.value);
+                rankedUp = applied.rankedUp;
+                newRankName = applied.newRank.name;
+                handleUpdateProfile(applied.profile);
+              } else if (prize.type === 'vip_gift' && prize.gift) {
+                const gift = prize.gift;
+                const existingIdx = profile.receivedGifts.findIndex(
+                  (item) => item.giftId === gift.id
+                );
+                const nextReceived = [...profile.receivedGifts];
+                if (existingIdx >= 0) {
+                  nextReceived[existingIdx] = {
+                    ...nextReceived[existingIdx],
+                    count: nextReceived[existingIdx].count + 1,
+                    fromOrToTag: 'Ruleta Táctica',
+                    lastDateLabel: 'Ahora',
+                  };
+                } else {
+                  nextReceived.unshift({
+                    giftId: gift.id,
+                    count: 1,
+                    direction: 'received',
+                    fromOrToTag: 'Ruleta Táctica',
+                    lastDateLabel: 'Ahora',
+                  });
+                }
+                const nowIso = new Date().toISOString();
+                const giftLogId = await insertGiftTransactionRow({
+                  senderId: profile.id,
+                  receiverId: profile.id,
+                  gift,
+                  isFounder: false,
+                  coinsCostOverride: 0,
+                });
+                const newUnit: UserGiftUnitRecord = {
+                  id: giftLogId || `wheel-${gift.id}-${Date.now()}`,
+                  giftId: gift.id,
+                  senderId: profile.id,
+                  senderTag: 'Premio · Ruleta Táctica (Solo exhibición)',
+                  senderAvatar: profile.avatarUrl,
+                  isSelfPurchase: true,
+                  coinsSpent: 0,
+                  createdAtIso: nowIso,
+                  createdAtLabel: formatGiftDateTimeLabel(nowIso),
+                };
+                handleUpdateProfile({
+                  ...profile,
+                  receivedGifts: nextReceived,
+                  receivedGiftUnits: [
+                    newUnit,
+                    ...(profile.receivedGiftUnits ?? []),
+                  ],
+                });
+              }
+            }
+
+            return {
+              ok: true,
+              message: res.message,
+              winningPrize: prize,
+              winningIndex: res.winningIndex,
+              spinSource: res.spinSource,
+              rankedUp,
+              newRankName,
+            };
+          }}
         />
       )}
 
