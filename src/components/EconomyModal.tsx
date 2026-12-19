@@ -44,6 +44,7 @@ import {
   validatePaymentReceiptFile,
 } from '../services/mediaStorageService';
 import { searchPlayersInSupabase } from '../services/presenceService';
+import { getGiftFinalPrice } from '../services/progressionService';
 import {
   FOUNDER_ACTIVATION_SCHEDULE_NOTICE,
   FOUNDER_BADGE_LABEL,
@@ -295,6 +296,20 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
     []
   );
 
+  const isSelectedGiftVip =
+    Boolean(selectedGift.isVipExclusive) || selectedGift.tier === 'vip';
+  const selectedGiftFinalPrice = getGiftFinalPrice(
+    selectedGift.coinCost,
+    isSelectedGiftVip ? 'vip' : 'tacticos',
+    effectiveVip,
+    isFounderAccount
+  );
+  const selectedGiftHasVipDiscount =
+    !isFounderAccount &&
+    effectiveVip &&
+    isSelectedGiftVip &&
+    selectedGiftFinalPrice < selectedGift.coinCost;
+
   const checkoutTitle = !checkout
     ? ''
     : checkout.kind === 'coins'
@@ -434,9 +449,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
 
     const amountToSend =
       sendMode === 'gift'
-        ? isFounderAccount
-          ? 0
-          : selectedGift.coinCost
+        ? selectedGiftFinalPrice
         : Math.floor(Number(amountInput));
 
     setSendingTransfer(true);
@@ -504,9 +517,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
 
     const amountToSend =
       sendMode === 'gift'
-        ? isFounderAccount
-          ? 0
-          : selectedGift.coinCost
+        ? selectedGiftFinalPrice
         : Math.floor(Number(amountInput));
 
     if (
@@ -1094,7 +1105,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                     <li className="flex items-center gap-2">
                       <Check className="w-3.5 h-3.5 text-[#E2A43B] shrink-0" />
                       <span>
-                        Insignia VIP y acceso destacado junto a tu nombre en perfiles y chats (los Regalos VIP están disponibles para todos con Link Coins)
+                        20% de descuento automático en los 25 Regalos VIP Premium (disponibles para todos con Link Coins)
                       </span>
                     </li>
                     <li className="flex items-center gap-2">
@@ -1453,6 +1464,19 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-56 overflow-y-auto pr-1">
                   {paidGiftsList.map((gift) => {
                     const active = selectedGift.id === gift.id;
+                    const isVipGift =
+                      Boolean(gift.isVipExclusive) || gift.tier === 'vip';
+                    const finalPrice = getGiftFinalPrice(
+                      gift.coinCost,
+                      isVipGift ? 'vip' : 'tacticos',
+                      effectiveVip,
+                      isFounderAccount
+                    );
+                    const hasVipDiscount =
+                      !isFounderAccount &&
+                      effectiveVip &&
+                      isVipGift &&
+                      finalPrice < gift.coinCost;
                     return (
                       <button
                         key={gift.id}
@@ -1461,7 +1485,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                           setSelectedGift(gift);
                           setTransferError('');
                         }}
-                        className={`p-2 rounded-xl border flex flex-col items-center text-center cursor-pointer transition-colors ${
+                        className={`relative p-2 rounded-xl border flex flex-col items-center text-center cursor-pointer transition-colors ${
                           active
                             ? 'bg-[#1D222B] border-[#3B82F6]'
                             : gift.isVipExclusive
@@ -1469,15 +1493,31 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                             : 'bg-[#0F1216] border-[#222731] hover:border-[#3B82F6]/50'
                         }`}
                       >
+                        {hasVipDiscount && (
+                          <span className="absolute top-1 left-1 px-1 py-0.5 rounded bg-[#FACC15]/20 border border-[#FACC15]/60 text-[8px] font-bold text-[#FACC15] leading-none">
+                            -20% VIP
+                          </span>
+                        )}
                         <GiftArtwork gift={gift} size="sm" />
                         <span className="mt-1.5 text-[11px] font-semibold line-clamp-1 text-[#F1F3F5]">
                           {formatGiftDisplayName(gift.name)}
                         </span>
-                        <span className="text-[10px] font-mono-tabular font-bold text-[#FACC15]">
-                          {isFounderAccount
-                            ? 'Libre'
-                            : `${gift.coinCost.toLocaleString('es-ES')} LC`}
-                        </span>
+                        {hasVipDiscount ? (
+                          <span className="flex items-center justify-center gap-1 flex-wrap text-[10px] font-mono-tabular">
+                            <span className="text-[#9CA3AF] line-through">
+                              {gift.coinCost.toLocaleString('es-ES')}
+                            </span>
+                            <span className="font-bold text-[#FACC15]">
+                              {finalPrice.toLocaleString('es-ES')} LC
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-mono-tabular font-bold text-[#FACC15]">
+                            {isFounderAccount
+                              ? 'Libre'
+                              : `${finalPrice.toLocaleString('es-ES')} LC`}
+                          </span>
+                        )}
                       </button>
                     );
                   })}
@@ -1498,8 +1538,8 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                   ? 'Selecciona un destinatario'
                   : sendMode === 'gift'
                   ? isFounderAccount
-                    ? `Enviar "${selectedGift.name}" a ${selectedRecipient.gamerTag} (Fundador)`
-                    : `Enviar "${selectedGift.name}" (${selectedGift.coinCost} LC)`
+                    ? `Enviar "${formatGiftDisplayName(selectedGift.name)}" a ${selectedRecipient.gamerTag} (Fundador)`
+                    : `Enviar "${formatGiftDisplayName(selectedGift.name)}" (${selectedGiftFinalPrice.toLocaleString('es-ES')} LC)`
                   : isFounderAccount
                   ? `Enviar ${Number(amountInput || 0).toLocaleString(
                       'es-ES'
@@ -1778,7 +1818,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                     id="economy-confirm-gift-title"
                     className="text-sm font-bold text-[#F1F3F5] truncate"
                   >
-                    {selectedGift.name}
+                    {formatGiftDisplayName(selectedGift.name)}
                   </h3>
                   <p className="mt-0.5 text-xs text-[#9CA3AF] truncate">
                     Destinatario:{' '}
@@ -1786,11 +1826,27 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                       {selectedRecipient.gamerTag}
                     </span>
                   </p>
-                  <p className="mt-1 text-xs font-mono-tabular font-bold text-[#FACC15]">
-                    {isFounderAccount
-                      ? '0 LC · Gratis (Fundador)'
-                      : `${selectedGift.coinCost.toLocaleString('es-ES')} LC`}
-                  </p>
+                  <div className="mt-1 flex items-center gap-1.5 flex-wrap text-xs font-mono-tabular font-bold text-[#FACC15]">
+                    {isFounderAccount ? (
+                      <span>0 LC · Gratis (Fundador)</span>
+                    ) : selectedGiftHasVipDiscount ? (
+                      <>
+                        <span className="text-[#9CA3AF] line-through">
+                          {selectedGift.coinCost.toLocaleString('es-ES')} LC
+                        </span>
+                        <span>
+                          {selectedGiftFinalPrice.toLocaleString('es-ES')} LC
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-[#FACC15]/20 border border-[#FACC15]/55 text-[9px] font-bold text-[#FACC15] leading-none">
+                          -20% VIP
+                        </span>
+                      </>
+                    ) : (
+                      <span>
+                        {selectedGiftFinalPrice.toLocaleString('es-ES')} LC
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
             ) : (

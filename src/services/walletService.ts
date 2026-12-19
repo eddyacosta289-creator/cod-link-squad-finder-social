@@ -184,6 +184,7 @@ export async function sendLcOrGiftViaRpc(input: {
             receiverId: input.recipientId,
             gift: input.selectedGift,
             isFounder: effectiveFounder,
+            coinsCostOverride: effectiveAmount,
           });
 
           return {

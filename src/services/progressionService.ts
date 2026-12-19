@@ -11,7 +11,35 @@ import {
   UserGiftUnitRecord,
   UserProfile,
 } from '../types/codlink';
-import { FOUNDER_EMAIL, FOUNDER_GAMER_TAG } from './sessionService';
+import { FOUNDER_EMAIL, FOUNDER_GAMER_TAG, isVipActive } from './sessionService';
+
+/**
+ * Calcula el precio final en Link Coins (LC) de un regalo:
+ * - Fundador (Eddyboom28): siempre 0 LC ("Libre (Fundador)").
+ * - Regalos VIP Premium con suscripción VIP activa: 20% de descuento automático.
+ * - Resto de casos (sin VIP o Regalos Tácticos): precio base completo.
+ */
+export function getGiftFinalPrice(
+  basePrice: number,
+  category: string | boolean,
+  isVipActiveFlag: boolean,
+  isFounder: boolean
+): number {
+  if (isFounder === true) return 0;
+  const safeBase = Math.max(0, Math.floor(Number(basePrice) || 0));
+  const normalizedCategory =
+    typeof category === 'boolean'
+      ? category
+        ? 'vip'
+        : 'tacticos'
+      : String(category ?? '').trim().toLowerCase();
+  const isVipCategory =
+    normalizedCategory === 'vip' || normalizedCategory.includes('vip');
+  if (isVipCategory && isVipActiveFlag === true) {
+    return Math.round(safeBase * 0.8);
+  }
+  return safeBase;
+}
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -158,6 +186,7 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
   gift: GiftItem;
   usesLinkCoins: boolean;
   isFounder?: boolean;
+  hasActiveVip?: boolean;
   localSenderCoinsBefore: number;
   senderNextXp: number;
   senderNextRankLevel: number;
@@ -178,6 +207,7 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
     gift,
     usesLinkCoins,
     isFounder = false,
+    hasActiveVip = false,
     localSenderCoinsBefore,
     senderNextXp,
     senderNextRankLevel,
@@ -229,37 +259,74 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
     verifiedFounder = true;
   }
 
-  const effectiveUsesCoins = !verifiedFounder && usesLinkCoins && gift.coinCost > 0;
-  const isFree = verifiedFounder || gift.coinCost === 0 || !effectiveUsesCoins;
+  let effectiveHasVip = Boolean(hasActiveVip);
   let startingCoins = Math.max(0, Math.floor(localSenderCoinsBefore));
 
   if (isSupabaseUuid(senderId) && !verifiedFounder) {
     try {
-      const { data: senderRow } = await supabase
+      const { data: senderRow, error: senderErr } = await supabase
         .from('profiles')
-        .select('link_coins')
+        .select('link_coins, is_vip, vip_expires_at')
         .eq('id', senderId)
         .maybeSingle();
 
-      const serverCoins = (senderRow as { link_coins?: number | null } | null)
-        ?.link_coins;
-      if (typeof serverCoins === 'number' && Number.isFinite(serverCoins)) {
-        startingCoins = Math.max(0, Math.floor(serverCoins));
+      if (!senderErr && senderRow) {
+        const typedSender = senderRow as {
+          link_coins?: number | null;
+          is_vip?: boolean | null;
+          vip_expires_at?: string | null;
+        };
+        if (
+          typeof typedSender.link_coins === 'number' &&
+          Number.isFinite(typedSender.link_coins)
+        ) {
+          startingCoins = Math.max(0, Math.floor(typedSender.link_coins));
+        }
+        if (typeof typedSender.is_vip === 'boolean') {
+          effectiveHasVip = isVipActive(
+            typedSender.is_vip,
+            typedSender.vip_expires_at ?? null,
+            false
+          );
+        }
+      } else {
+        const { data: balRow } = await supabase
+          .from('profiles')
+          .select('link_coins')
+          .eq('id', senderId)
+          .maybeSingle();
+
+        const serverCoins = (balRow as { link_coins?: number | null } | null)
+          ?.link_coins;
+        if (typeof serverCoins === 'number' && Number.isFinite(serverCoins)) {
+          startingCoins = Math.max(0, Math.floor(serverCoins));
+        }
       }
     } catch {
       // keep local fallback
     }
   }
 
+  const isVipGift = Boolean(gift.isVipExclusive) || gift.tier === 'vip';
+  const finalCoinCost = getGiftFinalPrice(
+    gift.coinCost,
+    isVipGift ? 'vip' : 'tacticos',
+    effectiveHasVip,
+    verifiedFounder
+  );
+  const effectiveUsesCoins =
+    !verifiedFounder && usesLinkCoins && finalCoinCost > 0;
+  const isFree = verifiedFounder || finalCoinCost === 0 || !effectiveUsesCoins;
+
   if (
     !verifiedFounder &&
     effectiveUsesCoins &&
-    gift.coinCost > 0 &&
-    startingCoins < gift.coinCost
+    finalCoinCost > 0 &&
+    startingCoins < finalCoinCost
   ) {
     return {
       ok: false,
-      errorMessage: `Te faltan ${(gift.coinCost - startingCoins).toLocaleString(
+      errorMessage: `Te faltan ${(finalCoinCost - startingCoins).toLocaleString(
         'es-ES'
       )} Link Coins para ${isSelfPurchase ? 'comprar' : 'enviar'} ${gift.name}.`,
       confirmedSenderCoins: startingCoins,
@@ -268,8 +335,8 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
 
   let nextSenderCoins = verifiedFounder
     ? startingCoins
-    : effectiveUsesCoins && gift.coinCost > 0
-    ? Math.max(0, startingCoins - gift.coinCost)
+    : effectiveUsesCoins && finalCoinCost > 0
+    ? Math.max(0, startingCoins - finalCoinCost)
     : startingCoins;
 
   if (!isSupabaseUuid(senderId)) {
@@ -297,7 +364,7 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
         p_gift_id: gift.id,
         p_gift_name: gift.name,
         p_gift_icon: gift.iconKey || gift.name,
-        p_coin_cost: isFree ? 0 : gift.coinCost,
+        p_coin_cost: isFree ? 0 : finalCoinCost,
         p_sender_xp: senderXpAwarded,
         p_receiver_xp: effectiveReceiverXp,
       }
@@ -340,6 +407,7 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
           receiverId,
           gift,
           isFounder: verifiedFounder,
+          coinsCostOverride: isFree ? 0 : finalCoinCost,
         });
 
         return {
@@ -380,7 +448,7 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
   // 2. Respaldo atómico en cliente si send_gift_atomic aún no está creada en Supabase:
   //    Entregar primero o revertir el descuento si falla gift_logs (nunca registrar -LC sin entrega).
   let debitedInFallback = false;
-  if (effectiveUsesCoins && !verifiedFounder && gift.coinCost > 0) {
+  if (effectiveUsesCoins && !verifiedFounder && finalCoinCost > 0) {
     const { error: debitErr } = await supabase
       .from('profiles')
       .update({
@@ -407,6 +475,7 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
     receiverId,
     gift,
     isFree,
+    coinsSpentOverride: isFree ? 0 : finalCoinCost,
     senderXp: senderXpAwarded,
     receiverXp: effectiveReceiverXp,
   });
@@ -433,13 +502,13 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
   }
 
   // Solo después de confirmar gift_logs: registrar en wallet_transactions
-  if (effectiveUsesCoins && !verifiedFounder && gift.coinCost > 0) {
+  if (effectiveUsesCoins && !verifiedFounder && finalCoinCost > 0) {
     await insertGiftWalletLedgerRow({
       senderId,
       receiverId,
       receiverTag,
       gift,
-      amount: gift.coinCost,
+      amount: finalCoinCost,
       isSelfPurchase,
     });
   }
@@ -455,6 +524,7 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
     receiverId,
     gift,
     isFounder: verifiedFounder,
+    coinsCostOverride: isFree ? 0 : finalCoinCost,
   });
 
   if (!isSelfPurchase && !isFree && effectiveReceiverXp > 0) {
@@ -474,12 +544,17 @@ export async function insertGiftTransactionRow(params: {
   receiverId: string;
   gift: GiftItem;
   isFounder: boolean;
+  coinsCostOverride?: number;
 }): Promise<string | undefined> {
   if (!isSupabaseUuid(params.senderId) || !isSupabaseUuid(params.receiverId)) {
     return undefined;
   }
   const nowIso = new Date().toISOString();
-  const coinsCost = params.isFounder ? 0 : Math.max(0, Math.floor(params.gift.coinCost));
+  const rawCost =
+    typeof params.coinsCostOverride === 'number'
+      ? params.coinsCostOverride
+      : params.gift.coinCost;
+  const coinsCost = params.isFounder ? 0 : Math.max(0, Math.floor(rawCost));
   const isFounderFree = Boolean(params.isFounder);
 
   const payloads: Record<string, unknown>[] = [
@@ -674,11 +749,16 @@ async function insertGiftLogRow(params: {
   receiverId: string;
   gift: GiftItem;
   isFree: boolean;
+  coinsSpentOverride?: number;
   senderXp: number;
   receiverXp: number;
 }): Promise<{ id?: string; errorMessage?: string }> {
   const nowIso = new Date().toISOString();
-  const spent = params.isFree ? 0 : params.gift.coinCost;
+  const rawSpent =
+    typeof params.coinsSpentOverride === 'number'
+      ? params.coinsSpentOverride
+      : params.gift.coinCost;
+  const spent = params.isFree ? 0 : Math.max(0, Math.floor(rawSpent));
   const payloads: Record<string, unknown>[] = [
     {
       sender_id: params.senderId,

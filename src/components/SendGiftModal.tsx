@@ -19,7 +19,10 @@ import {
   formatGiftDisplayName,
   getCompleteStorageGiftsCatalog,
 } from '../services/giftStorageService';
-import { resolveGiftXpSummary } from '../services/progressionService';
+import {
+  getGiftFinalPrice,
+  resolveGiftXpSummary,
+} from '../services/progressionService';
 import {
   isStrictFounderAccount,
   isVipActive,
@@ -197,10 +200,24 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
     filter === 'Todos' || filter === 'Regalos VIP Premium' ? vipCatalog : [];
 
   // Acceso universal: todos los usuarios pueden comprar/enviar los 25 Regalos VIP pagando LC.
+  // Los suscriptores VIP activos reciben -20% automático en Regalos VIP Premium.
+  const isSelectedVipGift =
+    Boolean(selectedGift.isVipExclusive) || selectedGift.tier === 'vip';
+  const selectedFinalPrice = getGiftFinalPrice(
+    selectedGift.coinCost,
+    isSelectedVipGift ? 'vip' : 'tacticos',
+    hasVipAccess,
+    isFounderAccount
+  );
+  const selectedHasVipDiscount =
+    !isFounderAccount &&
+    hasVipAccess &&
+    isSelectedVipGift &&
+    selectedFinalPrice < selectedGift.coinCost;
   const insufficientCoins =
     !isFounderAccount &&
-    selectedGift.coinCost > 0 &&
-    profile.linkCoins < selectedGift.coinCost;
+    selectedFinalPrice > 0 &&
+    profile.linkCoins < selectedFinalPrice;
 
   const selectedXpInfo = resolveGiftXpSummary(
     selectedGift,
@@ -249,10 +266,19 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
   const renderGiftCard = (gift: GiftItem) => {
     const selected = selectedGift.id === gift.id;
     const isFreeGift = gift.coinCost === 0 && !gift.isVipExclusive;
+    const isVipGift = Boolean(gift.isVipExclusive) || gift.tier === 'vip';
+    const finalPrice = getGiftFinalPrice(
+      gift.coinCost,
+      isVipGift ? 'vip' : 'tacticos',
+      hasVipAccess,
+      isFounderAccount
+    );
+    const hasVipDiscount =
+      !isFounderAccount && hasVipAccess && isVipGift && finalPrice < gift.coinCost;
     const xpMeta = resolveGiftXpSummary(gift, isFounderAccount, isSelfMode);
     const priceLabel = isFreeGift
       ? 'GRATIS'
-      : `${gift.coinCost.toLocaleString('es-ES')} LC`;
+      : `${finalPrice.toLocaleString('es-ES')} LC`;
 
     return (
       <button
@@ -277,17 +303,33 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
             GRATIS
           </span>
         )}
+        {hasVipDiscount && (
+          <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-[#FACC15]/20 border border-[#FACC15]/60 text-[9px] font-bold tracking-wide text-[#FACC15] leading-none">
+            -20% VIP
+          </span>
+        )}
         <GiftArtwork gift={gift} size="md" />
         <span className="mt-2 w-full text-xs font-semibold leading-snug break-words text-[#F1F3F5]">
           {formatGiftDisplayName(gift.name)}
         </span>
-        <span
-          className={`mt-1 text-[11px] font-mono-tabular font-bold ${
-            isFreeGift ? 'text-[#4ADE80]' : 'text-[#FACC15]'
-          }`}
-        >
-          {priceLabel}
-        </span>
+        {hasVipDiscount ? (
+          <div className="mt-1 flex items-center justify-center gap-1 flex-wrap font-mono-tabular">
+            <span className="text-[10px] text-[#9CA3AF] line-through">
+              {gift.coinCost.toLocaleString('es-ES')}
+            </span>
+            <span className="text-[11px] font-bold text-[#FACC15]">
+              {priceLabel}
+            </span>
+          </div>
+        ) : (
+          <span
+            className={`mt-1 text-[11px] font-mono-tabular font-bold ${
+              isFreeGift ? 'text-[#4ADE80]' : 'text-[#FACC15]'
+            }`}
+          >
+            {priceLabel}
+          </span>
+        )}
         <span className="mt-0.5 text-[10px] text-[#9CA3AF] leading-snug">
           {isFreeGift
             ? `+${xpMeta.senderXp} XP`
@@ -321,20 +363,20 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
       ? 'Exhibir gratis (Fundador)'
       : selectedGift.coinCost === 0 && !selectedGift.isVipExclusive
       ? 'Exhibir GRATIS (+5 XP)'
-      : `Comprar y exhibir · ${selectedGift.coinCost.toLocaleString('es-ES')} LC`
+      : `Comprar y exhibir · ${selectedFinalPrice.toLocaleString('es-ES')} LC`
     : selectedGift.isVipExclusive
     ? isFounderAccount
       ? `Enviar VIP a ${recipient?.gamerTag || 'Operador'} (Fundador)`
       : recipient
-      ? `Enviar VIP a ${recipient.gamerTag} · ${selectedGift.coinCost.toLocaleString('es-ES')} LC`
-      : `Enviar VIP · ${selectedGift.coinCost.toLocaleString('es-ES')} LC`
+      ? `Enviar VIP a ${recipient.gamerTag} · ${selectedFinalPrice.toLocaleString('es-ES')} LC`
+      : `Enviar VIP · ${selectedFinalPrice.toLocaleString('es-ES')} LC`
     : isFounderAccount && selectedGift.coinCost > 0
     ? `Regalar a ${recipient?.gamerTag || 'Operador'} (Fundador)`
     : selectedGift.coinCost === 0 && !selectedGift.isVipExclusive
     ? 'Enviar GRATIS (+5 XP)'
     : recipient
-    ? `Enviar a ${recipient.gamerTag} · ${selectedGift.coinCost.toLocaleString('es-ES')} LC`
-    : `Enviar · ${selectedGift.coinCost.toLocaleString('es-ES')} LC`;
+    ? `Enviar a ${recipient.gamerTag} · ${selectedFinalPrice.toLocaleString('es-ES')} LC`
+    : `Enviar · ${selectedFinalPrice.toLocaleString('es-ES')} LC`;
 
   return (
     <div
@@ -639,7 +681,9 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                   <span>Regalos VIP Premium ({vipCatalog.length})</span>
                 </div>
                 <span className="text-[11px] text-[#9CA3AF]">
-                  Compra y envío directo con Link Coins para todos
+                  {hasVipAccess && !isFounderAccount
+                    ? 'Tus Regalos VIP tienen -20% automático'
+                    : 'Compra y envío directo con Link Coins para todos'}
                 </span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
@@ -657,7 +701,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
               <span>
                 Te faltan{' '}
                 <strong className="font-mono-tabular">
-                  {(selectedGift.coinCost - profile.linkCoins).toLocaleString(
+                  {(selectedFinalPrice - profile.linkCoins).toLocaleString(
                     'es-ES'
                   )}{' '}
                   LC
@@ -686,17 +730,31 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                 </p>
                 <p className="text-[11px] text-[#9CA3AF] font-mono-tabular flex items-center gap-1.5 flex-wrap">
                   <Coins className="w-3 h-3 text-[#E2A43B] shrink-0" />
-                  <span
-                    className={
-                      selectedGift.coinCost === 0
-                        ? 'text-[#6EE7B7] font-bold'
-                        : ''
-                    }
-                  >
-                    {selectedGift.coinCost === 0 && !selectedGift.isVipExclusive
-                      ? 'GRATIS (0 LC)'
-                      : `${selectedGift.coinCost.toLocaleString('es-ES')} LC`}
-                  </span>
+                  {selectedHasVipDiscount ? (
+                    <>
+                      <span className="line-through text-[#6B7280]">
+                        {selectedGift.coinCost.toLocaleString('es-ES')}
+                      </span>
+                      <span className="text-[#FACC15] font-bold">
+                        {selectedFinalPrice.toLocaleString('es-ES')} LC
+                      </span>
+                      <span className="px-1 py-0.5 rounded bg-[#FACC15]/20 border border-[#FACC15]/55 text-[9px] font-bold text-[#FACC15] leading-none">
+                        -20% VIP
+                      </span>
+                    </>
+                  ) : (
+                    <span
+                      className={
+                        selectedGift.coinCost === 0
+                          ? 'text-[#6EE7B7] font-bold'
+                          : ''
+                      }
+                    >
+                      {selectedGift.coinCost === 0 && !selectedGift.isVipExclusive
+                        ? 'GRATIS (0 LC)'
+                        : `${selectedFinalPrice.toLocaleString('es-ES')} LC`}
+                    </span>
+                  )}
                   <span className="inline-flex items-center gap-0.5 text-[#6EE7B7]">
                     · <Sparkles className="w-3 h-3" />+
                     {selectedXpInfo.senderXp} XP
@@ -791,13 +849,27 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                     </>
                   )}
                 </p>
-                <p className="mt-1 text-xs font-mono-tabular font-semibold text-[#E2A43B]">
-                  {isFounderAccount
-                    ? '0 LC · Gratis (Fundador)'
-                    : selectedGift.coinCost === 0
-                    ? 'GRATIS (0 LC)'
-                    : `${selectedGift.coinCost.toLocaleString('es-ES')} LC`}
-                </p>
+                <div className="mt-1 flex items-center gap-1.5 flex-wrap text-xs font-mono-tabular font-semibold text-[#E2A43B]">
+                  {isFounderAccount ? (
+                    <span>0 LC · Gratis (Fundador)</span>
+                  ) : selectedGift.coinCost === 0 && !selectedGift.isVipExclusive ? (
+                    <span>GRATIS (0 LC)</span>
+                  ) : selectedHasVipDiscount ? (
+                    <>
+                      <span className="text-[#9CA3AF] line-through">
+                        {selectedGift.coinCost.toLocaleString('es-ES')} LC
+                      </span>
+                      <span className="text-[#FACC15] font-bold">
+                        {selectedFinalPrice.toLocaleString('es-ES')} LC
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-[#FACC15]/20 border border-[#FACC15]/55 text-[9px] font-bold text-[#FACC15] leading-none">
+                        -20% VIP
+                      </span>
+                    </>
+                  ) : (
+                    <span>{selectedFinalPrice.toLocaleString('es-ES')} LC</span>
+                  )}
+                </div>
               </div>
             </div>
 

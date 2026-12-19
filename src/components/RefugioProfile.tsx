@@ -48,6 +48,7 @@ import {
   formatGiftDisplayName,
   getCompleteStorageGiftsCatalog,
 } from '../services/giftStorageService';
+import { getGiftFinalPrice } from '../services/progressionService';
 import {
   uploadAvatarMedia,
   uploadPostImageMedia,
@@ -3486,36 +3487,64 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
               <div className="flex items-center gap-2 text-[#FACC15] font-semibold">
                 <Crown className="w-4 h-4 shrink-0" />
                 <span>
-                  Regalos VIP Premium · Disponibles para todos los usuarios con Link Coins (envío directo)
+                  {effectiveVip && !isFounder
+                    ? 'Regalos VIP Premium · -20% VIP automático aplicado en todos los regalos VIP'
+                    : 'Regalos VIP Premium · Disponibles para todos los usuarios con Link Coins (envío directo)'}
                 </span>
               </div>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-              {vipGiftsCatalog.map((gift) => (
-                <button
-                  key={gift.id}
-                  type="button"
-                  onClick={() => onOpenSendGiftFromShowcase(gift.id, 'other')}
-                  className="p-3 rounded-xl border flex flex-col items-center text-center transition-colors cursor-pointer bg-gradient-to-b from-[#1D150E] to-[#131419] hover:from-[#261B11] border-[#F97316]/45 hover:border-[#FACC15]"
-                >
-                  <GiftArtwork gift={gift} size="lg" />
-                  <p className="mt-2.5 w-full text-xs font-semibold leading-snug break-words text-[#F1F3F5]">
-                    {formatGiftDisplayName(gift.name)}
-                  </p>
-                  <p className="mt-1 text-[11px] font-mono-tabular font-semibold text-[#FACC15]">
-                    {gift.coinCost.toLocaleString('es-ES')} LC
-                  </p>
-                  {isFounder && (
-                    <span className="mt-1 px-1.5 py-0.5 rounded bg-[#FACC15]/15 border border-[#FACC15]/45 text-[10px] font-semibold text-[#FACC15]">
-                      Libre (Fundador)
+              {vipGiftsCatalog.map((gift) => {
+                const finalPrice = getGiftFinalPrice(
+                  gift.coinCost,
+                  'vip',
+                  effectiveVip,
+                  isFounder
+                );
+                const hasVipDiscount =
+                  !isFounder && effectiveVip && finalPrice < gift.coinCost;
+                return (
+                  <button
+                    key={gift.id}
+                    type="button"
+                    onClick={() => onOpenSendGiftFromShowcase(gift.id, 'other')}
+                    className="relative p-3 rounded-xl border flex flex-col items-center text-center transition-colors cursor-pointer bg-gradient-to-b from-[#1D150E] to-[#131419] hover:from-[#261B11] border-[#F97316]/45 hover:border-[#FACC15]"
+                  >
+                    {hasVipDiscount && (
+                      <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-[#FACC15]/20 border border-[#FACC15]/60 text-[9px] font-bold text-[#FACC15] leading-none">
+                        -20% VIP
+                      </span>
+                    )}
+                    <GiftArtwork gift={gift} size="lg" />
+                    <p className="mt-2.5 w-full text-xs font-semibold leading-snug break-words text-[#F1F3F5]">
+                      {formatGiftDisplayName(gift.name)}
+                    </p>
+                    {hasVipDiscount ? (
+                      <div className="mt-1 flex items-center justify-center gap-1.5 flex-wrap font-mono-tabular">
+                        <span className="text-[10px] text-[#9CA3AF] line-through">
+                          {gift.coinCost.toLocaleString('es-ES')}
+                        </span>
+                        <span className="text-[11px] font-bold text-[#FACC15]">
+                          {finalPrice.toLocaleString('es-ES')} LC
+                        </span>
+                      </div>
+                    ) : (
+                      <p className="mt-1 text-[11px] font-mono-tabular font-semibold text-[#FACC15]">
+                        {finalPrice.toLocaleString('es-ES')} LC
+                      </p>
+                    )}
+                    {isFounder && (
+                      <span className="mt-1 px-1.5 py-0.5 rounded bg-[#FACC15]/15 border border-[#FACC15]/45 text-[10px] font-semibold text-[#FACC15]">
+                        Libre (Fundador)
+                      </span>
+                    )}
+                    <span className="mt-1.5 text-[11px] font-bold text-[#FB923C]">
+                      Comprar / Regalar VIP
                     </span>
-                  )}
-                  <span className="mt-1.5 text-[11px] font-bold text-[#FB923C]">
-                    Comprar / Regalar VIP
-                  </span>
-                </button>
-              ))}
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}

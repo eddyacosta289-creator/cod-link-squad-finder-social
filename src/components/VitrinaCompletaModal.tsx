@@ -20,7 +20,8 @@ import {
   formatGiftDisplayName,
   getCompleteStorageGiftsCatalog,
 } from '../services/giftStorageService';
-import { isStrictFounderAccount } from '../services/sessionService';
+import { getGiftFinalPrice } from '../services/progressionService';
+import { isStrictFounderAccount, isVipActive } from '../services/sessionService';
 import {
   GiftItem,
   PrivacyLevel,
@@ -263,6 +264,11 @@ export const VitrinaCompletaModal: React.FC<VitrinaCompletaModalProps> = ({
   } | null>(null);
 
   const isFounder = isStrictFounderAccount(profile);
+  const effectiveVip = isVipActive(
+    profile.isVip,
+    profile.vipExpiresAt,
+    isFounder
+  );
   const tacticalCatalog = useMemo(
     () =>
       COMPLETE_GIFTS_CATALOG.filter(
@@ -592,52 +598,80 @@ export const VitrinaCompletaModal: React.FC<VitrinaCompletaModalProps> = ({
               <div className="p-3 rounded-xl bg-[#1A130D] border border-[#F97316]/40 text-xs text-[#FDBA74] flex items-center gap-2">
                 <Crown className="w-4 h-4 text-[#FACC15] shrink-0" aria-hidden="true" />
                 <span>
-                  Todos los usuarios pueden comprar y enviar los {vipCatalog.length} Regalos VIP Premium pagando su precio en Link Coins.
+                  {effectiveVip && !isFounder
+                    ? `Tienes -20% VIP automático activo en los ${vipCatalog.length} Regalos VIP Premium.`
+                    : `Todos los usuarios pueden comprar y enviar los ${vipCatalog.length} Regalos VIP Premium pagando su precio en Link Coins.`}
                 </span>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-                {vipCatalog.map((gift) => (
-                  <div
-                    key={gift.id}
-                    className="p-3.5 rounded-2xl border flex flex-col items-center text-center bg-gradient-to-b from-[#1D150E] to-[#131419] border-[#F97316]/45"
-                  >
-                    <GiftArtwork gift={gift} size="xl" />
-                    <p className="mt-3 w-full text-xs sm:text-sm font-bold text-[#F1F3F5] leading-snug break-words">
-                      {formatGiftDisplayName(gift.name)}
-                    </p>
-                    <p className="mt-1 text-xs font-mono-tabular font-bold text-[#FACC15]">
-                      {gift.coinCost.toLocaleString('es-ES')} LC
-                    </p>
-                    {isFounder && (
-                      <span className="mt-1 px-1.5 py-0.5 rounded bg-[#FACC15]/15 border border-[#FACC15]/45 text-[10px] font-semibold text-[#FACC15]">
-                        Libre (Fundador)
-                      </span>
-                    )}
-                    <div className="mt-2.5 w-full grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onClose();
-                          onOpenSendGift(gift.id, 'self');
-                        }}
-                        className="min-h-[32px] px-2 py-1 rounded-lg bg-[#16271D] hover:bg-[#1E3528] border border-[#22C55E]/40 text-[#6EE7B7] text-[11px] font-semibold cursor-pointer"
-                      >
-                        Para mí
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onClose();
-                          onOpenSendGift(gift.id, 'other');
-                        }}
-                        className="min-h-[32px] px-2 py-1 rounded-lg bg-[#2A1D11] hover:bg-[#3A2816] border border-[#F97316]/50 text-[#FDBA74] text-[11px] font-semibold cursor-pointer"
-                      >
-                        Regalar
-                      </button>
+                {vipCatalog.map((gift) => {
+                  const finalPrice = getGiftFinalPrice(
+                    gift.coinCost,
+                    'vip',
+                    effectiveVip,
+                    isFounder
+                  );
+                  const hasVipDiscount =
+                    !isFounder && effectiveVip && finalPrice < gift.coinCost;
+                  return (
+                    <div
+                      key={gift.id}
+                      className="relative p-3.5 rounded-2xl border flex flex-col items-center text-center bg-gradient-to-b from-[#1D150E] to-[#131419] border-[#F97316]/45"
+                    >
+                      {hasVipDiscount && (
+                        <span className="absolute top-2.5 left-2.5 px-1.5 py-0.5 rounded bg-[#FACC15]/20 border border-[#FACC15]/60 text-[9px] font-bold text-[#FACC15] leading-none">
+                          -20% VIP
+                        </span>
+                      )}
+                      <GiftArtwork gift={gift} size="xl" />
+                      <p className="mt-3 w-full text-xs sm:text-sm font-bold text-[#F1F3F5] leading-snug break-words">
+                        {formatGiftDisplayName(gift.name)}
+                      </p>
+                      {hasVipDiscount ? (
+                        <div className="mt-1 flex items-center justify-center gap-1.5 flex-wrap font-mono-tabular">
+                          <span className="text-[11px] text-[#9CA3AF] line-through">
+                            {gift.coinCost.toLocaleString('es-ES')}
+                          </span>
+                          <span className="text-xs font-bold text-[#FACC15]">
+                            {finalPrice.toLocaleString('es-ES')} LC
+                          </span>
+                        </div>
+                      ) : (
+                        <p className="mt-1 text-xs font-mono-tabular font-bold text-[#FACC15]">
+                          {finalPrice.toLocaleString('es-ES')} LC
+                        </p>
+                      )}
+                      {isFounder && (
+                        <span className="mt-1 px-1.5 py-0.5 rounded bg-[#FACC15]/15 border border-[#FACC15]/45 text-[10px] font-semibold text-[#FACC15]">
+                          Libre (Fundador)
+                        </span>
+                      )}
+                      <div className="mt-2.5 w-full grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onOpenSendGift(gift.id, 'self');
+                          }}
+                          className="min-h-[32px] px-2 py-1 rounded-lg bg-[#16271D] hover:bg-[#1E3528] border border-[#22C55E]/40 text-[#6EE7B7] text-[11px] font-semibold cursor-pointer"
+                        >
+                          Para mí
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onOpenSendGift(gift.id, 'other');
+                          }}
+                          className="min-h-[32px] px-2 py-1 rounded-lg bg-[#2A1D11] hover:bg-[#3A2816] border border-[#F97316]/50 text-[#FDBA74] text-[11px] font-semibold cursor-pointer"
+                        >
+                          Regalar
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}

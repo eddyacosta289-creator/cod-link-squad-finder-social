@@ -153,6 +153,7 @@ import {
   describeIncomingGiftLog,
   fetchUserGiftLogsSummary,
   formatGiftDateTimeLabel,
+  getGiftFinalPrice,
   grantProfileCompletionTaskIfEligible,
   isSupabaseUuid,
   resolveGiftXpSummary,
@@ -5218,15 +5219,33 @@ export default function App() {
       };
     }
 
-    // Acceso universal: cualquier usuario puede comprar y enviar Regalos Tácticos y VIP
-    // pagando su precio en Link Coins (la cuenta Fundador Eddyboom28 conserva exención total).
-    const usesLinkCoins = !isFounderAccount && gift.coinCost > 0;
+    // Acceso universal: cualquier usuario puede comprar y enviar Regalos Tácticos y VIP.
+    // Los suscriptores VIP activos reciben -20% automático en Regalos VIP Premium;
+    // la cuenta Fundador Eddyboom28 conserva exención total (0 LC).
+    const hasActiveVip = isVipActive(
+      profile.isVip,
+      profile.vipExpiresAt,
+      isFounderAccount
+    );
+    const isVipGift = Boolean(gift.isVipExclusive) || gift.tier === 'vip';
+    const finalCoinCost = getGiftFinalPrice(
+      gift.coinCost,
+      isVipGift ? 'vip' : 'tacticos',
+      hasActiveVip,
+      isFounderAccount
+    );
+    const hasVipDiscount =
+      !isFounderAccount &&
+      hasActiveVip &&
+      isVipGift &&
+      finalCoinCost < gift.coinCost;
+    const usesLinkCoins = !isFounderAccount && finalCoinCost > 0;
 
-    if (usesLinkCoins && profile.linkCoins < gift.coinCost) {
+    if (usesLinkCoins && profile.linkCoins < finalCoinCost) {
       return {
         ok: false,
         message: `Te faltan ${(
-          gift.coinCost - profile.linkCoins
+          finalCoinCost - profile.linkCoins
         ).toLocaleString('es-ES')} Link Coins para ${
           isSelfPurchase ? 'comprar' : 'enviar'
         } ${gift.name}.`,
@@ -5247,6 +5266,7 @@ export default function App() {
       gift,
       usesLinkCoins,
       isFounder: isFounderAccount,
+      hasActiveVip,
       localSenderCoinsBefore: profile.linkCoins,
       senderNextXp: xpApplied.profile.xp,
       senderNextRankLevel: xpApplied.profile.rankLevel,
@@ -5299,7 +5319,7 @@ export default function App() {
         senderTag: 'Compra propia',
         senderAvatar: profile.avatarUrl,
         isSelfPurchase: true,
-        coinsSpent: isFounderAccount ? 0 : usesLinkCoins ? gift.coinCost : 0,
+        coinsSpent: isFounderAccount ? 0 : usesLinkCoins ? finalCoinCost : 0,
         createdAtIso: nowIso,
         createdAtLabel: formatGiftDateTimeLabel(nowIso),
       };
@@ -5372,8 +5392,10 @@ export default function App() {
     const payNote =
       isFounderAccount && gift.coinCost > 0
         ? ' (acceso libre Fundador)'
-        : usesLinkCoins && gift.coinCost > 0
-        ? ` (-${gift.coinCost.toLocaleString('es-ES')} LC)`
+        : usesLinkCoins && finalCoinCost > 0
+        ? hasVipDiscount
+          ? ` (-${finalCoinCost.toLocaleString('es-ES')} LC · -20% VIP)`
+          : ` (-${finalCoinCost.toLocaleString('es-ES')} LC)`
         : ' (GRATIS)';
 
     const xpSummaryNote =
