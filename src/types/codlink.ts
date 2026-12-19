@@ -544,6 +544,28 @@ export interface FounderVipSubscriptionRecord {
   createdAt?: string | null;
 }
 
+export interface FounderWheelActivityRecord {
+  id: string;
+  userId: string;
+  gamerTag?: string;
+  avatarUrl?: string;
+  prizeLabel: string;
+  prizeType: 'lc' | 'xp' | 'vip_gift' | 'tactical_gift';
+  prizeValue: number;
+  giftId?: string | null;
+  source: 'free' | 'ticket' | 'founder_test';
+  createdAt: string;
+}
+
+export interface FounderWheelSummary {
+  totalSpins: number;
+  freeSpins: number;
+  ticketSpins: number;
+  founderTestSpins: number;
+  totalPaidTicketsHeld: number;
+  recentActivity: FounderWheelActivityRecord[];
+}
+
 export interface FounderPanelMetrics {
   topGifts: FounderTopGiftStat[];
   activeVipCount: number;
@@ -551,6 +573,7 @@ export interface FounderPanelMetrics {
   totalVipRecordsCount: number;
   totalRegisteredUsers: number;
   vipSubscriptions: FounderVipSubscriptionRecord[];
+  wheelSummary?: FounderWheelSummary;
   loadedAt: string;
 }
 

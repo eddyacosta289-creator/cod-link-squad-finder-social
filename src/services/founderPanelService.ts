@@ -8,6 +8,8 @@ import {
   FounderPanelMetrics,
   FounderTopGiftStat,
   FounderVipSubscriptionRecord,
+  FounderWheelActivityRecord,
+  FounderWheelSummary,
   UserProfile,
 } from '../types/codlink';
 import { isStrictFounderAccount } from './sessionService';
@@ -15,6 +17,34 @@ import { isStrictFounderAccount } from './sessionService';
 function toFiniteNumber(raw: unknown): number {
   const num = Number(raw ?? 0);
   return Number.isFinite(num) ? Math.max(0, Math.floor(num)) : 0;
+}
+
+function normalizeWheelPrizeType(
+  raw: unknown
+): FounderWheelActivityRecord['prizeType'] {
+  const tok = String(raw ?? '').trim().toLowerCase();
+  if (tok === 'vip_gift' || tok === 'vip' || tok === 'vip_random') {
+    return 'vip_gift';
+  }
+  if (
+    tok === 'tactical_gift' ||
+    tok === 'tactical' ||
+    tok === 'normal_gift' ||
+    tok === 'gift'
+  ) {
+    return 'tactical_gift';
+  }
+  if (tok === 'xp') return 'xp';
+  return 'lc';
+}
+
+function normalizeWheelSpinSource(
+  raw: unknown
+): FounderWheelActivityRecord['source'] {
+  const tok = String(raw ?? '').trim().toLowerCase();
+  if (tok === 'ticket' || tok === 'paid') return 'ticket';
+  if (tok === 'founder_test' || tok === 'founder') return 'founder_test';
+  return 'free';
 }
 
 function isVipRowActive(row: SupabaseVipSubscriptionRow, nowMs: number): boolean {
@@ -45,7 +75,13 @@ export async function fetchFounderPanelMetrics(
   }
 
   try {
-    const [topGiftsRes, vipSubsRes, profilesCountRes] = await Promise.all([
+    const [
+      topGiftsRes,
+      vipSubsRes,
+      profilesCountRes,
+      wheelHistoryRes,
+      wheelSpinsRes,
+    ] = await Promise.all([
       supabase
         .from('founder_top_gifts')
         .select('gift_name, total_sent, founder_free_count, total_coins_moved')
@@ -59,6 +95,15 @@ export async function fetchFounderPanelMetrics(
       supabase
         .from('profiles')
         .select('id', { count: 'exact', head: true }),
+      supabase
+        .from('wheel_history')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(50),
+      supabase
+        .from('wheel_user_spins')
+        .select('*')
+        .limit(300),
     ]);
 
     if (topGiftsRes.error && vipSubsRes.error && profilesCountRes.error) {
@@ -85,9 +130,22 @@ export async function fetchFounderPanelMetrics(
       ? (vipSubsRes.data as SupabaseVipSubscriptionRow[])
       : [];
 
+    const rawWheelHistory =
+      !wheelHistoryRes.error && Array.isArray(wheelHistoryRes.data)
+        ? (wheelHistoryRes.data as Record<string, unknown>[])
+        : [];
+
+    const rawWheelSpins =
+      !wheelSpinsRes.error && Array.isArray(wheelSpinsRes.data)
+        ? (wheelSpinsRes.data as Record<string, unknown>[])
+        : [];
+
     const nowMs = Date.now();
     const userIds = Array.from(
-      new Set(rawVipRows.map((r) => r.user_id).filter(Boolean))
+      new Set([
+        ...rawVipRows.map((r) => r.user_id),
+        ...rawWheelHistory.map((r) => String(r.user_id ?? '')),
+      ].filter(Boolean))
     );
 
     const profileMap = new Map<string, { gamerTag: string; avatarUrl: string }>();
@@ -124,6 +182,40 @@ export async function fetchFounderPanelMetrics(
       }
     );
 
+    const wheelActivity: FounderWheelActivityRecord[] = rawWheelHistory.map(
+      (row, idx) => {
+        const userId = String(row.user_id ?? '');
+        const meta = profileMap.get(userId);
+        return {
+          id: String(row.id ?? `wh-${idx}`),
+          userId,
+          gamerTag: meta?.gamerTag,
+          avatarUrl: meta?.avatarUrl,
+          prizeLabel: String(row.prize_label ?? row.label ?? 'Premio táctico'),
+          prizeType: normalizeWheelPrizeType(row.prize_type ?? row.type),
+          prizeValue: Math.max(1, toFiniteNumber(row.prize_value ?? row.value ?? 1)),
+          giftId: row.gift_id ? String(row.gift_id) : null,
+          source: normalizeWheelSpinSource(row.source ?? row.spin_source),
+          createdAt: String(row.created_at ?? new Date().toISOString()),
+        };
+      }
+    );
+
+    const totalPaidTicketsHeld = rawWheelSpins.reduce((sum, row) => {
+      return sum + toFiniteNumber(row.paid_tickets ?? row.extra_tickets ?? row.tickets ?? 0);
+    }, 0);
+
+    const wheelSummary: FounderWheelSummary = {
+      totalSpins: wheelActivity.length,
+      freeSpins: wheelActivity.filter((item) => item.source === 'free').length,
+      ticketSpins: wheelActivity.filter((item) => item.source === 'ticket').length,
+      founderTestSpins: wheelActivity.filter(
+        (item) => item.source === 'founder_test'
+      ).length,
+      totalPaidTicketsHeld,
+      recentActivity: wheelActivity.slice(0, 25),
+    };
+
     const activeVipCount = vipSubscriptions.filter((v) => v.isVip).length;
     const giftedByFounderCount = vipSubscriptions.filter(
       (v) => v.giftedByFounder
@@ -141,6 +233,7 @@ export async function fetchFounderPanelMetrics(
         totalVipRecordsCount: vipSubscriptions.length,
         totalRegisteredUsers,
         vipSubscriptions,
+        wheelSummary,
         loadedAt: new Date().toISOString(),
       },
     };

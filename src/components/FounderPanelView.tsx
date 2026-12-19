@@ -13,10 +13,13 @@ import {
   RefreshCw,
   Search,
   Sparkles,
+  Ticket,
   Trash2,
+  TrendingUp,
   Trophy,
   Users,
   Video,
+  Wallet,
   XCircle,
 } from 'lucide-react';
 import { ALL_GIFTS_CATALOG } from '../data/gifts';
@@ -39,6 +42,10 @@ import {
   updateCreatorEventStatusAsFounder,
 } from '../services/creatorService';
 import { fetchFounderPanelMetrics } from '../services/founderPanelService';
+import {
+  formatGiftDisplayName,
+  getCompleteStorageGiftsCatalog,
+} from '../services/giftStorageService';
 import { sendNotificationToRecipientsInSupabase } from '../services/tacticalSquadService';
 import {
   fetchFounderPurchaseRequestsSnapshot,
@@ -780,6 +787,361 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
           </div>
         </div>
       </section>
+
+      {/* Panel de Control Financiero (Exclusivo Director Fundador) */}
+      {isStrictFounder && (() => {
+        const allFinanceRequests = hasDirectSnapshot
+          ? directRequests
+          : directRequests.length > 0
+          ? directRequests
+          : purchaseRequests;
+        const pendingReqs = allFinanceRequests.filter(
+          (r) => r.status === 'pendiente'
+        );
+        const approvedReqs = allFinanceRequests.filter(
+          (r) => r.status === 'aprobado'
+        );
+        const cancelledReqs = allFinanceRequests.filter(
+          (r) => r.status === 'cancelado'
+        );
+        const pendingUsd = pendingReqs.reduce((s, r) => s + r.usdAmount, 0);
+        const approvedUsd = approvedReqs.reduce((s, r) => s + r.usdAmount, 0);
+
+        const lcPkgMap = new Map<
+          string,
+          {
+            packageName: string;
+            totalRequests: number;
+            approvedCount: number;
+            approvedUsd: number;
+            totalCoinsDelivered: number;
+          }
+        >();
+        for (const req of allFinanceRequests) {
+          if (req.requestType !== 'link_coins') continue;
+          const key = (req.packageName || req.packageId || 'Paquete LC').trim();
+          const current = lcPkgMap.get(key) ?? {
+            packageName: key,
+            totalRequests: 0,
+            approvedCount: 0,
+            approvedUsd: 0,
+            totalCoinsDelivered: 0,
+          };
+          current.totalRequests += 1;
+          if (req.status === 'aprobado') {
+            current.approvedCount += 1;
+            current.approvedUsd += req.usdAmount;
+            current.totalCoinsDelivered += req.coinsAmount;
+          }
+          lcPkgMap.set(key, current);
+        }
+        const topLcPackages = Array.from(lcPkgMap.values())
+          .sort(
+            (a, b) =>
+              b.approvedCount - a.approvedCount ||
+              b.approvedUsd - a.approvedUsd ||
+              b.totalRequests - a.totalRequests
+          )
+          .slice(0, 6);
+
+        const completeGiftsCatalog = getCompleteStorageGiftsCatalog(ALL_GIFTS_CATALOG);
+        const topFinanceGifts = (metrics?.topGifts ?? []).slice(0, 5);
+        const wheelSummary = metrics?.wheelSummary;
+        const wheelRecent = wheelSummary?.recentActivity ?? [];
+
+        return (
+          <section className="bg-[#14171C] border border-[#10B981]/35 rounded-2xl p-5 sm:p-6 space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="font-display text-xl font-bold text-[#F1F3F5] flex items-center gap-2 flex-wrap">
+                  <Wallet className="w-5 h-5 text-[#34D399]" aria-hidden="true" />
+                  <span>Panel de Control Financiero</span>
+                  <span className="px-2 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
+                    Solo Fundador
+                  </span>
+                </h2>
+                <p className="mt-0.5 text-xs text-[#9CA3AF]">
+                  Resumen exclusivo para {FOUNDER_GAMER_TAG} ({FOUNDER_EMAIL}) con recargas, paquetes LC, regalos y ruleta.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={loading || refreshingPurchases}
+                onClick={loadMetrics}
+                className="min-h-[34px] px-3 py-1 rounded-lg bg-[#15241E] hover:bg-[#1B3128] border border-emerald-500/40 text-xs font-semibold text-[#6EE7B7] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55 transition-colors"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${
+                    loading || refreshingPurchases ? 'animate-spin' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>Sincronizar</span>
+              </button>
+            </div>
+
+            {/* Totales de recargas y solicitudes */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="p-3.5 rounded-xl bg-[#0E1116] border border-[#F59E0B]/35 space-y-1">
+                <div className="flex items-center justify-between text-xs text-[#FCD34D]">
+                  <span className="font-semibold">Solicitudes pendientes</span>
+                  <Clock className="w-4 h-4" aria-hidden="true" />
+                </div>
+                <p className="font-display text-2xl font-bold font-mono-tabular text-[#FDE68A]">
+                  {pendingReqs.length.toLocaleString('es-ES')}
+                </p>
+                <p className="text-[11px] font-mono-tabular text-[#9CA3AF]">
+                  ${pendingUsd.toFixed(2)} USD en espera
+                </p>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-[#0E1116] border border-emerald-500/35 space-y-1">
+                <div className="flex items-center justify-between text-xs text-[#6EE7B7]">
+                  <span className="font-semibold">Recargas aprobadas</span>
+                  <Check className="w-4 h-4" aria-hidden="true" />
+                </div>
+                <p className="font-display text-2xl font-bold font-mono-tabular text-[#6EE7B7]">
+                  {approvedReqs.length.toLocaleString('es-ES')}
+                </p>
+                <p className="text-[11px] font-mono-tabular text-[#9CA3AF]">
+                  ${approvedUsd.toFixed(2)} USD confirmados
+                </p>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-[#0E1116] border border-[#2C3340] space-y-1">
+                <div className="flex items-center justify-between text-xs text-[#CBD5E1]">
+                  <span className="font-semibold">Total registradas</span>
+                  <Receipt className="w-4 h-4 text-[#94A3B8]" aria-hidden="true" />
+                </div>
+                <p className="font-display text-2xl font-bold font-mono-tabular text-[#F1F3F5]">
+                  {allFinanceRequests.length.toLocaleString('es-ES')}
+                </p>
+                <p className="text-[11px] font-mono-tabular text-[#9CA3AF]">
+                  {cancelledReqs.length.toLocaleString('es-ES')} canceladas
+                </p>
+              </div>
+            </div>
+
+            {/* Grid: Paquetes LC más vendidos + Regalos más enviados */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* Paquetes LC más vendidos */}
+              <div className="p-4 rounded-xl bg-[#0E1116] border border-[#232832] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-[#F1F3F5] flex items-center gap-1.5">
+                    <TrendingUp className="w-4 h-4 text-[#FACC15]" aria-hidden="true" />
+                    <span>Paquetes LC más vendidos</span>
+                  </h3>
+                  <span className="text-[11px] font-mono-tabular text-[#8B93A1]">
+                    {topLcPackages.length} paquetes
+                  </span>
+                </div>
+
+                {topLcPackages.length === 0 ? (
+                  <p className="text-xs text-[#8B93A1]">
+                    Aún no hay solicitudes de paquetes Link Coins registradas.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {topLcPackages.map((pkg, idx) => (
+                      <div
+                        key={pkg.packageName}
+                        className="p-2.5 rounded-lg bg-[#14171C] border border-[#222731] flex items-center justify-between gap-2.5"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="w-6 h-6 rounded-md bg-[#E2A43B]/20 text-[#FBBF24] text-[11px] font-mono-tabular font-bold flex items-center justify-center shrink-0">
+                            #{idx + 1}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-[#F1F3F5] truncate">
+                              {pkg.packageName}
+                            </p>
+                            <p className="text-[10px] text-[#8B93A1] font-mono-tabular">
+                              {pkg.approvedCount} aprobadas / {pkg.totalRequests} solic.
+                            </p>
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <p className="text-xs font-bold font-mono-tabular text-[#6EE7B7]">
+                            ${pkg.approvedUsd.toFixed(2)}
+                          </p>
+                          <p className="text-[10px] font-mono-tabular text-[#FBBF24]">
+                            {pkg.totalCoinsDelivered.toLocaleString('es-ES')} LC
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Regalos más enviados (Resumen financiero) */}
+              <div className="p-4 rounded-xl bg-[#0E1116] border border-[#232832] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-[#F1F3F5] flex items-center gap-1.5">
+                    <Gift className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+                    <span>Regalos más enviados (Top 5)</span>
+                  </h3>
+                  <span className="text-[11px] font-mono-tabular text-[#8B93A1]">
+                    {totalCoinsInRanking.toLocaleString('es-ES')} LC
+                  </span>
+                </div>
+
+                {topFinanceGifts.length === 0 ? (
+                  <p className="text-xs text-[#8B93A1]">
+                    Aún no hay envíos de regalos registrados en gift_transactions.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {topFinanceGifts.map((item, idx) => {
+                      const matchedGift = completeGiftsCatalog.find(
+                        (g) =>
+                          g.name.toLowerCase() === item.giftName.toLowerCase() ||
+                          formatGiftDisplayName(g.name).toLowerCase() ===
+                            item.giftName.toLowerCase()
+                      );
+                      return (
+                        <div
+                          key={`${item.giftName}-${idx}`}
+                          className="p-2.5 rounded-lg bg-[#14171C] border border-[#222731] flex items-center justify-between gap-2.5"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            {matchedGift ? (
+                              <GiftArtwork
+                                gift={matchedGift}
+                                size="sm"
+                                hideVipBadge
+                              />
+                            ) : (
+                              <div className="w-8 h-8 rounded-md bg-[#1A1F27] border border-[#2A313E] flex items-center justify-center shrink-0">
+                                <Gift
+                                  className="w-3.5 h-3.5 text-[#E2A43B]"
+                                  aria-hidden="true"
+                                />
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-[#F1F3F5] truncate">
+                                {formatGiftDisplayName(item.giftName)}
+                              </p>
+                              <p className="text-[10px] text-[#8B93A1] font-mono-tabular">
+                                {item.totalCoinsMoved.toLocaleString('es-ES')} LC movidos
+                              </p>
+                            </div>
+                          </div>
+                          <span className="text-xs font-bold font-mono-tabular text-[#F1F3F5] shrink-0">
+                            {item.totalSent.toLocaleString('es-ES')} envíos
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Registro de actividad de Ruleta Táctica y Tickets */}
+            <div className="p-4 rounded-xl bg-[#0E1116] border border-[#232832] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-[#F1F3F5] flex items-center gap-1.5">
+                  <Ticket className="w-4 h-4 text-[#38BDF8]" aria-hidden="true" />
+                  <span>Actividad de Ruleta Táctica y Tickets</span>
+                </h3>
+                <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono-tabular">
+                  <span className="px-2 py-0.5 rounded bg-[#16202C] border border-[#38BDF8]/35 text-[#BAE6FD]">
+                    {wheelSummary?.totalSpins ?? 0} giros
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-[#15241E] border border-emerald-500/35 text-[#6EE7B7]">
+                    {wheelSummary?.freeSpins ?? 0} gratis
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-[#2B2212] border border-[#FACC15]/40 text-[#FDE68A]">
+                    {wheelSummary?.ticketSpins ?? 0} con ticket
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-[#1D1B2B] border border-[#A78BFA]/40 text-[#DDD6FE]">
+                    {wheelSummary?.totalPaidTicketsHeld ?? 0} tickets activos
+                  </span>
+                </div>
+              </div>
+
+              {wheelRecent.length === 0 ? (
+                <p className="text-xs text-[#8B93A1]">
+                  Todavía no hay registros de giros en <span className="text-[#E5E7EB]">wheel_history</span>. Cuando los jugadores giren la Ruleta Táctica aparecerán aquí.
+                </p>
+              ) : (
+                <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
+                  {wheelRecent.map((entry) => {
+                    const cachedUser = extraPlayersById[entry.userId];
+                    const name =
+                      entry.gamerTag ||
+                      cachedUser?.gamerTag ||
+                      entry.userId.slice(0, 8) ||
+                      'Operador';
+                    const sourceBadge =
+                      entry.source === 'ticket'
+                        ? {
+                            label: 'Ticket LC',
+                            className:
+                              'bg-[#2B2212] border-[#FACC15]/45 text-[#FDE68A]',
+                          }
+                        : entry.source === 'founder_test'
+                        ? {
+                            label: 'Prueba',
+                            className:
+                              'bg-[#1E1B2E] border-[#A78BFA]/45 text-[#DDD6FE]',
+                          }
+                        : {
+                            label: 'Gratis',
+                            className:
+                              'bg-[#15291E] border-emerald-500/40 text-[#6EE7B7]',
+                          };
+                    const timeLabel = new Date(entry.createdAt).toLocaleString(
+                      'es-ES',
+                      {
+                        day: '2-digit',
+                        month: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      }
+                    );
+                    return (
+                      <div
+                        key={entry.id}
+                        className="p-2.5 rounded-lg bg-[#14171C] border border-[#222731] flex flex-wrap items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <OperatorAvatar
+                            src={entry.avatarUrl || cachedUser?.avatarUrl || ''}
+                            alt={name}
+                            size="xs"
+                          />
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-[#F1F3F5] truncate">
+                              {name}{' '}
+                              <span className="text-[#9CA3AF] font-normal">
+                                ganó
+                              </span>{' '}
+                              <span className="text-[#FDE68A]">
+                                {formatGiftDisplayName(entry.prizeLabel)}
+                              </span>
+                            </p>
+                            <p className="text-[10px] text-[#8B93A1]">
+                              {timeLabel}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded border text-[10px] font-bold shrink-0 ${sourceBadge.className}`}
+                        >
+                          {sourceBadge.label}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Solicitudes de Compra con Comprobante (Solo Director Fundador) */}
       <section className="bg-[#14171C] border border-[#E2A43B]/35 rounded-2xl p-5 sm:p-6 space-y-4">

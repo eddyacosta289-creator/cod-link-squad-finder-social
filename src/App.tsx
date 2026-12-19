@@ -4681,6 +4681,78 @@ export default function App() {
     handleMarkDirectMessagesAsRead(player.id).catch(() => {});
   };
 
+  const handleOpenFounderDirectChat = async () => {
+    setEconomyModalState({ open: false });
+    const cachedFounder =
+      Object.values(socialSnapshot.playersById).find(
+        (p) => Boolean(p.isFounder) || isFounderGamerTag(p.gamerTag)
+      ) ??
+      Object.values(playersByIdRef.current).find(
+        (p) => Boolean(p.isFounder) || isFounderGamerTag(p.gamerTag)
+      );
+    if (cachedFounder) {
+      safeOpenPrivateChat(cachedFounder);
+      return;
+    }
+
+    const founderId = await resolveFounderUserId(socialSnapshot.playersById);
+    if (founderId) {
+      try {
+        const { data: founderRow } = await supabase
+          .from('profiles')
+          .select('id, username, gamer_tag, avatar_url, cod_uid, role, is_vip, vip_expires_at, is_founder')
+          .eq('id', founderId)
+          .maybeSingle();
+
+        const row = founderRow as
+          | {
+              id?: string;
+              username?: string;
+              gamer_tag?: string;
+              avatar_url?: string;
+              cod_uid?: string;
+              role?: string;
+              is_vip?: boolean;
+              vip_expires_at?: string | null;
+              is_founder?: boolean;
+            }
+          | null;
+
+        const founderPlayer: OtherPlayerProfile = {
+          id: founderId,
+          gamerTag: row?.username || row?.gamer_tag || FOUNDER_GAMER_TAG,
+          codUid: row?.cod_uid || '',
+          role: (row?.role as PlayerRole) || 'Slayer',
+          statusText: 'Director Fundador de COD LINK',
+          avatarUrl: row?.avatar_url || MEDIA_ASSETS.avatarGhost,
+          equippedRankId: 'rank-1',
+          unlockedRankIds: ['rank-1'],
+          xp: 5000,
+          isOnline: false,
+          isVip: Boolean(row?.is_vip ?? true),
+          vipExpiresAt: row?.vip_expires_at ?? null,
+          isFounder: true,
+          founderFrameStyle: null,
+          friendsList: [],
+          receivedGifts: [],
+          privacy: {
+            badges: 'todos',
+            rank: 'todos',
+            friends: 'todos',
+            wall: 'todos',
+            gifts: 'todos',
+          },
+        };
+        safeOpenPrivateChat(founderPlayer);
+        return;
+      } catch {
+        // fallback below
+      }
+    }
+
+    handleNavigate('privados');
+  };
+
   const getFriendshipStatus = (playerId: string): FriendshipStatus => {
     if (!profile || mutuallyBlockedIds.includes(playerId)) return 'none';
     if (effectiveFriendIds.includes(playerId)) return 'friends';
@@ -8719,6 +8791,15 @@ export default function App() {
           extraPlayers={Object.values(socialSnapshot.playersById)}
           blockedIds={mutuallyBlockedIds}
           onClose={() => setEconomyModalState({ open: false })}
+          onOpenFounderChat={handleOpenFounderDirectChat}
+          onOpenFounderPanel={
+            isFounderAccount
+              ? () => {
+                  setEconomyModalState({ open: false });
+                  handleNavigate('founder');
+                }
+              : undefined
+          }
           onSubmitPurchaseRequest={handleSubmitPurchaseRequest}
           onWalletTransferCompleted={({ recipient, amount, gift, result }) => {
             if (

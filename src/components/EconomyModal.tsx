@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Award,
+  BarChart3,
   Check,
   CheckCircle2,
   Coins,
@@ -16,6 +17,7 @@ import {
   ImagePlus,
   Lock,
   Maximize2,
+  MessageCircle,
   Package,
   QrCode,
   Search,
@@ -52,6 +54,8 @@ import { getGiftFinalPrice } from '../services/progressionService';
 import {
   FOUNDER_ACTIVATION_SCHEDULE_NOTICE,
   FOUNDER_BADGE_LABEL,
+  FOUNDER_EMAIL,
+  FOUNDER_GAMER_TAG,
   isStrictFounderAccount,
   isVipActive,
 } from '../services/sessionService';
@@ -101,6 +105,8 @@ interface EconomyModalProps {
     gift?: GiftItem;
     result: SendLcOrGiftResult;
   }) => void;
+  onOpenFounderChat?: () => void;
+  onOpenFounderPanel?: () => void;
 }
 
 type WalletTab = 'comprar' | 'enviar' | 'historial';
@@ -143,6 +149,8 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
   onClose,
   onSubmitPurchaseRequest,
   onWalletTransferCompleted,
+  onOpenFounderChat,
+  onOpenFounderPanel,
 }) => {
   const [activeTab, setActiveTab] = useState<WalletTab>(() => {
     if (initialFocus === 'send') return 'enviar';
@@ -630,6 +638,41 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
             <span className="whitespace-pre-line leading-relaxed">{feedback}</span>
           </div>
         )}
+
+        {/* Aviso compacto de pagos regionales (Venezuela, Colombia y otros métodos) */}
+        <div className="mt-3 p-3 rounded-xl bg-[#111923] border border-[#38BDF8]/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-start gap-2 min-w-0">
+            <MessageCircle
+              className="w-4 h-4 text-[#38BDF8] shrink-0 mt-0.5"
+              aria-hidden="true"
+            />
+            <p className="text-[11px] sm:text-xs text-[#D1D5DB] leading-relaxed">
+              ¿Pagas desde <strong className="text-[#F1F3F5]">Venezuela, Colombia</strong> u otro método disponible? Escríbenos al privado para consultar las opciones vigentes.
+            </p>
+          </div>
+          {isFounderAccount && onOpenFounderPanel ? (
+            <button
+              type="button"
+              onClick={onOpenFounderPanel}
+              className="min-h-[34px] px-3 py-1.5 rounded-lg bg-[#E2A43B]/20 hover:bg-[#E2A43B]/30 border border-[#E2A43B]/55 text-[#FDE68A] text-[11px] font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Control Financiero</span>
+            </button>
+          ) : (
+            onOpenFounderChat && (
+              <button
+                type="button"
+                onClick={onOpenFounderChat}
+                title={`Abrir chat privado con ${FOUNDER_GAMER_TAG} (${FOUNDER_EMAIL})`}
+                className="min-h-[34px] px-3 py-1.5 rounded-lg bg-[#0EA5E9]/20 hover:bg-[#0EA5E9]/30 border border-[#38BDF8]/55 text-[#E0F2FE] text-[11px] font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors whitespace-nowrap"
+              >
+                <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Escribir a {FOUNDER_GAMER_TAG}</span>
+              </button>
+            )
+          )}
+        </div>
 
         {!checkout && (
           <div className="mt-4 grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#0D1014] border border-[#222731]">
