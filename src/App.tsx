@@ -8513,6 +8513,14 @@ export default function App() {
                     onOpenSendGift={(player) =>
                       setSendGiftModalState({ recipient: player })
                     }
+                    onLinkCoinsChanged={(newBalance) => {
+                      if (!isFounderAccount) {
+                        handleUpdateProfile({
+                          ...profile,
+                          linkCoins: newBalance,
+                        });
+                      }
+                    }}
                   />
                 )}
 

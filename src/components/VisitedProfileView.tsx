@@ -60,6 +60,7 @@ import {
   SocialShortcutChips,
 } from './SocialShortcutChips';
 import { VerifiedCreatorBadge } from './VerifiedCreatorBadge';
+import { TacticalMedalsShowcase } from './TacticalMedalsShowcase';
 
 interface VisitedProfileViewProps {
   currentUser: UserProfile;
@@ -825,6 +826,14 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
           </div>
         )}
       </section>
+
+      {/* Medallas Tácticas (Estrictamente públicas, no transferibles, sin exponer LC) */}
+      <TacticalMedalsShowcase
+        currentUser={currentUser}
+        targetUserId={player.id}
+        targetUserName={player.gamerTag}
+        isOwnProfile={false}
+      />
 
       {/* Apartado Amistades */}
       <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 space-y-3">

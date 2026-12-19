@@ -62,6 +62,7 @@ import {
   normalizeCreatorPlatform,
 } from '../services/sessionService';
 import { FounderScheduleNotice } from './FounderScheduleNotice';
+import { CreatorMedalBatchesPanel } from './CreatorMedalBatchesPanel';
 import {
   CreatorEventDurationDays,
   CreatorEventModality,
@@ -202,6 +203,7 @@ interface CreatorZoneViewProps {
   onVisitPlayer: (player: OtherPlayerProfile) => void;
   onOpenPrivateChat: (player: OtherPlayerProfile) => void;
   onOpenSendGift: (player: OtherPlayerProfile | null) => void;
+  onLinkCoinsChanged?: (newBalance: number) => void;
 }
 
 export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
@@ -239,6 +241,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
   onVisitPlayer,
   onOpenPrivateChat,
   onOpenSendGift,
+  onLinkCoinsChanged,
 }) => {
   const { openPhotoViewer } = useProfilePhotoViewer();
   const isFounder = isStrictFounderAccount(profile);
@@ -2895,6 +2898,13 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
               </div>
             </form>
           )}
+
+          {/* Lotes de Medallas Tácticas para Eventos (Creadores y Fundador) */}
+          <CreatorMedalBatchesPanel
+            profile={profile}
+            extraPlayersById={extraPlayersById}
+            onLinkCoinsChanged={onLinkCoinsChanged}
+          />
 
           {/* Lista de Eventos Creados y Administración Directa */}
           {(eventManagerOpen || myManagedEvents.length > 0) && (

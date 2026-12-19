@@ -98,6 +98,7 @@ import {
   SocialShortcutChips,
 } from './SocialShortcutChips';
 import { VerifiedCreatorBadge } from './VerifiedCreatorBadge';
+import { TacticalMedalsShowcase } from './TacticalMedalsShowcase';
 import {
   GiftUnitsDetailModal,
   VitrinaCompletaModal,
@@ -3231,6 +3232,35 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           })}
         </div>
       </section>
+
+      {/* VITRINA PÚBLICA DE 16 MEDALLAS TÁCTICAS (CONECTADA A SUPABASE) */}
+      <TacticalMedalsShowcase
+        currentUser={profile}
+        targetUserId={profile.id}
+        targetUserName={profile.gamerTag}
+        isOwnProfile={true}
+        meritContext={{
+          hasLoadout: myLoadouts.length > 0,
+          hasVictory: myVictories.length > 0,
+          hasFavoriteWeapons: myLoadouts.length > 0,
+          leadsSquad: tacticalSquads.some(
+            (s) => s.leaderId === profile.id
+          ),
+          friendsCount: profile.friendIds?.length ?? 0,
+          isCreator: Boolean(profile.isCreator || profile.isVerifiedCreator),
+          isVip: effectiveVip,
+          role: profile.role,
+          hasMvpVictory: myVictories.some((v) =>
+            Boolean(v.victoryMeta?.isMvp)
+          ),
+        }}
+        onOwnLinkCoinsChanged={(newBalance) =>
+          onUpdateProfile({
+            ...profile,
+            linkCoins: newBalance,
+          })
+        }
+      />
 
       {/* VITRINA 2: 19 REGALOS ESTÁNDAR + 10 REGALOS VIP (CON FONDO ORIGINAL CONSERVADO) */}
       <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6 space-y-4">
