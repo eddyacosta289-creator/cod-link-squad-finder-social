@@ -55,17 +55,63 @@ export const LINK_COIN_PACKAGES: LinkCoinPackage[] = [
   {
     id: 'lc-pack-3',
     coins: 1200,
-    bonusCoins: 0,
+    bonusCoins: 60,
     usdPrice: 9.99,
-    label: 'Paquete Élite',
+    label: 'Paquete Élite (+5% bonus)',
     imageUrl: CODLINK_ASSETS.linkCoin6,
   },
   {
     id: 'lc-pack-4',
-    coins: 3000,
+    coins: 2500,
+    bonusCoins: 300,
+    usdPrice: 19.99,
+    label: 'Paquete Comandante (+12% bonus)',
+    imageUrl: CODLINK_ASSETS.lcTorvellino,
+  },
+];
+
+export const LINK_COIN_PASS_CHESTS: LinkCoinPackage[] = [
+  {
+    id: 'lc-chest-weekly',
+    coins: 600,
+    bonusCoins: 90,
+    usdPrice: 4.99,
+    label: 'Cofre Semanal de LC',
+    imageUrl: CODLINK_ASSETS.linkCoin6,
+  },
+  {
+    id: 'lc-pass-monthly',
+    coins: 1500,
+    bonusCoins: 300,
+    usdPrice: 11.99,
+    label: 'Pase Mensual de LC',
+    imageUrl: CODLINK_ASSETS.lcTorvellino,
+  },
+];
+
+export const ASSISTED_RECHARGE_PRESETS: LinkCoinPackage[] = [
+  {
+    id: 'lc-assisted-500',
+    coins: 500,
     bonusCoins: 0,
-    usdPrice: 22.99,
-    label: 'Paquete Soberano',
+    usdPrice: 4.5,
+    label: 'Recarga asistida · 500 LC',
+    imageUrl: CODLINK_ASSETS.monedaCalavera,
+  },
+  {
+    id: 'lc-assisted-1200',
+    coins: 1200,
+    bonusCoins: 60,
+    usdPrice: 9.99,
+    label: 'Recarga asistida · 1,260 LC',
+    imageUrl: CODLINK_ASSETS.linkCoin6,
+  },
+  {
+    id: 'lc-assisted-2500',
+    coins: 2500,
+    bonusCoins: 300,
+    usdPrice: 19.99,
+    label: 'Recarga asistida · 2,800 LC',
     imageUrl: CODLINK_ASSETS.lcTorvellino,
   },
 ];

@@ -16,10 +16,12 @@ import {
   ImagePlus,
   Lock,
   Maximize2,
+  Package,
   QrCode,
   Search,
   Send,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Wallet,
   X,
@@ -27,7 +29,9 @@ import {
 import { CODLINK_ASSETS, MEDIA_ASSETS } from '../data/assetRegistry';
 import { ALL_GIFTS_CATALOG } from '../data/gifts';
 import {
+  ASSISTED_RECHARGE_PRESETS,
   LINK_COIN_PACKAGES,
+  LINK_COIN_PASS_CHESTS,
   OFFICIAL_BINANCE_PAY_ID,
   OFFICIAL_BINANCE_PAY_URL,
   OFFICIAL_PAYPAL_EMAIL,
@@ -158,6 +162,9 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
   const [feedback, setFeedback] = useState('');
   const [submitError, setSubmitError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [assistedPresetId, setAssistedPresetId] = useState<string>(
+    ASSISTED_RECHARGE_PRESETS[0].id
+  );
   const uploadedReceiptCacheRef = useRef<{ file: File; url: string } | null>(
     null
   );
@@ -999,11 +1006,11 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
           </div>
         ) : activeTab === 'comprar' ? (
           <>
-            {/* Paquetes de Link Coins abiertos a cualquier usuario */}
+            {/* 1. Paquetes escalonados de Link Coins con bonus */}
             <div ref={coinsSectionRef} className="mt-5">
-              <div className="flex items-center justify-between mb-2.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap mb-2.5">
                 <h3 className="text-sm font-semibold text-[#F1F3F5]">
-                  Paquetes de Link Coins
+                  Paquetes escalonados de Link Coins
                 </h3>
                 <span className="text-xs text-[#9CA3AF]">
                   PayPal · Binance Pay QR
@@ -1011,50 +1018,196 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
               </div>
 
               <div className="space-y-2.5">
-                {LINK_COIN_PACKAGES.map((pkg) => (
-                  <div
-                    key={pkg.id}
-                    className="p-3.5 rounded-xl bg-[#0F1216] border border-[#242A34] flex items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <img
-                        src={pkg.imageUrl || CODLINK_ASSETS.monedaLc}
-                        alt={pkg.label}
-                        referrerPolicy="no-referrer"
-                        className="w-11 h-11 rounded-xl object-contain shrink-0 bg-[#151922] border border-[#E2A43B]/25 p-1"
-                      />
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-[#F1F3F5] font-mono-tabular">
-                          {pkg.coins.toLocaleString('es-ES')} LC
-                          {pkg.bonusCoins > 0 && (
-                            <span className="ml-1.5 text-xs text-[#E2A43B]">
-                              +{pkg.bonusCoins} bonus
-                            </span>
-                          )}
-                        </p>
-                        <p className="text-xs text-[#8B93A1] truncate">
-                          {pkg.label}
-                        </p>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFeedback('');
-                        setSubmitError('');
-                        clearSelectedReceipt();
-                        setCheckout({ kind: 'coins', pkg });
-                      }}
-                      className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1D2430] hover:bg-[#252E3D] border border-[#333D4E] text-xs font-semibold text-[#F1F3F5] whitespace-nowrap cursor-pointer transition-colors shrink-0"
+                {LINK_COIN_PACKAGES.map((pkg) => {
+                  const bonusPct =
+                    pkg.coins > 0 && pkg.bonusCoins > 0
+                      ? Math.round((pkg.bonusCoins / pkg.coins) * 100)
+                      : 0;
+                  const totalLc = pkg.coins + pkg.bonusCoins;
+                  return (
+                    <div
+                      key={pkg.id}
+                      className={`p-3.5 rounded-xl bg-[#0F1216] border flex items-center justify-between gap-3 ${
+                        bonusPct >= 10
+                          ? 'border-[#E2A43B]/55'
+                          : 'border-[#242A34]'
+                      }`}
                     >
-                      Pagar · ${pkg.usdPrice.toFixed(2)}
-                    </button>
-                  </div>
-                ))}
+                      <div className="flex items-center gap-3 min-w-0">
+                        <img
+                          src={pkg.imageUrl || CODLINK_ASSETS.monedaLc}
+                          alt={pkg.label}
+                          referrerPolicy="no-referrer"
+                          className="w-11 h-11 rounded-xl object-contain shrink-0 bg-[#151922] border border-[#E2A43B]/25 p-1"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <p className="text-sm font-semibold text-[#F1F3F5] font-mono-tabular">
+                              {pkg.coins.toLocaleString('es-ES')} LC
+                            </p>
+                            {bonusPct > 0 && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/45 text-[10px] font-bold text-[#6EE7B7]">
+                                +{bonusPct}% bonus (+{pkg.bonusCoins} LC)
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-[#8B93A1] truncate">
+                            {pkg.label}
+                            {bonusPct > 0
+                              ? ` · Recibes ${totalLc.toLocaleString('es-ES')} LC`
+                              : ''}
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFeedback('');
+                          setSubmitError('');
+                          clearSelectedReceipt();
+                          setCheckout({ kind: 'coins', pkg });
+                        }}
+                        className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1D2430] hover:bg-[#252E3D] border border-[#333D4E] text-xs font-semibold text-[#F1F3F5] whitespace-nowrap cursor-pointer transition-colors shrink-0"
+                      >
+                        Pagar · ${pkg.usdPrice.toFixed(2)}
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
 
               <FounderScheduleNotice compact className="mt-3" />
+            </div>
+
+            {/* 2. Opción: Recarga asistida / Comprobante */}
+            <div className="mt-5 p-4 rounded-xl bg-[#101620] border border-[#38BDF8]/40 space-y-3">
+              <div className="flex items-start justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <ImagePlus
+                    className="w-4 h-4 text-[#38BDF8] shrink-0"
+                    aria-hidden="true"
+                  />
+                  <h3 className="text-sm font-bold text-[#F1F3F5]">
+                    Recarga asistida / Comprobante
+                  </h3>
+                </div>
+                <span className="px-2 py-0.5 rounded-md bg-[#38BDF8]/15 border border-[#38BDF8]/40 text-[10px] font-bold text-[#7DD3FC]">
+                  Revisión manual del Fundador
+                </span>
+              </div>
+
+              <p className="text-xs text-[#B4BCC8] leading-relaxed">
+                Ideal para pagos manuales o regionales (PayPal, Binance Pay o transferencia coordinada). Elige el monto, adjunta tu comprobante y tu solicitud quedará <strong className="text-[#FDE68A]">pendiente</strong> para revisión de <strong className="text-[#F1F3F5]">Eddyboom28</strong>.
+              </p>
+
+              <div className="flex flex-wrap gap-1.5">
+                {ASSISTED_RECHARGE_PRESETS.map((preset) => {
+                  const selected = assistedPresetId === preset.id;
+                  const total = preset.coins + preset.bonusCoins;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => setAssistedPresetId(preset.id)}
+                      className={`min-h-[34px] px-2.5 py-1 rounded-lg border text-xs font-mono-tabular font-semibold cursor-pointer transition-colors ${
+                        selected
+                          ? 'bg-[#38BDF8]/20 border-[#38BDF8] text-[#E0F2FE]'
+                          : 'bg-[#0B0E14] border-[#252D3B] text-[#9CA3AF] hover:text-[#F1F3F5]'
+                      }`}
+                    >
+                      {total.toLocaleString('es-ES')} LC · ${preset.usdPrice.toFixed(2)}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const chosen =
+                    ASSISTED_RECHARGE_PRESETS.find(
+                      (p) => p.id === assistedPresetId
+                    ) ?? ASSISTED_RECHARGE_PRESETS[0];
+                  setFeedback('');
+                  setSubmitError('');
+                  clearSelectedReceipt();
+                  setCheckout({ kind: 'coins', pkg: chosen });
+                }}
+                className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-[#0EA5E9]/20 hover:bg-[#0EA5E9]/30 border border-[#38BDF8]/55 text-[#E0F2FE] text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              >
+                <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Registrar solicitud con comprobante</span>
+              </button>
+            </div>
+
+            {/* 3. Opción: Pase / Cofre de LC */}
+            <div className="mt-5 p-4 rounded-xl bg-gradient-to-br from-[#1B160C] via-[#131720] to-[#121D1A] border border-[#E2A43B]/45 space-y-3">
+              <div className="flex items-start justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <Package
+                    className="w-4 h-4 text-[#FACC15] shrink-0"
+                    aria-hidden="true"
+                  />
+                  <h3 className="text-sm font-bold text-[#F1F3F5]">
+                    Pase / Cofre de LC
+                  </h3>
+                </div>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FDE68A]">
+                  <Sparkles className="w-2.5 h-2.5" aria-hidden="true" />
+                  Bono extra LC
+                </span>
+              </div>
+
+              <p className="text-xs text-[#B4BCC8] leading-relaxed">
+                Paquetes con bono adicional pensados para enviar <strong className="text-[#F1F3F5]">Regalos VIP Premium</strong> o comprar tickets de la <strong className="text-[#FACC15]">Ruleta Táctica</strong>.
+              </p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {LINK_COIN_PASS_CHESTS.map((chest) => {
+                  const total = chest.coins + chest.bonusCoins;
+                  const bonusPct = Math.round(
+                    (chest.bonusCoins / chest.coins) * 100
+                  );
+                  return (
+                    <div
+                      key={chest.id}
+                      className="p-3 rounded-xl bg-[#0D1117] border border-[#2C3340] flex flex-col justify-between gap-2.5"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <p className="text-xs font-bold text-[#F1F3F5]">
+                            {chest.label}
+                          </p>
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-[#6EE7B7] text-[10px] font-bold">
+                            +{bonusPct}%
+                          </span>
+                        </div>
+                        <p className="text-sm font-extrabold font-mono-tabular text-[#FACC15]">
+                          {total.toLocaleString('es-ES')} LC totales
+                        </p>
+                        <p className="text-[11px] text-[#9CA3AF]">
+                          {chest.coins.toLocaleString('es-ES')} base +{' '}
+                          {chest.bonusCoins} bonus
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFeedback('');
+                          setSubmitError('');
+                          clearSelectedReceipt();
+                          setCheckout({ kind: 'coins', pkg: chest });
+                        }}
+                        className="w-full min-h-[38px] px-3 py-1.5 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold cursor-pointer transition-colors"
+                      >
+                        Adquirir · ${chest.usdPrice.toFixed(2)}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Suscripción VIP ($5) */}

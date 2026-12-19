@@ -1,5 +1,5 @@
 import React from 'react';
-import { Award, Bell, Coins, Crown, MessageCircle, RefreshCw, Search } from 'lucide-react';
+import { Award, Bell, Coins, Crown, RefreshCw, Search } from 'lucide-react';
 import {
   isStrictFounderAccount,
   isVipActive as checkVipActive,
@@ -75,7 +75,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   return (
     <header className="sticky top-0 z-30 h-[54px] w-full max-w-full overflow-hidden bg-[#0E1116]/90 backdrop-blur-md border-b border-[#222730]">
-      <div className="w-full max-w-7xl mx-auto h-full px-2 sm:px-6 flex items-center justify-between gap-1 sm:gap-4 min-w-0">
+      <div className="w-full max-w-7xl mx-auto h-full px-2 sm:px-6 flex items-center justify-between gap-1.5 sm:gap-4 min-w-0">
         {/* Zone 1: Logo Oficial COD LINK + Título */}
         <button
           type="button"
@@ -122,9 +122,9 @@ export const TopBar: React.FC<TopBarProps> = ({
           })}
         </nav>
 
-        {/* Zone 3: Conectados + Lupa + PWA + Monedero + VIP + Campana + Perfil */}
-        <div className="flex items-center gap-1 sm:gap-2 shrink-0 min-w-0">
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+        {/* Zone 3: Conectados + Lupa + PWA + Recargar + Monedero LC + VIP + Campana + Perfil */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={onOpenConnectedPlayers}
@@ -149,7 +149,9 @@ export const TopBar: React.FC<TopBarProps> = ({
             </button>
           </div>
 
-          <PWAInstallButton />
+          <div className="hidden sm:inline-flex shrink-0">
+            <PWAInstallButton />
+          </div>
 
           {onUpdateApp && (
             <button
@@ -208,7 +210,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               <span className="inline-flex items-center gap-1 text-[10px] sm:text-xs font-bold">
                 <span className="font-mono-tabular text-[#4ADE80]">
                   {profile.linkCoins.toLocaleString('es-ES')}
-                  <span className="hidden min-[380px]:inline"> LC</span>
+                  <span className="hidden min-[410px]:inline"> LC</span>
                 </span>
                 <span className="hidden sm:inline text-[#FDE68A] font-semibold">
                   · Monedero
@@ -249,37 +251,9 @@ export const TopBar: React.FC<TopBarProps> = ({
               <>
                 <Crown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>VIP</span>
-                <span className="hidden min-[420px]:inline">$5</span>
+                <span className="hidden min-[440px]:inline">$5</span>
                 <span className="hidden sm:inline">/mes</span>
               </>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('privados')}
-            aria-label={
-              unreadPrivateMessagesCount > 0
-                ? `Mensajes Privados (${unreadPrivateMessagesCount} sin leer)`
-                : 'Mensajes Privados (1 a 1)'
-            }
-            title="Mensajes Privados (1 a 1)"
-            className={`relative w-8 h-8 sm:min-w-[38px] sm:min-h-[38px] px-1.5 sm:px-2 rounded-xl border flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
-              activeNav === 'privados'
-                ? 'bg-[#1D2432] border-[#3B82F6]/70 text-[#60A5FA]'
-                : 'bg-[#181C23] hover:bg-[#1F242E] border-[#2B313C] text-[#E5E7EB] hover:text-[#60A5FA]'
-            }`}
-          >
-            <MessageCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4" aria-hidden="true" />
-            {unreadPrivateMessagesCount > 0 && (
-              <span
-                aria-label={`${unreadPrivateMessagesCount} mensajes privados sin leer`}
-                className="absolute -top-1 -right-1 sm:-top-1.5 sm:-right-1.5 min-w-[16px] h-[16px] sm:min-w-[18px] sm:h-[18px] px-1 rounded-full bg-[#EF4444] text-[#FFFFFF] text-[9px] sm:text-[10px] font-bold font-mono-tabular flex items-center justify-center shadow-[0_0_8px_rgba(239,68,68,0.85)] ring-2 ring-[#0E1116]"
-              >
-                {unreadPrivateMessagesCount > 99
-                  ? '99+'
-                  : unreadPrivateMessagesCount}
-              </span>
             )}
           </button>
 
