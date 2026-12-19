@@ -130,59 +130,83 @@ export interface OfficialRoleGuide {
 }
 
 export const FOUNDER_OFFICIAL_NEWS_TITLE =
-  'Guía Oficial de COD LINK — Cómo funciona la comunidad por Eddyboom28 (Fundador)';
+  'Preguntas Frecuentes (FAQ) y Guía Oficial de COD LINK — Eddyboom28 (Fundador)';
 
 export const FOUNDER_OFFICIAL_NEWS_INTRO =
-  'COD LINK es la comunidad táctica para jugadores de Call of Duty: Mobile. Aquí encuentras escuadras, chats con notas de voz, llamadas de voz y video en vivo, clases meta de Armería, muro de victorias, 12 rangos gratuitos por actividad y torneos o competencias oficiales.';
+  'Respuestas oficiales sobre cómo funciona COD LINK, tu Refugio, Escuadras, Armería Meta, Link Coins privadas, Ruleta Táctica, Medallas de Honor, suscripción VIP y Eventos para Creadores.';
 
 export const FOUNDER_OFFICIAL_NEWS_BULLETS: OfficialFeatureHighlight[] = [
   {
-    id: 'feed-armeria-victorias',
-    title: 'Inicio, Muro de Victorias y Armería Meta',
+    id: 'faq-que-es-codlink',
+    title: '¿Qué es COD LINK?',
     detail:
-      'Publica capturas de tus partidas, reacciona y comenta con íconos tácticos, y copia o comparte códigos de Armero Meta.',
+      'Una plataforma social y táctica para jugadores de Call of Duty y shooters tácticos. Crea tu Refugio, busca escuadra, comparte clases en Armería Meta, publica logros en el Muro de Victoria, chatea en tiempo real sin el spam de WhatsApp o Telegram, colecciona Medallas de Honor y participa en eventos reales.',
   },
   {
-    id: 'escuadras-voz-video',
-    title: 'Escuadras Tácticas, Chats y Llamadas en Vivo',
+    id: 'faq-que-puedo-hacer',
+    title: '¿Qué puedo hacer dentro de la plataforma?',
     detail:
-      'Crea o únete a escuadras de hasta 5 operadores (BR o MJ), conversa en salas o chats privados con notas de voz y activa micrófono, audio y cámara en tiempo real.',
+      '1) Personalizar tu Refugio con rangos, trofeos, armas favoritas y tus Medallas Tácticas públicas. 2) Subir partidas y capturas al Muro de Victoria. 3) Consultar y compartir configuraciones en Armería Meta. 4) Organizar partidas en Escuadras y Privados (chat en tiempo real con notas de voz). 5) Usar la Ruleta Táctica, enviar Regalos Tácticos/VIP y coleccionar o regalar Medallas de Honor. 6) Lanzar Eventos oficiales si eres creador y premiar ganadores con lotes de medallas.',
   },
   {
-    id: 'refugio-rangos-vitrina',
-    title: 'Tu Refugio, 12 Rangos Gratis y Eventos Activos',
+    id: 'faq-que-no-permitido',
+    title: '¿Qué NO está permitido?',
     detail:
-      'Sube del Rango 1 al 12 gratis completando tareas de XP, muestra tus regalos recibidos, controla tu privacidad y participa en eventos activos de Zona Creadores.',
+      'Spam, estafas, suplantación de identidad, enlaces sospechosos, acoso o manipulación de eventos. Tampoco está permitido reenviar o revender medallas que ya estén en tu perfil/vitrina.',
   },
   {
-    id: 'monedero-vip-creadores',
-    title: 'Creadores Verificados ($15 USD único) y Eventos ($10 USD)',
+    id: 'faq-link-coins',
+    title: '¿Cómo funcionan las Link Coins (LC)?',
     detail:
-      'Adquiere tu insignia de Creador Verificado por $15 USD pago único vitalicio, configura tu método de cobro propio y lanza eventos de 2, 3 o 4 días por $10 USD al Fundador.',
+      'Es la moneda virtual oficial de COD LINK para Ruleta Táctica, regalos, medallas y lotes de eventos. Por seguridad y privacidad, el saldo de LC de cada usuario es privado y nadie más puede verlo.',
+  },
+  {
+    id: 'faq-medallas-honor',
+    title: '¿Qué son las Medallas Tácticas / Mis Medallas de Honor?',
+    detail:
+      '16 insignias públicas (Armero, Líder de Escuadra, Muro de Victoria, Creadores, Mejor Amigo, Mejor Comprador, Suerte, VIP, Respeto, MVP, Roles tácticos y Armas Favoritas). Al tocar cualquiera se abre en grande con su fecha exacta y origen (mérito, compra propia con LC, regalo de amigo o evento). Las medallas ya en vitrina NO se pueden transferir; solo se regalan comprándolas nuevas desde el catálogo.',
+  },
+  {
+    id: 'faq-suscripcion-vip',
+    title: '¿Qué incluye la suscripción VIP?',
+    detail:
+      'Distintivo especial con marcos brillantes, 20% de descuento en beneficios aplicables de la economía y acceso a Regalos VIP Premium.',
+  },
+  {
+    id: 'faq-eventos-creadores',
+    title: '¿Cómo funcionan los Eventos para Creadores?',
+    detail:
+      'Organizar y activar un evento cuesta 10 USD (tarifa del evento). De forma independiente, el creador puede comprar lotes de 5, 10 o 15 medallas con 20% de descuento por insignia para premiar a los ganadores con el nombre del evento grabado.',
+  },
+  {
+    id: 'faq-seguridad-compras',
+    title: '¿Es seguro participar y comprar en COD LINK?',
+    detail:
+      'Sí. Cada entrega de medallas, lote de evento y movimiento queda registrado con fecha y origen. Si una recarga o activación no se refleja de forma automática, el equipo administrador y fundador la verifica y activa manualmente para transparencia total.',
   },
 ];
 
 export const FOUNDER_OFFICIAL_ROLE_GUIDES: OfficialRoleGuide[] = [
   {
     id: 'normal',
-    roleTitle: 'Usuarios normales',
-    subtitle: 'Comunidad, escuadras y eventos',
+    roleTitle: 'Usuarios normales y VIP',
+    subtitle: 'Comunidad, Ruleta Táctica y Medallas',
     capabilities:
-      'Exploran el feed y la Armería, arman o se unen a escuadras, chatean y hacen llamadas de voz/video, envían regalos, se inscriben en eventos activos pagando directamente al organizador cuando aplique y pueden solicitar su insignia de Creador Verificado ($15 USD pago único) desde Zona Creadores.',
+      'Personalizan su Refugio, suben logros al Muro de Victoria, comparten clases en Armería Meta, arman escuadras, chatean con notas de voz, usan la Ruleta Táctica, coleccionan o regalan Medallas de Honor (saldo LC siempre privado) y participan en eventos reales.',
   },
   {
     id: 'creator',
     roleTitle: 'Creadores verificados ($15 USD único)',
-    subtitle: 'Videos y eventos con cobro propio',
+    subtitle: 'Eventos ($10 USD) y lotes de medallas (-20% OFF)',
     capabilities:
-      'Tras confirmar el pago único de $15 USD con el Fundador, suben clips en Zona Creadores, configuran su método de cobro propio y crean eventos de 2, 3 o 4 días ($10 USD al Fundador por evento), gestionando inscripciones y confirmando pagos de sus participantes.',
+      'Tras confirmar la insignia de Creador Verificado, publican clips y activan eventos por 10 USD (tarifa del evento). De forma independiente, pueden comprar lotes de 5, 10 o 15 medallas con 20% de descuento por insignia para premiar ganadores con el nombre del evento grabado.',
   },
   {
     id: 'founder',
     roleTitle: 'Fundador (Eddyboom28)',
-    subtitle: 'Dirección y confirmaciones',
+    subtitle: 'Dirección, verificación y transparencia',
     capabilities:
-      'Administra COD LINK, verifica los pagos de $15 USD para activar Creadores Verificados, confirma los pagos de $10 USD para activar eventos en Zona Creadores y publica competencias globales exentas de tarifa.',
+      'Administra COD LINK, verifica recargas, activaciones VIP, insignias de Creador y eventos de 10 USD, y respalda manualmente cualquier movimiento que no se refleje de forma automática.',
   },
 ];
 
@@ -193,9 +217,9 @@ export const FOUNDER_OFFICIAL_NEWS_ANNOUNCEMENT: AnnouncementItem = {
   body: [
     FOUNDER_OFFICIAL_NEWS_INTRO,
     FOUNDER_OFFICIAL_NEWS_BULLETS.map(
-      (item) => `• ${item.title}: ${item.detail}`
-    ).join('\n'),
-    'ROLES Y MONETIZACIÓN EN COD LINK:\n' +
+      (item) => `• ${item.title}\n${item.detail}`
+    ).join('\n\n'),
+    'ROLES EN COD LINK:\n' +
       FOUNDER_OFFICIAL_ROLE_GUIDES.map(
         (role) => `• ${role.roleTitle}: ${role.capabilities}`
       ).join('\n'),
@@ -203,7 +227,7 @@ export const FOUNDER_OFFICIAL_NEWS_ANNOUNCEMENT: AnnouncementItem = {
   authorName: 'Eddyboom28',
   authorIsFounder: true,
   pinnedToFeed: true,
-  createdAtLabel: 'Fijado · Guía Oficial',
+  createdAtLabel: 'Fijado · FAQ Oficial',
 };
 
 export const SEED_ANNOUNCEMENTS: AnnouncementItem[] = [
