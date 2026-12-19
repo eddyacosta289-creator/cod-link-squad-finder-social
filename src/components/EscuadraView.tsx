@@ -238,6 +238,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
   const [confirmDissolveId, setConfirmDissolveId] = useState<string | null>(
     null
   );
+  const [confirmLeaveId, setConfirmLeaveId] = useState<string | null>(null);
 
   // Formulario inline compacto "Crear escuadra"
   const [inlineCreateOpen, setInlineCreateOpen] = useState(
@@ -424,6 +425,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
     setSquadFeedback(null);
     const res = await onRemoveSquadMember(squad, targetUserId);
     setSquadFeedback(res);
+    setConfirmLeaveId(null);
     setSquadBusyAction(null);
   };
 
@@ -1651,19 +1653,38 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                               Abrir chat
                             </button>
                             {!isLeader && onRemoveSquadMember && (
-                              <button
-                                type="button"
-                                disabled={
-                                  squadBusyAction === `remove-${profile.id}`
-                                }
-                                onClick={() =>
-                                  handleRemoveMember(squad, profile.id)
-                                }
-                                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#261619] hover:bg-[#341D21] border border-[#5B2228] text-xs font-semibold text-[#FCA5A5] inline-flex items-center gap-1 cursor-pointer transition-colors"
-                              >
-                                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                                <span>Salir</span>
-                              </button>
+                              confirmLeaveId === squad.id ? (
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    disabled={
+                                      squadBusyAction === `remove-${profile.id}`
+                                    }
+                                    onClick={() =>
+                                      handleRemoveMember(squad, profile.id)
+                                    }
+                                    className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#991B1B] hover:bg-[#B91C1C] disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                                  >
+                                    Confirmar salir
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmLeaveId(null)}
+                                    className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-[#1C212A] text-xs text-[#D1D5DB] cursor-pointer"
+                                  >
+                                    No
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmLeaveId(squad.id)}
+                                  className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#261619] hover:bg-[#341D21] border border-[#5B2228] text-xs font-semibold text-[#FCA5A5] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                                >
+                                  <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>Salir de escuadra</span>
+                                </button>
+                              )
                             )}
                           </>
                         ) : isFull ? (
@@ -1925,7 +1946,43 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {canAdminActiveSquad ? (
+                    {isMemberOfActiveSquad && !isLeaderOfActiveSquad && onRemoveSquadMember && (
+                      confirmLeaveId === activeTacticalSquad.id ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={squadBusyAction === `remove-${profile.id}`}
+                            onClick={() =>
+                              handleRemoveMember(activeTacticalSquad, profile.id)
+                            }
+                            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#991B1B] hover:bg-[#B91C1C] disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                          >
+                            {squadBusyAction === `remove-${profile.id}`
+                              ? 'Saliendo...'
+                              : 'Confirmar salir'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmLeaveId(null)}
+                            className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-[#1C212A] text-xs text-[#D1D5DB] cursor-pointer"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConfirmLeaveId(activeTacticalSquad.id)
+                          }
+                          className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#261619] hover:bg-[#341D21] border border-[#5B2228] text-xs font-semibold text-[#FCA5A5] inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Salir de escuadra</span>
+                        </button>
+                      )
+                    )}
+                    {canAdminActiveSquad && (
                       <>
                         <button
                           type="button"
@@ -1938,17 +1995,17 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
 
                         <button
                           type="button"
-                          disabled={activeSquadIsFull}
+                          disabled={activeSquadIsFull && !isFounderUser}
                           onClick={() => setInviteFriendOpen((v) => !v)}
                           className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
-                            activeSquadIsFull
+                            activeSquadIsFull && !isFounderUser
                               ? 'bg-[#1B2028] border border-[#2C3340] text-[#8B93A1] cursor-not-allowed'
                               : 'bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] cursor-pointer'
                           }`}
                         >
                           <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>
-                            {activeSquadIsFull
+                            {activeSquadIsFull && !isFounderUser
                               ? `Escuadra Completa (${activeSquadMaxMembers}/${activeSquadMaxMembers})`
                               : 'Invitar jugadores'}
                           </span>
@@ -1988,19 +2045,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                           </button>
                         )}
                       </>
-                    ) : isMemberOfActiveSquad ? (
-                      <button
-                        type="button"
-                        disabled={squadBusyAction === `remove-${profile.id}`}
-                        onClick={() =>
-                          handleRemoveMember(activeTacticalSquad, profile.id)
-                        }
-                        className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#261619] hover:bg-[#341D21] border border-[#5B2228] text-xs font-semibold text-[#FCA5A5] inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Salir de la escuadra</span>
-                      </button>
-                    ) : null}
+                    )}
                   </div>
                 </div>
 
@@ -2470,10 +2515,10 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                           </div>
                         </div>
 
-                        {/* 2. Invitar o bloquear usuarios */}
+                        {/* 2. Invitación a escuadra o bloqueo de usuarios */}
                         <div className="space-y-2 pt-2 border-t border-[#232934]">
                           <p className="text-[11px] font-bold text-[#E5E7EB]">
-                            Invitar / agregar o bloquear operadores
+                            Invitación a escuadra o bloqueo de operadores
                           </p>
                           <div className="relative">
                             <Search
@@ -2543,7 +2588,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                                         <button
                                           type="button"
                                           disabled={
-                                            activeSquadIsFull ||
+                                            (activeSquadIsFull && !isFounderUser) ||
                                             alreadyInvited ||
                                             squadBusyAction ===
                                               `invite-${player.id}`
@@ -2557,10 +2602,13 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                                           className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-45 text-[#0B0D10] text-[11px] font-bold cursor-pointer"
                                         >
                                           {alreadyInvited
-                                            ? 'Invitado'
-                                            : activeSquadIsFull
+                                            ? 'Invitación enviada'
+                                            : activeSquadIsFull && !isFounderUser
                                             ? 'Llena'
-                                            : 'Invitar'}
+                                            : squadBusyAction ===
+                                              `invite-${player.id}`
+                                            ? 'Enviando...'
+                                            : 'Invitación a escuadra'}
                                         </button>
                                         {(!targetIsFounder || isFounderUser) && (
                                           <button
@@ -2807,6 +2855,41 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                 </div>
               ) : (
                 currentMessages.map((msg) => {
+                  if (msg.systemType === 'join' || msg.systemType === 'leave') {
+                    const isJoin = msg.systemType === 'join';
+                    return (
+                      <div
+                        key={msg.id}
+                        role="status"
+                        className="flex items-center justify-center my-1"
+                      >
+                        <div
+                          className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border text-xs font-semibold max-w-full ${
+                            isJoin
+                              ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-300'
+                              : 'bg-rose-500/15 border-rose-500/45 text-rose-300'
+                          }`}
+                        >
+                          {isJoin ? (
+                            <UserPlus
+                              className="w-3.5 h-3.5 shrink-0 text-emerald-400"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <UserMinus
+                              className="w-3.5 h-3.5 shrink-0 text-rose-400"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span className="break-words">{msg.text}</span>
+                          <span className="text-[10px] font-mono-tabular opacity-75 shrink-0">
+                            {msg.timestampLabel}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  }
+
                   const isMine = msg.senderId === profile.id;
                   const avatar = isMine ? profile.avatarUrl : msg.senderAvatar;
                   const rank = getRankById(

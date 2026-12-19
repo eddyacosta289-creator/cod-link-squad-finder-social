@@ -918,8 +918,9 @@ export async function joinTacticalSquadInSupabase(input: {
     };
   }
 
-  const maxSlots = squad.maxMembers || MAX_SQUAD_MEMBERS;
-  if (squad.members.length >= maxSlots) {
+  const isFounder = isStrictFounderAccount(currentUser);
+  const maxSlots = Math.min(MAX_SQUAD_MEMBERS, squad.maxMembers || MAX_SQUAD_MEMBERS);
+  if (squad.members.length >= maxSlots && !isFounder) {
     return {
       ok: false,
       message: `La escuadra ${squad.name} ya está completa (${maxSlots}/${maxSlots}).`,
@@ -948,7 +949,7 @@ export async function joinTacticalSquadInSupabase(input: {
           message: `Ya formas parte de ${squad.name}.`,
         };
       }
-      if (liveMemberIds.size >= maxSlots) {
+      if (liveMemberIds.size >= maxSlots && !isFounder) {
         return {
           ok: false,
           message: `Esta escuadra ya alcanzó su límite de ${maxSlots} cupos.`,
@@ -1604,12 +1605,30 @@ export function mapSupabaseNotificationRow(
   const previewText = String(row.message || row.body || '');
   const combinedLower = `${titleText} ${previewText}`.toLowerCase();
 
-  let requestStatus: NotificationItem['requestStatus'] =
-    subtype === 'squad_invite' ? 'accepted' : undefined;
+  let requestStatus: NotificationItem['requestStatus'];
   if (subtype === 'friend_request') {
     if (combinedLower.includes('solicitud aceptada')) {
       requestStatus = 'accepted';
     } else if (combinedLower.includes('solicitud rechazada')) {
+      requestStatus = 'rejected';
+    } else {
+      requestStatus = 'pending';
+    }
+  } else if (subtype === 'squad_invite') {
+    if (
+      combinedLower.includes('solicitud aceptada') ||
+      combinedLower.includes('invitación aceptada') ||
+      combinedLower.includes('aceptó tu invitación') ||
+      combinedLower.includes('te reclutó') ||
+      combinedLower.includes('fuiste agregado') ||
+      combinedLower.includes('se unió a')
+    ) {
+      requestStatus = 'accepted';
+    } else if (
+      combinedLower.includes('solicitud rechazada') ||
+      combinedLower.includes('invitación rechazada') ||
+      combinedLower.includes('rechazó tu invitación')
+    ) {
       requestStatus = 'rejected';
     } else {
       requestStatus = 'pending';
@@ -2396,7 +2415,7 @@ export async function sendSquadInvitationInSupabase(input: {
     };
   }
   const maxSlots = Math.min(MAX_SQUAD_MEMBERS, squad.maxMembers || MAX_SQUAD_MEMBERS);
-  if (squad.members.length >= maxSlots) {
+  if (squad.members.length >= maxSlots && !isFounder) {
     return {
       ok: false,
       message: `La escuadra ya está completa (${maxSlots}/${maxSlots}).`,
@@ -2466,14 +2485,17 @@ export async function sendSquadInvitationInSupabase(input: {
     };
   }
 
-  sendNotificationToRecipientsInSupabase({
-    recipientIds: [targetPlayer.id],
-    senderId: currentUser.id,
-    type: 'squad_invite',
-    title: `${currentUser.gamerTag} te invitó a ${squad.name}`,
-    message: `Tienes una invitación pendiente para unirte a la escuadra "${squad.name}" (${squad.mode || squad.specialty}).`,
-    squadId: squad.id,
-  }).catch(() => {});
+  // Notificación exclusiva al usuario invitado (nunca al mismo remitente)
+  if (targetPlayer.id && targetPlayer.id !== currentUser.id) {
+    sendNotificationToRecipientsInSupabase({
+      recipientIds: [targetPlayer.id],
+      senderId: currentUser.id,
+      type: 'squad_invite',
+      title: `Invitación a la escuadra ${squad.name}`,
+      message: `${currentUser.gamerTag} te envió una invitación para unirte a la escuadra "${squad.name}" (${squad.mode || squad.specialty}).`,
+      squadId: squad.id,
+    }).catch(() => {});
+  }
 
   return {
     ok: true,
@@ -2545,7 +2567,7 @@ export async function respondToSquadRequestInSupabase(input: {
       // fallback to local snapshot
     }
 
-    if (!alreadyMember && liveCount >= maxSlots) {
+    if (!alreadyMember && liveCount >= maxSlots && !isFounder) {
       return {
         ok: false,
         message: `La escuadra "${squad.name}" ya alcanzó su límite de ${maxSlots}/${maxSlots} jugadores.`,
@@ -2634,6 +2656,217 @@ export async function respondToSquadRequestInSupabase(input: {
         : request.requestType === 'invitacion'
         ? `Invitación de "${squad.name}" rechazada.`
         : 'Solicitud rechazada.',
+  };
+}
+
+export async function resolveSquadInviteFromNotificationInSupabase(input: {
+  squadId: string;
+  actorId: string;
+  actorName: string;
+  notifTitle: string;
+  decision: 'aceptada' | 'rechazada';
+  currentUser: UserProfile;
+  knownSquad?: TacticalSquad;
+  playersById?: Record<string, OtherPlayerProfile>;
+}): Promise<{
+  ok: boolean;
+  message: string;
+  squadId: string;
+  joinedUserId?: string;
+  joinedUserName?: string;
+  alreadyMember?: boolean;
+  isJoinRequestFromUser?: boolean;
+}> {
+  const {
+    squadId,
+    actorId,
+    actorName,
+    notifTitle,
+    decision,
+    currentUser,
+    knownSquad,
+    playersById = {},
+  } = input;
+
+  if (!isSupabaseUuid(squadId)) {
+    return {
+      ok: false,
+      message: 'Escuadra no válida.',
+      squadId,
+    };
+  }
+
+  const isJoinRequestFromUser = notifTitle.toLowerCase().includes('pidió unirse');
+  const targetUserId = isJoinRequestFromUser ? actorId : currentUser.id;
+  const targetUserName = isJoinRequestFromUser
+    ? actorName || playersById[actorId]?.gamerTag || 'Operador'
+    : currentUser.gamerTag;
+
+  let squad = knownSquad;
+  if (!squad) {
+    try {
+      const sqRes = await supabase
+        .from('squads')
+        .select('*')
+        .eq('id', squadId)
+        .maybeSingle();
+      if (!sqRes.error && sqRes.data) {
+        const memRes = await supabase
+          .from('squad_members')
+          .select('*')
+          .eq('squad_id', squadId);
+        const rawMemberRows =
+          !memRes.error && Array.isArray(memRes.data)
+            ? (memRes.data as SupabaseSquadMemberRow[])
+            : [];
+        const hydrated = await hydrateSquadRows(
+          [sqRes.data as SupabaseSquadRow],
+          rawMemberRows,
+          playersById
+        );
+        squad = hydrated[0];
+      }
+    } catch {
+      // fallback below
+    }
+  }
+
+  if (!squad) {
+    return {
+      ok: false,
+      message: 'Esta escuadra ya no está disponible o fue eliminada.',
+      squadId,
+    };
+  }
+
+  let pendingRequest: SquadRequestRecord | null = null;
+  try {
+    const reqType = isJoinRequestFromUser ? 'solicitud' : 'invitacion';
+    const reqRes = await supabase
+      .from('squad_requests')
+      .select('*')
+      .eq('squad_id', squad.id)
+      .eq('user_id', targetUserId)
+      .eq('request_type', reqType)
+      .eq('status', 'pendiente')
+      .order('created_at', { ascending: false })
+      .limit(1);
+    if (!reqRes.error && Array.isArray(reqRes.data) && reqRes.data.length > 0) {
+      const r = reqRes.data[0] as SupabaseSquadRequestRow;
+      pendingRequest = {
+        id: String(r.id),
+        squadId: squad.id,
+        userId: targetUserId,
+        leaderUserId: r.leader_user_id ?? undefined,
+        requestType: reqType,
+        status: 'pendiente',
+        createdAt: r.created_at ?? null,
+        createdAtLabel: 'Ahora mismo',
+        userProfile: playersById[targetUserId],
+      };
+    }
+  } catch {
+    // continuar con join directo si aplica
+  }
+
+  if (decision === 'rechazada') {
+    if (pendingRequest && isSupabaseUuid(pendingRequest.id)) {
+      await supabase
+        .from('squad_requests')
+        .update({ status: 'rechazada', updated_at: new Date().toISOString() })
+        .eq('id', pendingRequest.id);
+    }
+    return {
+      ok: true,
+      message: isJoinRequestFromUser
+        ? `Solicitud de ${targetUserName} rechazada.`
+        : `Invitación a "${squad.name}" rechazada.`,
+      squadId: squad.id,
+      isJoinRequestFromUser,
+    };
+  }
+
+  const alreadyMember =
+    squad.leaderId === targetUserId ||
+    squad.members.some((m) => m.userId === targetUserId);
+
+  if (pendingRequest) {
+    const res = await respondToSquadRequestInSupabase({
+      request: pendingRequest,
+      squad,
+      decision: 'aceptada',
+      currentUser,
+    });
+    return {
+      ok: res.ok,
+      message: res.message,
+      squadId: squad.id,
+      joinedUserId: res.ok ? targetUserId : undefined,
+      joinedUserName: res.ok ? targetUserName : undefined,
+      alreadyMember,
+      isJoinRequestFromUser,
+    };
+  }
+
+  if (isJoinRequestFromUser) {
+    const isFounder = isStrictFounderAccount(currentUser);
+    const maxSlots = Math.min(MAX_SQUAD_MEMBERS, squad.maxMembers || MAX_SQUAD_MEMBERS);
+    if (!alreadyMember && squad.members.length >= maxSlots && !isFounder) {
+      return {
+        ok: false,
+        message: `La escuadra "${squad.name}" ya alcanzó su límite de ${maxSlots}/${maxSlots} jugadores.`,
+        squadId: squad.id,
+        isJoinRequestFromUser,
+      };
+    }
+    const memberProfile = playersById[targetUserId];
+    if (memberProfile) {
+      const res = await inviteFriendToSquadInSupabase({
+        squad,
+        friend: memberProfile,
+        currentUser,
+      });
+      return {
+        ok: res.ok,
+        message: res.message,
+        squadId: squad.id,
+        joinedUserId: res.ok ? targetUserId : undefined,
+        joinedUserName: res.ok ? targetUserName : undefined,
+        alreadyMember,
+        isJoinRequestFromUser,
+      };
+    }
+    return {
+      ok: false,
+      message: 'No se encontró la solicitud pendiente. Abre el Panel de Administración.',
+      squadId: squad.id,
+      isJoinRequestFromUser,
+    };
+  }
+
+  if (alreadyMember) {
+    return {
+      ok: true,
+      message: `Ya formas parte de "${squad.name}".`,
+      squadId: squad.id,
+      alreadyMember: true,
+      isJoinRequestFromUser: false,
+    };
+  }
+
+  const joinRes = await joinTacticalSquadInSupabase({
+    squad,
+    currentUser,
+  });
+
+  return {
+    ok: joinRes.ok,
+    message: joinRes.message,
+    squadId: squad.id,
+    joinedUserId: joinRes.ok ? currentUser.id : undefined,
+    joinedUserName: joinRes.ok ? currentUser.gamerTag : undefined,
+    alreadyMember: false,
+    isJoinRequestFromUser: false,
   };
 }
 

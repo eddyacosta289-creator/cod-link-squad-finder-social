@@ -17,6 +17,28 @@ import { isSupabaseUuid } from './progressionService';
 import { isVipActive, normalizeFounderFrameStyle } from './sessionService';
 
 const INLINE_IMG_MARKER_REGEX = /\n?\[img:(https?:\/\/[^\]]+)\]\s*$/i;
+const SYS_JOIN_PREFIX = '[SYS_JOIN]';
+const SYS_LEAVE_PREFIX = '[SYS_LEAVE]';
+
+function extractSystemMessage(rawText: string): {
+  text: string;
+  systemType?: 'join' | 'leave';
+} {
+  const trimmed = rawText.trimStart();
+  if (trimmed.startsWith(SYS_JOIN_PREFIX)) {
+    return {
+      systemType: 'join',
+      text: trimmed.slice(SYS_JOIN_PREFIX.length).trim(),
+    };
+  }
+  if (trimmed.startsWith(SYS_LEAVE_PREFIX)) {
+    return {
+      systemType: 'leave',
+      text: trimmed.slice(SYS_LEAVE_PREFIX.length).trim(),
+    };
+  }
+  return { text: rawText };
+}
 
 function sanitizeMediaUrl(raw: string | null | undefined): string | undefined {
   const clean = (raw ?? '').trim();
@@ -111,7 +133,8 @@ export function mapSquadMessageRow(
       }
     : undefined;
 
-  const { text, imageUrl } = extractImageFromRow(row);
+  const { text: rawText, imageUrl } = extractImageFromRow(row);
+  const { text, systemType } = extractSystemMessage(rawText);
 
   const senderVipExpiresAt = isMine
     ? currentUser.vipExpiresAt ?? null
@@ -161,6 +184,7 @@ export function mapSquadMessageRow(
       isOptimistic: false,
       squadInvite: parseSquadInvite(row.squad_invite),
       voiceNote,
+      systemType,
     },
   };
 }
@@ -300,6 +324,53 @@ export async function sendSquadMessageInSupabase(input: {
   } catch {
     return null;
   }
+}
+
+export function createLocalSystemChatMessage(input: {
+  event: 'join' | 'leave';
+  memberName: string;
+  currentUser: UserProfile;
+  id?: string;
+}): ChatMessage {
+  const cleanName = input.memberName.trim() || 'Operador';
+  const text =
+    input.event === 'join'
+      ? `${cleanName} entró a la escuadra`
+      : `${cleanName} salió de la escuadra`;
+  return {
+    id: input.id || `sqm-sys-${input.event}-${Date.now()}`,
+    senderId: input.currentUser.id,
+    senderName: 'Sistema',
+    senderAvatar: input.currentUser.avatarUrl,
+    senderRankId: input.currentUser.equippedRankId,
+    senderIsVip: false,
+    text,
+    timestampLabel: formatTimeLabel(),
+    createdAtIso: new Date().toISOString(),
+    isOptimistic: false,
+    systemType: input.event,
+  };
+}
+
+export async function sendSquadSystemMessageInSupabase(input: {
+  squadId: string;
+  event: 'join' | 'leave';
+  memberName: string;
+  currentUser: UserProfile;
+  playersById: Record<string, OtherPlayerProfile>;
+}): Promise<ChatMessage | null> {
+  const cleanName = input.memberName.trim() || 'Operador';
+  const marker = input.event === 'join' ? SYS_JOIN_PREFIX : SYS_LEAVE_PREFIX;
+  const text =
+    input.event === 'join'
+      ? `${cleanName} entró a la escuadra`
+      : `${cleanName} salió de la escuadra`;
+  return sendSquadMessageInSupabase({
+    channelId: input.squadId,
+    content: `${marker} ${text}`,
+    currentUser: input.currentUser,
+    playersById: input.playersById,
+  });
 }
 
 export async function updateSquadInviteInSupabase(

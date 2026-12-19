@@ -196,9 +196,11 @@ import {
   validateFounderReservation,
 } from './services/sessionService';
 import {
+  createLocalSystemChatMessage,
   fetchSquadMessagesFromSupabase,
   mapSquadMessageRow,
   sendSquadMessageInSupabase,
+  sendSquadSystemMessageInSupabase,
   subscribeToSquadMessages,
   updateSquadInviteInSupabase,
 } from './services/squadChatService';
@@ -229,6 +231,7 @@ import {
   markFriendRequestNotificationsReadInSupabase,
   markNotificationReadInSupabase,
   removeSquadMemberInSupabase,
+  resolveSquadInviteFromNotificationInSupabase,
   respondToSquadRequestInSupabase,
   sendNotificationToRecipientsInSupabase,
   sendSquadInvitationInSupabase,
@@ -6905,6 +6908,36 @@ export default function App() {
     return { ok: res.ok, message: res.message };
   };
 
+  const emitSquadSystemNotice = async (
+    squadId: string,
+    event: 'join' | 'leave',
+    memberName: string
+  ) => {
+    if (!profile || !squadId) return;
+    const savedMsg = await sendSquadSystemMessageInSupabase({
+      squadId,
+      event,
+      memberName,
+      currentUser: profile,
+      playersById: socialSnapshot.playersById,
+    });
+    const finalMsg =
+      savedMsg ??
+      createLocalSystemChatMessage({
+        event,
+        memberName,
+        currentUser: profile,
+      });
+    setSquadChats((prev) => {
+      const existing = prev[squadId] ?? [];
+      if (existing.some((m) => m.id === finalMsg.id)) return prev;
+      return {
+        ...prev,
+        [squadId]: [...existing, finalMsg],
+      };
+    });
+  };
+
   const handleJoinTacticalSquad = async (
     squad: TacticalSquad
   ): Promise<{ ok: boolean; message: string }> => {
@@ -6916,6 +6949,7 @@ export default function App() {
       currentUser: profile,
     });
     if (res.ok) {
+      await emitSquadSystemNotice(squad.id, 'join', profile.gamerTag);
       await refreshSquadListsForCurrentUser();
       setSelectedSquadChannelId(squad.id);
       showXpFeedback(res.message, true);
@@ -6953,6 +6987,7 @@ export default function App() {
       currentUser: profile,
     });
     if (res.ok) {
+      await emitSquadSystemNotice(squad.id, 'join', friend.gamerTag);
       await refreshSquadListsForCurrentUser();
       showXpFeedback(res.message);
     }
@@ -6993,6 +7028,15 @@ export default function App() {
       currentUser: profile,
     });
     if (res.ok) {
+      if (decision === 'aceptada') {
+        const joinerName =
+          request.userId === profile.id
+            ? profile.gamerTag
+            : request.userProfile?.gamerTag ||
+              socialSnapshot.playersById[request.userId]?.gamerTag ||
+              'Operador';
+        await emitSquadSystemNotice(squad.id, 'join', joinerName);
+      }
       await refreshSquadListsForCurrentUser();
       if (decision === 'aceptada' && request.userId === profile.id) {
         setSelectedSquadChannelId(squad.id);
@@ -7009,6 +7053,13 @@ export default function App() {
     if (!profile) {
       return { ok: false, message: 'Sesión no disponible.' };
     }
+    const targetMember = squad.members.find((m) => m.userId === targetUserId);
+    const leaverName =
+      targetUserId === profile.id
+        ? profile.gamerTag
+        : targetMember?.profile?.gamerTag ||
+          socialSnapshot.playersById[targetUserId]?.gamerTag ||
+          'Operador';
     const res = await removeSquadMemberInSupabase({
       squad,
       targetUserId,
@@ -7016,6 +7067,7 @@ export default function App() {
       isFounder: isFounderAccount,
     });
     if (res.ok) {
+      await emitSquadSystemNotice(squad.id, 'leave', leaverName);
       await refreshSquadListsForCurrentUser();
       showXpFeedback(res.message);
     }
@@ -7102,14 +7154,86 @@ export default function App() {
 
   const handleAcceptNotificationRequest = (notif: NotificationItem) => {
     if (!profile) return;
-    if (notif.subtype === 'friend_request') {
-      handleAcceptFriendRequest(notif.actorId).catch(() => {});
-    } else if (notif.subtype === 'squad_invite') {
-      const channelId = notif.targetChannelId ?? 'sq-byd';
+    if (notif.subtype === 'squad_invite') {
+      const targetSquadId = notif.targetSquadId || notif.targetChannelId;
+      if (targetSquadId && isSupabaseUuid(targetSquadId)) {
+        const knownSquad =
+          allTacticalSquads.find((s) => s.id === targetSquadId) ??
+          tacticalSquads.find((s) => s.id === targetSquadId);
+        void (async () => {
+          const res = await resolveSquadInviteFromNotificationInSupabase({
+            squadId: targetSquadId,
+            actorId: notif.actorId,
+            actorName: notif.actorName,
+            notifTitle: notif.title,
+            decision: 'aceptada',
+            currentUser: profile,
+            knownSquad,
+            playersById: socialSnapshot.playersById,
+          });
+          if (!res.ok) {
+            showXpFeedback(res.message);
+            return;
+          }
+          if (!res.alreadyMember && res.joinedUserName) {
+            await emitSquadSystemNotice(res.squadId, 'join', res.joinedUserName);
+          }
+          await refreshSquadListsForCurrentUser();
+          persistNotifAsRead(profile.id, [notif.id]);
+          markNotificationReadInSupabase(notif.id, {
+            title: res.isJoinRequestFromUser
+              ? 'Solicitud aceptada'
+              : 'Invitación aceptada',
+          }).catch(() => {});
+          setNotifications((prev) =>
+            prev.map((n) =>
+              n.id === notif.id
+                ? {
+                    ...n,
+                    read: true,
+                    requestStatus: 'accepted',
+                    title: res.isJoinRequestFromUser
+                      ? 'Solicitud aceptada'
+                      : 'Invitación aceptada',
+                    preview: res.message,
+                  }
+                : n
+            )
+          );
+          if (!res.isJoinRequestFromUser) {
+            setSelectedSquadChannelId(res.squadId);
+          }
+          showXpFeedback(res.message, true);
+        })();
+        return;
+      }
+
+      const channelId = targetSquadId ?? 'sq-byd';
       handleSendSquadMessage(
         channelId,
         `¡Acepté la invitación de ${notif.actorName}! Listo para desplegar con la escuadra.`
       ).catch(() => {});
+      persistNotifAsRead(profile.id, [notif.id]);
+      markNotificationReadInSupabase(notif.id, {
+        title: 'Invitación aceptada',
+      }).catch(() => {});
+      setNotifications((prev) =>
+        prev.map((n) =>
+          n.id === notif.id
+            ? {
+                ...n,
+                read: true,
+                requestStatus: 'accepted',
+                title: 'Invitación aceptada',
+              }
+            : n
+        )
+      );
+      return;
+    }
+
+    if (notif.subtype === 'friend_request') {
+      handleAcceptFriendRequest(notif.actorId).catch(() => {});
     }
 
     const idsToMark = [notif.id];
@@ -7154,6 +7278,30 @@ export default function App() {
   const handleRejectNotificationRequest = (notif: NotificationItem) => {
     if (notif.subtype === 'friend_request') {
       handleRemoveFriend(notif.actorId).catch(() => {});
+    } else if (notif.subtype === 'squad_invite' && profile) {
+      const targetSquadId = notif.targetSquadId || notif.targetChannelId;
+      if (targetSquadId && isSupabaseUuid(targetSquadId)) {
+        const knownSquad =
+          allTacticalSquads.find((s) => s.id === targetSquadId) ??
+          tacticalSquads.find((s) => s.id === targetSquadId);
+        resolveSquadInviteFromNotificationInSupabase({
+          squadId: targetSquadId,
+          actorId: notif.actorId,
+          actorName: notif.actorName,
+          notifTitle: notif.title,
+          decision: 'rechazada',
+          currentUser: profile,
+          knownSquad,
+          playersById: socialSnapshot.playersById,
+        })
+          .then((res) => {
+            if (res.ok) {
+              showXpFeedback(res.message);
+            }
+            refreshSquadListsForCurrentUser().catch(() => {});
+          })
+          .catch(() => {});
+      }
     }
     if (profile) {
       const idsToMark = [notif.id];
@@ -7170,6 +7318,10 @@ export default function App() {
           notif.actorId,
           'Solicitud rechazada'
         ).catch(() => {});
+      } else if (notif.subtype === 'squad_invite') {
+        markNotificationReadInSupabase(notif.id, {
+          title: 'Invitación rechazada',
+        }).catch(() => {});
       } else {
         markNotificationReadInSupabase(notif.id).catch(() => {});
       }
@@ -7190,6 +7342,10 @@ export default function App() {
                 ? {
                     title: 'Solicitud rechazada',
                     preview: `Rechazaste la solicitud de amistad de ${n.actorName}.`,
+                  }
+                : notif.subtype === 'squad_invite'
+                ? {
+                    title: 'Invitación rechazada',
                   }
                 : {}),
             }

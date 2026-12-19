@@ -676,7 +676,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                                   <span>
                                     {notif.subtype === 'friend_request'
                                       ? 'Solicitud aceptada'
-                                      : 'Reclutado en escuadra'}
+                                      : 'Invitación aceptada'}
                                   </span>
                                 </span>
                                 {notif.subtype === 'squad_invite' &&
@@ -701,7 +701,11 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                             ) : notif.requestStatus === 'rejected' ? (
                               <span className="min-h-[34px] px-3 py-1 rounded-xl bg-[#1D1F25] border border-[#2F3542] text-xs font-medium text-[#9CA3AF] inline-flex items-center gap-1.5">
                                 <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                                <span>Solicitud rechazada</span>
+                                <span>
+                                  {notif.subtype === 'squad_invite'
+                                    ? 'Invitación rechazada'
+                                    : 'Solicitud rechazada'}
+                                </span>
                               </span>
                             ) : (
                               <>
@@ -713,7 +717,11 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                                   }}
                                   className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                                 >
-                                  <span>✅ Aceptar</span>
+                                  <span>
+                                    {notif.subtype === 'squad_invite'
+                                      ? 'Unirse'
+                                      : '✅ Aceptar'}
+                                  </span>
                                 </button>
                                 <button
                                   type="button"
@@ -723,7 +731,11 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                                   }}
                                   className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/35 text-xs font-semibold text-rose-200 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                                 >
-                                  <span>❌ Rechazar</span>
+                                  <span>
+                                    {notif.subtype === 'squad_invite'
+                                      ? 'Rechazar'
+                                      : '❌ Rechazar'}
+                                  </span>
                                 </button>
                               </>
                             )}

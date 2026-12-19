@@ -367,6 +367,7 @@ export interface ChatMessage {
   isOptimistic?: boolean;
   squadInvite?: SquadInviteMeta;
   voiceNote?: VoiceNoteMeta;
+  systemType?: 'join' | 'leave';
 }
 
 export interface SquadChannel {
