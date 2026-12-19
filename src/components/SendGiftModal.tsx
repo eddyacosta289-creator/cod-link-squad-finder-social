@@ -33,6 +33,7 @@ import {
   UserProfile,
 } from '../types/codlink';
 import { GiftArtwork } from './GiftArtwork';
+import { GiftPreviewModal } from './GiftPreviewModal';
 
 interface SendGiftModalProps {
   initialRecipient?: OtherPlayerProfile | null;
@@ -132,6 +133,11 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
   );
   const [sending, setSending] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [previewGift, setPreviewGift] = useState<GiftItem | null>(() =>
+    initialGiftId
+      ? completeStorageCatalog.find((g) => g.id === initialGiftId) ?? null
+      : null
+  );
   const [feedback, setFeedback] = useState<{
     ok: boolean;
     text: string;
@@ -263,6 +269,26 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
     }
   };
 
+  const handleSendFromPreview = async (
+    target: OtherPlayerProfile,
+    giftToSend: GiftItem
+  ) => {
+    if (sending) return;
+    setSending(true);
+    try {
+      const normalizedGift: GiftItem = {
+        ...giftToSend,
+        name: formatGiftDisplayName(giftToSend.name) || giftToSend.name,
+      };
+      const res = await onSendGift(target, normalizedGift);
+      setFeedback({ ok: res.ok, text: res.message, gift: normalizedGift });
+      setSelectedGift(giftToSend);
+      setPreviewGift(null);
+    } finally {
+      setSending(false);
+    }
+  };
+
   const renderGiftCard = (gift: GiftItem) => {
     const selected = selectedGift.id === gift.id;
     const isFreeGift = gift.coinCost === 0 && !gift.isVipExclusive;
@@ -287,6 +313,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
         onClick={() => {
           setSelectedGift(gift);
           setFeedback(null);
+          setPreviewGift(gift);
         }}
         className={`relative p-2.5 sm:p-3 rounded-xl border flex flex-col items-center text-center transition-colors cursor-pointer ${
           selected
@@ -900,6 +927,34 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
             </div>
           </div>
         </div>
+      )}
+      {previewGift && (
+        <GiftPreviewModal
+          gift={previewGift}
+          profile={profile}
+          selectedRecipient={recipient}
+          availableRecipients={selectableRecipients}
+          initialMode={targetMode}
+          sending={sending}
+          onSelectRecipient={(nextRecipient) => setRecipient(nextRecipient)}
+          onSendToRecipient={(target, giftToSend) => {
+            setTargetMode('other');
+            setRecipient(target);
+            return handleSendFromPreview(target, giftToSend);
+          }}
+          onSaveToMyVitrina={(giftToSend) => {
+            setTargetMode('self');
+            return handleSendFromPreview(selfAsTarget, giftToSend);
+          }}
+          onOpenEconomy={(focus) => {
+            setPreviewGift(null);
+            onClose();
+            onOpenEconomy(focus);
+          }}
+          onClose={() => {
+            if (!sending) setPreviewGift(null);
+          }}
+        />
       )}
     </div>
   );

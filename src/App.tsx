@@ -300,7 +300,7 @@ const DESKTOP_NAV: {
 }[] = [
   { id: 'feed', label: 'Feed Social', icon: Home },
   { id: 'armeria', label: 'Armería Meta', icon: Crosshair },
-  { id: 'escuadra', label: 'Escuadra (5)', icon: Users },
+  { id: 'escuadra', label: 'Escuadras', icon: Users },
   { id: 'privados', label: 'Privados (1 a 1)', icon: MessageCircle },
   { id: 'creadores', label: 'Zona Creadores', icon: Video },
   { id: 'anuncios', label: 'Anuncios', icon: Megaphone },
@@ -7909,7 +7909,11 @@ export default function App() {
                   >
                     <span className="flex items-center gap-2.5 truncate">
                       <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      <span className="truncate">{item.label}</span>
+                      <span className="truncate">
+                        {item.id === 'escuadra'
+                          ? `Escuadras (${allTacticalSquads.length})`
+                          : item.label}
+                      </span>
                     </span>
                     {sidebarBadge > 0 && (
                       <span
@@ -8011,6 +8015,7 @@ export default function App() {
                       );
                     })}
                     onlinePlayersCount={visibleOnlinePublicPlayers.length}
+                    squadsCount={allTacticalSquads.length}
                     blockedIds={mutuallyBlockedIds}
                     incomingPendingIds={socialSnapshot.incomingPendingIds}
                     extraPlayersById={socialSnapshot.playersById}
@@ -8091,6 +8096,8 @@ export default function App() {
                       ])
                     )}
                     blockedReasonsById={socialSnapshot.blockedReasonsById}
+                    onCreateSquad={handleCreateTacticalSquad}
+                    onBlockPlayer={handleBlockPlayer}
                     onUnblockPlayer={handleUnblockPlayer}
                     extraPlayersById={socialSnapshot.playersById}
                     onSendSquadMessage={handleSendSquadMessage}
@@ -8123,6 +8130,7 @@ export default function App() {
                     onOpenPrivateChat={safeOpenPrivateChat}
                     onVisitPlayer={safeVisitPlayer}
                     onGoToSquads={() => handleNavigate('escuadra')}
+                    squadsCount={allTacticalSquads.length}
                   />
                 )}
 

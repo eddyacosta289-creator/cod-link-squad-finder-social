@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Award,
+  Ban,
   Check,
   Clock,
   Crown,
@@ -10,10 +11,12 @@ import {
   Plus,
   Search,
   Send,
+  Settings,
   Shield,
   ShieldAlert,
   Trash2,
   Unlock,
+  UserMinus,
   UserPlus,
   Users,
   X,
@@ -34,6 +37,7 @@ import {
   ChatReactionType,
   OtherPlayerProfile,
   SquadInviteMeta,
+  SquadJoinMode,
   SquadRequestRecord,
   TacticalSquad,
   UserProfile,
@@ -64,6 +68,14 @@ interface EscuadraViewProps {
   selectedChannelId?: string | null;
   onSelectChannelId?: (channelId: string) => void;
   onOpenCreateSquad?: () => void;
+  onCreateSquad?: (input: {
+    name: string;
+    mode: string;
+    maxMembers: number;
+    joinMode?: SquadJoinMode;
+    specialty: string;
+    description?: string;
+  }) => Promise<boolean>;
   onJoinSquad?: (
     squad: TacticalSquad
   ) => Promise<{ ok: boolean; message: string }>;
@@ -93,6 +105,7 @@ interface EscuadraViewProps {
   blockedIds?: string[];
   blockedByMeIds?: string[];
   blockedReasonsById?: Record<string, string>;
+  onBlockPlayer?: (playerId: string, reason?: string) => Promise<void> | void;
   onUnblockPlayer?: (playerId: string) => void;
   extraPlayersById?: Record<string, OtherPlayerProfile>;
   onSendSquadMessage: (
@@ -132,6 +145,16 @@ const INVITE_ROLES: SquadInviteMeta['neededRole'][] = [
   'Flex',
 ];
 
+const SQUAD_CLASS_ROLES = [
+  'Rusher',
+  'Sniper',
+  'Support',
+  'Slayer',
+  'Recon',
+  'IGL',
+  'Flex',
+] as const;
+
 function getSquadModeBadgeClasses(mode?: string): string {
   const m = (mode || '').toUpperCase();
   if (m === 'BR') {
@@ -152,6 +175,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
   selectedChannelId = null,
   onSelectChannelId,
   onOpenCreateSquad,
+  onCreateSquad,
   onJoinSquad,
   onRequestJoinSquad,
   onInviteFriendToSquad,
@@ -162,6 +186,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
   blockedIds = [],
   blockedByMeIds = [],
   blockedReasonsById = {},
+  onBlockPlayer,
   onUnblockPlayer,
   extraPlayersById = {},
   onSendSquadMessage,
@@ -193,6 +218,29 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
   const [confirmDissolveId, setConfirmDissolveId] = useState<string | null>(
     null
   );
+
+  // Formulario inline compacto "Crear escuadra"
+  const [inlineCreateOpen, setInlineCreateOpen] = useState(
+    tacticalSquads.length === 0
+  );
+  const [creatorNameInput, setCreatorNameInput] = useState(
+    profile.gamerTag || ''
+  );
+  const [newSquadName, setNewSquadName] = useState('');
+  const [newSquadRole, setNewSquadRole] = useState<string>(
+    SQUAD_CLASS_ROLES[0]
+  );
+  const [newSquadMode, setNewSquadMode] = useState<'BR' | 'MJ'>('BR');
+  const [creatingInline, setCreatingInline] = useState(false);
+  const [inlineCreateError, setInlineCreateError] = useState('');
+  const [inlineCreateSuccess, setInlineCreateSuccess] = useState('');
+
+  // Panel de administración (solo líder/creador o Fundador)
+  const [adminPanelOpen, setAdminPanelOpen] = useState(true);
+  const [adminSearchQuery, setAdminSearchQuery] = useState('');
+  const [localBlockedBySquad, setLocalBlockedBySquad] = useState<
+    Record<string, string[]>
+  >({});
 
   // Formulario "+ Armar escuadra" dentro del chat comunitario
   const [recruitOpen, setRecruitOpen] = useState(false);
@@ -361,6 +409,82 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
     setSquadBusyAction(null);
   };
 
+  const handleInlineCreateSquad = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setInlineCreateError('');
+    setInlineCreateSuccess('');
+    const cleanLeader = creatorNameInput.trim() || profile.gamerTag;
+    const cleanName = newSquadName.trim();
+    if (cleanName.length < 2) {
+      setInlineCreateError(
+        'Ingresa un nombre para la escuadra (mínimo 2 caracteres).'
+      );
+      return;
+    }
+    if (!onCreateSquad) {
+      onOpenCreateSquad?.();
+      return;
+    }
+    setCreatingInline(true);
+    try {
+      const ok = await onCreateSquad({
+        name: cleanName,
+        mode: newSquadMode,
+        maxMembers: 5,
+        joinMode: 'abierta',
+        specialty: newSquadRole,
+        description: `Creada por ${cleanLeader} · Clase principal: ${newSquadRole}`,
+      });
+      if (ok) {
+        setNewSquadName('');
+        setInlineCreateSuccess(`Escuadra "${cleanName}" creada correctamente.`);
+        setInlineCreateOpen(false);
+      } else {
+        setInlineCreateError(
+          'No se pudo crear la escuadra. Intenta nuevamente.'
+        );
+      }
+    } finally {
+      setCreatingInline(false);
+    }
+  };
+
+  const handleBlockUserFromSquad = async (
+    squad: TacticalSquad,
+    targetUserId: string,
+    targetName: string
+  ) => {
+    if (!targetUserId || targetUserId === profile.id) return;
+    setSquadBusyAction(`block-${targetUserId}`);
+    setSquadFeedback(null);
+    try {
+      const isCurrentlyMember = squad.members.some(
+        (m) => m.userId === targetUserId
+      );
+      if (isCurrentlyMember && onRemoveSquadMember) {
+        await onRemoveSquadMember(squad, targetUserId);
+      }
+      if (onBlockPlayer) {
+        await onBlockPlayer(
+          targetUserId,
+          `Bloqueado de la escuadra "${squad.name}"`
+        );
+      }
+      setLocalBlockedBySquad((prev) => ({
+        ...prev,
+        [squad.id]: Array.from(
+          new Set([...(prev[squad.id] ?? []), targetUserId])
+        ),
+      }));
+      setSquadFeedback({
+        ok: true,
+        message: `${targetName} fue bloqueado de la escuadra "${squad.name}".`,
+      });
+    } finally {
+      setSquadBusyAction(null);
+    }
+  };
+
   const otherPlayers = Object.values(extraPlayersById).filter(
     (p) =>
       p.id !== profile.id &&
@@ -368,8 +492,16 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
       !blockedIds.includes(p.id)
   );
 
+  const isFounderUser =
+    isFounderEmail(profile.email) ||
+    Boolean(
+      profile.isFounder && isFounderGamerTag(profile.gamerTag, profile.email)
+    );
   const isLeaderOfActiveSquad = Boolean(
     activeTacticalSquad && activeTacticalSquad.leaderId === profile.id
+  );
+  const canAdminActiveSquad = Boolean(
+    activeTacticalSquad && (isLeaderOfActiveSquad || isFounderUser)
   );
   const isMemberOfActiveSquad = Boolean(
     activeTacticalSquad &&
@@ -506,10 +638,13 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {onOpenCreateSquad && (
+            {(onCreateSquad || onOpenCreateSquad) && (
               <button
                 type="button"
-                onClick={onOpenCreateSquad}
+                onClick={() => {
+                  setSpaceTab('grupal');
+                  setInlineCreateOpen((prev) => !prev);
+                }}
                 className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
               >
                 <Plus className="w-4 h-4" aria-hidden="true" />
@@ -563,27 +698,183 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                   Mis Escuadras ({tacticalSquads.length})
                 </h2>
               </div>
-              {onOpenCreateSquad && (
-                <button
-                  type="button"
-                  onClick={onOpenCreateSquad}
-                  className="min-h-[34px] px-3 py-1 rounded-lg bg-[#1B212B] hover:bg-[#242C38] border border-[#E2A43B]/45 text-xs font-semibold text-[#FBBF24] inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Nueva escuadra</span>
-                </button>
-              )}
-            </div>
-
-            {tacticalSquads.length === 0 ? (
-              <div className="p-3.5 rounded-xl bg-[#0F1216] border border-[#222731] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                <p className="text-xs text-[#9CA3AF]">
-                  Todavía no perteneces a ninguna escuadra personalizada. Crea una o únete a una escuadra disponible abajo.
-                </p>
+              <div className="flex flex-wrap items-center gap-2">
                 {onOpenCreateSquad && (
                   <button
                     type="button"
                     onClick={onOpenCreateSquad}
+                    className="min-h-[34px] px-3 py-1 rounded-lg bg-[#1B212B] hover:bg-[#242C38] border border-[#2F394A] text-xs font-semibold text-[#D1D5DB] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Settings className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Avanzado</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setInlineCreateOpen((v) => !v)}
+                  className="min-h-[34px] px-3 py-1 rounded-lg bg-[#1B212B] hover:bg-[#242C38] border border-[#E2A43B]/45 text-xs font-semibold text-[#FBBF24] inline-flex items-center gap-1 cursor-pointer"
+                >
+                  {inlineCreateOpen ? (
+                    <>
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Ocultar formulario</span>
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Crear escuadra</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {inlineCreateSuccess && (
+              <p
+                role="status"
+                className="text-xs px-3 py-2 rounded-xl border bg-[#16271F] border-emerald-500/40 text-[#A7F3D0]"
+              >
+                {inlineCreateSuccess}
+              </p>
+            )}
+
+            {/* Formulario compacto inline para crear escuadra */}
+            {inlineCreateOpen && (
+              <form
+                onSubmit={handleInlineCreateSquad}
+                className="p-3.5 sm:p-4 rounded-xl bg-[#0F1218] border border-[#E2A43B]/45 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#FBBF24]">
+                    <Crown className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Crear nueva escuadra (máx. 5 jugadores)</span>
+                  </div>
+                  <span className="text-[10px] text-[#9CA3AF]">
+                    Serás el líder y administrador
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  <div>
+                    <label
+                      htmlFor="inline-squad-leader"
+                      className="block text-[11px] font-medium text-[#CBD5E1] mb-1"
+                    >
+                      Nombre del líder / creador
+                    </label>
+                    <input
+                      id="inline-squad-leader"
+                      type="text"
+                      value={creatorNameInput}
+                      onChange={(e) => setCreatorNameInput(e.target.value)}
+                      placeholder="Tu nombre de operador"
+                      maxLength={32}
+                      className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-[#141820] border border-[#283040] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="inline-squad-name"
+                      className="block text-[11px] font-medium text-[#CBD5E1] mb-1"
+                    >
+                      Nombre de la escuadra
+                    </label>
+                    <input
+                      id="inline-squad-name"
+                      type="text"
+                      required
+                      value={newSquadName}
+                      onChange={(e) => setNewSquadName(e.target.value)}
+                      placeholder="Ej. Lobos Tácticos"
+                      maxLength={40}
+                      className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-[#141820] border border-[#283040] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="inline-squad-role"
+                      className="block text-[11px] font-medium text-[#CBD5E1] mb-1"
+                    >
+                      Clase / Rol principal
+                    </label>
+                    <select
+                      id="inline-squad-role"
+                      value={newSquadRole}
+                      onChange={(e) => setNewSquadRole(e.target.value)}
+                      className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-[#141820] border border-[#283040] text-xs text-[#F1F3F5] focus:outline-none focus:border-[#E2A43B]"
+                    >
+                      {SQUAD_CLASS_ROLES.map((roleOpt) => (
+                        <option key={roleOpt} value={roleOpt}>
+                          {roleOpt}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <span className="block text-[11px] font-medium text-[#CBD5E1] mb-1">
+                      Modo de juego
+                    </span>
+                    <div className="grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-[#141820] border border-[#283040] min-h-[38px]">
+                      {(['BR', 'MJ'] as const).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setNewSquadMode(m)}
+                          className={`rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                            newSquadMode === m
+                              ? 'bg-[#E2A43B] text-[#0B0D10]'
+                              : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
+                          }`}
+                        >
+                          {m}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {inlineCreateError && (
+                  <p className="text-xs text-[#FCA5A5] font-medium">
+                    {inlineCreateError}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setInlineCreateOpen(false)}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#1C212A] hover:bg-[#262D3A] text-xs font-semibold text-[#D1D5DB] cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={creatingInline}
+                    className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-50 text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>
+                      {creatingInline ? 'Creando...' : 'Crear escuadra'}
+                    </span>
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {tacticalSquads.length === 0 ? (
+              <div className="p-3.5 rounded-xl bg-[#0F1216] border border-[#222731] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <p className="text-xs text-[#9CA3AF]">
+                  {visibleAllSquads.length === 0
+                    ? 'Aún no hay escuadras registradas. Crea la primera escuadra usando el formulario de arriba.'
+                    : 'Todavía no perteneces a ninguna escuadra. Crea una o únete a una escuadra disponible abajo.'}
+                </p>
+                {!inlineCreateOpen && (
+                  <button
+                    type="button"
+                    onClick={() => setInlineCreateOpen(true)}
                     className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold whitespace-nowrap cursor-pointer"
                   >
                     Crear Escuadra
@@ -835,9 +1126,11 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
             )}
 
             {filteredAvailableSquads.length === 0 ? (
-              <div className="p-4 rounded-xl bg-[#0F1216] border border-[#222731] text-center space-y-1.5">
+              <div className="p-5 rounded-xl bg-[#0F1216] border border-[#222731] text-center space-y-1.5">
                 <p className="text-xs font-semibold text-[#D1D5DB]">
-                  No hay escuadras disponibles con ese filtro todavía.
+                  {visibleAllSquads.length === 0
+                    ? 'Aún no hay escuadras registradas'
+                    : 'No hay escuadras disponibles con ese filtro todavía.'}
                 </p>
                 <p className="text-[11px] text-[#8B93A1]">
                   Crea una escuadra nueva en modo BR o MJ para que otros operadores puedan unirse.
@@ -1646,6 +1939,335 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                       )}
                     </div>
                   )}
+
+                {/* Panel de Administración exclusivo para el Líder/Creador y el Fundador */}
+                {canAdminActiveSquad && (
+                  <div className="rounded-xl bg-[#12161E] border border-[#E2A43B]/45 overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setAdminPanelOpen((v) => !v)}
+                      className="w-full px-3.5 py-2.5 bg-[#191610] hover:bg-[#221D13] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors"
+                    >
+                      <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                        <Shield
+                          className="w-4 h-4 text-[#FBBF24] shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span className="text-xs font-bold text-[#FBBF24]">
+                          Panel de Administración
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FDE68A]">
+                          {isLeaderOfActiveSquad
+                            ? 'Creador / Líder'
+                            : 'Moderación Fundador'}
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-semibold text-[#9CA3AF] shrink-0">
+                        {adminPanelOpen ? 'Ocultar' : 'Gestionar'}
+                      </span>
+                    </button>
+
+                    {adminPanelOpen && (
+                      <div className="p-3.5 space-y-4 border-t border-[#2A261B]">
+                        {/* 1. Integrantes actuales: Expulsar o Bloquear */}
+                        <div className="space-y-2">
+                          <p className="text-[11px] font-bold text-[#E5E7EB]">
+                            Integrantes ({activeTacticalSquad.members.length}/
+                            {activeSquadMaxMembers})
+                          </p>
+                          <div className="space-y-1.5">
+                            {activeTacticalSquad.members.map((member) => {
+                              const isSelf = member.userId === profile.id;
+                              const isSqLeader =
+                                member.userId === activeTacticalSquad.leaderId;
+                              const mp = isSelf
+                                ? undefined
+                                : member.profile ??
+                                  extraPlayersById[member.userId];
+                              const mName = isSelf
+                                ? profile.gamerTag
+                                : mp?.gamerTag || 'Operador';
+                              const targetIsFounder = Boolean(
+                                mp?.isFounder || isFounderGamerTag(mName)
+                              );
+                              const canModerateMember =
+                                !isSelf &&
+                                (!targetIsFounder || isFounderUser) &&
+                                (!isSqLeader || isFounderUser);
+                              return (
+                                <div
+                                  key={`admin-m-${member.userId}`}
+                                  className="p-2 rounded-xl bg-[#0D1016] border border-[#232934] flex flex-wrap items-center justify-between gap-2"
+                                >
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <OperatorAvatar
+                                      src={
+                                        isSelf
+                                          ? profile.avatarUrl
+                                          : mp?.avatarUrl ||
+                                            CODLINK_ASSETS.monedaCalavera
+                                      }
+                                      alt={mName}
+                                      isVip={
+                                        isSelf
+                                          ? isVipActive(
+                                              profile.isVip,
+                                              profile.vipExpiresAt,
+                                              isFounderUser
+                                            )
+                                          : isVipActive(
+                                              mp?.isVip,
+                                              mp?.vipExpiresAt,
+                                              targetIsFounder
+                                            )
+                                      }
+                                      isFounder={
+                                        isSelf ? isFounderUser : targetIsFounder
+                                      }
+                                      size="xs"
+                                    />
+                                    <div className="min-w-0">
+                                      <p className="text-xs font-semibold text-[#F1F3F5] truncate">
+                                        {mName}
+                                        {isSqLeader ? ' · Líder' : ''}
+                                        {isSelf ? ' (Tú)' : ''}
+                                      </p>
+                                      <p className="text-[10px] text-[#8B93A1]">
+                                        {isSelf
+                                          ? profile.role
+                                          : mp?.role || 'Operador'}
+                                      </p>
+                                    </div>
+                                  </div>
+
+                                  {canModerateMember && (
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      {onRemoveSquadMember && (
+                                        <button
+                                          type="button"
+                                          disabled={
+                                            squadBusyAction ===
+                                            `remove-${member.userId}`
+                                          }
+                                          onClick={() =>
+                                            handleRemoveMember(
+                                              activeTacticalSquad,
+                                              member.userId
+                                            )
+                                          }
+                                          className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#2A1D12] hover:bg-[#3A2716] border border-[#F97316]/45 text-[11px] font-semibold text-[#FDBA74] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                        >
+                                          <UserMinus
+                                            className="w-3 h-3"
+                                            aria-hidden="true"
+                                          />
+                                          <span>Expulsar</span>
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        disabled={
+                                          squadBusyAction ===
+                                          `block-${member.userId}`
+                                        }
+                                        onClick={() =>
+                                          handleBlockUserFromSquad(
+                                            activeTacticalSquad,
+                                            member.userId,
+                                            mName
+                                          )
+                                        }
+                                        className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#2B1215] hover:bg-[#3A161A] border border-[#EF4444]/55 text-[11px] font-semibold text-[#FECACA] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                      >
+                                        <Ban
+                                          className="w-3 h-3"
+                                          aria-hidden="true"
+                                        />
+                                        <span>Bloquear</span>
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* 2. Invitar o bloquear usuarios */}
+                        <div className="space-y-2 pt-2 border-t border-[#232934]">
+                          <p className="text-[11px] font-bold text-[#E5E7EB]">
+                            Invitar / agregar o bloquear operadores
+                          </p>
+                          <div className="relative">
+                            <Search
+                              className="w-3.5 h-3.5 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                              aria-hidden="true"
+                            />
+                            <input
+                              type="text"
+                              value={adminSearchQuery}
+                              onChange={(e) =>
+                                setAdminSearchQuery(e.target.value)
+                              }
+                              placeholder="Buscar operador por Gamer Tag o ID..."
+                              className="w-full min-h-[36px] pl-8 pr-3 py-1 rounded-xl bg-[#0B0D10] border border-[#252B36] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                            />
+                          </div>
+                          {(() => {
+                            const q = adminSearchQuery.trim().toLowerCase();
+                            const candidates = otherPlayers
+                              .filter(
+                                (p) =>
+                                  !activeTacticalSquad.members.some(
+                                    (m) => m.userId === p.id
+                                  )
+                              )
+                              .filter((p) => {
+                                if (!q) return true;
+                                return (
+                                  p.gamerTag.toLowerCase().includes(q) ||
+                                  (p.codUid ?? '').toLowerCase().includes(q) ||
+                                  p.role.toLowerCase().includes(q)
+                                );
+                              })
+                              .slice(0, 8);
+                            if (candidates.length === 0) {
+                              return (
+                                <p className="text-[11px] text-[#8B93A1]">
+                                  No hay operadores disponibles para mostrar.
+                                </p>
+                              );
+                            }
+                            return (
+                              <div className="max-h-44 overflow-y-auto space-y-1.5 pr-1">
+                                {candidates.map((player) => {
+                                  const alreadyInvited =
+                                    pendingInvitedUserIdsForActiveSquad.has(
+                                      player.id
+                                    );
+                                  const targetIsFounder = Boolean(
+                                    player.isFounder ||
+                                      isFounderGamerTag(player.gamerTag)
+                                  );
+                                  return (
+                                    <div
+                                      key={`admin-cand-${player.id}`}
+                                      className="p-2 rounded-xl bg-[#0D1016] border border-[#232934] flex flex-wrap items-center justify-between gap-2"
+                                    >
+                                      <div className="min-w-0">
+                                        <p className="text-xs font-semibold text-[#F1F3F5] truncate">
+                                          {player.gamerTag}
+                                        </p>
+                                        <p className="text-[10px] text-[#8B93A1] truncate">
+                                          {player.role}
+                                        </p>
+                                      </div>
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        <button
+                                          type="button"
+                                          disabled={
+                                            activeSquadIsFull ||
+                                            alreadyInvited ||
+                                            squadBusyAction ===
+                                              `invite-${player.id}`
+                                          }
+                                          onClick={() =>
+                                            handleInvitePlayer(
+                                              activeTacticalSquad,
+                                              player
+                                            )
+                                          }
+                                          className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-45 text-[#0B0D10] text-[11px] font-bold cursor-pointer"
+                                        >
+                                          {alreadyInvited
+                                            ? 'Invitado'
+                                            : activeSquadIsFull
+                                            ? 'Llena'
+                                            : 'Invitar'}
+                                        </button>
+                                        {(!targetIsFounder || isFounderUser) && (
+                                          <button
+                                            type="button"
+                                            disabled={
+                                              squadBusyAction ===
+                                              `block-${player.id}`
+                                            }
+                                            onClick={() =>
+                                              handleBlockUserFromSquad(
+                                                activeTacticalSquad,
+                                                player.id,
+                                                player.gamerTag
+                                              )
+                                            }
+                                            className="min-h-[30px] px-2 py-1 rounded-lg bg-[#2B1215] hover:bg-[#3A161A] border border-[#EF4444]/50 text-[11px] font-semibold text-[#FECACA] cursor-pointer disabled:opacity-50"
+                                          >
+                                            Bloquear
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            );
+                          })()}
+                        </div>
+
+                        {/* 3. Bloqueados de esta escuadra */}
+                        {(() => {
+                          const sqBlockedIds = Array.from(
+                            new Set([
+                              ...(localBlockedBySquad[activeTacticalSquad.id] ??
+                                []),
+                              ...myBlockedIds,
+                            ])
+                          ).filter((id) => id && id !== profile.id);
+                          if (sqBlockedIds.length === 0) return null;
+                          return (
+                            <div className="space-y-1.5 pt-2 border-t border-[#232934]">
+                              <p className="text-[11px] font-bold text-[#FCA5A5]">
+                                Bloqueados ({sqBlockedIds.length})
+                              </p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {sqBlockedIds.map((bId) => {
+                                  const bPlayer = extraPlayersById[bId];
+                                  return (
+                                    <span
+                                      key={`sq-blk-${bId}`}
+                                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#261619] border border-[#5B2228] text-[11px] text-[#FECACA]"
+                                    >
+                                      <span>
+                                        {bPlayer?.gamerTag || 'Usuario'}
+                                      </span>
+                                      {onUnblockPlayer && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setLocalBlockedBySquad((prev) => ({
+                                              ...prev,
+                                              [activeTacticalSquad.id]: (
+                                                prev[activeTacticalSquad.id] ??
+                                                []
+                                              ).filter((id) => id !== bId),
+                                            }));
+                                            onUnblockPlayer(bId);
+                                          }}
+                                          className="text-[#6EE7B7] hover:underline font-semibold cursor-pointer"
+                                        >
+                                          Desbloquear
+                                        </button>
+                                      )}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {squadFeedback && (
                   <p

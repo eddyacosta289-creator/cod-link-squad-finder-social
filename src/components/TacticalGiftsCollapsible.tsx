@@ -37,6 +37,7 @@ import {
   UserProfile,
 } from '../types/codlink';
 import { GiftArtwork } from './GiftArtwork';
+import { GiftPreviewModal } from './GiftPreviewModal';
 import { OperatorAvatar } from './OperatorAvatar';
 
 interface TacticalGiftsCollapsibleProps {
@@ -185,53 +186,49 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
     };
   }, [playerQuery, profile.id]);
 
+  const selfAsRecipient = useMemo<OtherPlayerProfile>(
+    () => ({
+      id: profile.id,
+      gamerTag: profile.gamerTag,
+      codUid: profile.codUid,
+      role: profile.role,
+      gender: profile.gender ?? null,
+      statusText: profile.statusText,
+      avatarUrl: profile.avatarUrl,
+      equippedRankId: profile.equippedRankId,
+      unlockedRankIds: profile.unlockedRankIds,
+      xp: profile.xp,
+      rankLevel: profile.rankLevel,
+      isVip: profile.isVip,
+      vipExpiresAt: profile.vipExpiresAt,
+      isFounder: profile.isFounder,
+      isCreator: profile.isCreator,
+      isVerifiedCreator: profile.isVerifiedCreator,
+      founderFrameStyle: profile.founderFrameStyle,
+      friendsList: [],
+      receivedGifts: profile.receivedGifts,
+      privacy: profile.privacy,
+    }),
+    [profile]
+  );
+
   const handleGiftCardClick = (gift: GiftItem) => {
     setFeedback(null);
-
-    if (!selectedRecipient) {
-      setFeedback({
-        ok: false,
-        text: 'Selecciona primero a un operador destinatario arriba para enviar el regalo.',
-      });
-      return;
-    }
-
-    const isVipGift = Boolean(gift.isVipExclusive) || gift.tier === 'vip';
-    const finalPrice = getGiftFinalPrice(
-      gift.coinCost,
-      isVipGift ? 'vip' : 'tacticos',
-      hasVipAccess,
-      isFounderAccount
-    );
-
-    if (
-      !isFounderAccount &&
-      finalPrice > 0 &&
-      profile.linkCoins < finalPrice
-    ) {
-      setFeedback({
-        ok: false,
-        text: `Saldo insuficiente: necesitas ${finalPrice.toLocaleString(
-          'es-ES'
-        )} LC y tienes ${profile.linkCoins.toLocaleString('es-ES')} LC.`,
-      });
-      return;
-    }
-
     setPendingGiftConfirm(gift);
   };
 
-  const handleConfirmSendGift = async () => {
-    if (!pendingGiftConfirm || !selectedRecipient || sending) return;
+  const handleConfirmSendGiftTo = async (
+    target: OtherPlayerProfile,
+    giftToSend: GiftItem
+  ) => {
+    if (sending) return;
     setSending(true);
     try {
       const normalizedGift: GiftItem = {
-        ...pendingGiftConfirm,
-        name:
-          formatGiftDisplayName(pendingGiftConfirm.name) ||
-          pendingGiftConfirm.name,
+        ...giftToSend,
+        name: formatGiftDisplayName(giftToSend.name) || giftToSend.name,
       };
-      const res = await onSendGift(selectedRecipient, normalizedGift);
+      const res = await onSendGift(target, normalizedGift);
       setFeedback({ ok: res.ok, text: res.message });
       setPendingGiftConfirm(null);
     } finally {
@@ -315,8 +312,8 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
             </div>
             <p className="text-[11px] sm:text-xs text-[#9CA3AF] truncate">
               {isFounderAccount
-                ? 'Regalos Normales, Regalos VIP y envío directo de Link Coins'
-                : 'Regalos Normales y Regalos VIP para otros operadores'}
+                ? 'Regalos Tácticos, Regalos VIP y envío directo de Link Coins'
+                : 'Regalos Tácticos y Regalos VIP para otros operadores'}
             </p>
           </div>
         </div>
@@ -579,7 +576,7 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
             </div>
           )}
 
-          {/* Pestañas separadas por nivel: Normales vs VIP */}
+          {/* Pestañas separadas por nivel: Tácticos vs VIP */}
           <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[#14171C] border border-[#232832] w-fit max-w-full overflow-x-auto no-scrollbar">
             <button
               type="button"
@@ -601,7 +598,7 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
                   : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
               }`}
             >
-              Regalos Normales ({normalGifts.length})
+              Regalos Tácticos ({normalGifts.length})
             </button>
             <button
               type="button"
@@ -617,14 +614,14 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
             </button>
           </div>
 
-          {/* CATEGORÍA 1: REGALOS NORMALES */}
+          {/* CATEGORÍA 1: REGALOS TÁCTICOS */}
           {(tierTab === 'all' || tierTab === 'normal') && (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#3B82F6]" />
                 <h3 className="font-display text-base sm:text-lg font-bold tracking-wide text-[#F1F3F5]">
-                  Regalos Normales
+                  Regalos Tácticos
                 </h3>
                 <span className="px-2 py-0.5 rounded-md bg-[#2563EB]/20 border border-[#3B82F6]/45 text-[10px] font-bold text-[#93C5FD]">
                   {normalGifts.length} disponibles
@@ -772,117 +769,26 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
         </div>
       )}
 
-      {/* Modal de confirmación para envío de regalo */}
-      {pendingGiftConfirm && selectedRecipient && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="collapsible-confirm-gift-title"
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
-          onClick={() => {
+      {/* Vista grande ampliada del regalo */}
+      {pendingGiftConfirm && (
+        <GiftPreviewModal
+          gift={pendingGiftConfirm}
+          profile={profile}
+          selectedRecipient={selectedRecipient}
+          availableRecipients={eligibleRecipients}
+          sending={sending}
+          onSelectRecipient={(player) => setSelectedRecipient(player)}
+          onSendToRecipient={(target, giftToSend) =>
+            handleConfirmSendGiftTo(target, giftToSend)
+          }
+          onSaveToMyVitrina={(giftToSend) =>
+            handleConfirmSendGiftTo(selfAsRecipient, giftToSend)
+          }
+          onOpenEconomy={(focus) => onOpenEconomy(focus)}
+          onClose={() => {
             if (!sending) setPendingGiftConfirm(null);
           }}
-        >
-          <div
-            className="w-full max-w-sm bg-[#14171C] border border-[#F97316]/60 rounded-2xl p-5 space-y-4 shadow-[0_0_28px_rgba(249,115,22,0.22)]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#FB923C]">
-                <Gift className="w-4 h-4 text-[#F97316]" aria-hidden="true" />
-                <span>Confirmar envío de regalo</span>
-              </span>
-              <button
-                type="button"
-                disabled={sending}
-                onClick={() => setPendingGiftConfirm(null)}
-                aria-label="Cerrar confirmación"
-                className="w-8 h-8 rounded-lg bg-[#1C212A] text-[#9CA3AF] hover:text-[#F1F3F5] flex items-center justify-center cursor-pointer disabled:opacity-50"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-[#0E1116] border border-[#242934] flex items-center gap-3">
-              <GiftArtwork gift={pendingGiftConfirm} size="md" />
-              <div className="min-w-0 flex-1">
-                <h3
-                  id="collapsible-confirm-gift-title"
-                  className="text-sm font-bold text-[#F1F3F5] truncate"
-                >
-                  {formatGiftDisplayName(pendingGiftConfirm.name)}
-                </h3>
-                <p className="mt-0.5 text-xs text-[#9CA3AF] truncate">
-                  Destinatario:{' '}
-                  <span className="text-[#F1F3F5] font-semibold">
-                    {selectedRecipient.gamerTag}
-                  </span>
-                </p>
-                {(() => {
-                  const isVipConfirm =
-                    Boolean(pendingGiftConfirm.isVipExclusive) ||
-                    pendingGiftConfirm.tier === 'vip';
-                  const confirmFinalPrice = getGiftFinalPrice(
-                    pendingGiftConfirm.coinCost,
-                    isVipConfirm ? 'vip' : 'tacticos',
-                    hasVipAccess,
-                    isFounderAccount
-                  );
-                  const confirmDiscounted =
-                    !isFounderAccount &&
-                    hasVipAccess &&
-                    isVipConfirm &&
-                    confirmFinalPrice < pendingGiftConfirm.coinCost;
-                  return (
-                    <div className="mt-1 flex items-center gap-1.5 flex-wrap text-xs font-mono-tabular font-bold text-[#FACC15]">
-                      {isFounderAccount ? (
-                        <span>0 LC · Gratis (Fundador)</span>
-                      ) : pendingGiftConfirm.coinCost === 0 && !isVipConfirm ? (
-                        <span>GRATIS (0 LC)</span>
-                      ) : confirmDiscounted ? (
-                        <>
-                          <span className="text-[#9CA3AF] line-through">
-                            {pendingGiftConfirm.coinCost.toLocaleString('es-ES')} LC
-                          </span>
-                          <span>
-                            {confirmFinalPrice.toLocaleString('es-ES')} LC
-                          </span>
-                          <span className="px-1.5 py-0.5 rounded bg-[#FACC15]/20 border border-[#FACC15]/55 text-[9px] font-bold text-[#FACC15] leading-none">
-                            -20% VIP
-                          </span>
-                        </>
-                      ) : (
-                        <span>
-                          {confirmFinalPrice.toLocaleString('es-ES')} LC
-                        </span>
-                      )}
-                    </div>
-                  );
-                })()}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-end gap-2.5">
-              <button
-                type="button"
-                disabled={sending}
-                onClick={() => setPendingGiftConfirm(null)}
-                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#2B1215] hover:bg-[#3A161A] border border-[#EF4444]/60 text-xs font-semibold text-[#FECACA] cursor-pointer disabled:opacity-50"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={sending}
-                onClick={handleConfirmSendGift}
-                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition-colors"
-              >
-                <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{sending ? 'Enviando...' : 'Confirmar envío'}</span>
-              </button>
-            </div>
-          </div>
-        </div>
+        />
       )}
 
       {/* Modal de confirmación para Regalar Link Coins */}

@@ -34,6 +34,7 @@ interface PrivateMessagesViewProps {
   onOpenPrivateChat: (player: OtherPlayerProfile) => void;
   onVisitPlayer: (player: OtherPlayerProfile) => void;
   onGoToSquads?: () => void;
+  squadsCount?: number;
 }
 
 type PrivateFilterTab = 'todos' | 'activos' | 'sin_leer' | 'amigos';
@@ -46,6 +47,7 @@ export const PrivateMessagesView: React.FC<PrivateMessagesViewProps> = ({
   onOpenPrivateChat,
   onVisitPlayer,
   onGoToSquads,
+  squadsCount = 0,
 }) => {
   const { openPhotoViewer } = useProfilePhotoViewer();
   const [searchQuery, setSearchQuery] = useState('');
@@ -161,7 +163,7 @@ export const PrivateMessagesView: React.FC<PrivateMessagesViewProps> = ({
               className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#191E26] hover:bg-[#222936] border border-[#2B3342] text-xs font-semibold text-[#D1D5DB] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors shrink-0"
             >
               <Users className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
-              <span>Ir a Escuadras (5)</span>
+              <span>Ir a Escuadras ({squadsCount})</span>
             </button>
           )}
         </div>

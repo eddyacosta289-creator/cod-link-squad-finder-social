@@ -75,6 +75,7 @@ interface FeedViewProps {
   profile: UserProfile;
   posts: FeedPost[];
   onlinePlayersCount: number;
+  squadsCount?: number;
   blockedIds?: string[];
   incomingPendingIds?: string[];
   extraPlayersById?: Record<string, OtherPlayerProfile>;
@@ -185,6 +186,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
   profile,
   posts,
   onlinePlayersCount,
+  squadsCount = 0,
   blockedIds = [],
   incomingPendingIds = [],
   extraPlayersById = {},
@@ -446,7 +448,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
           >
             <Users className="w-4 h-4 text-[#3B82F6]" aria-hidden="true" />
             <span className="text-xs font-semibold text-[#F1F3F5] whitespace-nowrap">
-              Escuadras (5)
+              Escuadras ({squadsCount})
             </span>
           </button>
 
