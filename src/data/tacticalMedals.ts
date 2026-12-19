@@ -95,6 +95,7 @@ export type MedalIconKey =
 export interface TacticalMedal {
   id: string;
   slug: string;
+  dbCode?: string;
   name: string;
   shortName: string;
   description: string;
@@ -188,13 +189,14 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
   {
     id: 'medal-armero',
     slug: 'armero',
+    dbCode: 'armorer',
     name: 'Armero',
     shortName: 'Armero',
     description:
       'Reconocimiento por aportar clases competitivas y configuraciones de Armería Meta útiles para la comunidad.',
     meritRequirement: 'Publicar al menos 1 clase en la sección Armería.',
     storagePath: '01_armero.jpg',
-    priceLc: 2500,
+    priceLc: 2700,
     accentColor: '#F59E0B',
     ringColor: '#FBBF24',
     iconKey: 'crosshair',
@@ -204,13 +206,14 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
   {
     id: 'medal-lider-escuadra',
     slug: 'lider-de-escuadra',
+    dbCode: 'squad_leader',
     name: 'Líder de Escuadra',
     shortName: 'Líder Escuadra',
     description:
       'Distintivo de mando para quienes organizan, convocan y dirigen una escuadra táctica activa.',
     meritRequirement: 'Crear o liderar una escuadra activa en COD LINK.',
     storagePath: '02_lider_escuadra.jpg',
-    priceLc: 2800,
+    priceLc: 3000,
     accentColor: '#38BDF8',
     ringColor: '#7DD3FC',
     iconKey: 'shield',
@@ -220,13 +223,14 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
   {
     id: 'medal-muro-victoria',
     slug: 'muro-de-victoria',
+    dbCode: 'victory_wall',
     name: 'Muro de Victoria',
     shortName: 'Muro Victoria',
     description:
       'Insignia de combate para operadores que comparten sus victorias destacadas en el Muro de Victoria.',
     meritRequirement: 'Publicar al menos 1 partida ganada en el Muro de Victoria.',
     storagePath: '03_muro_victoria.jpg',
-    priceLc: 2500,
+    priceLc: 2800,
     accentColor: '#10B981',
     ringColor: '#34D399',
     iconKey: 'trophy',
@@ -236,13 +240,14 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
   {
     id: 'medal-creadores',
     slug: 'creadores',
+    dbCode: 'creators',
     name: 'Creadores',
     shortName: 'Creadores',
     description:
       'Medalla oficial para creadores de contenido verificados que producen clips, guías o eventos.',
     meritRequirement: 'Contar con estado de Creador Verificado activo.',
     storagePath: '04_creadores.jpg',
-    priceLc: 3500,
+    priceLc: 3200,
     accentColor: '#A855F7',
     ringColor: '#C084FC',
     iconKey: 'video',
@@ -252,6 +257,7 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
   {
     id: 'medal-mejor-amigo',
     slug: 'mejor-amigo',
+    dbCode: 'best_friend',
     name: 'Mejor Amigo',
     shortName: 'Mejor Amigo',
     description:
@@ -268,13 +274,14 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
   {
     id: 'medal-mejor-comprador',
     slug: 'mejor-comprador',
+    dbCode: 'top_buyer',
     name: 'Mejor Comprador',
     shortName: 'Mejor Comprador',
     description:
       'Reconoce el apoyo constante a la economía del ecosistema COD LINK y su comunidad.',
     meritRequirement: 'Completar una recarga aprobada o adquirirla con LC.',
     storagePath: '06_mejor_comprador.jpg',
-    priceLc: 3200,
+    priceLc: 4200,
     accentColor: '#EAB308',
     ringColor: '#FDE047',
     iconKey: 'shopping-bag',
@@ -284,13 +291,14 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
   {
     id: 'medal-suerte',
     slug: 'suerte',
+    dbCode: 'luck',
     name: 'Suerte',
     shortName: 'Suerte',
     description:
       'Medalla de fortuna reservada para los afortunados de la Ruleta Táctica y sorteos especiales.',
     meritRequirement: 'Participar activamente en la Ruleta Táctica o premios de sorteo.',
     storagePath: '07_suerte.jpg',
-    priceLc: 2800,
+    priceLc: 3100,
     accentColor: '#22C55E',
     ringColor: '#4ADE80',
     iconKey: 'sparkles',
@@ -300,13 +308,14 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
   {
     id: 'medal-vip',
     slug: 'vip',
+    dbCode: 'vip_badge',
     name: 'VIP',
     shortName: 'VIP',
     description:
       'Distinción dorada para los operadores que cuentan con suscripción VIP activa en COD LINK.',
     meritRequirement: 'Activar una suscripción VIP vigente en COD LINK.',
     storagePath: '08_vip.jpg',
-    priceLc: 3500,
+    priceLc: 4800,
     accentColor: '#FBBF24',
     ringColor: '#FDE68A',
     iconKey: 'crown',
@@ -316,6 +325,7 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
   {
     id: 'medal-respeto',
     slug: 'respeto',
+    dbCode: 'respect',
     name: 'Respeto',
     shortName: 'Respeto',
     description:
@@ -332,13 +342,14 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
   {
     id: 'medal-mejor-jugador-mvp',
     slug: 'mejor-jugador-mvp',
+    dbCode: 'mvp',
     name: 'Mejor Jugador (MVP)',
     shortName: 'MVP',
     description:
       'Máximo galardón individual para los MVP de partidas clasificatorias, torneos y eventos.',
     meritRequirement: 'Registrar una victoria destacada como MVP o ganar un evento.',
     storagePath: '10_mejor_jugador.jpg',
-    priceLc: 3500,
+    priceLc: 3800,
     accentColor: '#EF4444',
     ringColor: '#F87171',
     iconKey: 'award',
@@ -348,13 +359,14 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
   {
     id: 'medal-rol-sniper',
     slug: 'rol-sniper',
+    dbCode: 'role_sniper',
     name: 'Rol Sniper',
     shortName: 'Rol Sniper',
     description:
       'Especialización de precisión a larga distancia y control de ángulos clave.',
     meritRequirement: 'Desempeñar el rol Sniper en tu perfil de operador.',
     storagePath: '11_rol_sniper.jpg',
-    priceLc: 2500,
+    priceLc: 3300,
     accentColor: '#60A5FA',
     ringColor: '#93C5FD',
     iconKey: 'target',
@@ -364,13 +376,14 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
   {
     id: 'medal-rol-rusher',
     slug: 'rol-rusher',
+    dbCode: 'role_rusher',
     name: 'Rol Rusher',
     shortName: 'Rol Rusher',
     description:
       'Especialización de entrada agresiva, movilidad extrema y dominio en corto alcance.',
     meritRequirement: 'Desempeñar el rol Rusher en tu perfil de operador.',
     storagePath: '12_rol_rusher.jpg',
-    priceLc: 2500,
+    priceLc: 3300,
     accentColor: '#F97316',
     ringColor: '#FB923C',
     iconKey: 'zap',
@@ -380,13 +393,14 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
   {
     id: 'medal-rol-soporte',
     slug: 'rol-soporte',
+    dbCode: 'role_support',
     name: 'Rol Soporte',
     shortName: 'Rol Soporte',
     description:
       'Especialización en cobertura táctica, reanimaciones, rachas y control de objetivos.',
     meritRequirement: 'Desempeñar el rol Support / Soporte en tu perfil de operador.',
     storagePath: '13_soporte.jpg',
-    priceLc: 2500,
+    priceLc: 3300,
     accentColor: '#14B8A6',
     ringColor: '#2DD4BF',
     iconKey: 'life-buoy',
@@ -396,13 +410,14 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
   {
     id: 'medal-rol-asalto-slayer',
     slug: 'rol-asalto-slayer',
+    dbCode: 'role_slayer',
     name: 'Rol Asalto (Slayer)',
     shortName: 'Rol Slayer',
     description:
       'Especialización de presión constante y liderazgo en eliminaciones para abrir el mapa.',
     meritRequirement: 'Desempeñar el rol Slayer / Asalto en tu perfil de operador.',
     storagePath: '14_asalto.jpg',
-    priceLc: 2500,
+    priceLc: 3300,
     accentColor: '#DC2626',
     ringColor: '#FB7185',
     iconKey: 'flame',
@@ -412,13 +427,14 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
   {
     id: 'medal-rol-recon',
     slug: 'rol-recon',
+    dbCode: 'role_recon',
     name: 'Rol Recon',
     shortName: 'Rol Recon',
     description:
       'Especialización de inteligencia, información en tiempo real y flanqueos estratégicos.',
     meritRequirement: 'Desempeñar el rol Recon / Reconocimiento en tu perfil de operador.',
     storagePath: '15_recon.jpg',
-    priceLc: 2500,
+    priceLc: 3300,
     accentColor: '#818CF8',
     ringColor: '#A5B4FC',
     iconKey: 'radar',
@@ -428,13 +444,14 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
   {
     id: 'medal-armas-favoritas',
     slug: 'armas-favoritas',
+    dbCode: 'favorite_weapons',
     name: 'Armas Favoritas',
     shortName: 'Armas Fav.',
     description:
       'Reconoce la identidad personal de tu arsenal favorito en el Refugio (distinta a Armería Meta).',
     meritRequirement: 'Configurar al menos 1 arma favorita en tu perfil de Refugio.',
     storagePath: '16_mis_armas_favoritas.jpg',
-    priceLc: 2600,
+    priceLc: 2900,
     accentColor: '#D97706',
     ringColor: '#F59E0B',
     iconKey: 'swords',
@@ -453,6 +470,7 @@ export function findTacticalMedalBySlugOrId(
     (m) =>
       m.id.toLowerCase() === clean ||
       m.slug.toLowerCase() === clean ||
+      (m.dbCode && m.dbCode.toLowerCase() === clean) ||
       m.name.toLowerCase() === clean
   );
 }

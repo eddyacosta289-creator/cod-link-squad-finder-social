@@ -153,7 +153,7 @@ export async function fetchTacticalMedalsCatalog(): Promise<TacticalMedal[]> {
 
     const byKey = new Map<string, Record<string, unknown>>();
     for (const row of data as Record<string, unknown>[]) {
-      const slug = String(row.slug ?? row.code ?? '').trim().toLowerCase();
+      const slug = String(row.slug ?? row.code ?? row.medal_code ?? '').trim().toLowerCase();
       const name = String(row.name ?? row.title ?? '').trim().toLowerCase();
       const id = String(row.id ?? '').trim().toLowerCase();
       if (slug) byKey.set(slug, row);
@@ -163,6 +163,7 @@ export async function fetchTacticalMedalsCatalog(): Promise<TacticalMedal[]> {
 
     return TACTICAL_MEDALS_CATALOG.map((base) => {
       const matched =
+        (base.dbCode ? byKey.get(base.dbCode.toLowerCase()) : undefined) ??
         byKey.get(base.slug.toLowerCase()) ??
         byKey.get(base.name.toLowerCase()) ??
         byKey.get(base.id.toLowerCase());

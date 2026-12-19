@@ -610,50 +610,33 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
                   </span>
                 </button>
 
-                {/* Dos botones claros sin truncado incómodo en móviles Android */}
+                {/* Dos botones cortos y legibles sin truncado en móvil */}
                 <div className="w-full space-y-1.5 mt-auto pt-1">
                   <button
                     type="button"
                     disabled={isBuyingThis || (isOwnProfile && unlocked)}
                     onClick={() => handleBuyForSelfCard(medal)}
-                    className="w-full min-h-[34px] px-2 py-1.5 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-45 disabled:cursor-default text-[#0B0D10] text-[10px] sm:text-[11px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
+                    className="w-full min-h-[34px] px-2 py-1.5 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-45 disabled:cursor-default text-[#0B0D10] text-[11px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
                   >
                     <ShoppingCart className="w-3 h-3 shrink-0" aria-hidden="true" />
                     <span>
                       {isBuyingThis
                         ? 'Comprando...'
                         : isOwnProfile && unlocked
-                        ? 'En tu perfil'
-                        : isFounderViewer ? (
-                          <>
-                            <span className="min-[440px]:hidden">Añadir</span>
-                            <span className="hidden min-[440px]:inline">Añadir a mi perfil</span>
-                          </>
-                        ) : (
-                          <>
-                            <span className="min-[440px]:hidden">Comprar</span>
-                            <span className="hidden min-[440px]:inline">Comprar para mí</span>
-                          </>
-                        )}
+                        ? 'Obtenida'
+                        : isFounderViewer
+                        ? 'Añadir'
+                        : 'Comprar'}
                     </span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => openSendToFriendModal(medal)}
-                    className="w-full min-h-[34px] px-2 py-1.5 rounded-lg bg-[#1A2230] hover:bg-[#243044] border border-[#38BDF8]/45 text-[#BAE6FD] text-[10px] sm:text-[11px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
+                    className="w-full min-h-[34px] px-2 py-1.5 rounded-lg bg-[#1A2230] hover:bg-[#243044] border border-[#38BDF8]/45 text-[#BAE6FD] text-[11px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
                   >
                     <Send className="w-3 h-3 shrink-0" aria-hidden="true" />
-                    <span>
-                      {isFounderViewer ? (
-                        'Enviar (0 LC)'
-                      ) : (
-                        <>
-                          <span className="min-[440px]:hidden">Enviar</span>
-                          <span className="hidden min-[440px]:inline">Enviar a amigo</span>
-                        </>
-                      )}
-                    </span>
+                    <span>{isFounderViewer ? 'Regalar (0 LC)' : 'Regalar'}</span>
                   </button>
                 </div>
               </div>
