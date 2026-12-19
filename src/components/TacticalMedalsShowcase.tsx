@@ -1,19 +1,31 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Award, CheckCircle2, Lock, Sparkles } from 'lucide-react';
+import {
+  Award,
+  CheckCircle2,
+  Coins,
+  Search,
+  Send,
+  ShoppingCart,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import {
   TACTICAL_MEDALS_CATALOG,
   TacticalMedal,
 } from '../data/tacticalMedals';
+import { searchPlayersInSupabase } from '../services/presenceService';
 import { isStrictFounderAccount, isVipActive } from '../services/sessionService';
 import {
   UserMedalRecord,
   fetchTacticalMedalsCatalog,
   fetchUserMedalsPublic,
   grantMedalAsFounder,
+  purchaseAndSendMedalToFriend,
   purchaseMedalForSelf,
   unlockMedalByMerit,
 } from '../services/tacticalMedalsService';
-import { UserProfile } from '../types/codlink';
+import { OtherPlayerProfile, UserProfile } from '../types/codlink';
+import { OperatorAvatar } from './OperatorAvatar';
 import { TacticalMedalArtwork } from './TacticalMedalArtwork';
 import { TacticalMedalViewerModal } from './TacticalMedalViewerModal';
 
@@ -22,6 +34,7 @@ interface TacticalMedalsShowcaseProps {
   targetUserId: string;
   targetUserName: string;
   isOwnProfile: boolean;
+  extraPlayersById?: Record<string, OtherPlayerProfile>;
   /** Datos de mérito opcionales (usados solo en perfil propio para desbloqueo automático/gratis) */
   meritContext?: {
     hasLoadout?: boolean;
@@ -44,6 +57,7 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
   targetUserId,
   targetUserName,
   isOwnProfile,
+  extraPlayersById = {},
   meritContext,
   onOwnLinkCoinsChanged,
 }) => {
@@ -53,7 +67,26 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
   const [filter, setFilter] = useState<MedalFilter>('all');
   const [selectedMedal, setSelectedMedal] = useState<TacticalMedal | null>(null);
   const [busy, setBusy] = useState(false);
+  const [busyCardSlug, setBusyCardSlug] = useState<string | null>(null);
+  const [bannerFeedback, setBannerFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
   const [modalFeedback, setModalFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+
+  // Modal de "Enviar a un amigo" (compra nueva desde el catálogo)
+  const [sendTargetMedal, setSendTargetMedal] = useState<TacticalMedal | null>(
+    null
+  );
+  const [recipientQuery, setRecipientQuery] = useState('');
+  const [remotePlayers, setRemotePlayers] = useState<OtherPlayerProfile[]>([]);
+  const [selectedRecipient, setSelectedRecipient] =
+    useState<OtherPlayerProfile | null>(null);
+  const [sendingToFriend, setSendingToFriend] = useState(false);
+  const [sendFeedback, setSendFeedback] = useState<{
     ok: boolean;
     message: string;
   } | null>(null);
@@ -75,6 +108,42 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
   useEffect(() => {
     loadMedals();
   }, [loadMedals]);
+
+  useEffect(() => {
+    if (!sendTargetMedal) return;
+    const q = recipientQuery.trim();
+    if (q.length < 2) {
+      setRemotePlayers([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      const results = await searchPlayersInSupabase(q, currentUser.id);
+      if (!cancelled) setRemotePlayers(results);
+    }, 240);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [recipientQuery, sendTargetMedal, currentUser.id]);
+
+  const candidateRecipients = useMemo(() => {
+    const byId = new Map<string, OtherPlayerProfile>();
+    for (const p of [...remotePlayers, ...Object.values(extraPlayersById)]) {
+      if (!p?.id || p.id === currentUser.id) continue;
+      if (!byId.has(p.id)) byId.set(p.id, p);
+    }
+    const list = Array.from(byId.values());
+    const q = recipientQuery.trim().toLowerCase();
+    if (!q) return list.slice(0, 8);
+    return list
+      .filter(
+        (p) =>
+          p.gamerTag.toLowerCase().includes(q) ||
+          p.codUid.toLowerCase().includes(q)
+      )
+      .slice(0, 10);
+  }, [remotePlayers, extraPlayersById, currentUser.id, recipientQuery]);
 
   const unlockedBySlug = useMemo(() => {
     const map = new Map<string, UserMedalRecord>();
@@ -167,7 +236,32 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
     }
   };
 
-  const handlePurchaseSelf = async () => {
+  const handleBuyForSelfCard = async (medal: TacticalMedal) => {
+    if (busyCardSlug) return;
+    setBusyCardSlug(medal.slug);
+    setBannerFeedback(null);
+    try {
+      const res = await purchaseMedalForSelf({
+        profile: currentUser,
+        medal,
+        existingMedals: isOwnProfile ? userMedals : [],
+      });
+      setBannerFeedback({ ok: res.ok, message: res.message });
+      if (res.ok && res.record && isOwnProfile) {
+        setUserMedals((prev) => [
+          res.record!,
+          ...prev.filter((r) => r.medalSlug !== res.record!.medalSlug),
+        ]);
+      }
+      if (res.ok && typeof res.newLinkCoins === 'number') {
+        onOwnLinkCoinsChanged?.(res.newLinkCoins);
+      }
+    } finally {
+      setBusyCardSlug(null);
+    }
+  };
+
+  const handlePurchaseSelfModal = async () => {
     if (!selectedMedal || busy || !isOwnProfile) return;
     setBusy(true);
     setModalFeedback(null);
@@ -215,8 +309,74 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
     }
   };
 
+  const handleConfirmSendToFriend = async () => {
+    if (!sendTargetMedal || !selectedRecipient || sendingToFriend) return;
+    setSendingToFriend(true);
+    setSendFeedback(null);
+    try {
+      const res = await purchaseAndSendMedalToFriend({
+        profile: currentUser,
+        recipientId: selectedRecipient.id,
+        recipientName: selectedRecipient.gamerTag,
+        medal: sendTargetMedal,
+      });
+      setSendFeedback({ ok: res.ok, message: res.message });
+      if (res.ok) {
+        if (typeof res.newLinkCoins === 'number') {
+          onOwnLinkCoinsChanged?.(res.newLinkCoins);
+        }
+        if (selectedRecipient.id === targetUserId && res.record) {
+          setUserMedals((prev) => [
+            res.record!,
+            ...prev.filter((r) => r.medalSlug !== res.record!.medalSlug),
+          ]);
+        }
+        window.setTimeout(() => {
+          setSendTargetMedal(null);
+          setSelectedRecipient(null);
+          setRecipientQuery('');
+          setSendFeedback(null);
+        }, 1200);
+      }
+    } finally {
+      setSendingToFriend(false);
+    }
+  };
+
+  const openSendToFriendModal = (medal: TacticalMedal) => {
+    setSendFeedback(null);
+    setRecipientQuery('');
+    setSelectedRecipient(
+      !isOwnProfile
+        ? {
+            id: targetUserId,
+            gamerTag: targetUserName,
+            codUid: '',
+            role: 'Rusher',
+            statusText: '',
+            avatarUrl: '',
+            equippedRankId: 'rank-1',
+            unlockedRankIds: ['rank-1'],
+            xp: 0,
+            isOnline: false,
+            isVip: false,
+            friendsList: [],
+            receivedGifts: [],
+            privacy: {
+              badges: 'todos',
+              rank: 'todos',
+              friends: 'todos',
+              wall: 'todos',
+              gifts: 'todos',
+            },
+          }
+        : null
+    );
+    setSendTargetMedal(medal);
+  };
+
   return (
-    <section className="bg-[#14171C] border border-[#E2A43B]/30 rounded-2xl p-5 sm:p-6 space-y-4">
+    <section className="bg-[#14171C] border border-[#E2A43B]/35 rounded-2xl p-4 sm:p-6 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-2.5">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
@@ -227,9 +387,14 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
             <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/40 text-[10px] font-bold text-[#6EE7B7]">
               Públicas
             </span>
+            {isFounderViewer && (
+              <span className="px-2 py-0.5 rounded-md bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
+                Fundador · 0 LC
+              </span>
+            )}
           </div>
           <p className="mt-1 text-xs text-[#9CA3AF]">
-            Colección pública de insignias circulares. Se obtienen por mérito, compra propia con LC o premio de evento. No transferibles.
+            Colección pública de las 16 medallas reales. Las medallas ya en vitrina no se pueden reenviar; solo se regalan comprándolas nuevas desde el catálogo.
           </p>
         </div>
 
@@ -237,6 +402,22 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
           {unlockedCount} / {catalog.length}
         </span>
       </div>
+
+      {bannerFeedback && (
+        <div
+          role="status"
+          className={`p-3 rounded-xl border text-xs flex items-center gap-2 ${
+            bannerFeedback.ok
+              ? 'bg-[#15291E] border-emerald-500/45 text-[#6EE7B7]'
+              : 'bg-[#2B1618] border-[#7F2932] text-[#FCA5A5]'
+          }`}
+        >
+          {bannerFeedback.ok && (
+            <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+          )}
+          <span>{bannerFeedback.message}</span>
+        </div>
+      )}
 
       {/* Filtros compactos */}
       <div className="flex flex-wrap gap-1.5">
@@ -265,94 +446,116 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
 
       {loading && userMedals.length === 0 ? (
         <p className="text-xs text-[#9CA3AF] py-4 text-center">
-          Cargando colección de medallas...
+          Cargando catálogo de medallas...
         </p>
       ) : visibleCatalog.length === 0 ? (
         <div className="p-4 rounded-xl bg-[#0E1116] border border-[#222731] text-xs text-[#9CA3AF]">
           {filter === 'unlocked'
             ? isOwnProfile
-              ? 'Aún no tienes medallas desbloqueadas. Toca cualquier medalla en "Todas" para ver cómo conseguirla gratis por mérito o con LC.'
+              ? 'Aún no tienes medallas desbloqueadas. Toca cualquier medalla en "Todas" para conseguirla por mérito o comprarla con LC.'
               : `${targetUserName} todavía no ha desbloqueado medallas.`
             : 'No hay medallas en esta categoría.'}
         </div>
       ) : (
-        <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2.5 sm:gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 sm:gap-3">
           {visibleCatalog.map((medal) => {
             const record = unlockedBySlug.get(medal.slug.toLowerCase());
             const unlocked = Boolean(record);
             const meritReady = !unlocked && isEligibleForMerit(medal);
+            const isBuyingThis = busyCardSlug === medal.slug;
+            const unitCostLabel = isFounderViewer
+              ? '0 LC'
+              : `${medal.priceLc} LC`;
+
             return (
-              <button
+              <div
                 key={medal.slug}
-                type="button"
-                onClick={() => {
-                  setModalFeedback(null);
-                  setSelectedMedal(medal);
-                }}
-                className={`group relative p-2.5 rounded-2xl border flex flex-col items-center text-center cursor-pointer transition-all hover:scale-[1.02] ${
+                className={`relative p-2.5 sm:p-3 rounded-2xl border flex flex-col items-center text-center gap-2 transition-colors ${
                   unlocked
-                    ? 'bg-[#12161E] border-[#E2A43B]/45 hover:border-[#FBBF24]'
+                    ? 'bg-[#12161E] border-[#E2A43B]/50'
                     : meritReady
-                    ? 'bg-[#101C16] border-emerald-500/50 hover:border-[#34D399]'
-                    : 'bg-[#0D1014] border-[#222731] hover:border-[#3A4354]'
+                    ? 'bg-[#101C16] border-emerald-500/50'
+                    : 'bg-[#0D1014] border-[#222731]'
                 }`}
               >
                 {meritReady && (
                   <span
-                    className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-emerald-500 text-[#05120A] flex items-center justify-center"
+                    className="absolute top-2 right-2 w-5 h-5 rounded-full bg-emerald-500 text-[#05120A] flex items-center justify-center"
                     title="Lista para desbloquear gratis por mérito"
                   >
-                    <Sparkles className="w-2.5 h-2.5" aria-hidden="true" />
+                    <Sparkles className="w-3 h-3" aria-hidden="true" />
                   </span>
                 )}
                 {unlocked && (
                   <span
-                    className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-emerald-500/20 border border-emerald-500/50 text-[#6EE7B7] flex items-center justify-center"
+                    className="absolute top-2 right-2 w-5 h-5 rounded-full bg-emerald-500/20 border border-emerald-500/50 text-[#6EE7B7] flex items-center justify-center"
                     title="Desbloqueada"
                   >
-                    <CheckCircle2 className="w-2.5 h-2.5" aria-hidden="true" />
+                    <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
                   </span>
                 )}
 
-                <TacticalMedalArtwork
-                  medal={medal}
-                  size="md"
-                  locked={!unlocked}
-                />
-
-                <span
-                  className={`mt-2 text-[11px] font-semibold leading-tight line-clamp-2 ${
-                    unlocked ? 'text-[#F1F3F5]' : 'text-[#9CA3AF]'
-                  }`}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModalFeedback(null);
+                    setSelectedMedal(medal);
+                  }}
+                  className="flex flex-col items-center cursor-pointer group focus:outline-none"
+                  title={`Ver detalles de ${medal.name}`}
                 >
-                  {medal.shortName}
-                </span>
+                  <TacticalMedalArtwork
+                    medal={medal}
+                    size="md"
+                    locked={!unlocked && !isFounderViewer}
+                    className="group-hover:scale-105 transition-transform"
+                  />
+                  <span className="mt-2 text-xs font-bold leading-tight text-[#F1F3F5] line-clamp-2">
+                    {medal.shortName}
+                  </span>
+                  <span className="mt-0.5 text-[10px] font-mono-tabular font-semibold text-[#FBBF24]">
+                    {unitCostLabel}
+                  </span>
+                </button>
 
-                {!unlocked && isOwnProfile && (
-                  <span
-                    className={`mt-0.5 text-[10px] font-mono-tabular font-bold ${
-                      meritReady ? 'text-[#6EE7B7]' : 'text-[#FBBF24]'
-                    }`}
+                {/* Dos botones claros en cada tarjeta del catálogo */}
+                <div className="w-full space-y-1.5 mt-auto pt-1">
+                  <button
+                    type="button"
+                    disabled={isBuyingThis || (isOwnProfile && unlocked)}
+                    onClick={() => handleBuyForSelfCard(medal)}
+                    className="w-full min-h-[30px] px-2 py-1 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-45 disabled:cursor-default text-[#0B0D10] text-[10px] sm:text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
                   >
-                    {meritReady
-                      ? 'Gratis'
-                      : isFounderViewer
-                      ? '0 LC'
-                      : `${medal.priceLc} LC`}
-                  </span>
-                )}
-                {!unlocked && !isOwnProfile && (
-                  <span className="mt-0.5 inline-flex items-center gap-0.5 text-[9px] text-[#6B7280]">
-                    <Lock className="w-2.5 h-2.5" aria-hidden="true" />
-                    Bloq.
-                  </span>
-                )}
-              </button>
+                    <ShoppingCart className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    <span className="truncate">
+                      {isBuyingThis
+                        ? 'Comprando...'
+                        : isOwnProfile && unlocked
+                        ? 'En tu perfil'
+                        : 'Comprar para mí'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => openSendToFriendModal(medal)}
+                    className="w-full min-h-[30px] px-2 py-1 rounded-lg bg-[#1A2230] hover:bg-[#243044] border border-[#38BDF8]/45 text-[#BAE6FD] text-[10px] sm:text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                  >
+                    <Send className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    <span className="truncate">
+                      {isFounderViewer
+                        ? 'Enviar (0 LC)'
+                        : 'Enviar a un amigo'}
+                    </span>
+                  </button>
+                </div>
+              </div>
             );
           })}
         </div>
       )}
 
+      {/* Visor público ampliado */}
       {selectedMedal && (
         <TacticalMedalViewerModal
           medal={selectedMedal}
@@ -365,13 +568,152 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
           busy={busy}
           feedback={modalFeedback}
           onUnlockMerit={handleUnlockMerit}
-          onPurchaseForSelf={handlePurchaseSelf}
+          onPurchaseForSelf={handlePurchaseSelfModal}
           onFounderGrant={handleFounderGrant}
           onClose={() => {
             setSelectedMedal(null);
             setModalFeedback(null);
           }}
         />
+      )}
+
+      {/* Modal para "Enviar a un amigo" (compra nueva desde el catálogo) */}
+      {sendTargetMedal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="send-medal-modal-title"
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/85 backdrop-blur-sm p-3 sm:p-5"
+          onClick={() => {
+            if (!sendingToFriend) setSendTargetMedal(null);
+          }}
+        >
+          <div
+            className="w-full max-w-md bg-[#111419] border border-[#38BDF8]/45 rounded-2xl p-5 space-y-4 max-h-[90dvh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-3 min-w-0">
+                <TacticalMedalArtwork medal={sendTargetMedal} size="sm" />
+                <div className="min-w-0">
+                  <h3
+                    id="send-medal-modal-title"
+                    className="font-display text-lg font-bold text-[#F1F3F5] truncate"
+                  >
+                    Enviar "{sendTargetMedal.name}"
+                  </h3>
+                  <p className="text-[11px] text-[#9CA3AF]">
+                    Compra nueva desde catálogo ·{' '}
+                    <strong className="text-[#FBBF24]">
+                      {isFounderViewer
+                        ? '0 LC (Fundador)'
+                        : `${sendTargetMedal.priceLc.toLocaleString('es-ES')} LC`}
+                    </strong>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={sendingToFriend}
+                onClick={() => setSendTargetMedal(null)}
+                aria-label="Cerrar selector"
+                className="min-w-[34px] min-h-[34px] rounded-xl bg-[#1A1F27] text-[#CBD5E1] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="relative">
+              <Search className="w-4 h-4 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={recipientQuery}
+                onChange={(e) => setRecipientQuery(e.target.value)}
+                placeholder="Buscar amigo por Gamer Tag o ID..."
+                className="w-full min-h-[40px] pl-9 pr-3 py-2 rounded-xl bg-[#0B0D10] border border-[#2C3442] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#38BDF8]"
+              />
+            </div>
+
+            <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
+              {candidateRecipients.length === 0 ? (
+                <p className="text-xs text-[#8B93A1] p-3 rounded-xl bg-[#0B0D10] border border-[#222731]">
+                  Escribe al menos 2 caracteres para buscar operadores en COD LINK.
+                </p>
+              ) : (
+                candidateRecipients.map((p) => {
+                  const active = selectedRecipient?.id === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setSelectedRecipient(p)}
+                      className={`w-full p-2.5 rounded-xl border flex items-center justify-between gap-2 text-left cursor-pointer ${
+                        active
+                          ? 'bg-[#132030] border-[#38BDF8]'
+                          : 'bg-[#0D1015] border-[#222731] hover:border-[#3A4354]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <OperatorAvatar
+                          src={p.avatarUrl}
+                          alt={p.gamerTag}
+                          size="xs"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-[#F1F3F5] truncate">
+                            {p.gamerTag}
+                          </p>
+                          <p className="text-[10px] text-[#8B93A1] truncate">
+                            {p.role || 'Operador'}
+                          </p>
+                        </div>
+                      </div>
+                      {active && (
+                        <CheckCircle2
+                          className="w-4 h-4 text-[#38BDF8] shrink-0"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+
+            {sendFeedback && (
+              <p
+                role="status"
+                className={`text-xs px-3 py-2 rounded-xl border ${
+                  sendFeedback.ok
+                    ? 'bg-[#15291E] border-emerald-500/45 text-[#6EE7B7]'
+                    : 'bg-[#2B1618] border-[#7F2932] text-[#FCA5A5]'
+                }`}
+              >
+                {sendFeedback.message}
+              </p>
+            )}
+
+            <button
+              type="button"
+              disabled={!selectedRecipient || sendingToFriend}
+              onClick={handleConfirmSendToFriend}
+              className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-50 text-[#05120A] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Coins className="w-4 h-4" aria-hidden="true" />
+              <span>
+                {sendingToFriend
+                  ? 'Enviando...'
+                  : !selectedRecipient
+                  ? 'Selecciona un destinatario'
+                  : isFounderViewer
+                  ? `Regalar a ${selectedRecipient.gamerTag} (0 LC · Fundador)`
+                  : `Enviar a ${selectedRecipient.gamerTag} (${sendTargetMedal.priceLc.toLocaleString(
+                      'es-ES'
+                    )} LC)`}
+              </span>
+            </button>
+          </div>
+        </div>
       )}
     </section>
   );

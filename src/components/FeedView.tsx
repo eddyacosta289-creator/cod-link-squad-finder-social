@@ -71,6 +71,8 @@ import {
 import { RankEmblem } from './RankEmblem';
 import { TacticalEmojiInputPicker } from './TacticalEmojiInputPicker';
 import { TacticalGiftsCollapsible } from './TacticalGiftsCollapsible';
+import { TacticalMedalArtwork } from './TacticalMedalArtwork';
+import { TACTICAL_MEDALS_CATALOG } from '../data/tacticalMedals';
 import { VerifiedCreatorBadge } from './VerifiedCreatorBadge';
 
 interface FeedViewProps {
@@ -123,6 +125,7 @@ interface FeedViewProps {
   wheelFreeRemaining?: number;
   wheelExtraTickets?: number;
   onOpenWheel?: () => void;
+  onOpenMedalsCatalog?: () => void;
 }
 
 const FILTER_TABS: FeedCategory[] = [
@@ -216,6 +219,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
   wheelFreeRemaining = 3,
   wheelExtraTickets = 0,
   onOpenWheel,
+  onOpenMedalsCatalog,
 }) => {
   const { openPhotoViewer } = useProfilePhotoViewer();
   const [activeFilter, setActiveFilter] = useState<FeedCategory>('Todo');
@@ -562,6 +566,50 @@ export const FeedView: React.FC<FeedViewProps> = ({
           >
             <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Abrir ruleta</span>
+          </button>
+        </section>
+      )}
+
+      {/* Franja compacta de Medallas Tácticas (16) */}
+      {onOpenMedalsCatalog && (
+        <section
+          aria-label="Medallas Tácticas"
+          className="rounded-2xl bg-gradient-to-r from-[#131720] via-[#151822] to-[#1A1424] border border-[#E2A43B]/40 px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center -space-x-2 shrink-0">
+              {[
+                TACTICAL_MEDALS_CATALOG[0], // Armero
+                TACTICAL_MEDALS_CATALOG[7], // VIP
+                TACTICAL_MEDALS_CATALOG[9], // MVP
+                TACTICAL_MEDALS_CATALOG[3], // Creadores
+              ].map((m) => (
+                <TacticalMedalArtwork key={m.slug} medal={m} size="xs" />
+              ))}
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <h2 className="font-display text-sm sm:text-base font-bold text-[#F9FAFB] leading-tight flex items-center gap-1.5">
+                  <Award className="w-4 h-4 text-[#FBBF24] shrink-0" aria-hidden="true" />
+                  <span>Medallas Tácticas</span>
+                </h2>
+                <span className="px-2 py-0.5 rounded-md bg-[#E2A43B]/15 border border-[#E2A43B]/40 text-[10px] font-bold font-mono-tabular text-[#FDE68A]">
+                  16
+                </span>
+              </div>
+              <p className="text-[11px] text-[#9CA3AF] truncate">
+                Mérito, compra propia o regalo a un amigo.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenMedalsCatalog}
+            className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#1D2432] hover:bg-[#263044] border border-[#E2A43B]/50 text-[#FDE68A] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+          >
+            <Award className="w-3.5 h-3.5 text-[#FBBF24]" aria-hidden="true" />
+            <span>Ver catálogo</span>
           </button>
         </section>
       )}

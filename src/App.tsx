@@ -48,6 +48,7 @@ import {
   TacticalWheelModal,
   WheelSpinActionResult,
 } from './components/TacticalWheelModal';
+import { TacticalMedalsCatalogModal } from './components/TacticalMedalsCatalogModal';
 import { TopBar } from './components/TopBar';
 import { VerifiedCreatorBadge } from './components/VerifiedCreatorBadge';
 import { VisitedProfileView } from './components/VisitedProfileView';
@@ -539,6 +540,7 @@ export default function App() {
   const [passwordRecoveryModalOpen, setPasswordRecoveryModalOpen] =
     useState(false);
   const [wheelModalOpen, setWheelModalOpen] = useState(false);
+  const [medalsCatalogOpen, setMedalsCatalogOpen] = useState(false);
   const [wheelPrizes, setWheelPrizes] = useState<WheelPrize[]>(
     DEFAULT_WHEEL_PRIZES
   );
@@ -8362,6 +8364,7 @@ export default function App() {
                     )}
                     wheelExtraTickets={wheelState.extraTickets}
                     onOpenWheel={() => setWheelModalOpen(true)}
+                    onOpenMedalsCatalog={() => setMedalsCatalogOpen(true)}
                   />
                 )}
 
@@ -9091,6 +9094,22 @@ export default function App() {
           onComplete={handleFinishOrSkipCreatorTutorial}
           onSkip={handleFinishOrSkipCreatorTutorial}
           onNavigate={handleNavigate}
+        />
+      )}
+
+      {medalsCatalogOpen && (
+        <TacticalMedalsCatalogModal
+          profile={profile}
+          extraPlayersById={socialSnapshot.playersById}
+          onOwnLinkCoinsChanged={(newBalance) => {
+            if (!isFounderAccount) {
+              handleUpdateProfile({
+                ...profile,
+                linkCoins: newBalance,
+              });
+            }
+          }}
+          onClose={() => setMedalsCatalogOpen(false)}
         />
       )}
 

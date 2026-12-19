@@ -110,8 +110,11 @@ function writeLocalBatches(
 
 function normalizeUnlockMethod(raw: unknown): MedalUnlockMethod {
   const tok = String(raw ?? '').trim().toLowerCase();
-  if (tok === 'purchase_lc' || tok === 'purchase' || tok === 'lc') {
-    return 'purchase_lc';
+  if (tok === 'lc_purchase' || tok === 'purchase_lc' || tok === 'purchase' || tok === 'lc') {
+    return 'lc_purchase';
+  }
+  if (tok === 'friend_gift') {
+    return 'friend_gift';
   }
   if (tok === 'event_grant' || tok === 'event' || tok === 'creator_grant') {
     return 'event_grant';
@@ -413,7 +416,7 @@ export async function purchaseMedalForSelf(input: {
     userId: profile.id,
     medalId: medal.id,
     medalSlug: medal.slug,
-    unlockMethod: isFounder ? 'founder_grant' : 'purchase_lc',
+    unlockMethod: isFounder ? 'founder_grant' : 'lc_purchase',
     unlockedAt: new Date().toISOString(),
     grantedBy: isFounder ? profile.id : null,
     grantedByName: isFounder ? profile.gamerTag : null,
@@ -485,6 +488,107 @@ export async function grantMedalAsFounder(input: {
     ok: true,
     record,
     message: `Otorgaste la medalla "${medal.name}" a ${recipientName} (0 LC · Fundador).`,
+  };
+}
+
+/**
+ * Compra una medalla NUEVA desde el catálogo para enviársela a un amigo.
+ * Descuenta LC al comprador (0 LC si es Fundador) y la registra en user_medals
+ * del destinatario con unlock_method = 'event_grant' y granted_by = comprador.
+ * Las medallas ya existentes en vitrina NO se pueden reenviar.
+ */
+export async function purchaseAndSendMedalToFriend(input: {
+  profile: UserProfile;
+  recipientId: string;
+  recipientName: string;
+  medal: TacticalMedal;
+}): Promise<{
+  ok: boolean;
+  record?: UserMedalRecord;
+  newLinkCoins?: number;
+  message: string;
+}> {
+  const { profile, recipientId, recipientName, medal } = input;
+  const isFounder = isStrictFounderAccount(profile);
+
+  if (!recipientId || recipientId === profile.id) {
+    return {
+      ok: false,
+      message: 'Selecciona un jugador destinatario distinto a tu cuenta.',
+    };
+  }
+
+  const effectiveCost = isFounder ? 0 : Math.max(0, medal.priceLc);
+  if (!isFounder && profile.linkCoins < effectiveCost) {
+    return {
+      ok: false,
+      message: `Saldo insuficiente. Necesitas ${effectiveCost.toLocaleString(
+        'es-ES'
+      )} LC para enviar "${medal.name}" a ${recipientName}.`,
+    };
+  }
+
+  const nextBalance = isFounder
+    ? profile.linkCoins
+    : Math.max(0, profile.linkCoins - effectiveCost);
+
+  if (!isFounder && isSupabaseUuid(profile.id) && effectiveCost > 0) {
+    try {
+      const { error: balErr } = await supabase
+        .from('profiles')
+        .update({ link_coins: nextBalance })
+        .eq('id', profile.id);
+      if (balErr) {
+        return {
+          ok: false,
+          message: 'No se pudo procesar el descuento de Link Coins en Supabase.',
+        };
+      }
+    } catch {
+      return {
+        ok: false,
+        message: 'Error de conexión al descontar Link Coins.',
+      };
+    }
+  }
+
+  const record: UserMedalRecord = {
+    id: `um-${Date.now()}-${medal.slug}`,
+    userId: recipientId,
+    medalId: medal.id,
+    medalSlug: medal.slug,
+    unlockMethod: isFounder ? 'founder_grant' : 'event_grant',
+    unlockedAt: new Date().toISOString(),
+    grantedBy: profile.id,
+    grantedByName: profile.gamerTag,
+    eventLabel: isFounder
+      ? 'Regalo del Fundador'
+      : `Regalo de amigo (${profile.gamerTag})`,
+    coinsPaid: effectiveCost,
+  };
+
+  await insertUserMedalRow(record);
+  saveLocalMedalRecord(record);
+
+  if (isSupabaseUuid(recipientId)) {
+    sendNotificationToRecipientsInSupabase({
+      recipientIds: [recipientId],
+      senderId: profile.id,
+      type: 'gift',
+      title: `¡${profile.gamerTag} te envió la medalla "${medal.name}"!`,
+      message: `${profile.gamerTag} te regaló la medalla táctica "${medal.name}" desde el catálogo.`,
+    }).catch(() => {});
+  }
+
+  return {
+    ok: true,
+    record,
+    newLinkCoins: nextBalance,
+    message: isFounder
+      ? `Enviaste "${medal.name}" a ${recipientName} (0 LC · Fundador).`
+      : `¡Enviaste "${medal.name}" a ${recipientName} por ${effectiveCost.toLocaleString(
+          'es-ES'
+        )} LC!`,
   };
 }
 

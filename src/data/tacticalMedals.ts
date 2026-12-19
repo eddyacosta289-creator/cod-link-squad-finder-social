@@ -1,17 +1,17 @@
-import { SUPABASE_URL } from '../lib/supabase';
-
 export const MEDALS_STORAGE_BUCKET = 'Medallas tacticas';
 
-export const MEDALS_STORAGE_BASE_URL = `${SUPABASE_URL.replace(
-  /\/+$/,
-  ''
-)}/storage/v1/object/public/${encodeURIComponent(MEDALS_STORAGE_BUCKET)}`;
+export const MEDAL_BASE_URL =
+  'https://cqpvwmklbnnjjsatjspp.supabase.co/storage/v1/object/public/Medallas%20tacticas/';
+
+export const MEDALS_STORAGE_BASE_URL = MEDAL_BASE_URL.replace(/\/+$/, '');
 
 export type MedalCategory = 'progresion' | 'social' | 'evento' | 'especial' | 'rol';
 
 export type MedalUnlockMethod =
   | 'merit'
+  | 'lc_purchase'
   | 'purchase_lc'
+  | 'friend_gift'
   | 'event_grant'
   | 'founder_grant';
 
@@ -74,14 +74,23 @@ export const MEDAL_CATEGORY_LABELS: Record<MedalCategory, string> = {
   rol: 'Roles Tácticos',
 };
 
-export function getMedalOriginLabel(method: MedalUnlockMethod): string {
+export function getMedalOriginLabel(
+  method: MedalUnlockMethod,
+  eventLabel?: string | null
+): string {
   switch (method) {
     case 'merit':
       return 'Desbloqueada por mérito';
+    case 'lc_purchase':
     case 'purchase_lc':
       return 'Compra propia con Link Coins';
+    case 'friend_gift':
+      return 'Regalo de amigo';
     case 'event_grant':
-      return 'Premio de evento por creador';
+      if (eventLabel && /regalo/i.test(eventLabel)) {
+        return 'Regalo de amigo';
+      }
+      return 'Lote de evento por creador';
     case 'founder_grant':
       return 'Otorgada por el Fundador';
   }
@@ -101,41 +110,26 @@ export function getMedalEventScopeLabel(scope?: MedalEventScope | string): strin
 }
 
 /**
- * Resuelve la URL pública de una medalla en el bucket "Medallas tacticas"
- * evitando doble encodeURIComponent y conservando rutas absolutas válidas.
+ * Construye la URL pública exacta del bucket "Medallas tacticas":
+ * MEDAL_BASE_URL + encodeURIComponent(storage_path.replace(/^medallas\//, ""))
  */
 export function resolveMedalImageUrl(storagePathOrUrl?: string | null): string {
   const raw = String(storagePathOrUrl ?? '').trim();
   if (!raw) return '';
+  if (/^https?:\/\//i.test(raw)) return raw;
 
-  if (/^https?:\/\//i.test(raw)) {
-    return raw;
-  }
+  const withoutPrefix = raw
+    .replace(/^\/+/, '')
+    .replace(/^medallas\//i, '')
+    .replace(/^Medallas(?:\s|%20)tacticas\//i, '');
 
-  let cleanPath = raw.replace(/^\/+/, '');
-  const bucketPrefixRegex = /^Medallas(?:\s|%20)tacticas\//i;
-  if (bucketPrefixRegex.test(cleanPath)) {
-    cleanPath = cleanPath.replace(bucketPrefixRegex, '');
-  }
-
-  const encodedSegments = cleanPath
-    .split('/')
-    .filter(Boolean)
-    .map((segment) => {
-      try {
-        return encodeURIComponent(decodeURIComponent(segment));
-      } catch {
-        return encodeURIComponent(segment);
-      }
-    });
-
-  if (encodedSegments.length === 0) return '';
-  return `${MEDALS_STORAGE_BASE_URL}/${encodedSegments.join('/')}`;
+  if (!withoutPrefix) return '';
+  return MEDAL_BASE_URL + encodeURIComponent(withoutPrefix);
 }
 
 /**
- * Catálogo oficial completo de las 16 Medallas Tácticas de COD LINK.
- * Nota: "Armas Favoritas" es una medalla independiente de "Armero" (Armería Meta).
+ * Catálogo oficial completo de las 16 Medallas Tácticas de COD LINK
+ * con sus nombres de archivo reales verificados HTTP 200 en "Medallas tacticas".
  */
 export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
   {
@@ -162,7 +156,7 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
     description:
       'Distintivo de mando para quienes organizan, convocan y dirigen una escuadra táctica activa.',
     meritRequirement: 'Crear o liderar una escuadra activa en COD LINK.',
-    storagePath: '02_lider_de_escuadra.jpg',
+    storagePath: '02_lider_escuadra.jpg',
     priceLc: 220,
     accentColor: '#38BDF8',
     ringColor: '#7DD3FC',
@@ -178,7 +172,7 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
     description:
       'Insignia de combate para operadores que comparten sus victorias destacadas en el Muro de Victoria.',
     meritRequirement: 'Publicar al menos 1 partida ganada en el Muro de Victoria.',
-    storagePath: '03_muro_de_victoria.jpg',
+    storagePath: '03_muro_victoria.jpg',
     priceLc: 180,
     accentColor: '#10B981',
     ringColor: '#34D399',
@@ -290,7 +284,7 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
     description:
       'Máximo galardón individual para los MVP de partidas clasificatorias, torneos y eventos.',
     meritRequirement: 'Registrar una victoria destacada como MVP o ganar un evento.',
-    storagePath: '10_mejor_jugador_mvp.jpg',
+    storagePath: '10_mejor_jugador.jpg',
     priceLc: 280,
     accentColor: '#EF4444',
     ringColor: '#F87171',
@@ -338,7 +332,7 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
     description:
       'Especialización en cobertura táctica, reanimaciones, rachas y control de objetivos.',
     meritRequirement: 'Desempeñar el rol Support / Soporte en tu perfil de operador.',
-    storagePath: '13_rol_soporte.jpg',
+    storagePath: '13_soporte.jpg',
     priceLc: 140,
     accentColor: '#14B8A6',
     ringColor: '#2DD4BF',
@@ -354,7 +348,7 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
     description:
       'Especialización de presión constante y liderazgo en eliminaciones para abrir el mapa.',
     meritRequirement: 'Desempeñar el rol Slayer / Asalto en tu perfil de operador.',
-    storagePath: '14_rol_asalto_slayer.jpg',
+    storagePath: '14_asalto.jpg',
     priceLc: 140,
     accentColor: '#DC2626',
     ringColor: '#FB7185',
@@ -370,7 +364,7 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
     description:
       'Especialización de inteligencia, información en tiempo real y flanqueos estratégicos.',
     meritRequirement: 'Desempeñar el rol Recon / Reconocimiento en tu perfil de operador.',
-    storagePath: '15_rol_recon.jpg',
+    storagePath: '15_recon.jpg',
     priceLc: 140,
     accentColor: '#818CF8',
     ringColor: '#A5B4FC',
@@ -386,7 +380,7 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
     description:
       'Reconoce la identidad personal de tu arsenal favorito en el Refugio (distinta a Armería Meta).',
     meritRequirement: 'Configurar al menos 1 arma favorita en tu perfil de Refugio.',
-    storagePath: '16_armas_favoritas.jpg',
+    storagePath: '16_mis_armas_favoritas.jpg',
     priceLc: 160,
     accentColor: '#D97706',
     ringColor: '#F59E0B',

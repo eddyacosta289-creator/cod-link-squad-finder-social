@@ -143,7 +143,7 @@ export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> =
               <div>
                 <p className="text-[11px] text-[#9CA3AF]">Origen de obtención</p>
                 <p className="font-bold text-[#6EE7B7]">
-                  {getMedalOriginLabel(record.unlockMethod)}
+                  {getMedalOriginLabel(record.unlockMethod, record.eventLabel)}
                 </p>
                 {record.eventLabel && (
                   <p className="mt-0.5 text-[11px] text-[#D1D5DB]">
