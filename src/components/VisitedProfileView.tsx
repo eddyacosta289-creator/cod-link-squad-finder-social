@@ -833,6 +833,7 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
         targetUserId={player.id}
         targetUserName={player.gamerTag}
         isOwnProfile={false}
+        isTargetFounder={playerIsFounder}
         extraPlayersById={extraPlayersById}
       />
 

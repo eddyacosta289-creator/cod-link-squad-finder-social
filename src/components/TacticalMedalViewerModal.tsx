@@ -12,6 +12,7 @@ import {
 import {
   MEDAL_CATEGORY_LABELS,
   TacticalMedal,
+  getEffectiveMedalPriceLc,
   getMedalOriginLabel,
 } from '../data/tacticalMedals';
 import { UserMedalRecord } from '../services/tacticalMedalsService';
@@ -49,7 +50,7 @@ export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> =
   onClose,
 }) => {
   const isUnlocked = Boolean(record);
-  const effectiveCost = isFounderViewer ? 0 : medal.priceLc;
+  const effectiveCost = getEffectiveMedalPriceLc(medal.priceLc, isFounderViewer);
   const hasEnoughLc = isFounderViewer || currentUserLinkCoins >= effectiveCost;
 
   const unlockedDateLabel = record?.unlockedAt
@@ -217,7 +218,7 @@ export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> =
                     ? 'Procesando...'
                     : isFounderViewer
                     ? 'Añadir a mi perfil (0 LC · Fundador)'
-                    : `Comprar para mí · ${medal.priceLc.toLocaleString('es-ES')} LC`}
+                    : `Comprar para mí · ${effectiveCost.toLocaleString('es-ES')} LC`}
                 </span>
               </button>
             )}

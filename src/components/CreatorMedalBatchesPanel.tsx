@@ -3,16 +3,19 @@ import {
   Award,
   CheckCircle2,
   Coins,
+  Info,
   Package,
   RefreshCw,
   Search,
   Send,
 } from 'lucide-react';
 import {
+  MEDAL_BATCH_QUANTITIES,
   MEDAL_EVENT_SCOPES,
   MedalEventScope,
   TACTICAL_MEDALS_CATALOG,
   TacticalMedal,
+  getMedalBatchPricing,
   getMedalEventScopeLabel,
 } from '../data/tacticalMedals';
 import { searchPlayersInSupabase } from '../services/presenceService';
@@ -34,8 +37,6 @@ interface CreatorMedalBatchesPanelProps {
   onLinkCoinsChanged?: (newBalance: number) => void;
 }
 
-const BATCH_QUANTITIES = [1, 3, 5, 10];
-
 export const CreatorMedalBatchesPanel: React.FC<CreatorMedalBatchesPanelProps> = ({
   profile,
   extraPlayersById = {},
@@ -49,11 +50,11 @@ export const CreatorMedalBatchesPanel: React.FC<CreatorMedalBatchesPanelProps> =
   const [batches, setBatches] = useState<CreatorMedalBatchRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Compra de nuevo lote
+  // Compra de nuevo lote (5, 10 o 15 con 20% OFF)
   const [selectedMedalSlug, setSelectedMedalSlug] = useState<string>(
     TACTICAL_MEDALS_CATALOG[9].slug // MVP por defecto
   );
-  const [quantity, setQuantity] = useState<number>(3);
+  const [quantity, setQuantity] = useState<number>(5);
   const [eventScope, setEventScope] = useState<MedalEventScope>('general');
   const [eventLabel, setEventLabel] = useState<string>('');
   const [buyingBatch, setBuyingBatch] = useState(false);
@@ -78,11 +79,13 @@ export const CreatorMedalBatchesPanel: React.FC<CreatorMedalBatchesPanelProps> =
     }
     setLoading(true);
     try {
-      const [loadedCatalog, loadedBatches] = await Promise.all([
-        fetchTacticalMedalsCatalog(),
-        fetchCreatorMedalBatches(profile.id, isFounder, catalog),
-      ]);
+      const loadedCatalog = await fetchTacticalMedalsCatalog();
       setCatalog(loadedCatalog);
+      const loadedBatches = await fetchCreatorMedalBatches(
+        profile.id,
+        isFounder,
+        loadedCatalog
+      );
       setBatches(loadedBatches);
     } finally {
       setLoading(false);
@@ -115,7 +118,10 @@ export const CreatorMedalBatchesPanel: React.FC<CreatorMedalBatchesPanelProps> =
     [catalog, selectedMedalSlug]
   );
 
-  const totalBatchCostLc = isFounder ? 0 : selectedMedal.priceLc * quantity;
+  const pricing = useMemo(
+    () => getMedalBatchPricing(selectedMedal.priceLc, quantity, isFounder),
+    [selectedMedal.priceLc, quantity, isFounder]
+  );
 
   const candidatePlayers = useMemo(() => {
     const byId = new Map<string, OtherPlayerProfile>();
@@ -192,12 +198,15 @@ export const CreatorMedalBatchesPanel: React.FC<CreatorMedalBatchesPanelProps> =
   };
 
   return (
-    <section className="bg-[#14171C] border border-[#A855F7]/40 rounded-2xl p-5 sm:p-6 space-y-5">
+    <section className="bg-[#14171C] border border-[#A855F7]/40 rounded-2xl p-4 sm:p-6 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-2.5">
         <div>
           <h2 className="font-display text-xl font-bold text-[#F1F3F5] flex items-center gap-2 flex-wrap">
             <Award className="w-5 h-5 text-[#C084FC]" aria-hidden="true" />
             <span>Lotes de Medallas para Eventos</span>
+            <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/45 text-[10px] font-bold text-[#6EE7B7]">
+              -20% OFF en lotes
+            </span>
             {isFounder && (
               <span className="px-2 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
                 0 LC · Fundador
@@ -205,7 +214,7 @@ export const CreatorMedalBatchesPanel: React.FC<CreatorMedalBatchesPanelProps> =
             )}
           </h2>
           <p className="mt-0.5 text-xs text-[#9CA3AF]">
-            Compra lotes de medallas (Armería, Muro de Victoria, Escuadras o evento general) y entrega 1 medalla a cada ganador.
+            Compra lotes de 5, 10 o 15 medallas con 20% de descuento y entrega 1 medalla del lote a cada ganador.
           </p>
         </div>
 
@@ -221,6 +230,14 @@ export const CreatorMedalBatchesPanel: React.FC<CreatorMedalBatchesPanelProps> =
           />
           <span>Actualizar</span>
         </button>
+      </div>
+
+      {/* Separación explícita: Evento (10 USD) vs. Lotes de Medallas (LC con 20% OFF) */}
+      <div className="p-3 rounded-xl bg-[#111923] border border-[#38BDF8]/40 text-[11px] sm:text-xs text-[#D1D5DB] flex items-start gap-2">
+        <Info className="w-4 h-4 text-[#38BDF8] shrink-0 mt-0.5" aria-hidden="true" />
+        <span>
+          La tarifa de publicación de un evento (<strong className="text-[#FDE68A]">10 USD</strong>) es totalmente independiente de la compra de lotes de medallas (<strong className="text-[#6EE7B7]">Link Coins con 20% OFF</strong>).
+        </span>
       </div>
 
       {feedback && (
@@ -239,7 +256,7 @@ export const CreatorMedalBatchesPanel: React.FC<CreatorMedalBatchesPanelProps> =
         </div>
       )}
 
-      {/* Formulario para comprar lote de medallas */}
+      {/* Formulario para comprar lote de medallas (5, 10 o 15 con 20% OFF) */}
       <form
         onSubmit={handleBuyBatch}
         className="p-4 rounded-xl bg-[#0E1116] border border-[#232832] space-y-3.5"
@@ -261,7 +278,11 @@ export const CreatorMedalBatchesPanel: React.FC<CreatorMedalBatchesPanelProps> =
             >
               {catalog.map((m) => (
                 <option key={m.slug} value={m.slug}>
-                  {m.name} ({isFounder ? '0 LC' : `${m.priceLc} LC c/u`})
+                  {m.name} (
+                  {isFounder
+                    ? '0 LC · Fundador'
+                    : `Base ${m.priceLc.toLocaleString('es-ES')} LC · -20% en lote`}
+                  )
                 </option>
               ))}
             </select>
@@ -308,23 +329,64 @@ export const CreatorMedalBatchesPanel: React.FC<CreatorMedalBatchesPanelProps> =
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-[11px] text-[#9CA3AF] mr-1">Cantidad:</span>
-            {BATCH_QUANTITIES.map((qty) => (
-              <button
-                key={qty}
-                type="button"
-                onClick={() => setQuantity(qty)}
-                className={`min-h-[34px] px-3 py-1 rounded-lg border text-xs font-mono-tabular font-bold cursor-pointer ${
-                  quantity === qty
-                    ? 'bg-[#A855F7] border-[#A855F7] text-white'
-                    : 'bg-[#14171C] border-[#2C3442] text-[#CBD5E1]'
-                }`}
-              >
-                {qty}×
-              </button>
-            ))}
+        {/* Selector de lotes 5, 10, 15 con 20% OFF */}
+        <div className="space-y-2">
+          <p className="text-[11px] font-semibold text-[#9CA3AF]">
+            Tamaño del lote (20% OFF por medalla):
+          </p>
+          <div className="grid grid-cols-3 gap-2">
+            {MEDAL_BATCH_QUANTITIES.map((qty) => {
+              const qp = getMedalBatchPricing(selectedMedal.priceLc, qty, isFounder);
+              const selected = quantity === qty;
+              return (
+                <button
+                  key={qty}
+                  type="button"
+                  onClick={() => setQuantity(qty)}
+                  className={`p-2.5 rounded-xl border text-center cursor-pointer transition-colors ${
+                    selected
+                      ? 'bg-[#261B38] border-[#C084FC] text-[#F3E8FF]'
+                      : 'bg-[#14171C] border-[#2C3442] text-[#CBD5E1] hover:border-[#4B5563]'
+                  }`}
+                >
+                  <p className="text-xs sm:text-sm font-bold font-mono-tabular">
+                    Lote {qty}
+                  </p>
+                  <p className="text-[10px] text-[#9CA3AF] line-through font-mono-tabular">
+                    {qp.baseTotalLc.toLocaleString('es-ES')} LC
+                  </p>
+                  <p className="text-[11px] sm:text-xs font-extrabold text-[#6EE7B7] font-mono-tabular">
+                    {isFounder
+                      ? '0 LC'
+                      : `${qp.totalLc.toLocaleString('es-ES')} LC`}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Resumen de precio unitario con 20% OFF */}
+        <div className="p-3 rounded-xl bg-[#14171C] border border-[#2C3442] flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="space-y-0.5">
+            <p className="text-[#9CA3AF]">
+              Referencia unitaria:{' '}
+              <span className="line-through font-mono-tabular">
+                {pricing.baseUnitLc.toLocaleString('es-ES')} LC
+              </span>{' '}
+              →{' '}
+              <strong className="text-[#6EE7B7] font-mono-tabular">
+                {isFounder
+                  ? '0 LC'
+                  : `${pricing.discountedUnitLc.toLocaleString('es-ES')} LC`}
+              </strong>{' '}
+              c/u (-20%)
+            </p>
+            {!isFounder && (
+              <p className="text-[11px] text-[#FBBF24] font-mono-tabular">
+                Ahorras {pricing.savingsLc.toLocaleString('es-ES')} LC en este lote
+              </p>
+            )}
           </div>
 
           <button
@@ -332,13 +394,13 @@ export const CreatorMedalBatchesPanel: React.FC<CreatorMedalBatchesPanelProps> =
             disabled={buyingBatch}
             className="min-h-[40px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-50 text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
           >
-            <Coins className="w-4 h-4" aria-hidden="true" />
+            <Coins className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>
               {buyingBatch
-                ? 'Procesando lote...'
+                ? 'Procesando...'
                 : isFounder
-                ? `Crear lote (${quantity}× · 0 LC)`
-                : `Comprar lote (${totalBatchCostLc.toLocaleString('es-ES')} LC)`}
+                ? `Crear lote ${quantity}× (0 LC)`
+                : `Comprar lote (${pricing.totalLc.toLocaleString('es-ES')} LC)`}
             </span>
           </button>
         </div>
@@ -353,7 +415,7 @@ export const CreatorMedalBatchesPanel: React.FC<CreatorMedalBatchesPanelProps> =
 
         {batches.length === 0 ? (
           <p className="text-xs text-[#8B93A1] p-3.5 rounded-xl bg-[#0E1116] border border-[#222731]">
-            Todavía no tienes lotes comprados. Crea un lote arriba para premiar a los ganadores de tus eventos.
+            Todavía no tienes lotes comprados. Crea un lote de 5, 10 o 15 medallas arriba para premiar a los ganadores.
           </p>
         ) : (
           <div className="space-y-2.5">

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Award,
   BookOpen,
@@ -72,7 +72,11 @@ import { RankEmblem } from './RankEmblem';
 import { TacticalEmojiInputPicker } from './TacticalEmojiInputPicker';
 import { TacticalGiftsCollapsible } from './TacticalGiftsCollapsible';
 import { TacticalMedalArtwork } from './TacticalMedalArtwork';
-import { TACTICAL_MEDALS_CATALOG } from '../data/tacticalMedals';
+import { TACTICAL_MEDALS_CATALOG, TacticalMedal } from '../data/tacticalMedals';
+import {
+  UserMedalRecord,
+  fetchUserMedalsPublic,
+} from '../services/tacticalMedalsService';
 import { VerifiedCreatorBadge } from './VerifiedCreatorBadge';
 
 interface FeedViewProps {
@@ -250,6 +254,38 @@ export const FeedView: React.FC<FeedViewProps> = ({
   const [officialGuideCollapsed, setOfficialGuideCollapsed] = useState(false);
 
   const isCurrentUserFounder = isStrictFounderAccount(profile);
+  const [earnedMedals, setEarnedMedals] = useState<UserMedalRecord[]>([]);
+
+  useEffect(() => {
+    if (!onOpenMedalsCatalog || !profile.id) return;
+    let cancelled = false;
+    fetchUserMedalsPublic(profile.id, TACTICAL_MEDALS_CATALOG).then((records) => {
+      if (!cancelled) setEarnedMedals(records);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [onOpenMedalsCatalog, profile.id]);
+
+  const earnedSlugs = new Set(earnedMedals.map((r) => r.medalSlug.toLowerCase()));
+  const displayHonorMedals: TacticalMedal[] = isCurrentUserFounder
+    ? TACTICAL_MEDALS_CATALOG.slice(0, 5)
+    : earnedSlugs.size > 0
+    ? TACTICAL_MEDALS_CATALOG.filter((m) =>
+        earnedSlugs.has(m.slug.toLowerCase())
+      ).slice(0, 5)
+    : [
+        TACTICAL_MEDALS_CATALOG[0], // Armero
+        TACTICAL_MEDALS_CATALOG[7], // VIP
+        TACTICAL_MEDALS_CATALOG[9], // MVP
+        TACTICAL_MEDALS_CATALOG[3], // Creadores
+      ];
+  const displayHonorCount = isCurrentUserFounder
+    ? TACTICAL_MEDALS_CATALOG.length
+    : TACTICAL_MEDALS_CATALOG.filter((m) =>
+        earnedSlugs.has(m.slug.toLowerCase())
+      ).length;
+
   const founderPlayerProfile = Object.values(extraPlayersById).find(
     (p) => Boolean(p.isFounder) || isFounderGamerTag(p.gamerTag)
   );
@@ -570,7 +606,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
         </section>
       )}
 
-      {/* Franja compacta de Medallas Tácticas (16) */}
+      {/* Franja compacta pública de Medallas Tácticas y Medallas de Honor */}
       {onOpenMedalsCatalog && (
         <section
           aria-label="Medallas Tácticas"
@@ -578,12 +614,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
         >
           <div className="flex items-center gap-3 min-w-0">
             <div className="flex items-center -space-x-2 shrink-0">
-              {[
-                TACTICAL_MEDALS_CATALOG[0], // Armero
-                TACTICAL_MEDALS_CATALOG[7], // VIP
-                TACTICAL_MEDALS_CATALOG[9], // MVP
-                TACTICAL_MEDALS_CATALOG[3], // Creadores
-              ].map((m) => (
+              {displayHonorMedals.map((m) => (
                 <TacticalMedalArtwork key={m.slug} medal={m} size="xs" />
               ))}
             </div>
@@ -591,14 +622,16 @@ export const FeedView: React.FC<FeedViewProps> = ({
               <div className="flex items-center gap-1.5 flex-wrap">
                 <h2 className="font-display text-sm sm:text-base font-bold text-[#F9FAFB] leading-tight flex items-center gap-1.5">
                   <Award className="w-4 h-4 text-[#FBBF24] shrink-0" aria-hidden="true" />
-                  <span>Medallas Tácticas</span>
+                  <span>Medallas de honor</span>
                 </h2>
                 <span className="px-2 py-0.5 rounded-md bg-[#E2A43B]/15 border border-[#E2A43B]/40 text-[10px] font-bold font-mono-tabular text-[#FDE68A]">
-                  16
+                  {displayHonorCount} / {TACTICAL_MEDALS_CATALOG.length}
                 </span>
               </div>
               <p className="text-[11px] text-[#9CA3AF] truncate">
-                Mérito, compra propia o regalo a un amigo.
+                {displayHonorCount > 0
+                  ? 'Exhibición pública en tu perfil y Feed · Toca para ver las 16 medallas.'
+                  : 'Mérito, compra propia (desde 2.500 LC) o regalo a un amigo.'}
               </p>
             </div>
           </div>

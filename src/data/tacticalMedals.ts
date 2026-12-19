@@ -5,6 +5,59 @@ export const MEDAL_BASE_URL =
 
 export const MEDALS_STORAGE_BASE_URL = MEDAL_BASE_URL.replace(/\/+$/, '');
 
+export const MIN_MEDAL_LC_PRICE = 2500;
+export const MEDAL_BATCH_DISCOUNT_FACTOR = 0.8;
+export const MEDAL_BATCH_QUANTITIES = [5, 10, 15] as const;
+
+export function getEffectiveMedalPriceLc(
+  priceLc: number,
+  isFounder: boolean
+): number {
+  if (isFounder) return 0;
+  return Math.max(MIN_MEDAL_LC_PRICE, Math.round(Number(priceLc) || 0));
+}
+
+export function getMedalBatchPricing(
+  unitLcPrice: number,
+  quantity: number,
+  isFounder: boolean
+): {
+  baseUnitLc: number;
+  discountedUnitLc: number;
+  baseTotalLc: number;
+  totalLc: number;
+  savingsLc: number;
+} {
+  const safeBaseUnit = Math.max(
+    MIN_MEDAL_LC_PRICE,
+    Math.round(Number(unitLcPrice) || 0)
+  );
+  const safeQty = Math.max(1, Math.floor(Number(quantity) || 1));
+  const baseTotalLc = safeBaseUnit * safeQty;
+  const discountedUnitLc = Math.round(safeBaseUnit * MEDAL_BATCH_DISCOUNT_FACTOR);
+  const discountedTotalLc = Math.round(
+    safeBaseUnit * safeQty * MEDAL_BATCH_DISCOUNT_FACTOR
+  );
+
+  if (isFounder) {
+    return {
+      baseUnitLc: safeBaseUnit,
+      discountedUnitLc: 0,
+      baseTotalLc,
+      totalLc: 0,
+      savingsLc: baseTotalLc,
+    };
+  }
+
+  return {
+    baseUnitLc: safeBaseUnit,
+    discountedUnitLc,
+    baseTotalLc,
+    totalLc: discountedTotalLc,
+    savingsLc: Math.max(0, baseTotalLc - discountedTotalLc),
+  };
+}
+
 export type MedalCategory = 'progresion' | 'social' | 'evento' | 'especial' | 'rol';
 
 export type MedalUnlockMethod =
@@ -141,7 +194,7 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
       'Reconocimiento por aportar clases competitivas y configuraciones de Armería Meta útiles para la comunidad.',
     meritRequirement: 'Publicar al menos 1 clase en la sección Armería.',
     storagePath: '01_armero.jpg',
-    priceLc: 180,
+    priceLc: 2500,
     accentColor: '#F59E0B',
     ringColor: '#FBBF24',
     iconKey: 'crosshair',
@@ -157,7 +210,7 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
       'Distintivo de mando para quienes organizan, convocan y dirigen una escuadra táctica activa.',
     meritRequirement: 'Crear o liderar una escuadra activa en COD LINK.',
     storagePath: '02_lider_escuadra.jpg',
-    priceLc: 220,
+    priceLc: 2800,
     accentColor: '#38BDF8',
     ringColor: '#7DD3FC',
     iconKey: 'shield',
@@ -173,7 +226,7 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
       'Insignia de combate para operadores que comparten sus victorias destacadas en el Muro de Victoria.',
     meritRequirement: 'Publicar al menos 1 partida ganada en el Muro de Victoria.',
     storagePath: '03_muro_victoria.jpg',
-    priceLc: 180,
+    priceLc: 2500,
     accentColor: '#10B981',
     ringColor: '#34D399',
     iconKey: 'trophy',
@@ -189,7 +242,7 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
       'Medalla oficial para creadores de contenido verificados que producen clips, guías o eventos.',
     meritRequirement: 'Contar con estado de Creador Verificado activo.',
     storagePath: '04_creadores.jpg',
-    priceLc: 300,
+    priceLc: 3500,
     accentColor: '#A855F7',
     ringColor: '#C084FC',
     iconKey: 'video',
@@ -205,7 +258,7 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
       'Celebra la lealtad y el compañerismo dentro de la red de operadores de COD LINK.',
     meritRequirement: 'Tener 5 o más amistades confirmadas en COD LINK.',
     storagePath: '05_mejor_amigo.jpg',
-    priceLc: 150,
+    priceLc: 2500,
     accentColor: '#EC4899',
     ringColor: '#F472B6',
     iconKey: 'users',
@@ -221,7 +274,7 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
       'Reconoce el apoyo constante a la economía del ecosistema COD LINK y su comunidad.',
     meritRequirement: 'Completar una recarga aprobada o adquirirla con LC.',
     storagePath: '06_mejor_comprador.jpg',
-    priceLc: 250,
+    priceLc: 3200,
     accentColor: '#EAB308',
     ringColor: '#FDE047',
     iconKey: 'shopping-bag',
@@ -237,7 +290,7 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
       'Medalla de fortuna reservada para los afortunados de la Ruleta Táctica y sorteos especiales.',
     meritRequirement: 'Participar activamente en la Ruleta Táctica o premios de sorteo.',
     storagePath: '07_suerte.jpg',
-    priceLc: 200,
+    priceLc: 2800,
     accentColor: '#22C55E',
     ringColor: '#4ADE80',
     iconKey: 'sparkles',
@@ -253,7 +306,7 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
       'Distinción dorada para los operadores que cuentan con suscripción VIP activa en COD LINK.',
     meritRequirement: 'Activar una suscripción VIP vigente en COD LINK.',
     storagePath: '08_vip.jpg',
-    priceLc: 320,
+    priceLc: 3500,
     accentColor: '#FBBF24',
     ringColor: '#FDE68A',
     iconKey: 'crown',
@@ -269,7 +322,7 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
       'Honor otorgado por juego limpio, buena actitud en chats y apoyo ejemplar a otros jugadores.',
     meritRequirement: 'Otorgable por mérito comunitario, evento o compra directa.',
     storagePath: '09_respeto.jpg',
-    priceLc: 160,
+    priceLc: 2600,
     accentColor: '#06B6D4',
     ringColor: '#22D3EE',
     iconKey: 'heart',
@@ -285,7 +338,7 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
       'Máximo galardón individual para los MVP de partidas clasificatorias, torneos y eventos.',
     meritRequirement: 'Registrar una victoria destacada como MVP o ganar un evento.',
     storagePath: '10_mejor_jugador.jpg',
-    priceLc: 280,
+    priceLc: 3500,
     accentColor: '#EF4444',
     ringColor: '#F87171',
     iconKey: 'award',
@@ -301,7 +354,7 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
       'Especialización de precisión a larga distancia y control de ángulos clave.',
     meritRequirement: 'Desempeñar el rol Sniper en tu perfil de operador.',
     storagePath: '11_rol_sniper.jpg',
-    priceLc: 140,
+    priceLc: 2500,
     accentColor: '#60A5FA',
     ringColor: '#93C5FD',
     iconKey: 'target',
@@ -317,7 +370,7 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
       'Especialización de entrada agresiva, movilidad extrema y dominio en corto alcance.',
     meritRequirement: 'Desempeñar el rol Rusher en tu perfil de operador.',
     storagePath: '12_rol_rusher.jpg',
-    priceLc: 140,
+    priceLc: 2500,
     accentColor: '#F97316',
     ringColor: '#FB923C',
     iconKey: 'zap',
@@ -333,7 +386,7 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
       'Especialización en cobertura táctica, reanimaciones, rachas y control de objetivos.',
     meritRequirement: 'Desempeñar el rol Support / Soporte en tu perfil de operador.',
     storagePath: '13_soporte.jpg',
-    priceLc: 140,
+    priceLc: 2500,
     accentColor: '#14B8A6',
     ringColor: '#2DD4BF',
     iconKey: 'life-buoy',
@@ -349,7 +402,7 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
       'Especialización de presión constante y liderazgo en eliminaciones para abrir el mapa.',
     meritRequirement: 'Desempeñar el rol Slayer / Asalto en tu perfil de operador.',
     storagePath: '14_asalto.jpg',
-    priceLc: 140,
+    priceLc: 2500,
     accentColor: '#DC2626',
     ringColor: '#FB7185',
     iconKey: 'flame',
@@ -365,7 +418,7 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
       'Especialización de inteligencia, información en tiempo real y flanqueos estratégicos.',
     meritRequirement: 'Desempeñar el rol Recon / Reconocimiento en tu perfil de operador.',
     storagePath: '15_recon.jpg',
-    priceLc: 140,
+    priceLc: 2500,
     accentColor: '#818CF8',
     ringColor: '#A5B4FC',
     iconKey: 'radar',
@@ -381,7 +434,7 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
       'Reconoce la identidad personal de tu arsenal favorito en el Refugio (distinta a Armería Meta).',
     meritRequirement: 'Configurar al menos 1 arma favorita en tu perfil de Refugio.',
     storagePath: '16_mis_armas_favoritas.jpg',
-    priceLc: 160,
+    priceLc: 2600,
     accentColor: '#D97706',
     ringColor: '#F59E0B',
     iconKey: 'swords',

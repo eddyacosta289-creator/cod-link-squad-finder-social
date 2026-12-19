@@ -1576,6 +1576,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
         targetUserId={profile.id}
         targetUserName={profile.gamerTag}
         isOwnProfile={true}
+        isTargetFounder={isFounder}
         extraPlayersById={extraPlayersById}
         meritContext={{
           hasLoadout: myLoadouts.length > 0,

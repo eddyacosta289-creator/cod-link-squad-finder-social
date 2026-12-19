@@ -1,9 +1,12 @@
 import {
+  MIN_MEDAL_LC_PRICE,
   MedalEventScope,
   MedalUnlockMethod,
   TACTICAL_MEDALS_CATALOG,
   TacticalMedal,
   findTacticalMedalBySlugOrId,
+  getEffectiveMedalPriceLc,
+  getMedalBatchPricing,
   resolveMedalImageUrl,
 } from '../data/tacticalMedals';
 import { supabase } from '../lib/supabase';
@@ -169,7 +172,11 @@ export async function fetchTacticalMedalsCatalog(): Promise<TacticalMedal[]> {
         matched.storage_path ?? matched.file_name ?? matched.public_url ?? ''
       ).trim();
       const priceCandidate = Number(
-        matched.price_coins ?? matched.price_lc ?? matched.coin_cost ?? base.priceLc
+        matched.lc_price ??
+          matched.price_coins ??
+          matched.price_lc ??
+          matched.coin_cost ??
+          base.priceLc
       );
       return {
         ...base,
@@ -182,9 +189,9 @@ export async function fetchTacticalMedalsCatalog(): Promise<TacticalMedal[]> {
           ? resolveMedalImageUrl(String(matched.public_url))
           : resolveMedalImageUrl(rawPath || base.storagePath),
         priceLc:
-          Number.isFinite(priceCandidate) && priceCandidate >= 0
-            ? Math.round(priceCandidate)
-            : base.priceLc,
+          Number.isFinite(priceCandidate) && priceCandidate > 0
+            ? Math.max(MIN_MEDAL_LC_PRICE, Math.round(priceCandidate))
+            : Math.max(MIN_MEDAL_LC_PRICE, base.priceLc),
       };
     });
   } catch {
@@ -377,7 +384,7 @@ export async function purchaseMedalForSelf(input: {
     };
   }
 
-  const effectiveCost = isFounder ? 0 : Math.max(0, medal.priceLc);
+  const effectiveCost = getEffectiveMedalPriceLc(medal.priceLc, isFounder);
   if (!isFounder && profile.linkCoins < effectiveCost) {
     return {
       ok: false,
@@ -518,7 +525,7 @@ export async function purchaseAndSendMedalToFriend(input: {
     };
   }
 
-  const effectiveCost = isFounder ? 0 : Math.max(0, medal.priceLc);
+  const effectiveCost = getEffectiveMedalPriceLc(medal.priceLc, isFounder);
   if (!isFounder && profile.linkCoins < effectiveCost) {
     return {
       ok: false,
@@ -698,12 +705,13 @@ export async function purchaseCreatorMedalBatch(input: {
 
   const safeQty = Math.max(1, Math.min(25, Math.floor(quantity)));
   const cleanLabel = eventLabel.trim() || `Evento ${medal.name}`;
-  const totalCostLc = isFounder ? 0 : medal.priceLc * safeQty;
+  const pricing = getMedalBatchPricing(medal.priceLc, safeQty, isFounder);
+  const totalCostLc = pricing.totalLc;
 
   if (!isFounder && profile.linkCoins < totalCostLc) {
     return {
       ok: false,
-      message: `Saldo insuficiente. El lote de ${safeQty} medallas cuesta ${totalCostLc.toLocaleString(
+      message: `Saldo insuficiente. El lote de ${safeQty} medallas (20% OFF) cuesta ${totalCostLc.toLocaleString(
         'es-ES'
       )} LC.`,
     };
@@ -745,7 +753,7 @@ export async function purchaseCreatorMedalBatch(input: {
         medal_name: medal.name,
         total_qty: safeQty,
         remaining_qty: safeQty,
-        unit_cost_lc: isFounder ? 0 : medal.priceLc,
+        unit_cost_lc: pricing.discountedUnitLc,
         total_cost_lc: totalCostLc,
         event_scope: eventScope,
         event_label: cleanLabel,
@@ -796,7 +804,7 @@ export async function purchaseCreatorMedalBatch(input: {
     medalName: medal.name,
     totalQty: safeQty,
     remainingQty: safeQty,
-    unitCostLc: isFounder ? 0 : medal.priceLc,
+    unitCostLc: pricing.discountedUnitLc,
     totalCostLc,
     eventScope,
     eventLabel: cleanLabel,

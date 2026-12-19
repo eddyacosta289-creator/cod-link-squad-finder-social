@@ -12,9 +12,14 @@ import {
 import {
   TACTICAL_MEDALS_CATALOG,
   TacticalMedal,
+  getEffectiveMedalPriceLc,
 } from '../data/tacticalMedals';
 import { searchPlayersInSupabase } from '../services/presenceService';
-import { isStrictFounderAccount, isVipActive } from '../services/sessionService';
+import {
+  isFounderGamerTag,
+  isStrictFounderAccount,
+  isVipActive,
+} from '../services/sessionService';
 import {
   UserMedalRecord,
   fetchTacticalMedalsCatalog,
@@ -34,6 +39,7 @@ interface TacticalMedalsShowcaseProps {
   targetUserId: string;
   targetUserName: string;
   isOwnProfile: boolean;
+  isTargetFounder?: boolean;
   extraPlayersById?: Record<string, OtherPlayerProfile>;
   /** Datos de mérito opcionales (usados solo en perfil propio para desbloqueo automático/gratis) */
   meritContext?: {
@@ -57,6 +63,7 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
   targetUserId,
   targetUserName,
   isOwnProfile,
+  isTargetFounder = false,
   extraPlayersById = {},
   meritContext,
   onOwnLinkCoinsChanged,
@@ -92,6 +99,11 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
   } | null>(null);
 
   const isFounderViewer = isStrictFounderAccount(currentUser);
+  const targetIsFounder = Boolean(
+    isTargetFounder ||
+      isFounderGamerTag(targetUserName) ||
+      (isOwnProfile && isFounderViewer)
+  );
 
   const loadMedals = useCallback(async () => {
     setLoading(true);
@@ -150,8 +162,32 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
     for (const r of userMedals) {
       map.set(r.medalSlug.toLowerCase(), r);
     }
+    if (targetIsFounder) {
+      for (const medal of catalog) {
+        const key = medal.slug.toLowerCase();
+        if (!map.has(key)) {
+          map.set(key, {
+            id: `founder-public-${medal.slug}`,
+            userId: targetUserId,
+            medalId: medal.id ?? medal.slug,
+            medalSlug: medal.slug,
+            unlockMethod: 'founder_grant',
+            unlockedAt: '2026-01-01T12:00:00.000Z',
+            grantedByName: 'Eddyboom28',
+            eventLabel: 'Director Fundador de COD LINK',
+            coinsPaid: 0,
+          });
+        }
+      }
+    }
     return map;
-  }, [userMedals]);
+  }, [userMedals, targetIsFounder, catalog, targetUserId]);
+
+  const earnedMedalsList = useMemo(
+    () =>
+      catalog.filter((m) => unlockedBySlug.has(m.slug.toLowerCase())),
+    [catalog, unlockedBySlug]
+  );
 
   const isEligibleForMerit = useCallback(
     (medal: TacticalMedal): boolean => {
@@ -403,6 +439,58 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
         </span>
       </div>
 
+      {/* Bloque público: Mis medallas de honor / Medallas de honor */}
+      <div className="p-3 sm:p-3.5 rounded-2xl bg-[#0D1016] border border-[#E2A43B]/30 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Award className="w-4 h-4 text-[#FBBF24] shrink-0" aria-hidden="true" />
+            <h3 className="text-xs sm:text-sm font-bold text-[#F1F3F5] truncate">
+              {isOwnProfile ? 'Mis medallas de honor' : 'Medallas de honor'}
+            </h3>
+            {targetIsFounder && (
+              <span className="px-1.5 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[9px] font-bold text-[#FDE68A] shrink-0">
+                16/16 Fundador
+              </span>
+            )}
+          </div>
+          <span className="text-[11px] font-mono-tabular font-bold text-[#FBBF24] shrink-0">
+            {unlockedCount} / {catalog.length} ganadas
+          </span>
+        </div>
+
+        {earnedMedalsList.length === 0 ? (
+          <p className="text-[11px] text-[#9CA3AF]">
+            {isOwnProfile
+              ? 'Aún no exhibes medallas de honor. Toca una medalla del catálogo para conseguirla por mérito o comprarla con LC.'
+              : `${targetUserName} aún no exhibe medallas de honor.`}
+          </p>
+        ) : (
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+            {earnedMedalsList.map((medal) => (
+              <button
+                key={`honor-${medal.slug}`}
+                type="button"
+                onClick={() => {
+                  setModalFeedback(null);
+                  setSelectedMedal(medal);
+                }}
+                title={`${medal.name} · Ver detalle`}
+                className="flex flex-col items-center shrink-0 w-[60px] cursor-pointer group focus:outline-none"
+              >
+                <TacticalMedalArtwork
+                  medal={medal}
+                  size="sm"
+                  className="group-hover:scale-105 transition-transform"
+                />
+                <span className="mt-1 text-[9px] font-semibold text-[#D1D5DB] leading-tight text-center line-clamp-1 w-full">
+                  {medal.shortName}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
       {bannerFeedback && (
         <div
           role="status"
@@ -463,9 +551,13 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
             const unlocked = Boolean(record);
             const meritReady = !unlocked && isEligibleForMerit(medal);
             const isBuyingThis = busyCardSlug === medal.slug;
+            const effectivePriceLc = getEffectiveMedalPriceLc(
+              medal.priceLc,
+              isFounderViewer
+            );
             const unitCostLabel = isFounderViewer
               ? '0 LC'
-              : `${medal.priceLc} LC`;
+              : `${effectivePriceLc.toLocaleString('es-ES')} LC`;
 
             return (
               <div
@@ -507,7 +599,7 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
                   <TacticalMedalArtwork
                     medal={medal}
                     size="md"
-                    locked={!unlocked && !isFounderViewer}
+                    locked={!unlocked && !targetIsFounder && !isFounderViewer}
                     className="group-hover:scale-105 transition-transform"
                   />
                   <span className="mt-2 text-xs font-bold leading-tight text-[#F1F3F5] line-clamp-2">
@@ -518,34 +610,49 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
                   </span>
                 </button>
 
-                {/* Dos botones claros en cada tarjeta del catálogo */}
+                {/* Dos botones claros sin truncado incómodo en móviles Android */}
                 <div className="w-full space-y-1.5 mt-auto pt-1">
                   <button
                     type="button"
                     disabled={isBuyingThis || (isOwnProfile && unlocked)}
                     onClick={() => handleBuyForSelfCard(medal)}
-                    className="w-full min-h-[30px] px-2 py-1 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-45 disabled:cursor-default text-[#0B0D10] text-[10px] sm:text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                    className="w-full min-h-[34px] px-2 py-1.5 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-45 disabled:cursor-default text-[#0B0D10] text-[10px] sm:text-[11px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
                   >
                     <ShoppingCart className="w-3 h-3 shrink-0" aria-hidden="true" />
-                    <span className="truncate">
+                    <span>
                       {isBuyingThis
                         ? 'Comprando...'
                         : isOwnProfile && unlocked
                         ? 'En tu perfil'
-                        : 'Comprar para mí'}
+                        : isFounderViewer ? (
+                          <>
+                            <span className="min-[440px]:hidden">Añadir</span>
+                            <span className="hidden min-[440px]:inline">Añadir a mi perfil</span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="min-[440px]:hidden">Comprar</span>
+                            <span className="hidden min-[440px]:inline">Comprar para mí</span>
+                          </>
+                        )}
                     </span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => openSendToFriendModal(medal)}
-                    className="w-full min-h-[30px] px-2 py-1 rounded-lg bg-[#1A2230] hover:bg-[#243044] border border-[#38BDF8]/45 text-[#BAE6FD] text-[10px] sm:text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                    className="w-full min-h-[34px] px-2 py-1.5 rounded-lg bg-[#1A2230] hover:bg-[#243044] border border-[#38BDF8]/45 text-[#BAE6FD] text-[10px] sm:text-[11px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
                   >
                     <Send className="w-3 h-3 shrink-0" aria-hidden="true" />
-                    <span className="truncate">
-                      {isFounderViewer
-                        ? 'Enviar (0 LC)'
-                        : 'Enviar a un amigo'}
+                    <span>
+                      {isFounderViewer ? (
+                        'Enviar (0 LC)'
+                      ) : (
+                        <>
+                          <span className="min-[440px]:hidden">Enviar</span>
+                          <span className="hidden min-[440px]:inline">Enviar a amigo</span>
+                        </>
+                      )}
                     </span>
                   </button>
                 </div>
@@ -607,7 +714,10 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
                     <strong className="text-[#FBBF24]">
                       {isFounderViewer
                         ? '0 LC (Fundador)'
-                        : `${sendTargetMedal.priceLc.toLocaleString('es-ES')} LC`}
+                        : `${getEffectiveMedalPriceLc(
+                            sendTargetMedal.priceLc,
+                            false
+                          ).toLocaleString('es-ES')} LC`}
                     </strong>
                   </p>
                 </div>
@@ -707,9 +817,10 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
                   ? 'Selecciona un destinatario'
                   : isFounderViewer
                   ? `Regalar a ${selectedRecipient.gamerTag} (0 LC · Fundador)`
-                  : `Enviar a ${selectedRecipient.gamerTag} (${sendTargetMedal.priceLc.toLocaleString(
-                      'es-ES'
-                    )} LC)`}
+                  : `Enviar a ${selectedRecipient.gamerTag} (${getEffectiveMedalPriceLc(
+                      sendTargetMedal.priceLc,
+                      false
+                    ).toLocaleString('es-ES')} LC)`}
               </span>
             </button>
           </div>
