@@ -59,6 +59,7 @@ import {
   isStrictFounderAccount,
   isVipActive,
 } from '../services/sessionService';
+import { ActionConfirmModal } from './ActionConfirmModal';
 import {
   SendLcOrGiftResult,
   sendLcOrGiftViaRpc,
@@ -207,6 +208,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
   );
   const [sendingTransfer, setSendingTransfer] = useState(false);
   const [confirmGiftOpen, setConfirmGiftOpen] = useState(false);
+  const [confirmCheckoutOpen, setConfirmCheckoutOpen] = useState(false);
   const [transferError, setTransferError] = useState('');
   const [transferSuccess, setTransferSuccess] = useState('');
 
@@ -1037,7 +1039,10 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                 <button
                   type="button"
                   disabled={submitting}
-                  onClick={handleConfirmPaymentSubmitted}
+                  onClick={() => {
+                    setSubmitError('');
+                    setConfirmCheckoutOpen(true);
+                  }}
                   className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-50 disabled:cursor-not-allowed text-[#0B0D10] text-xs sm:text-sm font-bold cursor-pointer transition-colors"
                 >
                   {submitting
@@ -2102,6 +2107,44 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
           </div>
         </div>
       )}
+
+      <ActionConfirmModal
+        open={confirmCheckoutOpen && Boolean(checkout)}
+        title={
+          checkout?.kind === 'vip'
+            ? 'Confirmar solicitud VIP'
+            : 'Confirmar solicitud de Link Coins'
+        }
+        itemName={
+          checkout?.kind === 'vip'
+            ? 'Suscripción VIP COD LINK (1 mes)'
+            : checkout
+            ? `${checkout.pkg.label} (${(
+                checkout.pkg.coins + checkout.pkg.bonusCoins
+              ).toLocaleString('es-ES')} LC)`
+            : ''
+        }
+        description="Se enviará tu solicitud con el comprobante adjunto para verificación y activación."
+        costLabel={
+          checkout?.kind === 'vip'
+            ? `$${VIP_SUBSCRIPTION_PRICE_USD.toFixed(2)} USD`
+            : checkout
+            ? `$${checkout.pkg.usdPrice.toFixed(2)} USD`
+            : '$0.00 USD'
+        }
+        confirmLabel="Confirmar envío"
+        cancelLabel="Cancelar"
+        busy={submitting}
+        busyLabel="Enviando solicitud..."
+        accent="amber"
+        onCancel={() => {
+          if (!submitting) setConfirmCheckoutOpen(false);
+        }}
+        onConfirm={async () => {
+          setConfirmCheckoutOpen(false);
+          await handleConfirmPaymentSubmitted();
+        }}
+      />
     </div>
   );
 };

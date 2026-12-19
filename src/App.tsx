@@ -160,6 +160,7 @@ import {
   formatGiftDateTimeLabel,
   getGiftFinalPrice,
   grantProfileCompletionTaskIfEligible,
+  insertGiftLogRow,
   insertGiftTransactionRow,
   isSupabaseUuid,
   resolveGiftXpSummary,
@@ -9146,6 +9147,12 @@ export default function App() {
             }
             return { ok: res.ok, message: res.message };
           }}
+          onResetReached={() => {
+            fetchWheelStateAndPrizes(profile.id).then(({ prizes, state }) => {
+              setWheelPrizes(prizes);
+              setWheelState(state);
+            });
+          }}
           onSpin={async (): Promise<WheelSpinActionResult> => {
             const res = await spinTacticalWheel({
               userId: profile.id,
@@ -9183,6 +9190,35 @@ export default function App() {
                 prize.gift
               ) {
                 const gift = prize.gift;
+                const nowIso = new Date().toISOString();
+
+                // Persistir de forma real en gift_logs (fuente real de la vitrina propia y ajena)
+                const [giftLogRes, giftTxId] = await Promise.all([
+                  insertGiftLogRow({
+                    senderId: profile.id,
+                    receiverId: profile.id,
+                    gift,
+                    isFree: true,
+                    coinsSpentOverride: 0,
+                    senderXp: 0,
+                    receiverXp: 0,
+                  }),
+                  insertGiftTransactionRow({
+                    senderId: profile.id,
+                    receiverId: profile.id,
+                    gift,
+                    isFounder: false,
+                    coinsCostOverride: 0,
+                  }),
+                ]);
+
+                const insertedId =
+                  giftLogRes.id || giftTxId || `wheel-${gift.id}-${Date.now()}`;
+                if (giftLogRes.id) {
+                  seenGiftLogIdsRef.current.add(String(giftLogRes.id));
+                }
+
+                // Actualización optimista inmediata en la vitrina local
                 const existingIdx = profile.receivedGifts.findIndex(
                   (item) => item.giftId === gift.id
                 );
@@ -9203,19 +9239,11 @@ export default function App() {
                     lastDateLabel: 'Ahora',
                   });
                 }
-                const nowIso = new Date().toISOString();
-                const giftLogId = await insertGiftTransactionRow({
-                  senderId: profile.id,
-                  receiverId: profile.id,
-                  gift,
-                  isFounder: false,
-                  coinsCostOverride: 0,
-                });
                 const newUnit: UserGiftUnitRecord = {
-                  id: giftLogId || `wheel-${gift.id}-${Date.now()}`,
+                  id: insertedId,
                   giftId: gift.id,
                   senderId: profile.id,
-                  senderTag: 'Premio · Ruleta Táctica (Solo exhibición)',
+                  senderTag: 'Premio · Ruleta Táctica',
                   senderAvatar: profile.avatarUrl,
                   isSelfPurchase: true,
                   coinsSpent: 0,
@@ -9230,6 +9258,38 @@ export default function App() {
                     ...(profile.receivedGiftUnits ?? []),
                   ],
                 });
+
+                // Forzar recarga real de la vitrina desde Supabase (propia y perfil visitado si coincide)
+                fetchUserGiftLogsSummary(
+                  profile.id,
+                  { [profile.id]: profile.gamerTag },
+                  {
+                    includeUnitDetails: true,
+                    avatarById: profile.avatarUrl
+                      ? { [profile.id]: profile.avatarUrl }
+                      : {},
+                  }
+                )
+                  .then((summary) => {
+                    if (summary.receivedGifts.length > 0) {
+                      for (const row of summary.receivedRawLogs) {
+                        if (row.id) seenGiftLogIdsRef.current.add(String(row.id));
+                      }
+                      setProfile((current) =>
+                        current && current.id === profile.id
+                          ? {
+                              ...current,
+                              receivedGifts: summary.receivedGifts,
+                              receivedGiftUnits: summary.receivedGiftUnits,
+                            }
+                          : current
+                      );
+                      if (visitedPlayer?.id === profile.id) {
+                        setVisitedReceivedGifts(summary.receivedGifts);
+                      }
+                    }
+                  })
+                  .catch(() => {});
               }
             }
 

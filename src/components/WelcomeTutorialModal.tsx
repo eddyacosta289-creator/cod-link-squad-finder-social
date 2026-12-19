@@ -3,11 +3,15 @@ import {
   Award,
   ChevronLeft,
   ChevronRight,
-  Compass,
+  Crosshair,
   Crown,
+  Dices,
   Gift,
+  Lock,
+  Medal,
   Mic,
   Shield,
+  ShieldCheck,
   Sparkles,
   Trophy,
   Users,
@@ -39,116 +43,172 @@ interface TutorialStep {
 
 const TUTORIAL_STEPS: TutorialStep[] = [
   {
-    id: 'codlink-intro',
-    kicker: 'Bienvenido a COD LINK',
-    title: 'Tu comunidad táctica de Call of Duty: Mobile',
+    id: 'refugio-profile',
+    kicker: 'Paso 1 · Tu Identidad Táctica',
+    title: 'Tu Refugio y perfil público',
     summary:
-      'COD LINK reúne en un solo lugar a operadores de Call of Duty: Mobile para armar escuadras, coordinar partidas, compartir clases meta y crecer juntos.',
+      'Tu Refugio es tu perfil público dentro de COD LINK: muestra tu identidad, tu progreso real y los reconocimientos que has ganado o recibido.',
     highlights: [
       {
-        title: 'Inicio y Muro de Victorias',
+        title: 'Rangos gratuitos por XP y armas favoritas',
         detail:
-          'Publica tus partidas destacadas, capturas MVP y clases de Armería para que toda la comunidad reaccione y comente.',
-        icon: Trophy,
-      },
-      {
-        title: 'Escuadras y Comunicación en Vivo',
-        detail:
-          'Únete a escuadras disponibles o crea la tuya con chats grupales, notas de voz y llamadas de voz o video en tiempo real.',
-        icon: Users,
-      },
-      {
-        title: 'Tu Refugio y Eventos Oficiales',
-        detail:
-          'Sube rangos gratuitos por XP, equipa insignias, recibe regalos tácticos y participa en sorteos y torneos.',
+          'Sube los 12 rangos jugando y participando en la comunidad (ningún rango se vende) y destaca tus armas favoritas en tu perfil.',
         icon: Shield,
       },
-    ],
-    tip: 'Puedes volver a abrir este tutorial cuando quieras desde tu Refugio con el botón "Ver tutorial de la app".',
-  },
-  {
-    id: 'squads-and-chat',
-    kicker: 'Navegación y Táctica',
-    title: 'Escuadras, chats, notas de voz y llamadas en vivo',
-    summary:
-      'Coordina partidas sin salir de la plataforma usando las salas de Escuadra y los chats privados.',
-    highlights: [
       {
-        title: 'Buscar o crear escuadras (hasta 5 jugadores)',
+        title: 'Vitrina de Regalos Tácticos y VIP',
         detail:
-          'Filtra escuadras abiertas o con solicitud en modos como BR o MJ y consulta en vivo sus integrantes y cupos.',
-        icon: Compass,
-      },
-      {
-        title: 'Notas de voz, reacciones e íconos tácticos',
-        detail:
-          'Envía mensajes de texto, audios rápidos y reacciones tácticas estilo comando en tus chats grupales o privados.',
-        icon: Mic,
-      },
-      {
-        title: 'Llamadas de voz y cámara (WebRTC)',
-        detail:
-          'Activa micrófono, audio y cámara dentro de tu sala de escuadra o inicia llamadas privadas 1 a 1 con tus amigos.',
-        icon: Video,
-      },
-    ],
-    tip: 'Si un jugador resulta tóxico, puedes bloquearlo desde su perfil o chat y administrarlo en "Usuarios bloqueados".',
-  },
-  {
-    id: 'refugio-and-events',
-    kicker: 'Progresión y Comunidad',
-    title: 'Refugio, rangos, regalos y eventos activos',
-    summary:
-      'Tu Refugio es tu base personal: gestiona tu identidad, progresión gratuita y participación comunitaria.',
-    highlights: [
-      {
-        title: '12 rangos gratis y vitrina de regalos',
-        detail:
-          'Completa tareas de actividad para ganar XP y desbloquear rangos e insignias; ningún rango se vende.',
-        icon: Award,
-      },
-      {
-        title: 'Monedero de Link Coins y VIP ($5/mes)',
-        detail:
-          'Tu saldo es privado; puedes enviar regalos tácticos, transferir Link Coins o activar marcos VIP animados.',
+          'Exhibe los regalos recibidos y los premios ganados en la Ruleta Táctica. Los regalos en vitrina son de exhibición y no se reenvían.',
         icon: Gift,
       },
       {
-        title: 'Inscribirte en eventos y competencias',
+        title: 'Mis medallas de honor con fecha y origen',
         detail:
-          'Entra a Zona Creadores para ver competencias activas de 2 a 4 días, revisar premios y enviar tu inscripción (con referencia de pago si el evento tiene entrada).',
-        icon: Crown,
+          'Cada Medalla Táctica obtenida o ganada en eventos oficiales se muestra públicamente con su fecha exacta y origen.',
+        icon: Medal,
       },
     ],
-    tip: 'También puedes copiar códigos de Armero Meta en la pestaña Armería y guardar tus armas favoritas en tu Refugio.',
+    tip: 'Puedes volver a abrir este tutorial cuando quieras desde tu Refugio o Configuración con el botón "Ver tutorial de la app".',
   },
   {
-    id: 'creators-and-founder',
-    kicker: 'Creadores y Fundador',
-    title: 'Insignia de Creador de Contenido y eventos',
+    id: 'armory-victory-wall',
+    kicker: 'Paso 2 · Comunidad y Meta',
+    title: 'Armería Meta y Muro de Victoria',
     summary:
-      'Conoce cómo funciona cada rol dentro de COD LINK para aprovechar tanto las funciones gratuitas como el programa de Creadores.',
+      'Comparte tu nivel con la comunidad publicando clases competitivas y tus mejores partidas en los feeds principales.',
     highlights: [
       {
-        title: 'Cómo obtener la insignia de Creador ($15 USD único)',
+        title: 'Subir configuraciones y códigos en Armería Meta',
         detail:
-          'Si deseas organizar eventos pagos o propios y publicar clips destacados, entra a Zona Creadores y solicita la Insignia de Creador con pago único vitalicio de $15 USD.',
-        icon: Sparkles,
+          'Publica tus accesorios y códigos de armero para que otros jugadores los copien, prueben y reaccionen.',
+        icon: Crosshair,
       },
       {
-        title: 'Quién organiza los eventos públicos',
+        title: 'Publicar capturas en el Muro de Victoria',
         detail:
-          'Solo los Creadores Verificados (y el Director Fundador Eddyboom28) pueden crear eventos y cobrar inscripciones directamente a su cuenta.',
+          'Sube tus capturas MVP, rachas o victorias de escuadra para sumar likes, comentarios y reconocimiento.',
         icon: Trophy,
       },
       {
-        title: 'Guía oficial fijada en el Feed',
+        title: 'Anuncios oficiales fijados',
         detail:
-          'En la parte superior de Inicio y en Anuncios encontrarás siempre el comunicado fijado de Eddyboom28 con toda la información actualizada.',
-        icon: Shield,
+          'En la parte superior de Inicio encontrarás siempre el comunicado oficial y el FAQ actualizado de Eddyboom28.',
+        icon: Sparkles,
       },
     ],
-    tip: 'Los usuarios normales pueden crear y unirse a escuadras, chatear, hacer llamadas, enviar regalos y participar en todos los eventos activos.',
+    tip: 'Usa imágenes limpias y describe brevemente tu build o partida para conseguir más interacción en el feed.',
+  },
+  {
+    id: 'squads-private-chats',
+    kicker: 'Paso 3 · Comunicación en Tiempo Real',
+    title: 'Escuadras y Privados sin spam ni estafas',
+    summary:
+      'Coordina tus partidas directamente dentro de COD LINK en un entorno limpio y moderado, sin depender de grupos de WhatsApp o Telegram.',
+    highlights: [
+      {
+        title: 'Escuadras activas (hasta 5 jugadores)',
+        detail:
+          'Crea o únete a salas abiertas o con solicitud para BR o MJ y organiza roles con tu equipo en segundos.',
+        icon: Users,
+      },
+      {
+        title: 'Chats privados 1 a 1 con notas de voz',
+        detail:
+          'Habla en tiempo real con amigos o con el fundador (Eddyboom28), envía notas de voz rápidas y reacciones tácticas.',
+        icon: Mic,
+      },
+      {
+        title: 'Llamadas en vivo y entorno seguro',
+        detail:
+          'Usa audio y video WebRTC dentro de tu escuadra o privado. Si detectas toxicidad o spam, bloquea al usuario al instante.',
+        icon: Video,
+      },
+    ],
+    tip: 'Nunca compartas contraseñas ni datos bancarios fuera de los canales oficiales verificados de Eddyboom28.',
+  },
+  {
+    id: 'lc-vip-gifts',
+    kicker: 'Paso 4 · Economía Privada',
+    title: 'Link Coins (LC), VIP y Regalos',
+    summary:
+      'Administra tu economía de forma privada y apoya a tus compañeros con regalos tácticos o VIP sin exponer tu saldo.',
+    highlights: [
+      {
+        title: 'Saldo LC completamente privado',
+        detail:
+          'Tu balance de Link Coins está oculto para los demás usuarios normales; solo tú puedes verlo en tu monedero.',
+        icon: Lock,
+      },
+      {
+        title: 'Suscripción VIP (-20% y marcos brillantes)',
+        detail:
+          'Con VIP activo obtienes 20% de descuento en regalos y compras elegibles, además de marcos brillantes exclusivos en tu perfil.',
+        icon: Crown,
+      },
+      {
+        title: 'Regalos Tácticos y Regalos VIP Premium',
+        detail:
+          'Envía insignias y regalos desde el catálogo para decorar la vitrina de otro operador. Toda compra o envío pide confirmación previa.',
+        icon: Gift,
+      },
+    ],
+    tip: 'Si necesitas recargar desde Venezuela, Colombia u otro país, escribe al privado a Eddyboom28 para consultar los métodos vigentes.',
+  },
+  {
+    id: 'tactical-wheel',
+    kicker: 'Paso 5 · Premios Diarios',
+    title: 'Ruleta Táctica (reinicio 7:00 PM)',
+    summary:
+      'Abre la Ruleta Táctica directamente desde la tarjeta principal en Inicio y prueba tu suerte todos los días.',
+    highlights: [
+      {
+        title: '3 tickets gratis diarios a las 7:00 PM (19:00)',
+        detail:
+          'Cada día a las 7:00 PM (19:00) se reinician automáticamente tus 3 giros gratuitos con cuenta regresiva en vivo.',
+        icon: Dices,
+      },
+      {
+        title: 'Premios directos a tu vitrina',
+        detail:
+          'Si ganas un Regalo Táctico o VIP al azar, se guarda de forma real en tu vitrina y se ve en tu perfil incluso tras recargar la página.',
+        icon: Award,
+      },
+      {
+        title: 'Tickets extra con Link Coins',
+        detail:
+          'Puedes adquirir giros adicionales con LC cuando desees; cada compra muestra una ventana de confirmación antes de descontar saldo.',
+        icon: ShieldCheck,
+      },
+    ],
+    tip: 'Revisa el contador de la ruleta para no perder tus 3 giros gratis antes del reinicio de las 7:00 PM.',
+  },
+  {
+    id: 'tactical-medals',
+    kicker: 'Paso 6 · Colección Exclusiva',
+    title: 'Las 16 Medallas Tácticas de Honor',
+    summary:
+      'Colecciona las 16 Medallas Tácticas oficiales o entrega una nueva a tus aliados y ganadores de eventos.',
+    highlights: [
+      {
+        title: 'No transferibles desde la vitrina',
+        detail:
+          'Las medallas y regalos que ya están en tu vitrina o en "Mis medallas de honor" son permanentes y no se pueden reenviar ni revender.',
+        icon: Lock,
+      },
+      {
+        title: 'Solo se regalan comprándolas nuevas en el catálogo',
+        detail:
+          'Para obsequiar una medalla a otro jugador debes seleccionarla en el catálogo oficial y usar "Regalar" con su precio real en LC.',
+        icon: Medal,
+      },
+      {
+        title: 'Confirmación flotante en cada operación',
+        detail:
+          'Antes de comprar, regalar o canjear cualquier medalla verás un cuadro de confirmación con el nombre, destinatario y costo exacto.',
+        icon: ShieldCheck,
+      },
+    ],
+    tip: 'También puedes participar en eventos oficiales de Zona Creadores para ganar Medallas Tácticas entregadas directamente por los organizadores.',
   },
 ];
 
@@ -216,7 +276,7 @@ export const WelcomeTutorialModal: React.FC<WelcomeTutorialModalProps> = ({
 
         {/* Barra de progreso por pasos */}
         <div
-          className="px-4 sm:px-6 pt-3.5 grid grid-cols-4 gap-1.5"
+          className="px-4 sm:px-6 pt-3.5 grid grid-cols-6 gap-1.5"
           aria-hidden="true"
         >
           {TUTORIAL_STEPS.map((step, idx) => (

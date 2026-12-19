@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Clock,
   Coins,
   Crown,
   Gift,
@@ -19,8 +20,11 @@ import {
   WheelSpinSource,
   WheelState,
   WheelTicketPack,
+  formatWheelResetCountdown,
+  getNextWheelResetDate,
 } from '../services/tacticalWheelService';
 import { GiftItem, UserProfile } from '../types/codlink';
+import { ActionConfirmModal } from './ActionConfirmModal';
 import { GiftArtwork } from './GiftArtwork';
 
 export interface WheelSpinActionResult {
@@ -45,6 +49,7 @@ interface TacticalWheelModalProps {
   onBuyTickets: (
     pack: WheelTicketPack
   ) => Promise<{ ok: boolean; message: string }>;
+  onResetReached?: () => void;
 }
 
 const SPIN_DURATION_MS = 4200;
@@ -107,15 +112,24 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
   onClose,
   onSpin,
   onBuyTickets,
+  onResetReached,
 }) => {
   const [rotationDeg, setRotationDeg] = useState(0);
   const [spinning, setSpinning] = useState(false);
   const [buyingPackId, setBuyingPackId] = useState<string | null>(null);
+  const [pendingPackConfirm, setPendingPackConfirm] =
+    useState<WheelTicketPack | null>(null);
+  const [resetCountdown, setResetCountdown] = useState(() =>
+    formatWheelResetCountdown(
+      getNextWheelResetDate().getTime() - Date.now()
+    )
+  );
   const [lastResult, setLastResult] = useState<WheelSpinActionResult | null>(null);
   const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(
     null
   );
   const timerRef = useRef<number | null>(null);
+  const nextResetAtRef = useRef<number>(getNextWheelResetDate().getTime());
 
   useEffect(() => {
     return () => {
@@ -128,7 +142,21 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
   useEffect(() => {
     if (!open) return;
     setFeedback(null);
-  }, [open]);
+    nextResetAtRef.current = getNextWheelResetDate().getTime();
+    const tick = () => {
+      const remaining = nextResetAtRef.current - Date.now();
+      if (remaining <= 0) {
+        nextResetAtRef.current = getNextWheelResetDate(new Date(Date.now() + 1000)).getTime();
+        onResetReached?.();
+      }
+      setResetCountdown(
+        formatWheelResetCountdown(Math.max(0, nextResetAtRef.current - Date.now()))
+      );
+    };
+    tick();
+    const interval = window.setInterval(tick, 1000);
+    return () => window.clearInterval(interval);
+  }, [open, onResetReached]);
 
   const sliceAngle = useMemo(
     () => (prizes.length > 0 ? 360 / prizes.length : 45),
@@ -190,9 +218,13 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
     if (spinning || buyingPackId) return;
     setBuyingPackId(pack.id);
     setFeedback(null);
-    const res = await onBuyTickets(pack);
-    setFeedback(res);
-    setBuyingPackId(null);
+    try {
+      const res = await onBuyTickets(pack);
+      setFeedback(res);
+      setPendingPackConfirm(null);
+    } finally {
+      setBuyingPackId(null);
+    }
   };
 
   const wonGift = lastResult?.winningPrize
@@ -283,6 +315,17 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
                   : (profile.linkCoins ?? 0).toLocaleString('es-ES')}
               </p>
             </div>
+          </div>
+
+          {/* Aviso de reinicio diario a las 7:00 PM (19:00) */}
+          <div className="px-3 py-1.5 rounded-xl bg-[#111722] border border-[#283244] flex items-center justify-center gap-2 text-[11px] text-[#CBD5E1]">
+            <Clock className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" aria-hidden="true" />
+            <span>
+              Reinicio diario de 3 tiros gratis a las <strong className="text-[#FDE68A]">7:00 PM (19:00)</strong>
+            </span>
+            <span className="font-mono-tabular font-bold text-[#7DD3FC]">
+              {resetCountdown}
+            </span>
           </div>
 
           {/* Ruleta SVG + puntero */}
@@ -490,7 +533,7 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
                     key={pack.id}
                     type="button"
                     disabled={spinning || Boolean(buyingPackId) || !affordable}
-                    onClick={() => handleBuyPack(pack)}
+                    onClick={() => setPendingPackConfirm(pack)}
                     className="min-h-[46px] px-3 py-2 rounded-xl bg-[#0E1218] hover:bg-[#161C26] disabled:opacity-45 border border-[#2B3444] hover:border-[#E2A43B]/60 flex items-center justify-between gap-2 cursor-pointer transition-colors"
                   >
                     <div className="flex items-center gap-2 min-w-0">
@@ -595,6 +638,32 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
           </p>
         </div>
       </div>
+
+      <ActionConfirmModal
+        open={Boolean(pendingPackConfirm)}
+        title="Confirmar compra de tickets"
+        itemName={pendingPackConfirm?.label ?? ''}
+        description="Los tickets extra no modifican tus 3 tiros gratis diarios (reinicio 7:00 PM)."
+        costLabel={
+          isFounder
+            ? '0 LC (Fundador)'
+            : `${(pendingPackConfirm?.lcCost ?? 0).toLocaleString('es-ES')} LC`
+        }
+        isFreeFounder={isFounder}
+        confirmLabel="Confirmar compra"
+        cancelLabel="Cancelar"
+        busy={Boolean(buyingPackId)}
+        busyLabel="Comprando..."
+        accent="sky"
+        onConfirm={() => {
+          if (pendingPackConfirm) {
+            void handleBuyPack(pendingPackConfirm);
+          }
+        }}
+        onCancel={() => {
+          if (!buyingPackId) setPendingPackConfirm(null);
+        }}
+      />
     </div>
   );
 };

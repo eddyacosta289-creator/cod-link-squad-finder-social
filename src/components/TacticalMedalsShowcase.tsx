@@ -30,6 +30,7 @@ import {
   unlockMedalByMerit,
 } from '../services/tacticalMedalsService';
 import { OtherPlayerProfile, UserProfile } from '../types/codlink';
+import { ActionConfirmModal } from './ActionConfirmModal';
 import { OperatorAvatar } from './OperatorAvatar';
 import { TacticalMedalArtwork } from './TacticalMedalArtwork';
 import { TacticalMedalViewerModal } from './TacticalMedalViewerModal';
@@ -97,6 +98,15 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
     ok: boolean;
     message: string;
   } | null>(null);
+
+  // Confirmación flotante reutilizable para compras/envíos/otorgamientos de medallas
+  const [confirmAction, setConfirmAction] = useState<
+    | { kind: 'buy_self_card'; medal: TacticalMedal }
+    | { kind: 'buy_self_modal'; medal: TacticalMedal }
+    | { kind: 'founder_grant'; medal: TacticalMedal }
+    | { kind: 'send_friend'; medal: TacticalMedal; recipient: OtherPlayerProfile }
+    | null
+  >(null);
 
   const isFounderViewer = isStrictFounderAccount(currentUser);
   const targetIsFounder = Boolean(
@@ -615,7 +625,9 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
                   <button
                     type="button"
                     disabled={isBuyingThis || (isOwnProfile && unlocked)}
-                    onClick={() => handleBuyForSelfCard(medal)}
+                    onClick={() =>
+                      setConfirmAction({ kind: 'buy_self_card', medal })
+                    }
                     className="w-full min-h-[34px] px-2 py-1.5 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-45 disabled:cursor-default text-[#0B0D10] text-[11px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
                   >
                     <ShoppingCart className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -658,8 +670,12 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
           busy={busy}
           feedback={modalFeedback}
           onUnlockMerit={handleUnlockMerit}
-          onPurchaseForSelf={handlePurchaseSelfModal}
-          onFounderGrant={handleFounderGrant}
+          onPurchaseForSelf={() =>
+            setConfirmAction({ kind: 'buy_self_modal', medal: selectedMedal })
+          }
+          onFounderGrant={() =>
+            setConfirmAction({ kind: 'founder_grant', medal: selectedMedal })
+          }
           onClose={() => {
             setSelectedMedal(null);
             setModalFeedback(null);
@@ -789,7 +805,14 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
             <button
               type="button"
               disabled={!selectedRecipient || sendingToFriend}
-              onClick={handleConfirmSendToFriend}
+              onClick={() => {
+                if (!selectedRecipient || !sendTargetMedal) return;
+                setConfirmAction({
+                  kind: 'send_friend',
+                  medal: sendTargetMedal,
+                  recipient: selectedRecipient,
+                });
+              }}
               className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-50 text-[#05120A] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Coins className="w-4 h-4" aria-hidden="true" />
@@ -809,6 +832,73 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
           </div>
         </div>
       )}
+
+      {/* Modal flotante de confirmación antes de ejecutar compra o regalo de medalla */}
+      <ActionConfirmModal
+        open={Boolean(confirmAction)}
+        title={
+          confirmAction?.kind === 'send_friend'
+            ? 'Confirmar regalo de medalla'
+            : confirmAction?.kind === 'founder_grant'
+            ? 'Confirmar otorgamiento (Fundador)'
+            : 'Confirmar compra de medalla'
+        }
+        itemName={confirmAction?.medal.name ?? ''}
+        recipientName={
+          confirmAction?.kind === 'send_friend'
+            ? confirmAction.recipient.gamerTag
+            : confirmAction?.kind === 'founder_grant'
+            ? targetUserName
+            : currentUser.gamerTag
+        }
+        description={
+          confirmAction?.kind === 'send_friend'
+            ? 'Se comprará una medalla nueva desde el catálogo y se enviará al perfil público del destinatario.'
+            : confirmAction?.kind === 'founder_grant'
+            ? 'Se otorgará esta medalla directamente desde tu cuenta de Director Fundador.'
+            : 'La medalla quedará exhibida públicamente en tu sección "Mis medallas de honor" con fecha y origen.'
+        }
+        costLabel={
+          isFounderViewer || confirmAction?.kind === 'founder_grant'
+            ? '0 LC (Fundador)'
+            : confirmAction
+            ? `${getEffectiveMedalPriceLc(
+                confirmAction.medal.priceLc,
+                false
+              ).toLocaleString('es-ES')} LC`
+            : '0 LC'
+        }
+        isFreeFounder={
+          isFounderViewer || confirmAction?.kind === 'founder_grant'
+        }
+        warningText="Las medallas en vitrina no se pueden reenviar ni revender."
+        confirmLabel={
+          confirmAction?.kind === 'send_friend' ? 'Confirmar regalo' : 'Confirmar'
+        }
+        cancelLabel="Cancelar"
+        busy={Boolean(busyCardSlug) || busy || sendingToFriend}
+        busyLabel="Procesando..."
+        accent={confirmAction?.kind === 'send_friend' ? 'sky' : 'amber'}
+        onCancel={() => {
+          if (!busyCardSlug && !busy && !sendingToFriend) {
+            setConfirmAction(null);
+          }
+        }}
+        onConfirm={async () => {
+          if (!confirmAction) return;
+          const pending = confirmAction;
+          if (pending.kind === 'buy_self_card') {
+            await handleBuyForSelfCard(pending.medal);
+          } else if (pending.kind === 'buy_self_modal') {
+            await handlePurchaseSelfModal();
+          } else if (pending.kind === 'founder_grant') {
+            await handleFounderGrant();
+          } else if (pending.kind === 'send_friend') {
+            await handleConfirmSendToFriend();
+          }
+          setConfirmAction(null);
+        }}
+      />
     </section>
   );
 };

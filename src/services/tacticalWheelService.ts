@@ -5,6 +5,7 @@ import { getCompleteStorageGiftsCatalog } from './giftStorageService';
 import { formatGiftDateTimeLabel, isSupabaseUuid } from './progressionService';
 
 export const FREE_DAILY_WHEEL_SPINS = 3;
+export const WHEEL_RESET_HOUR_LOCAL = 19; // 7:00 PM
 
 export type WheelPrizeType = 'lc' | 'xp' | 'vip_gift' | 'tactical_gift';
 export type WheelSpinSource = 'free' | 'ticket' | 'founder_test';
@@ -195,12 +196,64 @@ export const DEFAULT_WHEEL_PRIZES: WheelPrize[] = [
   },
 ];
 
-export function getTodayWheelDateKey(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
+function toDateKeyLocal(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+/**
+ * Inicio del ciclo diario vigente (reinicio diario a las 19:00 / 7:00 PM hora local).
+ */
+export function getCurrentWheelCycleStart(now: Date = new Date()): Date {
+  const start = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+    WHEEL_RESET_HOUR_LOCAL,
+    0,
+    0,
+    0
+  );
+  if (now.getTime() < start.getTime()) {
+    start.setDate(start.getDate() - 1);
+  }
+  return start;
+}
+
+/**
+ * Próxima fecha/hora exacta de reinicio (19:00 / 7:00 PM).
+ */
+export function getNextWheelResetDate(now: Date = new Date()): Date {
+  const next = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+    WHEEL_RESET_HOUR_LOCAL,
+    0,
+    0,
+    0
+  );
+  if (now.getTime() >= next.getTime()) {
+    next.setDate(next.getDate() + 1);
+  }
+  return next;
+}
+
+export function formatWheelResetCountdown(msRemaining: number): string {
+  const totalSec = Math.max(0, Math.floor(msRemaining / 1000));
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+/**
+ * Clave del ciclo diario vigente (reinicia todos los días a las 19:00 / 7:00 PM).
+ */
+export function getTodayWheelDateKey(now: Date = new Date()): string {
+  return toDateKeyLocal(getCurrentWheelCycleStart(now));
 }
 
 export function createEmptyWheelState(): WheelState {
@@ -228,7 +281,9 @@ function clampPaidTickets(val: unknown): number {
 }
 
 function readLocalWheelState(userId: string): WheelState {
-  const today = getTodayWheelDateKey();
+  const now = new Date();
+  const cycleKey = getTodayWheelDateKey(now);
+  const cycleStartMs = getCurrentWheelCycleStart(now).getTime();
   if (typeof window === 'undefined') {
     return createEmptyWheelState();
   }
@@ -237,15 +292,20 @@ function readLocalWheelState(userId: string): WheelState {
     if (!raw) return createEmptyWheelState();
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const savedDate = String(parsed.spinDate || '');
+    const savedUpdatedAt = parsed.updatedAt ? Date.parse(String(parsed.updatedAt)) : NaN;
     const rawFree = parsed.freeUsed ?? parsed.freeSpinsUsed ?? 0;
     const rawPaid = parsed.paidTickets ?? parsed.extraTickets ?? 0;
-    const freeSpinsUsed = savedDate === today ? clampFreeUsed(rawFree) : 0;
+    const isSameCycle =
+      Number.isFinite(savedUpdatedAt)
+        ? savedUpdatedAt >= cycleStartMs
+        : savedDate === cycleKey;
+    const freeSpinsUsed = isSameCycle ? clampFreeUsed(rawFree) : 0;
     const extraTickets = clampPaidTickets(rawPaid);
     const history = Array.isArray(parsed.history)
       ? (parsed.history as WheelHistoryItem[]).slice(0, 20)
       : [];
     return {
-      spinDate: today,
+      spinDate: cycleKey,
       freeSpinsUsed,
       extraTickets,
       history,
@@ -267,6 +327,7 @@ function writeLocalWheelState(userId: string, state: WheelState): void {
         freeSpinsUsed: state.freeSpinsUsed,
         paidTickets: state.extraTickets,
         extraTickets: state.extraTickets,
+        updatedAt: new Date().toISOString(),
         history: state.history.slice(0, 25),
       })
     );
@@ -335,14 +396,23 @@ function mapHistoryRow(row: Record<string, unknown>): WheelHistoryItem {
 
 function readCountersFromRow(
   row: Record<string, unknown>,
-  today: string
+  cycleKey: string,
+  cycleStartMs: number = getCurrentWheelCycleStart().getTime()
 ): { freeUsed: number; paidTickets: number; dbDate: string } {
-  const dbDate = String(row.spin_date ?? row.last_spin_date ?? today);
+  const dbDate = String(row.spin_date ?? row.last_spin_date ?? cycleKey);
   const rawFree = row.free_used ?? row.free_spins_used ?? 0;
   const rawPaid = row.paid_tickets ?? row.extra_tickets ?? row.tickets ?? 0;
+  const updatedAtRaw = row.updated_at ? String(row.updated_at) : '';
+  const updatedAtMs = updatedAtRaw ? Date.parse(updatedAtRaw) : NaN;
+
+  // Comparación segura en UTC (epoch ms) contra el último corte de las 19:00 (7:00 PM)
+  const isSameCycle = Number.isFinite(updatedAtMs)
+    ? updatedAtMs >= cycleStartMs
+    : dbDate === cycleKey;
+
   return {
     dbDate,
-    freeUsed: dbDate === today ? clampFreeUsed(rawFree) : 0,
+    freeUsed: isSameCycle ? clampFreeUsed(rawFree) : 0,
     paidTickets: clampPaidTickets(rawPaid),
   };
 }

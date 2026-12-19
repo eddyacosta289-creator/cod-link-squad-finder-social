@@ -4,11 +4,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Coins,
-  CreditCard,
+  Medal,
+  Package,
   ShieldCheck,
   Sparkles,
   Trophy,
-  Users,
   Wallet,
   X,
 } from 'lucide-react';
@@ -37,92 +37,104 @@ interface CreatorGuideStep {
 
 const CREATOR_GUIDE_STEPS: CreatorGuideStep[] = [
   {
-    id: 'creator-payout',
-    kicker: 'Guía del Creador Verificado',
-    title: 'Configura tu método de cobro propio',
+    id: 'creator-launch-event',
+    kicker: 'Paso 1 · Eventos Oficiales ($10 USD)',
+    title: 'Crea y lanza tu evento oficial',
     summary:
-      '¡Felicidades! Tu insignia de Creador Verificado está activa. Antes de lanzar torneos con inscripción de pago, define dónde recibirás el dinero de tus participantes.',
+      'Desde Zona Creadores puedes organizar dinámicas y competencias oficiales para la comunidad en cualquiera de las categorías habilitadas.',
     highlights: [
       {
-        title: 'Cobro directo sin intermediarios',
+        title: 'Armería, Muro de Victoria, Escuadras o General',
         detail:
-          'Guarda tu correo PayPal, Binance ID, Nequi, Zelle o método preferido en el panel de Zona Creadores.',
-        icon: Wallet,
-      },
-      {
-        title: 'Visible al inscribirse',
-        detail:
-          'Cuando un jugador o escuadra se registre en tu evento activo, verá tu método de cobro y deberá adjuntar su referencia de pago.',
-        icon: CreditCard,
-      },
-    ],
-    tip: 'Mantén tus datos de cobro actualizados antes de abrir cupos pagos para evitar confusiones.',
-  },
-  {
-    id: 'creator-events-format',
-    kicker: 'Eventos de 2, 3 o 4 días',
-    title: 'Crea competencias Por Escuadras o Internas',
-    summary:
-      'Diseña competencias rápidas en segundos desde Zona Creadores definiendo duración, modalidad, cupos máximos, premios y precio de entrada.',
-    highlights: [
-      {
-        title: 'Modalidad Por Escuadras o Interno',
-        detail:
-          'Organiza torneos entre escuadras (donde cada capitán registra el nombre de su escuadra) o dinámicas internas individuales.',
-        icon: Users,
-      },
-      {
-        title: 'Duración fija de 2, 3 o 4 días',
-        detail:
-          'Elige la duración ideal para mantener el ritmo competitivo alto, publica las reglas y fija los premios claramente.',
+          'Define el formato de tu evento (clases en Armería, capturas en Muro de Victoria, torneos por Escuadras o dinámica general), cupos, duración y premios.',
         icon: Trophy,
       },
-    ],
-    tip: 'Los creadores verificados usan exactamente la misma economía normal de Link Coins y VIP que la comunidad.',
-  },
-  {
-    id: 'creator-publish-fee',
-    kicker: 'Publicación Oficial ($10 USD)',
-    title: 'Activa tu evento con Eddyboom28',
-    summary:
-      'Cada evento que publiques como Creador Verificado tiene un costo único de publicación de $10 USD pagados al Director Fundador.',
-    highlights: [
       {
-        title: 'Paga por PayPal o Binance Pay QR',
+        title: 'Tarifa de publicación independiente de $10 USD',
         detail:
-          'Al crear el evento verás los métodos oficiales del Fundador. Envía los $10 USD y pega tu referencia en el formulario.',
+          'Cada evento oficial requiere un pago único de $10 USD al Director Fundador (Eddyboom28). Esta tarifa es independiente de la compra de lotes de medallas.',
         icon: Coins,
       },
       {
-        title: 'Validación rápida (Pendiente → Activo)',
+        title: 'Configura tu método de cobro propio',
         detail:
-          'Tu evento quedará en estado "Esperando confirmación de pago ($10 USD)" hasta que Eddyboom28 lo confirme y lo active en Zona Creadores.',
-        icon: ShieldCheck,
+          'Si tu evento tiene inscripción paga, guarda tu método preferido (PayPal, Binance, Zelle, Nequi, etc.) para recibir los pagos de tus participantes.',
+        icon: Wallet,
       },
     ],
-    tip: 'Una vez activo, todos los usuarios de COD LINK podrán ver el evento e inscribirse.',
+    tip: 'Tu evento pasará a estado Activo en cuanto Eddyboom28 confirme tu referencia de los $10 USD.',
   },
   {
-    id: 'creator-manage-participants',
-    kicker: 'Control Total en Zona Creadores',
-    title: 'Confirma inscritos, cierra y entrega premios',
+    id: 'creator-medal-batches',
+    kicker: 'Paso 2 · Lotes con 20% OFF',
+    title: 'Compra lotes de medallas (5, 10 o 15 unidades)',
     summary:
-      'Desde la lista de tus eventos en Zona Creadores puedes revisar cada inscripción y verificar manualmente quién ya te pagó.',
+      'En "Lotes de Medallas para Eventos" (creator_medal_batches) puedes abastecer tus premios oficiales con un descuento exclusivo de creador.',
     highlights: [
       {
-        title: 'Verifica referencias de pago',
+        title: 'Elige cualquiera de las 16 Medallas Tácticas',
         detail:
-          'Cada participante aparece con su nombre de escuadra y referencia de pago. Usa "Validar pase" o "Rechazar" según tu comprobación.',
-        icon: CheckCircle2,
+          'Selecciona la medalla oficial que premiará tu competencia y elige el tamaño del lote: 5, 10 o 15 unidades.',
+        icon: Package,
       },
       {
-        title: 'Cierra el evento al finalizar',
+        title: '20% de descuento por insignia en Link Coins (LC)',
         detail:
-          'Cuando se llenen los cupos o termine la competencia de 2–4 días, pulsa "Cerrar cupos / Finalizar" y entrega los premios prometidos.',
+          'El lote aplica automáticamente un 20% OFF por medalla sobre el precio real vigente en el catálogo (tactical_medals).',
         icon: Sparkles,
       },
+      {
+        title: 'Separado de la tarifa del evento ($10 USD)',
+        detail:
+          'Los lotes de medallas se pagan con tu saldo LC desde tu cuenta y se administran aparte del costo de publicación de $10 USD.',
+        icon: Coins,
+      },
     ],
-    tip: 'Puedes reabrir esta "Guía del Creador" cuando quieras desde el botón Guía del Creador en Zona Creadores.',
+    tip: 'Puedes vincular el nombre de tu evento al lote para identificar fácilmente qué premios entregarás.',
+  },
+  {
+    id: 'creator-award-winners',
+    kicker: 'Paso 3 · Premiación Oficial',
+    title: 'Entrega 1 medalla del lote a cada ganador',
+    summary:
+      'Al finalizar tu evento o definir ganadores, entrega cada medalla directamente desde tu panel de lotes activos.',
+    highlights: [
+      {
+        title: 'Descuento exacto del inventario (remaining_qty)',
+        detail:
+          'Cada vez que premias a un ganador, se entrega exactamente 1 unidad y el contador remaining_qty del lote se descuenta automáticamente.',
+        icon: Medal,
+      },
+      {
+        title: 'Registro permanente en el perfil público',
+        detail:
+          'La medalla aparece de inmediato en "Mis medallas de honor" del perfil público del ganador junto con el nombre del evento y la fecha de entrega.',
+        icon: CheckCircle2,
+      },
+    ],
+    tip: 'Verifica el gamer tag del ganador antes de confirmar para asegurar que la insignia llegue al operador correcto.',
+  },
+  {
+    id: 'creator-confirmation-transparency',
+    kicker: 'Paso 4 · Seguridad y Transparencia',
+    title: 'Confirmación previa en cada acción',
+    summary:
+      'COD LINK protege tu saldo LC y el inventario de tus eventos evitando cargos o entregas accidentales.',
+    highlights: [
+      {
+        title: 'Ventana de confirmación obligatoria',
+        detail:
+          'Tanto la compra de un lote como la entrega de 1 medalla a un ganador muestran una confirmación flotante con ítem, destinatario, evento y costo exacto.',
+        icon: ShieldCheck,
+      },
+      {
+        title: 'Transparencia total en tus operaciones',
+        detail:
+          'Los botones se bloquean durante el procesamiento para evitar clics dobles y cada operación queda reflejada al instante en tu panel.',
+        icon: CheckCircle2,
+      },
+    ],
+    tip: 'Puedes reabrir esta guía cuando lo necesites desde el botón "Guía del Creador" en Zona Creadores.',
   },
 ];
 

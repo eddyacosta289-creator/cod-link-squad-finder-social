@@ -28,6 +28,7 @@ import {
   purchaseCreatorMedalBatch,
 } from '../services/tacticalMedalsService';
 import { OtherPlayerProfile, UserProfile } from '../types/codlink';
+import { ActionConfirmModal } from './ActionConfirmModal';
 import { OperatorAvatar } from './OperatorAvatar';
 import { TacticalMedalArtwork } from './TacticalMedalArtwork';
 
@@ -71,6 +72,11 @@ export const CreatorMedalBatchesPanel: React.FC<CreatorMedalBatchesPanelProps> =
     ok: boolean;
     message: string;
   } | null>(null);
+  const [confirmBatchAction, setConfirmBatchAction] = useState<
+    | { kind: 'buy_batch' }
+    | { kind: 'award_medal'; batch: CreatorMedalBatchRecord; winner: OtherPlayerProfile }
+    | null
+  >(null);
 
   const loadData = useCallback(async () => {
     if (!canManageBatches) {
@@ -143,8 +149,7 @@ export const CreatorMedalBatchesPanel: React.FC<CreatorMedalBatchesPanelProps> =
 
   if (!canManageBatches) return null;
 
-  const handleBuyBatch = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const executeBuyBatch = async () => {
     if (buyingBatch) return;
     setFeedback(null);
     setBuyingBatch(true);
@@ -164,9 +169,16 @@ export const CreatorMedalBatchesPanel: React.FC<CreatorMedalBatchesPanelProps> =
           onLinkCoinsChanged?.(res.newLinkCoins);
         }
       }
+      setConfirmBatchAction(null);
     } finally {
       setBuyingBatch(false);
     }
+  };
+
+  const handleBuyBatch = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (buyingBatch) return;
+    setConfirmBatchAction({ kind: 'buy_batch' });
   };
 
   const handleAwardFromBatch = async (batch: CreatorMedalBatchRecord) => {
@@ -520,7 +532,14 @@ export const CreatorMedalBatchesPanel: React.FC<CreatorMedalBatchesPanelProps> =
                       <button
                         type="button"
                         disabled={!selectedWinner || awarding}
-                        onClick={() => handleAwardFromBatch(batch)}
+                        onClick={() => {
+                          if (!selectedWinner) return;
+                          setConfirmBatchAction({
+                            kind: 'award_medal',
+                            batch,
+                            winner: selectedWinner,
+                          });
+                        }}
                         className="w-full min-h-[40px] px-4 py-2 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-50 text-[#05120A] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                       >
                         <Award className="w-4 h-4" aria-hidden="true" />
@@ -540,6 +559,67 @@ export const CreatorMedalBatchesPanel: React.FC<CreatorMedalBatchesPanelProps> =
           </div>
         )}
       </div>
+
+      <ActionConfirmModal
+        open={Boolean(confirmBatchAction)}
+        title={
+          confirmBatchAction?.kind === 'award_medal'
+            ? 'Confirmar entrega de medalla'
+            : 'Confirmar compra de lote'
+        }
+        itemName={
+          confirmBatchAction?.kind === 'award_medal'
+            ? `${confirmBatchAction.batch.medalName} (1 unidad del lote)`
+            : `${selectedMedal.name} × ${quantity} unidades (-20% OFF)`
+        }
+        recipientName={
+          confirmBatchAction?.kind === 'award_medal'
+            ? confirmBatchAction.winner.gamerTag
+            : undefined
+        }
+        description={
+          confirmBatchAction?.kind === 'award_medal'
+            ? `Se descontará 1 unidad de remaining_qty del evento "${confirmBatchAction.batch.eventLabel}" y quedará grabada en el perfil público del ganador.`
+            : `Etiqueta del evento: "${
+                eventLabel.trim() || `Evento ${selectedMedal.name}`
+              }" · ${getMedalEventScopeLabel(eventScope)}. La tarifa de publicación del evento (10 USD) es independiente.`
+        }
+        costLabel={
+          confirmBatchAction?.kind === 'award_medal'
+            ? '1 unidad de tu lote'
+            : isFounder
+            ? '0 LC (Fundador)'
+            : `${pricing.totalLc.toLocaleString('es-ES')} LC`
+        }
+        isFreeFounder={
+          confirmBatchAction?.kind === 'award_medal' ? true : isFounder
+        }
+        confirmLabel={
+          confirmBatchAction?.kind === 'award_medal'
+            ? 'Entregar medalla'
+            : 'Confirmar compra'
+        }
+        cancelLabel="Cancelar"
+        busy={buyingBatch || awarding}
+        busyLabel={
+          confirmBatchAction?.kind === 'award_medal'
+            ? 'Entregando...'
+            : 'Comprando lote...'
+        }
+        accent={confirmBatchAction?.kind === 'award_medal' ? 'emerald' : 'purple'}
+        onCancel={() => {
+          if (!buyingBatch && !awarding) setConfirmBatchAction(null);
+        }}
+        onConfirm={async () => {
+          if (!confirmBatchAction) return;
+          if (confirmBatchAction.kind === 'buy_batch') {
+            await executeBuyBatch();
+          } else {
+            await handleAwardFromBatch(confirmBatchAction.batch);
+            setConfirmBatchAction(null);
+          }
+        }}
+      />
     </section>
   );
 };

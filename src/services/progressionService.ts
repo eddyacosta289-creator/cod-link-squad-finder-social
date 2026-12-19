@@ -744,7 +744,7 @@ async function insertGiftWalletLedgerRow(params: {
   }
 }
 
-async function insertGiftLogRow(params: {
+export async function insertGiftLogRow(params: {
   senderId: string;
   receiverId: string;
   gift: GiftItem;
@@ -1081,7 +1081,9 @@ export async function fetchUserGiftLogsSummary(
               giftId: row.gift_id,
               senderId,
               senderTag: isSelfPurchase
-                ? 'Compra propia'
+                ? row.is_free && coinsSpent === 0
+                  ? 'Premio · Ruleta Táctica'
+                  : 'Compra propia'
                 : resolvedNames[senderId] || 'Operador',
               senderAvatar: resolvedAvatars[senderId],
               isSelfPurchase,
