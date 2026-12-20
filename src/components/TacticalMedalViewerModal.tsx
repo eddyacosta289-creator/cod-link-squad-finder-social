@@ -1,12 +1,16 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   Award,
   Calendar,
   CheckCircle2,
   Coins,
+  Gift,
+  History,
   Lock,
   ShieldCheck,
   Sparkles,
+  Trophy,
+  User,
   X,
 } from 'lucide-react';
 import {
@@ -20,6 +24,9 @@ import { TacticalMedalArtwork } from './TacticalMedalArtwork';
 
 interface TacticalMedalViewerModalProps {
   medal: TacticalMedal;
+  /** Historial unitario completo (100% público) de todas las copias obtenidas */
+  records?: UserMedalRecord[];
+  /** Compatibilidad con callers que envían un solo registro */
   record?: UserMedalRecord | null;
   ownerName: string;
   isOwnProfile: boolean;
@@ -34,8 +41,80 @@ interface TacticalMedalViewerModalProps {
   onClose: () => void;
 }
 
+function formatCopyDate(iso: string): string {
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return 'Fecha registrada';
+  return new Date(ts).toLocaleString('es-ES', {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function describeMedalCopy(rec: UserMedalRecord): {
+  title: string;
+  detail: string | null;
+  kind: 'event' | 'gift' | 'purchase' | 'founder' | 'merit';
+} {
+  const rawEvent = String(rec.eventLabel ?? '').trim();
+  const rawGiver = String(rec.grantedByName ?? '').trim();
+
+  if (rec.unlockMethod === 'merit') {
+    return {
+      title: 'Desbloqueada por mérito',
+      detail: rawEvent || 'Requisito táctico completado en COD LINK',
+      kind: 'merit',
+    };
+  }
+
+  if (rec.unlockMethod === 'lc_purchase' || rec.unlockMethod === 'purchase_lc') {
+    return {
+      title: 'Compra propia con LC',
+      detail: 'Adquirida directamente desde el catálogo oficial',
+      kind: 'purchase',
+    };
+  }
+
+  if (
+    rec.unlockMethod === 'friend_gift' ||
+    (rec.unlockMethod === 'event_grant' && /regalo/i.test(rawEvent))
+  ) {
+    const matchHandle = rawEvent.match(/\(@?([^)]+)\)/);
+    const sender = rawGiver || (matchHandle ? matchHandle[1].trim() : '');
+    return {
+      title: sender ? `Regalada por @${sender.replace(/^@/, '')}` : 'Regalada por un amigo',
+      detail: 'Compra nueva enviada desde el catálogo oficial',
+      kind: 'gift',
+    };
+  }
+
+  if (rec.unlockMethod === 'founder_grant') {
+    return {
+      title: 'Otorgada por el Fundador',
+      detail: rawEvent
+        ? `${rawEvent}${rawGiver ? ` · @${rawGiver.replace(/^@/, '')}` : ''}`
+        : rawGiver
+        ? `Por @${rawGiver.replace(/^@/, '')}`
+        : null,
+      kind: 'founder',
+    };
+  }
+
+  // event_grant (premio de evento oficial)
+  return {
+    title: rawEvent ? `Evento "${rawEvent}"` : 'Premio de evento oficial',
+    detail: rawGiver
+      ? `Entregada por @${rawGiver.replace(/^@/, '')}`
+      : 'Entregada desde lote oficial de creador',
+    kind: 'event',
+  };
+}
+
 export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> = ({
   medal,
+  records,
   record = null,
   ownerName,
   isOwnProfile,
@@ -49,19 +128,21 @@ export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> =
   onFounderGrant,
   onClose,
 }) => {
-  const isUnlocked = Boolean(record);
+  const orderedCopies = useMemo(() => {
+    const list: UserMedalRecord[] =
+      records && records.length > 0
+        ? [...records]
+        : record
+        ? [record]
+        : [];
+    // Orden cronológico (Copia #1 = la primera obtenida)
+    return list.sort((a, b) => Date.parse(a.unlockedAt) - Date.parse(b.unlockedAt));
+  }, [records, record]);
+
+  const copyCount = orderedCopies.length;
+  const isUnlocked = copyCount > 0;
   const effectiveCost = getEffectiveMedalPriceLc(medal.priceLc, isFounderViewer);
   const hasEnoughLc = isFounderViewer || currentUserLinkCoins >= effectiveCost;
-
-  const unlockedDateLabel = record?.unlockedAt
-    ? new Date(record.unlockedAt).toLocaleString('es-ES', {
-        day: '2-digit',
-        month: 'long',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      })
-    : '';
 
   return (
     <div
@@ -72,7 +153,7 @@ export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> =
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md bg-[#111419] border border-[#2C3340] rounded-3xl p-5 sm:p-6 space-y-5 max-h-[92dvh] overflow-y-auto shadow-[0_0_40px_rgba(0,0,0,0.75)]"
+        className="w-full max-w-md bg-[#111419] border border-[#2C3340] rounded-3xl p-5 sm:p-6 space-y-4 max-h-[92dvh] overflow-y-auto shadow-[0_0_40px_rgba(0,0,0,0.75)]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
@@ -83,7 +164,7 @@ export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> =
             {isUnlocked ? (
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-emerald-500/20 border border-emerald-500/45 text-[10px] font-bold text-[#6EE7B7]">
                 <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
-                Desbloqueada
+                {copyCount > 1 ? `Desbloqueada · x${copyCount}` : 'Desbloqueada'}
               </span>
             ) : (
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-[#1E222A] border border-[#323A48] text-[10px] font-bold text-[#9CA3AF]">
@@ -91,20 +172,30 @@ export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> =
                 Bloqueada
               </span>
             )}
+            <span className="px-2 py-0.5 rounded-lg bg-[#16202C] border border-[#38BDF8]/35 text-[10px] font-bold text-[#7DD3FC]">
+              100% público
+            </span>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Cerrar visor de medalla"
-            className="min-w-[36px] min-h-[36px] rounded-xl bg-[#1A1F27] hover:bg-[#252C37] text-[#CBD5E1] flex items-center justify-center cursor-pointer"
+            className="min-w-[36px] min-h-[36px] rounded-xl bg-[#1A1F27] hover:bg-[#252C37] text-[#CBD5E1] flex items-center justify-center cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Imagen circular destacada */}
-        <div className="flex flex-col items-center text-center space-y-3 pt-1">
-          <TacticalMedalArtwork medal={medal} size="xl" locked={!isUnlocked} />
+        <div className="flex flex-col items-center text-center space-y-2.5 pt-1">
+          <div className="relative">
+            <TacticalMedalArtwork medal={medal} size="xl" locked={!isUnlocked} />
+            {copyCount > 1 && (
+              <span className="absolute -top-1 -right-2 px-2.5 py-0.5 rounded-lg bg-[#12261C] border border-[#22C55E]/60 text-xs font-mono-tabular font-bold text-[#4ADE80] shadow-md">
+                x{copyCount}
+              </span>
+            )}
+          </div>
           <div className="space-y-1">
             <h2
               id="tactical-medal-viewer-title"
@@ -113,7 +204,7 @@ export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> =
               {medal.name}
             </h2>
             <p className="text-xs text-[#8B93A1]">
-              Perfil público de <strong className="text-[#E5E7EB]">{ownerName}</strong>
+              Vitrina pública de <strong className="text-[#E5E7EB]">{ownerName}</strong>
             </p>
           </div>
         </div>
@@ -133,43 +224,84 @@ export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> =
           </div>
         </div>
 
-        {/* Fecha y origen exacto si está desbloqueada */}
-        {isUnlocked && record && (
-          <div className="p-3.5 rounded-2xl bg-[#121C18] border border-emerald-500/35 space-y-2 text-xs">
-            <div className="flex items-start gap-2">
-              <Award
-                className="w-4 h-4 text-[#34D399] shrink-0 mt-0.5"
-                aria-hidden="true"
-              />
-              <div>
-                <p className="text-[11px] text-[#9CA3AF]">Origen de obtención</p>
-                <p className="font-bold text-[#6EE7B7]">
-                  {getMedalOriginLabel(record.unlockMethod, record.eventLabel)}
-                </p>
-                {record.eventLabel && (
-                  <p className="mt-0.5 text-[11px] text-[#D1D5DB]">
-                    Evento: <strong className="text-[#FDE68A]">{record.eventLabel}</strong>
-                  </p>
-                )}
-                {record.grantedByName && (
-                  <p className="text-[11px] text-[#9CA3AF]">
-                    Otorgada por: <strong className="text-[#F1F3F5]">{record.grantedByName}</strong>
-                  </p>
-                )}
-              </div>
+        {/* Historial completo y público de CADA copia obtenida */}
+        <div className="p-3.5 rounded-2xl bg-[#0D1311] border border-emerald-500/35 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <History className="w-4 h-4 text-[#34D399] shrink-0" aria-hidden="true" />
+              <h3 className="text-xs font-bold text-[#F1F3F5]">
+                Historial unitario público
+              </h3>
             </div>
-            <div className="pt-2 border-t border-emerald-500/20 flex items-center gap-2 text-[11px] text-[#CBD5E1]">
-              <Calendar className="w-3.5 h-3.5 text-[#6EE7B7]" aria-hidden="true" />
-              <span>Obtenida el {unlockedDateLabel}</span>
-            </div>
+            <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/40 text-[10px] font-mono-tabular font-bold text-[#6EE7B7]">
+              {copyCount} {copyCount === 1 ? 'copia' : 'copias'}
+            </span>
           </div>
-        )}
+
+          {!isUnlocked ? (
+            <p className="text-[11px] text-[#9CA3AF]">
+              {ownerName} aún no posee copias de esta medalla.
+            </p>
+          ) : (
+            <div className="space-y-2 max-h-56 overflow-y-auto pr-0.5">
+              {orderedCopies.map((copy, idx) => {
+                const info = describeMedalCopy(copy);
+                const originBadge = getMedalOriginLabel(
+                  copy.unlockMethod,
+                  copy.eventLabel
+                );
+                const CopyIcon =
+                  info.kind === 'event'
+                    ? Trophy
+                    : info.kind === 'gift'
+                    ? Gift
+                    : info.kind === 'purchase'
+                    ? Coins
+                    : info.kind === 'founder'
+                    ? Award
+                    : User;
+
+                return (
+                  <div
+                    key={copy.id || `copy-${idx}`}
+                    className="p-2.5 rounded-xl bg-[#111917] border border-emerald-500/25 space-y-1.5 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="inline-flex items-center gap-1.5 font-bold text-[#FDE68A] text-[11px]">
+                        <CopyIcon className="w-3.5 h-3.5 text-[#34D399] shrink-0" aria-hidden="true" />
+                        <span>Copia #{idx + 1}</span>
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[9px] font-semibold text-[#A7F3D0]">
+                        {originBadge}
+                      </span>
+                    </div>
+
+                    <p className="text-xs font-semibold text-[#F1F3F5] leading-snug">
+                      {info.title}
+                    </p>
+
+                    {info.detail && (
+                      <p className="text-[11px] text-[#9CA3AF] leading-snug">
+                        {info.detail}
+                      </p>
+                    )}
+
+                    <div className="pt-1 border-t border-emerald-500/15 flex items-center gap-1.5 text-[10px] text-[#CBD5E1]">
+                      <Calendar className="w-3 h-3 text-[#6EE7B7] shrink-0" aria-hidden="true" />
+                      <span>{formatCopyDate(copy.unlockedAt)}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
 
         {/* Política no transferible */}
         <div className="px-3 py-2 rounded-xl bg-[#17130C] border border-[#E2A43B]/35 text-[11px] text-[#FDE68A] flex items-center gap-2">
           <ShieldCheck className="w-3.5 h-3.5 text-[#E2A43B] shrink-0" aria-hidden="true" />
           <span>
-            Las medallas son únicas de cada perfil y no son transferibles ni reenviables desde vitrina.
+            Las medallas en vitrina no son transferibles ni reenviables; puedes acumular múltiples copias y cada una queda registrada públicamente.
           </span>
         </div>
 
@@ -186,10 +318,10 @@ export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> =
           </p>
         )}
 
-        {/* Acciones en perfil propio si está bloqueada */}
-        {isOwnProfile && !isUnlocked && (
+        {/* Acciones en perfil propio (permite acumular múltiples copias) */}
+        {isOwnProfile && (
           <div className="space-y-2">
-            {canUnlockByMerit && onUnlockMerit && (
+            {!isUnlocked && canUnlockByMerit && onUnlockMerit && (
               <button
                 type="button"
                 disabled={busy}
@@ -217,7 +349,11 @@ export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> =
                   {busy
                     ? 'Procesando...'
                     : isFounderViewer
-                    ? 'Añadir a mi perfil (0 LC · Fundador)'
+                    ? isUnlocked
+                      ? 'Añadir otra copia (0 LC · Fundador)'
+                      : 'Añadir a mi perfil (0 LC · Fundador)'
+                    : isUnlocked
+                    ? `Comprar otra copia · ${effectiveCost.toLocaleString('es-ES')} LC`
                     : `Comprar para mí · ${effectiveCost.toLocaleString('es-ES')} LC`}
                 </span>
               </button>
@@ -225,14 +361,14 @@ export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> =
 
             {!isFounderViewer && !hasEnoughLc && (
               <p className="text-[11px] text-center text-[#FCA5A5]">
-                Te faltan {(effectiveCost - currentUserLinkCoins).toLocaleString('es-ES')} LC para comprarla directamente.
+                Te faltan {(effectiveCost - currentUserLinkCoins).toLocaleString('es-ES')} LC para comprar otra copia.
               </p>
             )}
           </div>
         )}
 
-        {/* Acción exclusiva del Fundador en perfil ajeno */}
-        {!isOwnProfile && isFounderViewer && !isUnlocked && onFounderGrant && (
+        {/* Acción exclusiva del Fundador en perfil ajeno (permite otorgar múltiples copias) */}
+        {!isOwnProfile && isFounderViewer && onFounderGrant && (
           <button
             type="button"
             disabled={busy}
@@ -243,6 +379,8 @@ export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> =
             <span>
               {busy
                 ? 'Otorgando...'
+                : isUnlocked
+                ? `Otorgar otra copia a ${ownerName} (0 LC · Fundador)`
                 : `Otorgar a ${ownerName} (0 LC · Fundador)`}
             </span>
           </button>

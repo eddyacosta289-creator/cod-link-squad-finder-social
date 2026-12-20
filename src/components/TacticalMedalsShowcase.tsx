@@ -3,6 +3,7 @@ import {
   Award,
   CheckCircle2,
   Coins,
+  Eye,
   Search,
   Send,
   ShoppingCart,
@@ -167,26 +168,31 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
       .slice(0, 10);
   }, [remotePlayers, extraPlayersById, currentUser.id, recipientQuery]);
 
-  const unlockedBySlug = useMemo(() => {
-    const map = new Map<string, UserMedalRecord>();
+  const recordsBySlug = useMemo(() => {
+    const map = new Map<string, UserMedalRecord[]>();
     for (const r of userMedals) {
-      map.set(r.medalSlug.toLowerCase(), r);
+      const key = r.medalSlug.toLowerCase();
+      const existing = map.get(key) ?? [];
+      existing.push(r);
+      map.set(key, existing);
     }
     if (targetIsFounder) {
       for (const medal of catalog) {
         const key = medal.slug.toLowerCase();
         if (!map.has(key)) {
-          map.set(key, {
-            id: `founder-public-${medal.slug}`,
-            userId: targetUserId,
-            medalId: medal.id ?? medal.slug,
-            medalSlug: medal.slug,
-            unlockMethod: 'founder_grant',
-            unlockedAt: '2026-01-01T12:00:00.000Z',
-            grantedByName: 'Eddyboom28',
-            eventLabel: 'Director Fundador de COD LINK',
-            coinsPaid: 0,
-          });
+          map.set(key, [
+            {
+              id: `founder-public-${medal.slug}`,
+              userId: targetUserId,
+              medalId: medal.id ?? medal.slug,
+              medalSlug: medal.slug,
+              unlockMethod: 'founder_grant',
+              unlockedAt: '2026-01-01T12:00:00.000Z',
+              grantedByName: 'Eddyboom28',
+              eventLabel: 'Director Fundador de COD LINK',
+              coinsPaid: 0,
+            },
+          ]);
         }
       }
     }
@@ -195,8 +201,18 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
 
   const earnedMedalsList = useMemo(
     () =>
-      catalog.filter((m) => unlockedBySlug.has(m.slug.toLowerCase())),
-    [catalog, unlockedBySlug]
+      catalog
+        .filter((m) => (recordsBySlug.get(m.slug.toLowerCase())?.length ?? 0) > 0)
+        .map((medal) => ({
+          medal,
+          copies: recordsBySlug.get(medal.slug.toLowerCase()) ?? [],
+        })),
+    [catalog, recordsBySlug]
+  );
+
+  const totalCopiesCount = useMemo(
+    () => earnedMedalsList.reduce((sum, entry) => sum + entry.copies.length, 0),
+    [earnedMedalsList]
   );
 
   const isEligibleForMerit = useCallback(
@@ -244,7 +260,9 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
   const visibleCatalog = useMemo(() => {
     switch (filter) {
       case 'unlocked':
-        return catalog.filter((m) => unlockedBySlug.has(m.slug.toLowerCase()));
+        return catalog.filter(
+          (m) => (recordsBySlug.get(m.slug.toLowerCase())?.length ?? 0) > 0
+        );
       case 'roles':
         return catalog.filter((m) => m.category === 'rol');
       case 'special':
@@ -254,11 +272,9 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
       default:
         return catalog;
     }
-  }, [catalog, filter, unlockedBySlug]);
+  }, [catalog, filter, recordsBySlug]);
 
-  const unlockedCount = catalog.filter((m) =>
-    unlockedBySlug.has(m.slug.toLowerCase())
-  ).length;
+  const unlockedCount = earnedMedalsList.length;
 
   const handleUnlockMerit = async () => {
     if (!selectedMedal || busy || !isOwnProfile) return;
@@ -272,10 +288,9 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
       });
       setModalFeedback({ ok: res.ok, message: res.message });
       if (res.ok && res.record) {
-        setUserMedals((prev) => [
-          res.record!,
-          ...prev.filter((r) => r.medalSlug !== res.record!.medalSlug),
-        ]);
+        setUserMedals((prev) =>
+          prev.some((r) => r.id === res.record!.id) ? prev : [res.record!, ...prev]
+        );
       }
     } finally {
       setBusy(false);
@@ -294,10 +309,9 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
       });
       setBannerFeedback({ ok: res.ok, message: res.message });
       if (res.ok && res.record && isOwnProfile) {
-        setUserMedals((prev) => [
-          res.record!,
-          ...prev.filter((r) => r.medalSlug !== res.record!.medalSlug),
-        ]);
+        setUserMedals((prev) =>
+          prev.some((r) => r.id === res.record!.id) ? prev : [res.record!, ...prev]
+        );
       }
       if (res.ok && typeof res.newLinkCoins === 'number') {
         onOwnLinkCoinsChanged?.(res.newLinkCoins);
@@ -319,10 +333,9 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
       });
       setModalFeedback({ ok: res.ok, message: res.message });
       if (res.ok && res.record) {
-        setUserMedals((prev) => [
-          res.record!,
-          ...prev.filter((r) => r.medalSlug !== res.record!.medalSlug),
-        ]);
+        setUserMedals((prev) =>
+          prev.some((r) => r.id === res.record!.id) ? prev : [res.record!, ...prev]
+        );
         if (typeof res.newLinkCoins === 'number') {
           onOwnLinkCoinsChanged?.(res.newLinkCoins);
         }
@@ -345,10 +358,9 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
       });
       setModalFeedback({ ok: res.ok, message: res.message });
       if (res.ok && res.record) {
-        setUserMedals((prev) => [
-          res.record!,
-          ...prev.filter((r) => r.medalSlug !== res.record!.medalSlug),
-        ]);
+        setUserMedals((prev) =>
+          prev.some((r) => r.id === res.record!.id) ? prev : [res.record!, ...prev]
+        );
       }
     } finally {
       setBusy(false);
@@ -372,10 +384,11 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
           onOwnLinkCoinsChanged?.(res.newLinkCoins);
         }
         if (selectedRecipient.id === targetUserId && res.record) {
-          setUserMedals((prev) => [
-            res.record!,
-            ...prev.filter((r) => r.medalSlug !== res.record!.medalSlug),
-          ]);
+          setUserMedals((prev) =>
+            prev.some((r) => r.id === res.record!.id)
+              ? prev
+              : [res.record!, ...prev]
+          );
         }
         window.setTimeout(() => {
           setSendTargetMedal(null);
@@ -449,14 +462,17 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
         </span>
       </div>
 
-      {/* Bloque público: Mis medallas de honor / Medallas de honor */}
-      <div className="p-3 sm:p-3.5 rounded-2xl bg-[#0D1016] border border-[#E2A43B]/30 space-y-2.5">
+      {/* Vitrina pública agrupada: Mis medallas de honor / Medallas de honor */}
+      <div className="p-3.5 sm:p-4 rounded-2xl bg-[#0D1016] border border-[#E2A43B]/35 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <Award className="w-4 h-4 text-[#FBBF24] shrink-0" aria-hidden="true" />
             <h3 className="text-xs sm:text-sm font-bold text-[#F1F3F5] truncate">
               {isOwnProfile ? 'Mis medallas de honor' : 'Medallas de honor'}
             </h3>
+            <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-[9px] font-bold text-[#6EE7B7] shrink-0">
+              100% público
+            </span>
             {targetIsFounder && (
               <span className="px-1.5 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[9px] font-bold text-[#FDE68A] shrink-0">
                 16/16 Fundador
@@ -464,7 +480,10 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
             )}
           </div>
           <span className="text-[11px] font-mono-tabular font-bold text-[#FBBF24] shrink-0">
-            {unlockedCount} / {catalog.length} ganadas
+            {unlockedCount} / {catalog.length}
+            {totalCopiesCount > unlockedCount
+              ? ` · ${totalCopiesCount} copias`
+              : ''}
           </span>
         </div>
 
@@ -475,28 +494,48 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
               : `${targetUserName} aún no exhibe medallas de honor.`}
           </p>
         ) : (
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
-            {earnedMedalsList.map((medal) => (
-              <button
-                key={`honor-${medal.slug}`}
-                type="button"
-                onClick={() => {
-                  setModalFeedback(null);
-                  setSelectedMedal(medal);
-                }}
-                title={`${medal.name} · Ver detalle`}
-                className="flex flex-col items-center shrink-0 w-[60px] cursor-pointer group focus:outline-none"
-              >
-                <TacticalMedalArtwork
-                  medal={medal}
-                  size="sm"
-                  className="group-hover:scale-105 transition-transform"
-                />
-                <span className="mt-1 text-[9px] font-semibold text-[#D1D5DB] leading-tight text-center line-clamp-1 w-full">
-                  {medal.shortName}
-                </span>
-              </button>
-            ))}
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 sm:gap-3">
+            {earnedMedalsList.map(({ medal, copies }) => {
+              const count = copies.length;
+              return (
+                <div
+                  key={`honor-${medal.slug}`}
+                  className="relative p-3 rounded-xl bg-[#11151C] border border-[#E2A43B]/40 flex flex-col items-center text-center gap-2"
+                >
+                  {count > 1 && (
+                    <span
+                      className="absolute top-2 right-2 px-2 py-0.5 rounded-lg bg-[#12261C] border border-[#22C55E]/50 text-[11px] font-mono-tabular font-bold text-[#4ADE80]"
+                      title={`${count} copias obtenidas`}
+                    >
+                      x{count}
+                    </span>
+                  )}
+
+                  <TacticalMedalArtwork medal={medal} size="md" />
+
+                  <div className="min-w-0 w-full space-y-0.5">
+                    <p className="text-xs font-bold text-[#F1F3F5] leading-tight line-clamp-2">
+                      {medal.shortName}
+                    </p>
+                    <p className="text-[10px] text-[#9CA3AF] font-mono-tabular">
+                      {count} {count === 1 ? 'copia' : 'copias'}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalFeedback(null);
+                      setSelectedMedal(medal);
+                    }}
+                    className="w-full min-h-[30px] px-2 py-1 rounded-lg bg-[#18212F] hover:bg-[#223045] border border-[#38BDF8]/40 text-[10px] font-semibold text-[#BAE6FD] inline-flex items-center justify-center gap-1 cursor-pointer transition-colors mt-auto"
+                  >
+                    <Eye className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    <span>Ver detalles</span>
+                  </button>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
@@ -557,8 +596,9 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 sm:gap-3">
           {visibleCatalog.map((medal) => {
-            const record = unlockedBySlug.get(medal.slug.toLowerCase());
-            const unlocked = Boolean(record);
+            const copies = recordsBySlug.get(medal.slug.toLowerCase()) ?? [];
+            const copyCount = copies.length;
+            const unlocked = copyCount > 0;
             const meritReady = !unlocked && isEligibleForMerit(medal);
             const isBuyingThis = busyCardSlug === medal.slug;
             const effectivePriceLc = getEffectiveMedalPriceLc(
@@ -588,10 +628,18 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
                     <Sparkles className="w-3 h-3" aria-hidden="true" />
                   </span>
                 )}
-                {unlocked && (
+                {unlocked && copyCount > 1 && (
+                  <span
+                    className="absolute top-2 right-2 px-1.5 py-0.5 rounded-lg bg-[#12261C] border border-[#22C55E]/55 text-[10px] font-mono-tabular font-bold text-[#4ADE80]"
+                    title={`${copyCount} copias obtenidas`}
+                  >
+                    x{copyCount}
+                  </span>
+                )}
+                {unlocked && copyCount === 1 && (
                   <span
                     className="absolute top-2 right-2 w-5 h-5 rounded-full bg-emerald-500/20 border border-emerald-500/50 text-[#6EE7B7] flex items-center justify-center"
-                    title="Desbloqueada"
+                    title="Desbloqueada (1 copia)"
                   >
                     <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
                   </span>
@@ -604,7 +652,7 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
                     setSelectedMedal(medal);
                   }}
                   className="flex flex-col items-center cursor-pointer group focus:outline-none"
-                  title={`Ver detalles de ${medal.name}`}
+                  title={`Ver detalles e historial de ${medal.name}`}
                 >
                   <TacticalMedalArtwork
                     medal={medal}
@@ -624,7 +672,7 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
                 <div className="w-full space-y-1.5 mt-auto pt-1">
                   <button
                     type="button"
-                    disabled={isBuyingThis || (isOwnProfile && unlocked)}
+                    disabled={isBuyingThis}
                     onClick={() =>
                       setConfirmAction({ kind: 'buy_self_card', medal })
                     }
@@ -634,10 +682,12 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
                     <span>
                       {isBuyingThis
                         ? 'Comprando...'
-                        : isOwnProfile && unlocked
-                        ? 'Obtenida'
                         : isFounderViewer
-                        ? 'Añadir'
+                        ? isOwnProfile && unlocked
+                          ? 'Añadir +1'
+                          : 'Añadir'
+                        : isOwnProfile && unlocked
+                        ? 'Comprar +1'
                         : 'Comprar'}
                     </span>
                   </button>
@@ -657,11 +707,11 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
         </div>
       )}
 
-      {/* Visor público ampliado */}
+      {/* Visor público ampliado con historial unitario */}
       {selectedMedal && (
         <TacticalMedalViewerModal
           medal={selectedMedal}
-          record={unlockedBySlug.get(selectedMedal.slug.toLowerCase()) ?? null}
+          records={recordsBySlug.get(selectedMedal.slug.toLowerCase()) ?? []}
           ownerName={targetUserName}
           isOwnProfile={isOwnProfile}
           isFounderViewer={isFounderViewer}

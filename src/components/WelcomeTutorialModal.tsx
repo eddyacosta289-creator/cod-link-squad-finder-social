@@ -62,9 +62,9 @@ const TUTORIAL_STEPS: TutorialStep[] = [
         icon: Gift,
       },
       {
-        title: 'Mis medallas de honor con fecha y origen',
+        title: 'Mis medallas de honor con historial unitario público',
         detail:
-          'Cada Medalla Táctica obtenida o ganada en eventos oficiales se muestra públicamente con su fecha exacta y origen.',
+          'Cada Medalla Táctica puede acumular múltiples copias (x2, x3) y muestra públicamente el historial de cada copia con su fecha y origen exacto.',
         icon: Medal,
       },
     ],
@@ -200,6 +200,12 @@ const TUTORIAL_STEPS: TutorialStep[] = [
         detail:
           'Para obsequiar una medalla a otro jugador debes seleccionarla en el catálogo oficial y usar "Regalar" con su precio real en LC.',
         icon: Medal,
+      },
+      {
+        title: 'Historial unitario 100% público (x2, x3)',
+        detail:
+          'Puedes acumular varias copias de la misma medalla. Cualquier visitante puede abrir sus detalles y ver cada copia (evento, compra propia con LC o regalo) con su fecha.',
+        icon: Award,
       },
       {
         title: 'Confirmación flotante en cada operación',

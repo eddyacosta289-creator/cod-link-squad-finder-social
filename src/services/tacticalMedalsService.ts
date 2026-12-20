@@ -210,7 +210,9 @@ export async function fetchUserMedalsPublic(
 ): Promise<UserMedalRecord[]> {
   const localRecords = readLocalUserMedals(userId);
   if (!isSupabaseUuid(userId)) {
-    return localRecords;
+    return [...localRecords].sort(
+      (a, b) => Date.parse(b.unlockedAt) - Date.parse(a.unlockedAt)
+    );
   }
 
   try {
@@ -219,10 +221,12 @@ export async function fetchUserMedalsPublic(
       .select('*')
       .eq('user_id', userId)
       .order('unlocked_at', { ascending: false })
-      .limit(100);
+      .limit(500);
 
     if (error || !Array.isArray(data)) {
-      return localRecords;
+      return [...localRecords].sort(
+        (a, b) => Date.parse(b.unlockedAt) - Date.parse(a.unlockedAt)
+      );
     }
 
     const remoteMapped: UserMedalRecord[] = (data as Record<string, unknown>[])
@@ -232,7 +236,7 @@ export async function fetchUserMedalsPublic(
         ).trim();
         const found = findTacticalMedalBySlugOrId(rawMedalRef, catalog);
         return {
-          id: String(row.id ?? `um-${userId}-${idx}`),
+          id: String(row.id ?? `um-${userId}-${idx}-${rawMedalRef}`),
           userId: String(row.user_id ?? userId),
           medalId: found?.id ?? rawMedalRef,
           medalSlug: found?.slug ?? rawMedalRef.toLowerCase(),
@@ -247,28 +251,52 @@ export async function fetchUserMedalsPublic(
         };
       });
 
-    // Fusionar por slug sin duplicados priorizando Supabase
-    const bySlug = new Map<string, UserMedalRecord>();
-    for (const r of remoteMapped) {
-      bySlug.set(r.medalSlug, r);
-    }
-    for (const l of localRecords) {
-      if (!bySlug.has(l.medalSlug)) {
-        bySlug.set(l.medalSlug, l);
+    // Preservar TODAS las copias unitarias (sin colapsar por medalSlug).
+    // Fusionamos por id y evitamos duplicar una copia local que ya exista en Supabase
+    // con el mismo slug, método y marca de tiempo aproximada (<= 5s).
+    const merged: UserMedalRecord[] = [...remoteMapped];
+    const seenIds = new Set(remoteMapped.map((r) => r.id));
+
+    for (const local of localRecords) {
+      if (seenIds.has(local.id)) continue;
+      const localTs = Date.parse(local.unlockedAt) || 0;
+      const matchesRemoteCopy = remoteMapped.some((rem) => {
+        if (rem.medalSlug.toLowerCase() !== local.medalSlug.toLowerCase()) {
+          return false;
+        }
+        if (rem.unlockMethod !== local.unlockMethod) return false;
+        const remTs = Date.parse(rem.unlockedAt) || 0;
+        const sameTime = Math.abs(remTs - localTs) <= 5000;
+        const sameEvent =
+          String(rem.eventLabel ?? '').trim().toLowerCase() ===
+          String(local.eventLabel ?? '').trim().toLowerCase();
+        return sameTime && sameEvent;
+      });
+      if (!matchesRemoteCopy) {
+        merged.push(local);
+        seenIds.add(local.id);
       }
     }
-    const merged = Array.from(bySlug.values()).sort(
-      (a, b) => Date.parse(b.unlockedAt) - Date.parse(a.unlockedAt)
-    );
+
+    merged.sort((a, b) => Date.parse(b.unlockedAt) - Date.parse(a.unlockedAt));
     writeLocalUserMedals(userId, merged);
     return merged;
   } catch {
-    return localRecords;
+    return [...localRecords].sort(
+      (a, b) => Date.parse(b.unlockedAt) - Date.parse(a.unlockedAt)
+    );
   }
 }
 
-async function insertUserMedalRow(record: UserMedalRecord): Promise<boolean> {
-  if (!isSupabaseUuid(record.userId)) return false;
+async function insertUserMedalRow(
+  record: UserMedalRecord
+): Promise<{ ok: boolean; insertedId?: string; duplicateConstraint?: boolean }> {
+  if (!isSupabaseUuid(record.userId)) return { ok: false };
+
+  const safeGrantedBy =
+    record.grantedBy && isSupabaseUuid(record.grantedBy)
+      ? record.grantedBy
+      : null;
 
   const candidates: Record<string, unknown>[] = [
     {
@@ -277,9 +305,18 @@ async function insertUserMedalRow(record: UserMedalRecord): Promise<boolean> {
       medal_slug: record.medalSlug,
       unlock_method: record.unlockMethod,
       unlocked_at: record.unlockedAt,
-      granted_by: record.grantedBy && isSupabaseUuid(record.grantedBy)
-        ? record.grantedBy
-        : null,
+      granted_by: safeGrantedBy,
+      granted_by_name: record.grantedByName ?? null,
+      event_label: record.eventLabel ?? null,
+      coins_paid: record.coinsPaid ?? 0,
+    },
+    {
+      user_id: record.userId,
+      medal_id: record.medalId,
+      medal_slug: record.medalSlug,
+      unlock_method: record.unlockMethod,
+      unlocked_at: record.unlockedAt,
+      granted_by: safeGrantedBy,
       event_label: record.eventLabel ?? null,
     },
     {
@@ -287,9 +324,7 @@ async function insertUserMedalRow(record: UserMedalRecord): Promise<boolean> {
       medal_id: record.medalId,
       unlock_method: record.unlockMethod,
       unlocked_at: record.unlockedAt,
-      granted_by: record.grantedBy && isSupabaseUuid(record.grantedBy)
-        ? record.grantedBy
-        : null,
+      granted_by: safeGrantedBy,
       event_label: record.eventLabel ?? null,
     },
     {
@@ -297,30 +332,45 @@ async function insertUserMedalRow(record: UserMedalRecord): Promise<boolean> {
       medal_slug: record.medalSlug,
       unlock_method: record.unlockMethod,
       unlocked_at: record.unlockedAt,
-      granted_by: record.grantedBy && isSupabaseUuid(record.grantedBy)
-        ? record.grantedBy
-        : null,
+      granted_by: safeGrantedBy,
       event_label: record.eventLabel ?? null,
     },
   ];
 
   for (const payload of candidates) {
     try {
-      const { error } = await supabase.from('user_medals').insert(payload);
-      if (!error) return true;
-      if (error.code === '23505') return true; // ya existe
+      const { data, error } = await supabase
+        .from('user_medals')
+        .insert(payload)
+        .select('id')
+        .maybeSingle();
+      if (!error) {
+        return {
+          ok: true,
+          insertedId: data?.id ? String(data.id) : undefined,
+        };
+      }
+      if (error.code === '23505') {
+        // Si Supabase aún tuviera un UNIQUE(user_id, medal_id), no bloqueamos la acumulación local
+        return { ok: false, duplicateConstraint: true };
+      }
       if (!isSchemaMismatchError(error)) break;
     } catch {
       break;
     }
   }
-  return false;
+  return { ok: false };
+}
+
+function createUniqueMedalRecordId(medalSlug: string): string {
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `um-${Date.now()}-${rand}-${medalSlug}`;
 }
 
 function saveLocalMedalRecord(record: UserMedalRecord): UserMedalRecord[] {
   const current = readLocalUserMedals(record.userId);
-  const exists = current.some((r) => r.medalSlug === record.medalSlug);
-  const next = exists ? current : [record, ...current];
+  const existsById = current.some((r) => r.id === record.id);
+  const next = existsById ? current : [record, ...current];
   writeLocalUserMedals(record.userId, next);
   return next;
 }
@@ -342,7 +392,7 @@ export async function unlockMedalByMerit(input: {
   }
 
   const record: UserMedalRecord = {
-    id: `um-${Date.now()}-${medal.slug}`,
+    id: createUniqueMedalRecordId(medal.slug),
     userId,
     medalId: medal.id,
     medalSlug: medal.slug,
@@ -351,12 +401,15 @@ export async function unlockMedalByMerit(input: {
     coinsPaid: 0,
   };
 
-  await insertUserMedalRow(record);
-  saveLocalMedalRecord(record);
+  const inserted = await insertUserMedalRow(record);
+  const finalRecord: UserMedalRecord = inserted.insertedId
+    ? { ...record, id: inserted.insertedId }
+    : record;
+  saveLocalMedalRecord(finalRecord);
 
   return {
     ok: true,
-    record,
+    record: finalRecord,
     message: `¡Medalla "${medal.name}" desbloqueada gratis por mérito!`,
   };
 }
@@ -375,15 +428,8 @@ export async function purchaseMedalForSelf(input: {
   newLinkCoins?: number;
   message: string;
 }> {
-  const { profile, medal, existingMedals } = input;
+  const { profile, medal } = input;
   const isFounder = isStrictFounderAccount(profile);
-
-  if (existingMedals.some((m) => m.medalSlug === medal.slug)) {
-    return {
-      ok: false,
-      message: `Ya posees la medalla "${medal.name}". Las medallas son únicas por perfil.`,
-    };
-  }
 
   const effectiveCost = getEffectiveMedalPriceLc(medal.priceLc, isFounder);
   if (!isFounder && profile.linkCoins < effectiveCost) {
@@ -391,7 +437,7 @@ export async function purchaseMedalForSelf(input: {
       ok: false,
       message: `Saldo insuficiente. Necesitas ${effectiveCost.toLocaleString(
         'es-ES'
-      )} LC para desbloquear "${medal.name}".`,
+      )} LC para adquirir "${medal.name}".`,
     };
   }
 
@@ -420,7 +466,7 @@ export async function purchaseMedalForSelf(input: {
   }
 
   const record: UserMedalRecord = {
-    id: `um-${Date.now()}-${medal.slug}`,
+    id: createUniqueMedalRecordId(medal.slug),
     userId: profile.id,
     medalId: medal.id,
     medalSlug: medal.slug,
@@ -428,18 +474,22 @@ export async function purchaseMedalForSelf(input: {
     unlockedAt: new Date().toISOString(),
     grantedBy: isFounder ? profile.id : null,
     grantedByName: isFounder ? profile.gamerTag : null,
+    eventLabel: isFounder ? 'Añadida por el Fundador' : null,
     coinsPaid: effectiveCost,
   };
 
-  await insertUserMedalRow(record);
-  saveLocalMedalRecord(record);
+  const inserted = await insertUserMedalRow(record);
+  const finalRecord: UserMedalRecord = inserted.insertedId
+    ? { ...record, id: inserted.insertedId }
+    : record;
+  saveLocalMedalRecord(finalRecord);
 
   return {
     ok: true,
-    record,
+    record: finalRecord,
     newLinkCoins: nextBalance,
     message: isFounder
-      ? `Medalla "${medal.name}" añadida a tu perfil (0 LC · Fundador).`
+      ? `Copia de "${medal.name}" añadida a tu perfil (0 LC · Fundador).`
       : `¡Compraste "${medal.name}" para tu perfil por ${effectiveCost.toLocaleString(
           'es-ES'
         )} LC!`,
@@ -465,7 +515,7 @@ export async function grantMedalAsFounder(input: {
   }
 
   const record: UserMedalRecord = {
-    id: `um-${Date.now()}-${medal.slug}`,
+    id: createUniqueMedalRecordId(medal.slug),
     userId: recipientId,
     medalId: medal.id,
     medalSlug: medal.slug,
@@ -477,8 +527,11 @@ export async function grantMedalAsFounder(input: {
     coinsPaid: 0,
   };
 
-  await insertUserMedalRow(record);
-  saveLocalMedalRecord(record);
+  const inserted = await insertUserMedalRow(record);
+  const finalRecord: UserMedalRecord = inserted.insertedId
+    ? { ...record, id: inserted.insertedId }
+    : record;
+  saveLocalMedalRecord(finalRecord);
 
   if (recipientId !== founderProfile.id && isSupabaseUuid(recipientId)) {
     sendNotificationToRecipientsInSupabase({
@@ -487,15 +540,15 @@ export async function grantMedalAsFounder(input: {
       type: 'gift',
       title: `¡Recibiste la medalla "${medal.name}"!`,
       message: `${founderProfile.gamerTag} te otorgó la medalla táctica "${medal.name}"${
-        record.eventLabel ? ` (${record.eventLabel})` : ''
+        finalRecord.eventLabel ? ` (${finalRecord.eventLabel})` : ''
       }.`,
     }).catch(() => {});
   }
 
   return {
     ok: true,
-    record,
-    message: `Otorgaste la medalla "${medal.name}" a ${recipientName} (0 LC · Fundador).`,
+    record: finalRecord,
+    message: `Otorgaste una copia de "${medal.name}" a ${recipientName} (0 LC · Fundador).`,
   };
 }
 
@@ -561,7 +614,7 @@ export async function purchaseAndSendMedalToFriend(input: {
   }
 
   const record: UserMedalRecord = {
-    id: `um-${Date.now()}-${medal.slug}`,
+    id: createUniqueMedalRecordId(medal.slug),
     userId: recipientId,
     medalId: medal.id,
     medalSlug: medal.slug,
@@ -570,13 +623,16 @@ export async function purchaseAndSendMedalToFriend(input: {
     grantedBy: profile.id,
     grantedByName: profile.gamerTag,
     eventLabel: isFounder
-      ? 'Regalo del Fundador'
-      : `Regalo de amigo (${profile.gamerTag})`,
+      ? `Regalo del Fundador (${profile.gamerTag})`
+      : `Regalo de amigo (@${profile.gamerTag})`,
     coinsPaid: effectiveCost,
   };
 
-  await insertUserMedalRow(record);
-  saveLocalMedalRecord(record);
+  const inserted = await insertUserMedalRow(record);
+  const finalRecord: UserMedalRecord = inserted.insertedId
+    ? { ...record, id: inserted.insertedId }
+    : record;
+  saveLocalMedalRecord(finalRecord);
 
   if (isSupabaseUuid(recipientId)) {
     sendNotificationToRecipientsInSupabase({
@@ -590,7 +646,7 @@ export async function purchaseAndSendMedalToFriend(input: {
 
   return {
     ok: true,
-    record,
+    record: finalRecord,
     newLinkCoins: nextBalance,
     message: isFounder
       ? `Enviaste "${medal.name}" a ${recipientName} (0 LC · Fundador).`
@@ -886,7 +942,7 @@ export async function awardMedalFromBatch(input: {
   }
 
   const awardRecord: UserMedalRecord = {
-    id: `um-${Date.now()}-${batch.medalSlug}`,
+    id: createUniqueMedalRecordId(batch.medalSlug),
     userId: recipientId,
     medalId: medal?.id ?? batch.medalId,
     medalSlug: batch.medalSlug,
@@ -900,8 +956,11 @@ export async function awardMedalFromBatch(input: {
     coinsPaid: 0,
   };
 
-  await insertUserMedalRow(awardRecord);
-  saveLocalMedalRecord(awardRecord);
+  const inserted = await insertUserMedalRow(awardRecord);
+  const finalAwardRecord: UserMedalRecord = inserted.insertedId
+    ? { ...awardRecord, id: inserted.insertedId }
+    : awardRecord;
+  saveLocalMedalRecord(finalAwardRecord);
 
   const updatedBatch: CreatorMedalBatchRecord = {
     ...batch,
