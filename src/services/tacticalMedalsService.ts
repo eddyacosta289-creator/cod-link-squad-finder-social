@@ -1019,9 +1019,170 @@ export interface MedalMeritProgress {
   target: number;
   unitLabel: string;
   eligible: boolean;
+  /** true cuando proviene de la tabla real user_merit_progress en Supabase */
+  fromDbProgress?: boolean;
 }
 
 export type MedalMeritProgressMap = Record<string, MedalMeritProgress>;
+
+export const MERIT_UPDATED_EVENT = 'codlink:merit-updated';
+
+export interface TrackMeritActionResult {
+  ok: boolean;
+  medalId: string;
+  medalSlug?: string;
+  medalName?: string;
+  unlocked: boolean;
+  awardsGranted: number;
+  progress: number;
+  target: number;
+  totalOwned: number;
+}
+
+/**
+ * Llama al RPC repetible de Supabase track_merit_action(p_medal_id, p_increment).
+ * Cuando el usuario llega a la meta, Supabase otorga la medalla en user_medals con
+ * fecha real, reinicia current_count a 0 y devuelve { unlocked, awards_granted,
+ * progress, target, total_owned }.
+ */
+export async function trackMeritAction(
+  pMedalId: string,
+  pIncrement = 1
+): Promise<TrackMeritActionResult> {
+  const cleanId = String(pMedalId ?? '').trim();
+  const safeIncrement = Math.max(1, Math.floor(Number(pIncrement) || 1));
+  const matched = findTacticalMedalBySlugOrId(cleanId, TACTICAL_MEDALS_CATALOG);
+
+  if (!cleanId) {
+    return {
+      ok: false,
+      medalId: cleanId,
+      unlocked: false,
+      awardsGranted: 0,
+      progress: 0,
+      target: matched?.meritTarget ?? 10,
+      totalOwned: 0,
+    };
+  }
+
+  try {
+    const { data, error } = await supabase.rpc('track_merit_action', {
+      p_medal_id: cleanId,
+      p_increment: safeIncrement,
+    });
+
+    if (error || data == null) {
+      return {
+        ok: false,
+        medalId: cleanId,
+        medalSlug: matched?.slug,
+        medalName: matched?.name,
+        unlocked: false,
+        awardsGranted: 0,
+        progress: 0,
+        target: matched?.meritTarget ?? 10,
+        totalOwned: 0,
+      };
+    }
+
+    const rawObj = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | undefined;
+    if (!rawObj) {
+      return {
+        ok: false,
+        medalId: cleanId,
+        medalSlug: matched?.slug,
+        medalName: matched?.name,
+        unlocked: false,
+        awardsGranted: 0,
+        progress: 0,
+        target: matched?.meritTarget ?? 10,
+        totalOwned: 0,
+      };
+    }
+
+    const result: TrackMeritActionResult = {
+      ok: true,
+      medalId: cleanId,
+      medalSlug: matched?.slug,
+      medalName: matched?.name,
+      unlocked: Boolean(rawObj.unlocked),
+      awardsGranted: Math.max(0, Math.floor(Number(rawObj.awards_granted ?? 0) || 0)),
+      progress: Math.max(0, Math.floor(Number(rawObj.progress ?? 0) || 0)),
+      target: Math.max(
+        1,
+        Math.floor(Number(rawObj.target ?? matched?.meritTarget ?? 10) || 10)
+      ),
+      totalOwned: Math.max(0, Math.floor(Number(rawObj.total_owned ?? 0) || 0)),
+    };
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent<TrackMeritActionResult>(MERIT_UPDATED_EVENT, {
+          detail: result,
+        })
+      );
+    }
+
+    return result;
+  } catch {
+    return {
+      ok: false,
+      medalId: cleanId,
+      medalSlug: matched?.slug,
+      medalName: matched?.name,
+      unlocked: false,
+      awardsGranted: 0,
+      progress: 0,
+      target: matched?.meritTarget ?? 10,
+      totalOwned: 0,
+    };
+  }
+}
+
+/**
+ * Lee directamente el progreso real desde user_merit_progress en Supabase.
+ */
+export async function fetchUserMeritProgressRows(
+  userId: string,
+  catalog: TacticalMedal[] = TACTICAL_MEDALS_CATALOG
+): Promise<Record<string, { current: number; target: number }>> {
+  const map: Record<string, { current: number; target: number }> = {};
+  if (!isSupabaseUuid(userId)) return map;
+
+  try {
+    const { data, error } = await supabase
+      .from('user_merit_progress')
+      .select('*')
+      .eq('user_id', userId)
+      .limit(50);
+
+    if (error || !Array.isArray(data)) return map;
+
+    for (const row of data as Record<string, unknown>[]) {
+      const ref = String(
+        row.medal_id ?? row.medal_slug ?? row.medal_code ?? ''
+      ).trim();
+      if (!ref) continue;
+      const found = findTacticalMedalBySlugOrId(ref, catalog);
+      const key = (found?.slug ?? ref).toLowerCase();
+      const current = Math.max(
+        0,
+        Math.floor(Number(row.current_count ?? row.progress ?? 0) || 0)
+      );
+      const target = Math.max(
+        1,
+        Math.floor(
+          Number(row.target_count ?? row.target ?? found?.meritTarget ?? 10) || 10
+        )
+      );
+      map[key] = { current, target };
+    }
+  } catch {
+    // silent fallback
+  }
+
+  return map;
+}
 
 export interface MeritEvaluationHints {
   isOwnProfile?: boolean;
@@ -1327,7 +1488,24 @@ export async function fetchUserMeritProgress(
       target,
       unitLabel: medal.meritUnitLabel || 'acciones',
       eligible: current >= target,
+      fromDbProgress: false,
     };
+  }
+
+  // Priorizar los valores autoritativos de user_merit_progress (que se reinician a 0 tras otorgar x1, x2, x3...)
+  if (isSupabaseUuid(userId)) {
+    const dbProgressMap = await fetchUserMeritProgressRows(userId, catalog);
+    for (const [slugKey, dbEntry] of Object.entries(dbProgressMap)) {
+      const prev = progressMap[slugKey];
+      const medal = catalog.find((m) => m.slug.toLowerCase() === slugKey);
+      progressMap[slugKey] = {
+        current: dbEntry.current,
+        target: dbEntry.target,
+        unitLabel: prev?.unitLabel ?? medal?.meritUnitLabel ?? 'acciones',
+        eligible: dbEntry.current >= dbEntry.target,
+        fromDbProgress: true,
+      };
+    }
   }
 
   return progressMap;
@@ -1352,7 +1530,8 @@ export async function evaluateAndAutoUnlockMerits(input: {
   for (const medal of catalog) {
     const slugLower = medal.slug.toLowerCase();
     const prog = progressMap[slugLower];
-    if (!prog || !prog.eligible) continue;
+    // Si esta medalla ya usa el RPC repetible user_merit_progress, no interferir localmente
+    if (!prog || !prog.eligible || prog.fromDbProgress) continue;
 
     const alreadyMeritUnlocked = runningList.some(
       (m) =>

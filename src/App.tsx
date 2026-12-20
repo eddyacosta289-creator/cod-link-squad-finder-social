@@ -247,6 +247,7 @@ import {
   subscribeToTacticalSquads,
   updateTacticalSquadInSupabase,
 } from './services/tacticalSquadService';
+import { trackMeritAction } from './services/tacticalMedalsService';
 import {
   DEFAULT_WHEEL_PRIZES,
   FREE_DAILY_WHEEL_SPINS,
@@ -1120,6 +1121,20 @@ export default function App() {
 
   const showXpFeedback = (text: string, rankedUp = false) => {
     setXpToast({ id: Date.now() + Math.random(), text, rankedUp });
+  };
+
+  const triggerMeritTrack = (medalId: string, increment = 1) => {
+    trackMeritAction(medalId, increment)
+      .then((res) => {
+        if (res.ok && res.unlocked) {
+          const label = res.medalName || 'Medalla Táctica';
+          showXpFeedback(
+            `¡Medalla obtenida: "${label}"! Ahora tienes x${res.totalOwned}.`,
+            true
+          );
+        }
+      })
+      .catch(() => {});
   };
 
   useEffect(() => {
@@ -3862,6 +3877,7 @@ export default function App() {
           XP_REWARDS.CREATE_POST,
           'Registrar en vitrina de victorias'
         );
+        triggerMeritTrack('victory_wall');
       } catch {
         showXpFeedback('No se pudo guardar la victoria. Intenta de nuevo.');
       }
@@ -3931,6 +3947,9 @@ export default function App() {
           ? 'Publicar en vitrina de victorias'
           : 'Publicar en el muro'
       );
+      if (input.category === 'Victoria') {
+        triggerMeritTrack('victory_wall');
+      }
     } catch {
       setPosts((prev) => prev.filter((p) => p.id !== optimisticId));
       showXpFeedback('No se pudo publicar en la base de datos. Intenta de nuevo.');
@@ -4034,6 +4053,10 @@ export default function App() {
         XP_REWARDS.CREATE_POST,
         'Publicar clase en Armería'
       );
+      if (shouldShareToFeed) {
+        triggerMeritTrack('armorer');
+      }
+      triggerMeritTrack('favorite_weapons');
     } catch (err) {
       showXpFeedback(
         err instanceof Error
@@ -5507,6 +5530,10 @@ export default function App() {
       );
     }
 
+    if (!isSelfPurchase) {
+      triggerMeritTrack('best_friend');
+    }
+
     if (!isSelfPurchase && visitedPlayer && visitedPlayer.id === target.id) {
       fetchUserGiftLogsSummary(target.id, {}, { includeUnitDetails: false })
         .then((summary) => setVisitedReceivedGifts(summary.receivedGifts))
@@ -5952,6 +5979,7 @@ export default function App() {
       );
       showXpFeedback('¡Video publicado en Zona Creadores!');
       refreshCreatorVideosNow().catch(() => {});
+      triggerMeritTrack('creators');
     }
     return { ok: res.ok, errorMessage: res.errorMessage };
   };
@@ -6463,6 +6491,9 @@ export default function App() {
           );
         }
         await refreshCreatorEventsNow(createdEvent);
+        if (!isDraft) {
+          triggerMeritTrack('creators');
+        }
       }
       return {
         ok: res.ok,
@@ -6994,6 +7025,7 @@ export default function App() {
       `Escuadra "${created.name}" creada (1/${created.maxMembers} · ${created.mode || 'BR'}).`,
       true
     );
+    triggerMeritTrack('squad_leader');
     return true;
   };
 
@@ -9292,6 +9324,9 @@ export default function App() {
                   .catch(() => {});
               }
             }
+
+            // Registrar giro real en la Ruleta Táctica para mérito repetible "Suerte"
+            triggerMeritTrack('luck');
 
             return {
               ok: true,

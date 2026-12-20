@@ -22,7 +22,9 @@ import {
   isVipActive,
 } from '../services/sessionService';
 import {
+  MERIT_UPDATED_EVENT,
   MedalMeritProgressMap,
+  TrackMeritActionResult,
   UserMedalRecord,
   evaluateAndAutoUnlockMerits,
   fetchTacticalMedalsCatalog,
@@ -199,6 +201,44 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
   useEffect(() => {
     loadMedals();
   }, [loadMedals]);
+
+  useEffect(() => {
+    if (!isOwnProfile) return;
+    const handleMeritUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<TrackMeritActionResult>).detail;
+      if (!detail?.ok) return;
+
+      const slugKey = detail.medalSlug?.toLowerCase();
+      if (slugKey) {
+        setMeritProgress((prev) => ({
+          ...prev,
+          [slugKey]: {
+            current: detail.progress,
+            target: detail.target,
+            unitLabel: prev[slugKey]?.unitLabel ?? 'acciones',
+            eligible: detail.progress >= detail.target,
+            fromDbProgress: true,
+          },
+        }));
+      }
+
+      if (detail.unlocked) {
+        const displayName = detail.medalName || 'Medalla';
+        setBannerFeedback({
+          ok: true,
+          message: `¡Medalla obtenida: "${displayName}"! Ahora tienes x${detail.totalOwned}. Contador reiniciado (${detail.progress} / ${detail.target}).`,
+        });
+        fetchUserMedalsPublic(targetUserId, catalog).then((records) => {
+          setUserMedals(records);
+        });
+      }
+    };
+
+    window.addEventListener(MERIT_UPDATED_EVENT, handleMeritUpdated);
+    return () => {
+      window.removeEventListener(MERIT_UPDATED_EVENT, handleMeritUpdated);
+    };
+  }, [isOwnProfile, targetUserId, catalog]);
 
   useEffect(() => {
     if (!sendTargetMedal) return;
@@ -703,7 +743,7 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
                   </span>
                 </button>
 
-                {/* Progreso de mérito por constancia (ej. 4 / 20) */}
+                {/* Progreso real desde user_merit_progress (ej. 4 / 15) */}
                 <div className="w-full space-y-1 px-0.5">
                   <div className="flex items-center justify-between text-[9px] font-mono-tabular">
                     <span className="text-[#9CA3AF] truncate pr-1">Mérito</span>
@@ -727,6 +767,9 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
                       style={{ width: `${progressPct}%` }}
                     />
                   </div>
+                  <p className="text-[9px] text-[#8B93A1] leading-tight">
+                    Al llegar: se otorga y reinicia a 0.
+                  </p>
                 </div>
 
                 {/* Dos botones cortos y legibles sin truncado en móvil */}

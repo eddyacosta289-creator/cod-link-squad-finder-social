@@ -268,6 +268,9 @@ export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> =
                   style={{ width: `${progressPct}%` }}
                 />
               </div>
+              <p className="text-[10px] text-[#9CA3AF] leading-snug pt-0.5">
+                Al llegar a la meta ({progressTarget} / {progressTarget}) se otorga la medalla automáticamente y el contador vuelve a 0 para seguir sumando x2, x3, etc.
+              </p>
             </div>
           </div>
         </div>
