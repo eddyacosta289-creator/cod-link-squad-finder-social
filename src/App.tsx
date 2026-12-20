@@ -9205,7 +9205,8 @@ export default function App() {
             let rankedUp = false;
             let newRankName: string | undefined;
 
-            // Cuenta Fundador: exención/modo prueba para no alterar la economía real
+            // Mantener LC/XP sin alterar economía para Fundador; pero si sale regalo/ítem de vitrina,
+            // SIEMPRE persistirlo en gift_logs y actualizar la vitrina (costo 0 LC, sin descontar saldo).
             if (!isFounderAccount) {
               if (prize.type === 'lc' && !res.handledByRpc) {
                 handleUpdateProfile({
@@ -9217,112 +9218,114 @@ export default function App() {
                 rankedUp = applied.rankedUp;
                 newRankName = applied.newRank.name;
                 handleUpdateProfile(applied.profile);
-              } else if (
-                (prize.type === 'vip_gift' || prize.type === 'tactical_gift') &&
-                prize.gift
-              ) {
-                const gift = prize.gift;
-                const nowIso = new Date().toISOString();
-
-                // Persistir de forma real en gift_logs (fuente real de la vitrina propia y ajena)
-                const [giftLogRes, giftTxId] = await Promise.all([
-                  insertGiftLogRow({
-                    senderId: profile.id,
-                    receiverId: profile.id,
-                    gift,
-                    isFree: true,
-                    coinsSpentOverride: 0,
-                    senderXp: 0,
-                    receiverXp: 0,
-                  }),
-                  insertGiftTransactionRow({
-                    senderId: profile.id,
-                    receiverId: profile.id,
-                    gift,
-                    isFounder: false,
-                    coinsCostOverride: 0,
-                  }),
-                ]);
-
-                const insertedId =
-                  giftLogRes.id || giftTxId || `wheel-${gift.id}-${Date.now()}`;
-                if (giftLogRes.id) {
-                  seenGiftLogIdsRef.current.add(String(giftLogRes.id));
-                }
-
-                // Actualización optimista inmediata en la vitrina local
-                const existingIdx = profile.receivedGifts.findIndex(
-                  (item) => item.giftId === gift.id
-                );
-                const nextReceived = [...profile.receivedGifts];
-                if (existingIdx >= 0) {
-                  nextReceived[existingIdx] = {
-                    ...nextReceived[existingIdx],
-                    count: nextReceived[existingIdx].count + 1,
-                    fromOrToTag: 'Ruleta Táctica',
-                    lastDateLabel: 'Ahora',
-                  };
-                } else {
-                  nextReceived.unshift({
-                    giftId: gift.id,
-                    count: 1,
-                    direction: 'received',
-                    fromOrToTag: 'Ruleta Táctica',
-                    lastDateLabel: 'Ahora',
-                  });
-                }
-                const newUnit: UserGiftUnitRecord = {
-                  id: insertedId,
-                  giftId: gift.id,
-                  senderId: profile.id,
-                  senderTag: 'Premio · Ruleta Táctica',
-                  senderAvatar: profile.avatarUrl,
-                  isSelfPurchase: true,
-                  coinsSpent: 0,
-                  createdAtIso: nowIso,
-                  createdAtLabel: formatGiftDateTimeLabel(nowIso),
-                };
-                handleUpdateProfile({
-                  ...profile,
-                  receivedGifts: nextReceived,
-                  receivedGiftUnits: [
-                    newUnit,
-                    ...(profile.receivedGiftUnits ?? []),
-                  ],
-                });
-
-                // Forzar recarga real de la vitrina desde Supabase (propia y perfil visitado si coincide)
-                fetchUserGiftLogsSummary(
-                  profile.id,
-                  { [profile.id]: profile.gamerTag },
-                  {
-                    includeUnitDetails: true,
-                    avatarById: profile.avatarUrl
-                      ? { [profile.id]: profile.avatarUrl }
-                      : {},
-                  }
-                )
-                  .then((summary) => {
-                    if (summary.receivedGifts.length > 0) {
-                      for (const row of summary.receivedRawLogs) {
-                        if (row.id) seenGiftLogIdsRef.current.add(String(row.id));
-                      }
-                      setProfile((current) =>
-                        current && current.id === profile.id
-                          ? {
-                              ...current,
-                              receivedGifts: summary.receivedGifts,
-                              receivedGiftUnits: summary.receivedGiftUnits,
-                            }
-                          : current
-                      );
-                      if (visitedPlayer?.id === profile.id) {
-                        setVisitedReceivedGifts(summary.receivedGifts);
-                      }
-                    }
-                  })
-                  .catch(() => {});
               }
+            }
+
+            if (
+              (prize.type === 'vip_gift' || prize.type === 'tactical_gift') &&
+              prize.gift
+            ) {
+              const gift = prize.gift;
+              const nowIso = new Date().toISOString();
+
+              // Persistir de forma real en gift_logs (fuente real de la vitrina propia y ajena)
+              const [giftLogRes, giftTxId] = await Promise.all([
+                insertGiftLogRow({
+                  senderId: profile.id,
+                  receiverId: profile.id,
+                  gift,
+                  isFree: true,
+                  coinsSpentOverride: 0,
+                  senderXp: 0,
+                  receiverXp: 0,
+                }),
+                insertGiftTransactionRow({
+                  senderId: profile.id,
+                  receiverId: profile.id,
+                  gift,
+                  isFounder: isFounderAccount,
+                  coinsCostOverride: 0,
+                }),
+              ]);
+
+              const insertedId =
+                giftLogRes.id || giftTxId || `wheel-${gift.id}-${Date.now()}`;
+              if (giftLogRes.id) {
+                seenGiftLogIdsRef.current.add(String(giftLogRes.id));
+              }
+
+              // Actualización optimista inmediata en la vitrina local
+              const existingIdx = profile.receivedGifts.findIndex(
+                (item) => item.giftId === gift.id
+              );
+              const nextReceived = [...profile.receivedGifts];
+              if (existingIdx >= 0) {
+                nextReceived[existingIdx] = {
+                  ...nextReceived[existingIdx],
+                  count: nextReceived[existingIdx].count + 1,
+                  fromOrToTag: 'Ruleta Táctica',
+                  lastDateLabel: 'Ahora',
+                };
+              } else {
+                nextReceived.unshift({
+                  giftId: gift.id,
+                  count: 1,
+                  direction: 'received',
+                  fromOrToTag: 'Ruleta Táctica',
+                  lastDateLabel: 'Ahora',
+                });
+              }
+              const newUnit: UserGiftUnitRecord = {
+                id: insertedId,
+                giftId: gift.id,
+                senderId: profile.id,
+                senderTag: 'Premio · Ruleta Táctica',
+                senderAvatar: profile.avatarUrl,
+                isSelfPurchase: true,
+                coinsSpent: 0,
+                createdAtIso: nowIso,
+                createdAtLabel: formatGiftDateTimeLabel(nowIso),
+              };
+              handleUpdateProfile({
+                ...profile,
+                receivedGifts: nextReceived,
+                receivedGiftUnits: [
+                  newUnit,
+                  ...(profile.receivedGiftUnits ?? []),
+                ],
+              });
+
+              // Forzar recarga real de la vitrina desde Supabase (propia y perfil visitado si coincide)
+              fetchUserGiftLogsSummary(
+                profile.id,
+                { [profile.id]: profile.gamerTag },
+                {
+                  includeUnitDetails: true,
+                  avatarById: profile.avatarUrl
+                    ? { [profile.id]: profile.avatarUrl }
+                    : {},
+                }
+              )
+                .then((summary) => {
+                  if (summary.receivedGifts.length > 0) {
+                    for (const row of summary.receivedRawLogs) {
+                      if (row.id) seenGiftLogIdsRef.current.add(String(row.id));
+                    }
+                    setProfile((current) =>
+                      current && current.id === profile.id
+                        ? {
+                            ...current,
+                            receivedGifts: summary.receivedGifts,
+                            receivedGiftUnits: summary.receivedGiftUnits,
+                          }
+                        : current
+                    );
+                    if (visitedPlayer?.id === profile.id) {
+                      setVisitedReceivedGifts(summary.receivedGifts);
+                    }
+                  }
+                })
+                .catch(() => {});
             }
 
             // Registrar giro real en la Ruleta Táctica para mérito repetible "Suerte"
