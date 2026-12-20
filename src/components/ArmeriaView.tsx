@@ -8,12 +8,14 @@ import {
   ExternalLink,
   ImagePlus,
   Plus,
+  Search,
   Sparkles,
   X,
 } from 'lucide-react';
 import { MEDIA_ASSETS } from '../data/assetRegistry';
 import { getRankById } from '../data/ranks';
 import { uploadArmoryImageMedia } from '../services/mediaStorageService';
+import { scrollToTopInstant } from '../utils/scroll';
 import { FOUNDER_BADGE_LABEL } from '../services/sessionService';
 import {
   ArmeriaLoadout,
@@ -184,10 +186,22 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
   onSharePost,
   onVisitPlayer,
 }) => {
+  const [armeriaTab, setArmeriaTab] = useState<'publicaciones' | 'buscar' | 'mis_clases'>('publicaciones');
+  const [searchQuery, setSearchQuery] = useState('');
   const [filter, setFilter] = useState<ArmeriaFilter>('Todas');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [selectedGuideIdx, setSelectedGuideIdx] = useState(0);
+
+  const switchArmeriaTab = (next: 'publicaciones' | 'buscar' | 'mis_clases') => {
+    setArmeriaTab(next);
+    if (next === 'mis_clases') {
+      setFilter('Mis Clases');
+    } else if (filter === 'Mis Clases' && next === 'publicaciones') {
+      setFilter('Todas');
+    }
+    scrollToTopInstant();
+  };
 
   // Estado del formulario "+ Publicar Clase"
   const [classTitle, setClassTitle] = useState('');
@@ -211,12 +225,25 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
 
   const activeGuide = ARMERIA_GUIDE_EXAMPLES[selectedGuideIdx] ?? ARMERIA_GUIDE_EXAMPLES[0];
 
+  const normalizedQuery = searchQuery.trim().toLowerCase();
   const visibleLoadouts = loadouts.filter((item) => {
-    if (filter === 'Todas') return true;
-    if (filter === 'MJ') return item.mode === 'MJ';
-    if (filter === 'BR') return item.mode === 'BR';
-    return item.authorId === profile.id;
+    if (armeriaTab === 'mis_clases') {
+      return item.authorId === profile.id;
+    }
+    const modeOk =
+      filter === 'Todas'
+        ? true
+        : filter === 'MJ'
+        ? item.mode === 'MJ'
+        : filter === 'BR'
+        ? item.mode === 'BR'
+        : item.authorId === profile.id;
+    if (!modeOk) return false;
+    if (!normalizedQuery) return true;
+    const hay = `${item.weaponName} ${item.weaponClass} ${item.classTitle ?? ''} ${item.playstyleRole ?? ''} ${item.authorName} ${item.gunsmithCode ?? ''}`.toLowerCase();
+    return hay.includes(normalizedQuery);
   });
+  const mySavedCount = loadouts.filter((i) => i.authorId === profile.id).length;
 
   const handleCopyCode = (id: string, code: string) => {
     if (!code.trim()) return;
@@ -367,30 +394,87 @@ export const ArmeriaView: React.FC<ArmeriaViewProps> = ({
           </button>
         </div>
 
-        {/* Filtros rápidos: Todas, MJ, BR, Mis Clases */}
-        <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-xl bg-[#0D1014] border border-[#222731] max-w-full">
+        {/* Sub-pestañas superiores claras de Armería Meta */}
+        <div
+          role="tablist"
+          aria-label="Secciones de Armería Meta"
+          className="sticky top-[54px] z-20 flex items-center gap-1 p-1 rounded-xl bg-[#0D1014]/95 backdrop-blur-md border border-[#222731] overflow-x-auto no-scrollbar"
+        >
           {(
             [
-              { id: 'Todas', label: 'Todas' },
-              { id: 'MJ', label: 'Multijugador (MJ)' },
-              { id: 'BR', label: 'Battle Royale (BR)' },
-              { id: 'Mis Clases', label: 'Mis Clases' },
-            ] as { id: ArmeriaFilter; label: string }[]
-          ).map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setFilter(item.id)}
-              className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                filter === item.id
-                  ? 'bg-[#2563EB] text-white'
-                  : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
+              { id: 'buscar', label: 'Buscar / Filtros' },
+              { id: 'publicaciones', label: `Publicaciones / Capturas (${loadouts.length})` },
+              { id: 'mis_clases', label: `Mis Clases (${mySavedCount})` },
+            ] as { id: 'publicaciones' | 'buscar' | 'mis_clases'; label: string }[]
+          ).map((tab) => {
+            const active = armeriaTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => switchArmeriaTab(tab.id)}
+                className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 flex-1 cursor-pointer ${
+                  active
+                    ? 'bg-[#2563EB] text-white'
+                    : 'text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#161B23]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
+
+        {/* Bloque de búsqueda y filtros (visible en Buscar / Filtros) */}
+        {armeriaTab === 'buscar' && (
+          <div className="space-y-3 pt-1">
+            <div className="relative">
+              <Search
+                className="w-4 h-4 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar por arma, categoría, rol, código o creador..."
+                className="w-full min-h-[42px] pl-9 pr-3 py-2 rounded-xl bg-[#0D1014] border border-[#2A313E] text-xs sm:text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#3B82F6]"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-xl bg-[#0D1014] border border-[#222731] max-w-full">
+              {(
+                [
+                  { id: 'Todas', label: 'Todas' },
+                  { id: 'MJ', label: 'Multijugador (MJ)' },
+                  { id: 'BR', label: 'Battle Royale (BR)' },
+                  { id: 'Mis Clases', label: 'Mis Clases' },
+                ] as { id: ArmeriaFilter; label: string }[]
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setFilter(item.id);
+                    scrollToTopInstant();
+                  }}
+                  className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    filter === item.id
+                      ? 'bg-[#2563EB] text-white'
+                      : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-[11px] text-[#9CA3AF]">
+              Mostrando <strong className="text-[#F1F3F5] font-mono-tabular">{visibleLoadouts.length}</strong> clase(s) coincidentes.
+            </p>
+          </div>
+        )}
       </section>
 
       {publishBanner && (

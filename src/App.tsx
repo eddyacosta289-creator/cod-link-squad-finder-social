@@ -64,6 +64,7 @@ import {
 } from './data/ranks';
 import { FOUNDER_OFFICIAL_NEWS_ANNOUNCEMENT } from './data/seedFeed';
 import { getTacticalReactionMeta } from './data/tacticalIcons';
+import { scrollToTopInstant } from './utils/scroll';
 import {
   SupabaseGiftLogRow,
   SupabaseProfileRow,
@@ -580,6 +581,7 @@ export default function App() {
   const [notifBannerDismissed, setNotifBannerDismissed] = useState(false);
 
   const profileRef = useRef<UserProfile | null>(profile);
+  const mainRef = useRef<HTMLElement | null>(null);
   profileRef.current = profile;
 
   const playersByIdRef = useRef<Record<string, OtherPlayerProfile>>(
@@ -3638,6 +3640,7 @@ export default function App() {
       setVisitedPlayer(null);
       setRefugioInitialTab(null);
       setActiveNav('feed');
+      scrollToTopInstant(mainRef.current);
       return;
     }
     if (dest !== 'refugio') {
@@ -3645,6 +3648,7 @@ export default function App() {
     }
     setVisitedPlayer(null);
     setActiveNav(dest);
+    scrollToTopInstant(mainRef.current);
   };
 
   const handleRequestSystemNotifications = async () => {
@@ -4656,7 +4660,12 @@ export default function App() {
   const safeVisitPlayer = (player: OtherPlayerProfile) => {
     if (mutuallyBlockedIds.includes(player.id)) return;
     setVisitedPlayer(player);
+    scrollToTopInstant(mainRef.current);
   };
+
+  useEffect(() => {
+    scrollToTopInstant(mainRef.current);
+  }, [activeNav, visitedPlayer?.id]);
 
   const handleMarkDirectMessagesAsRead = async (peerId: string) => {
     const currentUser = profileRef.current;
@@ -7972,6 +7981,11 @@ export default function App() {
         pendingFriendRequestsCount={pendingFriendRequestsCount}
         pendingPurchaseRequestsCount={pendingPurchaseRequestsCount}
         onlinePlayersCount={visibleOnlinePublicPlayers.length}
+        wheelFreeRemaining={Math.max(
+          0,
+          FREE_DAILY_WHEEL_SPINS - wheelState.freeSpinsUsed
+        )}
+        wheelExtraTickets={wheelState.extraTickets}
         hasAppUpdate={hasAppUpdate}
         isUpdatingApp={isUpdatingApp}
         onUpdateApp={handleUpdateApp}
@@ -7983,9 +7997,14 @@ export default function App() {
           setConnectedPlayersOpen(true);
         }}
         onOpenPlayerSearch={() => setPlayerSearchOpen(true)}
+        onOpenWheel={() => setWheelModalOpen(true)}
+        onOpenTutorial={() => setTutorialModalOpen(true)}
       />
 
-      <main className="flex-1 w-full max-w-7xl mx-auto px-2.5 sm:px-6 pt-3.5 sm:pt-5 pb-24 lg:pb-10 overflow-x-hidden">
+      <main
+        ref={mainRef}
+        className="flex-1 w-full max-w-7xl mx-auto px-2.5 sm:px-6 pt-3.5 sm:pt-5 pb-24 lg:pb-10 overflow-x-hidden"
+      >
         {incomingPrivateCall &&
           privateChatTarget?.id !== incomingPrivateCall.callerId && (
             <div className="mb-4 px-3.5 py-2.5 rounded-2xl bg-[#101C16] border border-emerald-400/55 shadow-[0_0_20px_rgba(16,185,129,0.2)] flex flex-wrap items-center justify-between gap-2.5">
@@ -8660,6 +8679,13 @@ export default function App() {
                     blockedReasonsById={socialSnapshot.blockedReasonsById}
                     onUnblockPlayer={handleUnblockPlayer}
                     onOpenTutorial={() => setTutorialModalOpen(true)}
+                    onOpenWheel={() => setWheelModalOpen(true)}
+                    wheelFreeRemaining={Math.max(
+                      0,
+                      FREE_DAILY_WHEEL_SPINS - wheelState.freeSpinsUsed
+                    )}
+                    wheelExtraTickets={wheelState.extraTickets}
+                    onNavigate={handleNavigate}
                     hasAppUpdate={hasAppUpdate}
                     isUpdatingApp={isUpdatingApp}
                     onUpdateApp={handleUpdateApp}

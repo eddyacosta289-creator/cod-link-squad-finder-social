@@ -22,6 +22,7 @@ import {
   Video,
 } from 'lucide-react';
 import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
+import { scrollToTopInstant } from '../utils/scroll';
 import { CODLINK_ASSETS } from '../data/assetRegistry';
 import { ALL_GIFTS_CATALOG, getGiftById } from '../data/gifts';
 import { RANKS_CATALOG, getRankById } from '../data/ranks';
@@ -172,6 +173,15 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
   const [blockPanelOpen, setBlockPanelOpen] = useState(false);
   const [blockReason, setBlockReason] = useState('Acoso o lenguaje tóxico');
   const [blockingPlayer, setBlockingPlayer] = useState(false);
+  const [visitedTab, setVisitedTab] = useState<
+    'resumen' | 'medallas' | 'regalos' | 'armas'
+  >('resumen');
+  const switchVisitedTab = (
+    next: 'resumen' | 'medallas' | 'regalos' | 'armas'
+  ) => {
+    setVisitedTab(next);
+    scrollToTopInstant();
+  };
   const [founderVipFeedback, setFounderVipFeedback] = useState<{
     ok: boolean;
     message: string;
@@ -337,8 +347,9 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
           <span>Volver</span>
         </button>
 
-        <span className="text-xs text-[#8B93A1]">
-          Visitando Refugio de operador
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#152236] border border-[#3B82F6]/50 text-[11px] font-bold text-[#93C5FD]">
+          <Shield className="w-3.5 h-3.5 text-[#60A5FA]" aria-hidden="true" />
+          <span>Dónde estoy: Refugio</span>
         </span>
       </div>
 
@@ -775,7 +786,47 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
         )}
       </section>
 
-      {/* Apartado Rango e Insignias */}
+      {/* Sub-pestañas horizontales fijas del Refugio visitado (sin LC ajenos ni Ajustes) */}
+      <nav
+        aria-label="Secciones del Refugio visitado"
+        className="sticky top-[54px] z-20 -mx-1 px-1 py-1.5 bg-[#0B0D10]/95 backdrop-blur-md"
+      >
+        <div className="bg-[#14171C] border border-[#232832] rounded-2xl p-1 flex items-center gap-1 overflow-x-auto no-scrollbar">
+          {(
+            [
+              { id: 'resumen', label: 'Resumen', icon: Shield },
+              { id: 'medallas', label: 'Medallas', icon: Award },
+              { id: 'regalos', label: 'Regalos', icon: Gift },
+              { id: 'armas', label: 'Armas / Clases', icon: Crosshair },
+            ] as {
+              id: 'resumen' | 'medallas' | 'regalos' | 'armas';
+              label: string;
+              icon: React.FC<{ className?: string }>;
+            }[]
+          ).map((tab) => {
+            const TabIcon = tab.icon;
+            const active = visitedTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => switchVisitedTab(tab.id)}
+                className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 flex-1 transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#211B10] border border-[#E2A43B]/65 text-[#FBBF24]'
+                    : 'bg-transparent border border-transparent text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#191E26]'
+                }`}
+              >
+                <TabIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Apartado Rango e Insignias (Resumen) */}
+      {visitedTab === 'resumen' && (
       <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 space-y-4">
         <div className="flex items-center gap-2">
           <Shield className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
@@ -826,18 +877,22 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
           </div>
         )}
       </section>
+      )}
 
       {/* Medallas Tácticas (Estrictamente públicas, no transferibles, sin exponer LC) */}
-      <TacticalMedalsShowcase
-        currentUser={currentUser}
-        targetUserId={player.id}
-        targetUserName={player.gamerTag}
-        isOwnProfile={false}
-        isTargetFounder={playerIsFounder}
-        extraPlayersById={extraPlayersById}
-      />
+      {visitedTab === 'medallas' && (
+        <TacticalMedalsShowcase
+          currentUser={currentUser}
+          targetUserId={player.id}
+          targetUserName={player.gamerTag}
+          isOwnProfile={false}
+          isTargetFounder={playerIsFounder}
+          extraPlayersById={extraPlayersById}
+        />
+      )}
 
-      {/* Apartado Amistades */}
+      {/* Apartado Amistades (Resumen) */}
+      {visitedTab === 'resumen' && (
       <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -874,8 +929,10 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
           </div>
         )}
       </section>
+      )}
 
       {/* Apartado Vitrina de Regalos */}
+      {visitedTab === 'regalos' && (
       <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 space-y-3">
         <div className="flex items-center gap-2">
           <Gift className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
@@ -924,8 +981,11 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
           </div>
         )}
       </section>
+      )}
 
       {/* Apartado Armas Favoritas y Clases de Armería */}
+      {visitedTab === 'armas' && (
+      <div className="space-y-4">
       <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -1176,6 +1236,8 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
           </div>
         )}
       </section>
+      </div>
+      )}
 
       {confirmVipModalOpen && strictCurrentUserIsFounder && (
         <FounderVipConfirmModal

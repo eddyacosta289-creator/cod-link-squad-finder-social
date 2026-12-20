@@ -564,7 +564,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="font-display text-base sm:text-lg font-bold text-[#F9FAFB] leading-tight">
-                  Ruleta Táctica
+                  Ruleta Gratis
                 </h2>
                 <span
                   className={`px-2 py-0.5 rounded-md border text-[10px] font-bold font-mono-tabular ${
@@ -590,7 +590,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                 )}
               </div>
               <p className="text-[11px] text-[#B4BCC8] mt-0.5">
-                Gira y gana LC, XP y Regalos VIP Premium directo a tu vitrina.
+                3 tickets gratis diarios · Reinicio 19:00 (7:00 PM) · Gana LC, XP y Regalos VIP.
               </p>
             </div>
           </div>
@@ -601,7 +601,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
             className="min-h-[42px] px-4 py-2 rounded-xl bg-gradient-to-r from-[#E2A43B] to-[#FACC15] hover:brightness-105 text-[#0B0D10] text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-all shadow-[0_4px_16px_rgba(226,164,59,0.28)]"
           >
             <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Abrir ruleta</span>
+            <span>Ruleta Gratis</span>
           </button>
         </section>
       )}

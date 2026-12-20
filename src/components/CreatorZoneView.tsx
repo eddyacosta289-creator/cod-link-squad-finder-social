@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
 import { getRankById } from '../data/ranks';
+import { scrollToTopInstant } from '../utils/scroll';
 import {
   getCreatorEventStatusLabel,
   isCreatorEventActive,
@@ -253,6 +254,14 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
 
   const eventsManagerSectionRef = useRef<HTMLElement | null>(null);
   const eventCoverInputRef = useRef<HTMLInputElement | null>(null);
+  type CreatorZoneTab = 'guia' | 'eventos' | 'lotes' | 'premiar';
+  const [zoneTab, setZoneTab] = useState<CreatorZoneTab>(
+    canUploadVideo ? 'eventos' : 'guia'
+  );
+  const switchZoneTab = (next: CreatorZoneTab) => {
+    setZoneTab(next);
+    scrollToTopInstant();
+  };
 
   const [uploadOpen, setUploadOpen] = useState(false);
   const [sourceType, setSourceType] =
@@ -858,6 +867,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
   };
 
   const handleOpenCreateEventHere = () => {
+    setZoneTab('eventos');
     resetEventForm();
     setEventFormFeedback(null);
     setEventManagerOpen(true);
@@ -866,6 +876,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
   };
 
   const handleOpenManageEventsHere = () => {
+    setZoneTab('eventos');
     setEventManagerOpen(true);
     scrollToEventsManager();
   };
@@ -1603,8 +1614,95 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
 
       </section>
 
+      {/* Sub-pestañas superiores fijas de Zona Creadores */}
+      <nav
+        aria-label="Secciones de Zona Creadores"
+        className="sticky top-[54px] z-20 -mx-1 px-1 py-1.5 bg-[#0B0D10]/95 backdrop-blur-md"
+      >
+        <div className="bg-[#14171C] border border-[#232832] rounded-2xl p-1 flex items-center gap-1 overflow-x-auto no-scrollbar">
+          {(
+            [
+              { id: 'guia', label: 'Guía / Tutorial', icon: BookOpen },
+              { id: 'eventos', label: 'Eventos (10 USD)', icon: Trophy },
+              { id: 'lotes', label: 'Lotes y Pagos', icon: Wallet },
+              { id: 'premiar', label: 'Premiar Ganadores', icon: Award },
+            ] as {
+              id: CreatorZoneTab;
+              label: string;
+              icon: React.FC<{ className?: string }>;
+            }[]
+          ).map((tab) => {
+            const TabIcon = tab.icon;
+            const active = zoneTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => switchZoneTab(tab.id)}
+                className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 flex-1 transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#12263D] border border-[#38BDF8]/65 text-[#BAE6FD]'
+                    : 'bg-transparent border border-transparent text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#191E26]'
+                }`}
+              >
+                <TabIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* SUB-PESTAÑA: GUÍA / TUTORIAL */}
+      {zoneTab === 'guia' && (
+        <section className="bg-[#14171C] border border-[#38BDF8]/40 rounded-2xl p-4 sm:p-5 space-y-3.5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <h2 className="font-display text-lg sm:text-xl font-bold text-[#F1F3F5] flex items-center gap-2">
+                <BookOpen className="w-5 h-5 text-[#38BDF8]" aria-hidden="true" />
+                <span>Cómo organizar eventos y premiar en COD LINK</span>
+              </h2>
+              <p className="text-xs text-[#9CA3AF]">
+                Todo separado de forma clara: publicación de evento, compra de lotes de medallas y entrega al ganador.
+              </p>
+            </div>
+            {onOpenCreatorTutorial && (
+              <button
+                type="button"
+                onClick={onOpenCreatorTutorial}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Abrir tutorial completo</span>
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+            <div className="p-3 rounded-xl bg-[#0E131A] border border-[#E2A43B]/35 space-y-1">
+              <p className="font-bold text-[#FDE68A]">1. Eventos (10 USD)</p>
+              <p className="text-[#CBD5E1] leading-relaxed">
+                Publica tu torneo, scrim o sorteo. La tarifa del evento es de <strong>10 USD</strong> (independiente de los lotes de medallas).
+              </p>
+            </div>
+            <div className="p-3 rounded-xl bg-[#0E131A] border border-[#22C55E]/35 space-y-1">
+              <p className="font-bold text-[#6EE7B7]">2. Lotes y Pagos (-20% OFF)</p>
+              <p className="text-[#CBD5E1] leading-relaxed">
+                Elige cualquiera de las 16 medallas en lotes de <strong>5, 10 o 15</strong> unidades con <strong>20% OFF</strong> usando Link Coins.
+              </p>
+            </div>
+            <div className="p-3 rounded-xl bg-[#0E131A] border border-[#A855F7]/35 space-y-1">
+              <p className="font-bold text-[#DDD6FE]">3. Premiar Ganadores</p>
+              <p className="text-[#CBD5E1] leading-relaxed">
+                Entrega 1 medalla del lote a cada ganador. Se descuenta <code>remaining_qty</code> y se registra el nombre y fecha real del evento.
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* SOLICITUD COMPACTA DE ACTIVACIÓN COMO CREADOR DE CONTENIDO DENTRO DE ZONA CREADORES (is_creator = false) */}
-      {!canUploadVideo && onSubmitCreatorRequest && (
+      {zoneTab === 'guia' && !canUploadVideo && onSubmitCreatorRequest && (
         <section
           id="cz-creator-application-card"
           className="bg-gradient-to-br from-[#101A29] via-[#14171C] to-[#1A160E] border border-[#38BDF8]/40 rounded-2xl p-4 sm:p-5 space-y-3.5 min-w-0"
@@ -1954,7 +2052,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
       )}
 
       {/* PANEL DE ADMINISTRACIÓN EXCLUSIVO PARA EL FUNDADOR: Solicitudes de Creadores Pendientes */}
-      {isFounder && (
+      {zoneTab === 'guia' && isFounder && (
         <section
           id="cz-founder-pending-creators"
           className="bg-gradient-to-br from-[#1B160D] via-[#14171C] to-[#0E1824] border border-[#E2A43B]/55 rounded-2xl p-3.5 sm:p-5 space-y-3.5 min-w-0"
@@ -2162,6 +2260,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
       )}
 
       {/* Perfiles destacados de Creadores Verificados */}
+      {zoneTab === 'guia' && (
       <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-4 sm:p-5 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -2337,11 +2436,12 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
           </div>
         )}
       </section>
+      )}
 
 
 
       {/* PANEL COMPLETO DE CREACIÓN Y GESTIÓN DE EVENTOS DENTRO DE ZONA CREADORES */}
-      {canUploadVideo && (
+      {zoneTab === 'eventos' && canUploadVideo && (
         <section
           ref={eventsManagerSectionRef}
           id="creator-events-manager"
@@ -2898,13 +2998,6 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
               </div>
             </form>
           )}
-
-          {/* Lotes de Medallas Tácticas para Eventos (Creadores y Fundador) */}
-          <CreatorMedalBatchesPanel
-            profile={profile}
-            extraPlayersById={extraPlayersById}
-            onLinkCoinsChanged={onLinkCoinsChanged}
-          />
 
           {/* Lista de Eventos Creados y Administración Directa */}
           {(eventManagerOpen || myManagedEvents.length > 0) && (
@@ -3486,7 +3579,65 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
 
 
 
+      {/* SUB-PESTAÑA: LOTES Y PAGOS (5, 10 o 15 medallas con 20% OFF + canales claros) */}
+      {zoneTab === 'lotes' && (
+        <div className="space-y-4">
+          <div className="p-4 rounded-2xl bg-[#111923] border border-[#38BDF8]/40 space-y-2.5 text-xs">
+            <p className="font-bold text-[#7DD3FC] flex items-center gap-2">
+              <Wallet className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Canales de pago y separación de tarifas</span>
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[#D1D5DB]">
+              <div className="p-2.5 rounded-xl bg-[#0C1219] border border-[#243242]">
+                <p className="font-bold text-[#FDE68A]">Publicación de Evento: 10 USD</p>
+                <p className="mt-0.5 text-[11px] text-[#9CA3AF]">
+                  Se paga por separado (PayPal, Binance o coordinación directa con el Fundador) y NO incluye lotes de medallas.
+                </p>
+              </div>
+              <div className="p-2.5 rounded-xl bg-[#0C1219] border border-[#22C55E]/35">
+                <p className="font-bold text-[#6EE7B7]">Lotes de Medallas: Link Coins (-20% OFF)</p>
+                <p className="mt-0.5 text-[11px] text-[#9CA3AF]">
+                  Elige lotes de 5, 10 o 15 unidades de cualquiera de las 16 medallas usando tu saldo LC. {isFounder ? 'Privilegio Fundador: 0 LC.' : ''}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {canUploadVideo ? (
+            <CreatorMedalBatchesPanel
+              profile={profile}
+              extraPlayersById={extraPlayersById}
+              onLinkCoinsChanged={onLinkCoinsChanged}
+              viewMode="batches"
+            />
+          ) : (
+            <div className="p-4 rounded-2xl bg-[#14171C] border border-[#232832] text-xs text-[#9CA3AF]">
+              Esta sección es para Creadores Verificados. Solicita tu verificación en la pestaña <strong className="text-[#F1F3F5]">Guía / Tutorial</strong>.
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SUB-PESTAÑA: PREMIAR GANADORES (Descuento de remaining_qty + registro real de evento y fecha) */}
+      {zoneTab === 'premiar' && (
+        <div className="space-y-4">
+          {canUploadVideo ? (
+            <CreatorMedalBatchesPanel
+              profile={profile}
+              extraPlayersById={extraPlayersById}
+              onLinkCoinsChanged={onLinkCoinsChanged}
+              viewMode="award"
+            />
+          ) : (
+            <div className="p-4 rounded-2xl bg-[#14171C] border border-[#232832] text-xs text-[#9CA3AF]">
+              Solo los Creadores Verificados y el Fundador pueden entregar medallas desde sus lotes activos.
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Sorteos, Torneos y Eventos de la Comunidad */}
+      {zoneTab === 'eventos' && (
       <section className="bg-[#14171C] border border-[#E2A43B]/35 rounded-2xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -3863,8 +4014,10 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
           </div>
         )}
       </section>
+      )}
 
-      {/* Feed de Videos y Clips */}
+      {/* Feed de Videos y Clips (Dentro de Guía / Tutorial) */}
+      {zoneTab === 'guia' && (
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
           <h2 className="font-display text-lg sm:text-xl font-bold text-[#F1F3F5] flex items-center gap-2">
@@ -4208,6 +4361,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
           </div>
         )}
       </section>
+      )}
 
       {registerModalEvent && (
         <div

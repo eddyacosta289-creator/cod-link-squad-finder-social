@@ -36,13 +36,17 @@ interface CreatorMedalBatchesPanelProps {
   profile: UserProfile;
   extraPlayersById?: Record<string, OtherPlayerProfile>;
   onLinkCoinsChanged?: (newBalance: number) => void;
+  viewMode?: 'all' | 'batches' | 'award';
 }
 
 export const CreatorMedalBatchesPanel: React.FC<CreatorMedalBatchesPanelProps> = ({
   profile,
   extraPlayersById = {},
   onLinkCoinsChanged,
+  viewMode = 'all',
 }) => {
+  const showBuyForm = viewMode === 'all' || viewMode === 'batches';
+  const showAwardList = viewMode === 'all' || viewMode === 'award';
   const isFounder = isStrictFounderAccount(profile);
   const canManageBatches =
     isFounder || Boolean(profile.isCreator || profile.isVerifiedCreator);
@@ -215,10 +219,16 @@ export const CreatorMedalBatchesPanel: React.FC<CreatorMedalBatchesPanelProps> =
         <div>
           <h2 className="font-display text-xl font-bold text-[#F1F3F5] flex items-center gap-2 flex-wrap">
             <Award className="w-5 h-5 text-[#C084FC]" aria-hidden="true" />
-            <span>Lotes de Medallas para Eventos</span>
-            <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/45 text-[10px] font-bold text-[#6EE7B7]">
-              -20% OFF en lotes
+            <span>
+              {viewMode === 'award'
+                ? 'Premiar Ganadores de Eventos'
+                : 'Lotes de Medallas para Eventos'}
             </span>
+            {viewMode !== 'award' && (
+              <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/45 text-[10px] font-bold text-[#6EE7B7]">
+                -20% OFF en lotes
+              </span>
+            )}
             {isFounder && (
               <span className="px-2 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
                 0 LC · Fundador
@@ -226,7 +236,9 @@ export const CreatorMedalBatchesPanel: React.FC<CreatorMedalBatchesPanelProps> =
             )}
           </h2>
           <p className="mt-0.5 text-xs text-[#9CA3AF]">
-            Compra lotes de 5, 10 o 15 medallas con 20% de descuento y entrega 1 medalla del lote a cada ganador.
+            {viewMode === 'award'
+              ? 'Selecciona un lote activo y entrega 1 medalla al ganador (descuenta remaining_qty y guarda el nombre y fecha real del evento).'
+              : 'Compra lotes de 5, 10 o 15 medallas con 20% de descuento. Canales de pago y tarifa de evento (10 USD) son independientes.'}
           </p>
         </div>
 
@@ -269,6 +281,7 @@ export const CreatorMedalBatchesPanel: React.FC<CreatorMedalBatchesPanelProps> =
       )}
 
       {/* Formulario para comprar lote de medallas (5, 10 o 15 con 20% OFF) */}
+      {showBuyForm && (
       <form
         onSubmit={handleBuyBatch}
         className="p-4 rounded-xl bg-[#0E1116] border border-[#232832] space-y-3.5"
@@ -417,8 +430,10 @@ export const CreatorMedalBatchesPanel: React.FC<CreatorMedalBatchesPanelProps> =
           </button>
         </div>
       </form>
+      )}
 
       {/* Inventario de lotes activos y entrega a ganadores */}
+      {showAwardList && (
       <div className="space-y-2.5">
         <h3 className="text-xs font-bold uppercase tracking-wider text-[#DDD6FE] flex items-center gap-1.5">
           <Package className="w-4 h-4 text-[#C084FC]" aria-hidden="true" />
@@ -559,6 +574,7 @@ export const CreatorMedalBatchesPanel: React.FC<CreatorMedalBatchesPanelProps> =
           </div>
         )}
       </div>
+      )}
 
       <ActionConfirmModal
         open={Boolean(confirmBatchAction)}

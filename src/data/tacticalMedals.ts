@@ -136,19 +136,19 @@ export function getMedalOriginLabel(
 ): string {
   switch (method) {
     case 'merit':
-      return 'Desbloqueada por mérito';
+      return 'Mérito verificado';
     case 'lc_purchase':
     case 'purchase_lc':
-      return 'Compra propia con Link Coins';
+      return 'Compra con LC';
     case 'friend_gift':
       return 'Regalo de amigo';
     case 'event_grant':
       if (eventLabel && /regalo/i.test(eventLabel)) {
         return 'Regalo de amigo';
       }
-      return 'Lote de evento por creador';
+      return 'Evento de creador';
     case 'founder_grant':
-      return 'Otorgada por el Fundador';
+      return 'Regalo del fundador';
   }
 }
 
