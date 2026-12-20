@@ -100,6 +100,8 @@ export interface TacticalMedal {
   shortName: string;
   description: string;
   meritRequirement: string;
+  meritTarget: number;
+  meritUnitLabel: string;
   storagePath: string;
   publicUrl?: string;
   priceLc: number;
@@ -194,7 +196,9 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
     shortName: 'Armero',
     description:
       'Reconocimiento por aportar clases competitivas y configuraciones de Armería Meta útiles para la comunidad.',
-    meritRequirement: 'Publicar al menos 1 clase en la sección Armería.',
+    meritRequirement: 'Publicar 15 clases o cargas en Armería Meta.',
+    meritTarget: 15,
+    meritUnitLabel: 'cargas',
     storagePath: '01_armero.jpg',
     priceLc: 2700,
     accentColor: '#F59E0B',
@@ -211,7 +215,9 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
     shortName: 'Líder Escuadra',
     description:
       'Distintivo de mando para quienes organizan, convocan y dirigen una escuadra táctica activa.',
-    meritRequirement: 'Crear o liderar una escuadra activa en COD LINK.',
+    meritRequirement: 'Liderar 10 escuadras o salas tácticas.',
+    meritTarget: 10,
+    meritUnitLabel: 'liderazgos',
     storagePath: '02_lider_escuadra.jpg',
     priceLc: 3000,
     accentColor: '#38BDF8',
@@ -228,7 +234,9 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
     shortName: 'Muro Victoria',
     description:
       'Insignia de combate para operadores que comparten sus victorias destacadas en el Muro de Victoria.',
-    meritRequirement: 'Publicar al menos 1 partida ganada en el Muro de Victoria.',
+    meritRequirement: 'Subir 20 publicaciones en el Muro de Victoria.',
+    meritTarget: 20,
+    meritUnitLabel: 'publicaciones',
     storagePath: '03_muro_victoria.jpg',
     priceLc: 2800,
     accentColor: '#10B981',
@@ -245,7 +253,9 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
     shortName: 'Creadores',
     description:
       'Medalla oficial para creadores de contenido verificados que producen clips, guías o eventos.',
-    meritRequirement: 'Contar con estado de Creador Verificado activo.',
+    meritRequirement: 'Realizar 20 aportes (clips, eventos o publicaciones).',
+    meritTarget: 20,
+    meritUnitLabel: 'aportes',
     storagePath: '04_creadores.jpg',
     priceLc: 3200,
     accentColor: '#A855F7',
@@ -262,7 +272,9 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
     shortName: 'Mejor Amigo',
     description:
       'Celebra la lealtad y el compañerismo dentro de la red de operadores de COD LINK.',
-    meritRequirement: 'Tener 5 o más amistades confirmadas en COD LINK.',
+    meritRequirement: 'Enviar 15 regalos al mismo jugador.',
+    meritTarget: 15,
+    meritUnitLabel: 'regalos',
     storagePath: '05_mejor_amigo.jpg',
     priceLc: 2500,
     accentColor: '#EC4899',
@@ -279,7 +291,9 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
     shortName: 'Mejor Comprador',
     description:
       'Reconoce el apoyo constante a la economía del ecosistema COD LINK y su comunidad.',
-    meritRequirement: 'Completar una recarga aprobada o adquirirla con LC.',
+    meritRequirement: 'Completar 10 compras o envíos de regalos.',
+    meritTarget: 10,
+    meritUnitLabel: 'compras',
     storagePath: '06_mejor_comprador.jpg',
     priceLc: 4200,
     accentColor: '#EAB308',
@@ -296,7 +310,9 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
     shortName: 'Suerte',
     description:
       'Medalla de fortuna reservada para los afortunados de la Ruleta Táctica y sorteos especiales.',
-    meritRequirement: 'Participar activamente en la Ruleta Táctica o premios de sorteo.',
+    meritRequirement: 'Realizar 30 giros en la Ruleta Táctica.',
+    meritTarget: 30,
+    meritUnitLabel: 'giros',
     storagePath: '07_suerte.jpg',
     priceLc: 3100,
     accentColor: '#22C55E',
@@ -313,7 +329,9 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
     shortName: 'VIP',
     description:
       'Distinción dorada para los operadores que cuentan con suscripción VIP activa en COD LINK.',
-    meritRequirement: 'Activar una suscripción VIP vigente en COD LINK.',
+    meritRequirement: 'Completar 10 acciones o compras con VIP activo.',
+    meritTarget: 10,
+    meritUnitLabel: 'acciones VIP',
     storagePath: '08_vip.jpg',
     priceLc: 4800,
     accentColor: '#FBBF24',
@@ -330,7 +348,9 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
     shortName: 'Respeto',
     description:
       'Honor otorgado por juego limpio, buena actitud en chats y apoyo ejemplar a otros jugadores.',
-    meritRequirement: 'Otorgable por mérito comunitario, evento o compra directa.',
+    meritRequirement: 'Recibir 25 reconocimientos o reacciones.',
+    meritTarget: 25,
+    meritUnitLabel: 'reconocimientos',
     storagePath: '09_respeto.jpg',
     priceLc: 2600,
     accentColor: '#06B6D4',
@@ -347,7 +367,9 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
     shortName: 'MVP',
     description:
       'Máximo galardón individual para los MVP de partidas clasificatorias, torneos y eventos.',
-    meritRequirement: 'Registrar una victoria destacada como MVP o ganar un evento.',
+    meritRequirement: 'Registrar 15 marcas MVP en el Muro de Victoria.',
+    meritTarget: 15,
+    meritUnitLabel: 'marcas MVP',
     storagePath: '10_mejor_jugador.jpg',
     priceLc: 3800,
     accentColor: '#EF4444',
@@ -364,7 +386,9 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
     shortName: 'Rol Sniper',
     description:
       'Especialización de precisión a larga distancia y control de ángulos clave.',
-    meritRequirement: 'Desempeñar el rol Sniper en tu perfil de operador.',
+    meritRequirement: 'Completar 20 partidas o aportes con rol Sniper.',
+    meritTarget: 20,
+    meritUnitLabel: 'partidas',
     storagePath: '11_rol_sniper.jpg',
     priceLc: 3300,
     accentColor: '#60A5FA',
@@ -381,7 +405,9 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
     shortName: 'Rol Rusher',
     description:
       'Especialización de entrada agresiva, movilidad extrema y dominio en corto alcance.',
-    meritRequirement: 'Desempeñar el rol Rusher en tu perfil de operador.',
+    meritRequirement: 'Completar 20 partidas o aportes con rol Rusher.',
+    meritTarget: 20,
+    meritUnitLabel: 'partidas',
     storagePath: '12_rol_rusher.jpg',
     priceLc: 3300,
     accentColor: '#F97316',
@@ -398,7 +424,9 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
     shortName: 'Rol Soporte',
     description:
       'Especialización en cobertura táctica, reanimaciones, rachas y control de objetivos.',
-    meritRequirement: 'Desempeñar el rol Support / Soporte en tu perfil de operador.',
+    meritRequirement: 'Completar 20 partidas o aportes con rol Soporte.',
+    meritTarget: 20,
+    meritUnitLabel: 'partidas',
     storagePath: '13_soporte.jpg',
     priceLc: 3300,
     accentColor: '#14B8A6',
@@ -415,7 +443,9 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
     shortName: 'Rol Slayer',
     description:
       'Especialización de presión constante y liderazgo en eliminaciones para abrir el mapa.',
-    meritRequirement: 'Desempeñar el rol Slayer / Asalto en tu perfil de operador.',
+    meritRequirement: 'Completar 20 partidas o aportes con rol Asalto/Slayer.',
+    meritTarget: 20,
+    meritUnitLabel: 'partidas',
     storagePath: '14_asalto.jpg',
     priceLc: 3300,
     accentColor: '#DC2626',
@@ -432,7 +462,9 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
     shortName: 'Rol Recon',
     description:
       'Especialización de inteligencia, información en tiempo real y flanqueos estratégicos.',
-    meritRequirement: 'Desempeñar el rol Recon / Reconocimiento en tu perfil de operador.',
+    meritRequirement: 'Completar 20 partidas o aportes con rol Recon.',
+    meritTarget: 20,
+    meritUnitLabel: 'partidas',
     storagePath: '15_recon.jpg',
     priceLc: 3300,
     accentColor: '#818CF8',
@@ -449,7 +481,9 @@ export const TACTICAL_MEDALS_CATALOG: TacticalMedal[] = [
     shortName: 'Armas Fav.',
     description:
       'Reconoce la identidad personal de tu arsenal favorito en el Refugio (distinta a Armería Meta).',
-    meritRequirement: 'Configurar al menos 1 arma favorita en tu perfil de Refugio.',
+    meritRequirement: 'Guardar o compartir 15 clases favoritas.',
+    meritTarget: 15,
+    meritUnitLabel: 'clases',
     storagePath: '16_mis_armas_favoritas.jpg',
     priceLc: 2900,
     accentColor: '#D97706',

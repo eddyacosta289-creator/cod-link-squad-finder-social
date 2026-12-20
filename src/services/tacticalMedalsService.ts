@@ -375,43 +375,68 @@ function saveLocalMedalRecord(record: UserMedalRecord): UserMedalRecord[] {
   return next;
 }
 
+const inFlightMeritUnlocks = new Set<string>();
+
 /**
- * Desbloqueo gratuito por mérito al cumplir la tarea correspondiente.
+ * Desbloqueo gratuito por mérito al alcanzar la meta de constancia (10 a 30 acciones).
+ * Evita duplicados por el mismo trigger de mérito y registra siempre la fecha real actual.
  */
 export async function unlockMedalByMerit(input: {
   userId: string;
   medal: TacticalMedal;
   existingMedals: UserMedalRecord[];
-}): Promise<{ ok: boolean; record?: UserMedalRecord; message: string }> {
+}): Promise<{ ok: boolean; record?: UserMedalRecord; alreadyUnlocked?: boolean; message: string }> {
   const { userId, medal, existingMedals } = input;
-  if (existingMedals.some((m) => m.medalSlug === medal.slug)) {
+  const slugLower = medal.slug.toLowerCase();
+  const hasMeritCopy = existingMedals.some(
+    (m) =>
+      m.medalSlug.toLowerCase() === slugLower && m.unlockMethod === 'merit'
+  );
+  if (hasMeritCopy) {
     return {
       ok: true,
-      message: `Ya tienes la medalla "${medal.name}" desbloqueada.`,
+      alreadyUnlocked: true,
+      message: `Ya desbloqueaste la medalla "${medal.name}" por mérito.`,
     };
   }
 
-  const record: UserMedalRecord = {
-    id: createUniqueMedalRecordId(medal.slug),
-    userId,
-    medalId: medal.id,
-    medalSlug: medal.slug,
-    unlockMethod: 'merit',
-    unlockedAt: new Date().toISOString(),
-    coinsPaid: 0,
-  };
+  const lockKey = `${userId}:${slugLower}`;
+  if (inFlightMeritUnlocks.has(lockKey)) {
+    return {
+      ok: false,
+      alreadyUnlocked: true,
+      message: `Evaluación de "${medal.name}" en curso.`,
+    };
+  }
 
-  const inserted = await insertUserMedalRow(record);
-  const finalRecord: UserMedalRecord = inserted.insertedId
-    ? { ...record, id: inserted.insertedId }
-    : record;
-  saveLocalMedalRecord(finalRecord);
+  inFlightMeritUnlocks.add(lockKey);
+  try {
+    const nowIso = new Date().toISOString();
+    const record: UserMedalRecord = {
+      id: createUniqueMedalRecordId(medal.slug),
+      userId,
+      medalId: medal.id,
+      medalSlug: medal.slug,
+      unlockMethod: 'merit',
+      unlockedAt: nowIso,
+      eventLabel: `Mérito alcanzado (${medal.meritTarget} ${medal.meritUnitLabel})`,
+      coinsPaid: 0,
+    };
 
-  return {
-    ok: true,
-    record: finalRecord,
-    message: `¡Medalla "${medal.name}" desbloqueada gratis por mérito!`,
-  };
+    const inserted = await insertUserMedalRow(record);
+    const finalRecord: UserMedalRecord = inserted.insertedId
+      ? { ...record, id: inserted.insertedId }
+      : record;
+    saveLocalMedalRecord(finalRecord);
+
+    return {
+      ok: true,
+      record: finalRecord,
+      message: `¡Medalla "${medal.name}" desbloqueada gratis por mérito (${medal.meritTarget} / ${medal.meritTarget})!`,
+    };
+  } finally {
+    inFlightMeritUnlocks.delete(lockKey);
+  }
 }
 
 /**
@@ -988,3 +1013,364 @@ export async function awardMedalFromBatch(input: {
     message: `Entregaste 1 medalla "${batch.medalName}" a ${recipientName}. Restantes en el lote: ${nextRemaining}.`,
   };
 }
+
+export interface MedalMeritProgress {
+  current: number;
+  target: number;
+  unitLabel: string;
+  eligible: boolean;
+}
+
+export type MedalMeritProgressMap = Record<string, MedalMeritProgress>;
+
+export interface MeritEvaluationHints {
+  isOwnProfile?: boolean;
+  role?: string;
+  isVip?: boolean;
+  isCreator?: boolean;
+  isFounder?: boolean;
+  loadoutsCount?: number;
+  victoriesCount?: number;
+  mvpCount?: number;
+  leadsSquadCount?: number;
+  friendsCount?: number;
+  favoriteWeaponsCount?: number;
+}
+
+function classifyRoleSlug(roleRaw?: string): string | null {
+  const role = String(roleRaw ?? '').trim().toLowerCase();
+  if (!role) return null;
+  if (role.includes('sniper')) return 'rol-sniper';
+  if (role.includes('rusher')) return 'rol-rusher';
+  if (role.includes('support') || role.includes('soporte')) return 'rol-soporte';
+  if (role.includes('slayer') || role.includes('asalto')) return 'rol-asalto-slayer';
+  if (role.includes('recon')) return 'rol-recon';
+  return null;
+}
+
+/**
+ * Evalúa el progreso real de constancia (10 a 30 acciones) para las 16 medallas
+ * consultando únicamente conteos de actividad en Supabase (sin exponer saldos LC).
+ */
+export async function fetchUserMeritProgress(
+  userId: string,
+  catalog: TacticalMedal[] = TACTICAL_MEDALS_CATALOG,
+  hints: MeritEvaluationHints = {}
+): Promise<MedalMeritProgressMap> {
+  const counts = {
+    loadouts: Math.max(0, hints.loadoutsCount ?? 0),
+    victories: Math.max(0, hints.victoriesCount ?? 0),
+    mvp: Math.max(0, hints.mvpCount ?? 0),
+    squadsLed: Math.max(0, hints.leadsSquadCount ?? 0),
+    creatorContribs: 0,
+    maxGiftsSameFriend: 0,
+    totalPurchasesOrGifts: 0,
+    wheelSpins: 0,
+    reactionsReceived: 0,
+    favoriteWeapons: Math.max(0, hints.favoriteWeaponsCount ?? 0),
+    totalPosts: Math.max(0, (hints.loadoutsCount ?? 0) + (hints.victoriesCount ?? 0)),
+  };
+
+  if (isSupabaseUuid(userId)) {
+    const tasks = await Promise.allSettled([
+      // 1. Publicaciones (Armería, Muro de Victoria, MVP, total)
+      supabase
+        .from('posts')
+        .select('id, category, victory_meta')
+        .eq('author_id', userId)
+        .limit(500),
+      // 2. Escuadras lideradas
+      supabase
+        .from('squads')
+        .select('id', { count: 'exact', head: true })
+        .eq('leader_id', userId),
+      // 3. Videos de creador
+      supabase
+        .from('creator_videos')
+        .select('id', { count: 'exact', head: true })
+        .eq('creator_id', userId),
+      // 4. Eventos de creador
+      supabase
+        .from('creator_events')
+        .select('id', { count: 'exact', head: true })
+        .eq('creator_id', userId),
+      // 5. Regalos enviados (para Mejor Amigo: mismo jugador, y Mejor Comprador: total)
+      supabase
+        .from('gift_logs')
+        .select('receiver_id, recipient_id, sender_id, is_free')
+        .eq('sender_id', userId)
+        .limit(500),
+      // 6. Giros de Ruleta Táctica (Suerte)
+      supabase
+        .from('wheel_history')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', userId),
+      // 7. Solo en perfil propio: transacciones completadas (sin exponer saldos de terceros)
+      hints.isOwnProfile
+        ? supabase
+            .from('wallet_transactions')
+            .select('id, status')
+            .eq('user_id', userId)
+            .limit(300)
+        : Promise.resolve({ data: null, error: null }),
+    ]);
+
+    // Posts + reacciones recibidas
+    const postsResult = tasks[0];
+    if (
+      postsResult.status === 'fulfilled' &&
+      !postsResult.value.error &&
+      Array.isArray(postsResult.value.data)
+    ) {
+      const rows = postsResult.value.data as Record<string, unknown>[];
+      let loadoutsDb = 0;
+      let victoriesDb = 0;
+      let mvpDb = 0;
+      const postIds: string[] = [];
+
+      for (const row of rows) {
+        if (row.id) postIds.push(String(row.id));
+        const cat = String(row.category ?? '').toLowerCase();
+        if (cat.includes('armer')) loadoutsDb += 1;
+        if (cat.includes('victoria') || cat.includes('muro')) victoriesDb += 1;
+        const meta = row.victory_meta as Record<string, unknown> | null;
+        if (meta && (meta.isMvp === true || meta.is_mvp === true)) {
+          mvpDb += 1;
+        }
+      }
+
+      counts.loadouts = Math.max(counts.loadouts, loadoutsDb);
+      counts.victories = Math.max(counts.victories, victoriesDb);
+      counts.mvp = Math.max(counts.mvp, mvpDb);
+      counts.totalPosts = Math.max(counts.totalPosts, rows.length);
+
+      // Contar reconocimientos / reacciones recibidas en posts propios
+      if (postIds.length > 0) {
+        const slicedIds = postIds.slice(0, 120);
+        try {
+          const rxRes = await supabase
+            .from('post_reactions')
+            .select('id', { count: 'exact', head: true })
+            .in('post_id', slicedIds);
+          if (!rxRes.error && typeof rxRes.count === 'number') {
+            counts.reactionsReceived = Math.max(
+              counts.reactionsReceived,
+              rxRes.count
+            );
+          } else {
+            const lkRes = await supabase
+              .from('post_likes')
+              .select('id', { count: 'exact', head: true })
+              .in('post_id', slicedIds);
+            if (!lkRes.error && typeof lkRes.count === 'number') {
+              counts.reactionsReceived = Math.max(
+                counts.reactionsReceived,
+                lkRes.count
+              );
+            }
+          }
+        } catch {
+          // silent fallback
+        }
+      }
+    }
+
+    // Escuadras lideradas
+    const squadResult = tasks[1];
+    if (
+      squadResult.status === 'fulfilled' &&
+      !squadResult.value.error &&
+      typeof squadResult.value.count === 'number'
+    ) {
+      counts.squadsLed = Math.max(counts.squadsLed, squadResult.value.count);
+    }
+
+    // Aportes de creador
+    let videosCount = 0;
+    let eventsCount = 0;
+    const vidResult = tasks[2];
+    if (
+      vidResult.status === 'fulfilled' &&
+      !vidResult.value.error &&
+      typeof vidResult.value.count === 'number'
+    ) {
+      videosCount = vidResult.value.count;
+    }
+    const evResult = tasks[3];
+    if (
+      evResult.status === 'fulfilled' &&
+      !evResult.value.error &&
+      typeof evResult.value.count === 'number'
+    ) {
+      eventsCount = evResult.value.count;
+    }
+    counts.creatorContribs = videosCount + eventsCount + counts.totalPosts;
+
+    // Regalos enviados
+    const giftsResult = tasks[4];
+    if (
+      giftsResult.status === 'fulfilled' &&
+      !giftsResult.value.error &&
+      Array.isArray(giftsResult.value.data)
+    ) {
+      const perFriend = new Map<string, number>();
+      let paidOrSentCount = 0;
+      for (const row of giftsResult.value.data as Record<string, unknown>[]) {
+        const isFree = row.is_free === true;
+        if (!isFree) paidOrSentCount += 1;
+        const recipient = String(row.receiver_id ?? row.recipient_id ?? '').trim();
+        if (recipient && recipient !== userId) {
+          const next = (perFriend.get(recipient) ?? 0) + 1;
+          perFriend.set(recipient, next);
+          if (next > counts.maxGiftsSameFriend) {
+            counts.maxGiftsSameFriend = next;
+          }
+        }
+      }
+      counts.totalPurchasesOrGifts = Math.max(
+        counts.totalPurchasesOrGifts,
+        paidOrSentCount
+      );
+    }
+
+    // Giros de Ruleta Táctica
+    const wheelResult = tasks[5];
+    if (
+      wheelResult.status === 'fulfilled' &&
+      !wheelResult.value.error &&
+      typeof wheelResult.value.count === 'number'
+    ) {
+      counts.wheelSpins = Math.max(counts.wheelSpins, wheelResult.value.count);
+    }
+
+    // Transacciones completadas (solo perfil propio)
+    const txResult = tasks[6];
+    if (
+      txResult.status === 'fulfilled' &&
+      txResult.value &&
+      !txResult.value.error &&
+      Array.isArray(txResult.value.data)
+    ) {
+      const approvedTx = (txResult.value.data as Record<string, unknown>[]).filter(
+        (r) => {
+          const st = String(r.status ?? '').toLowerCase();
+          return !st || st === 'approved' || st === 'completed' || st === 'aprobada';
+        }
+      ).length;
+      counts.totalPurchasesOrGifts = Math.max(
+        counts.totalPurchasesOrGifts,
+        approvedTx
+      );
+    }
+  }
+
+  // Asegurar que favoritos al menos considere las clases en Armería
+  counts.favoriteWeapons = Math.max(counts.favoriteWeapons, counts.loadouts);
+  const vipActions = hints.isVip || hints.isFounder
+    ? counts.totalPurchasesOrGifts + counts.wheelSpins + counts.loadouts + counts.victories
+    : 0;
+  const activeRoleSlug = classifyRoleSlug(hints.role);
+  const roleMatchesCount = counts.victories + counts.loadouts;
+
+  const progressMap: MedalMeritProgressMap = {};
+  for (const medal of catalog) {
+    const target = Math.max(1, medal.meritTarget || 10);
+    let current = 0;
+
+    switch (medal.slug) {
+      case 'armero':
+        current = counts.loadouts;
+        break;
+      case 'lider-de-escuadra':
+        current = counts.squadsLed;
+        break;
+      case 'muro-de-victoria':
+        current = counts.victories;
+        break;
+      case 'creadores':
+        current = counts.creatorContribs;
+        break;
+      case 'mejor-amigo':
+        current = counts.maxGiftsSameFriend;
+        break;
+      case 'mejor-comprador':
+        current = counts.totalPurchasesOrGifts;
+        break;
+      case 'suerte':
+        current = counts.wheelSpins;
+        break;
+      case 'vip':
+        current = vipActions;
+        break;
+      case 'respeto':
+        current = counts.reactionsReceived;
+        break;
+      case 'mejor-jugador-mvp':
+        current = counts.mvp;
+        break;
+      case 'armas-favoritas':
+        current = counts.favoriteWeapons;
+        break;
+      case 'rol-sniper':
+      case 'rol-rusher':
+      case 'rol-soporte':
+      case 'rol-asalto-slayer':
+      case 'rol-recon':
+        current = activeRoleSlug === medal.slug ? roleMatchesCount : 0;
+        break;
+      default:
+        current = 0;
+    }
+
+    progressMap[medal.slug.toLowerCase()] = {
+      current,
+      target,
+      unitLabel: medal.meritUnitLabel || 'acciones',
+      eligible: current >= target,
+    };
+  }
+
+  return progressMap;
+}
+
+/**
+ * Evalúa automáticamente el progreso del usuario propio y otorga las medallas
+ * de mérito que alcanzaron su umbral (evitando duplicados por el mismo trigger).
+ */
+export async function evaluateAndAutoUnlockMerits(input: {
+  userId: string;
+  catalog: TacticalMedal[];
+  existingMedals: UserMedalRecord[];
+  progressMap: MedalMeritProgressMap;
+}): Promise<UserMedalRecord[]> {
+  const { userId, catalog, existingMedals, progressMap } = input;
+  if (!userId) return [];
+
+  const unlocked: UserMedalRecord[] = [];
+  const runningList = [...existingMedals];
+
+  for (const medal of catalog) {
+    const slugLower = medal.slug.toLowerCase();
+    const prog = progressMap[slugLower];
+    if (!prog || !prog.eligible) continue;
+
+    const alreadyMeritUnlocked = runningList.some(
+      (m) =>
+        m.medalSlug.toLowerCase() === slugLower && m.unlockMethod === 'merit'
+    );
+    if (alreadyMeritUnlocked) continue;
+
+    const res = await unlockMedalByMerit({
+      userId,
+      medal,
+      existingMedals: runningList,
+    });
+    if (res.ok && res.record && !res.alreadyUnlocked) {
+      unlocked.push(res.record);
+      runningList.push(res.record);
+    }
+  }
+
+  return unlocked;
+}
+

@@ -1583,6 +1583,12 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           hasVictory: myVictories.length > 0,
           hasFavoriteWeapons: myLoadouts.length > 0,
           leadsSquad: tacticalSquads.some((s) => s.leaderId === profile.id),
+          loadoutsCount: myLoadouts.length,
+          victoriesCount: myVictories.length,
+          mvpCount: myVictories.filter((v) => Boolean(v.victoryMeta?.isMvp)).length,
+          leadsSquadCount: tacticalSquads.filter((s) => s.leaderId === profile.id)
+            .length,
+          favoriteWeaponsCount: myLoadouts.length,
           friendsCount: profile.friendIds?.length ?? 0,
           isCreator: Boolean(profile.isCreator || profile.isVerifiedCreator),
           isVip: effectiveVip,

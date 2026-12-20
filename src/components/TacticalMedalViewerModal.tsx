@@ -19,15 +19,20 @@ import {
   getEffectiveMedalPriceLc,
   getMedalOriginLabel,
 } from '../data/tacticalMedals';
-import { UserMedalRecord } from '../services/tacticalMedalsService';
+import {
+  MedalMeritProgress,
+  UserMedalRecord,
+} from '../services/tacticalMedalsService';
 import { TacticalMedalArtwork } from './TacticalMedalArtwork';
 
 interface TacticalMedalViewerModalProps {
   medal: TacticalMedal;
-  /** Historial unitario completo (100% público) de todas las copias obtenidas */
+  /** Historial unitario completo (100% público) de todos los registros obtenidos */
   records?: UserMedalRecord[];
   /** Compatibilidad con callers que envían un solo registro */
   record?: UserMedalRecord | null;
+  /** Progreso real de constancia (ej. 4 / 20) */
+  meritProgress?: MedalMeritProgress | null;
   ownerName: string;
   isOwnProfile: boolean;
   isFounderViewer: boolean;
@@ -41,9 +46,11 @@ interface TacticalMedalViewerModalProps {
   onClose: () => void;
 }
 
-function formatCopyDate(iso: string): string {
-  const ts = Date.parse(iso);
-  if (!Number.isFinite(ts)) return 'Fecha registrada';
+function formatRealUnlockedDate(iso: string): string {
+  const clean = String(iso ?? '').trim();
+  if (!clean) return 'Privilegio activo del Fundador';
+  const ts = Date.parse(clean);
+  if (!Number.isFinite(ts)) return 'Fecha registrada en Supabase';
   return new Date(ts).toLocaleString('es-ES', {
     day: '2-digit',
     month: 'long',
@@ -53,7 +60,7 @@ function formatCopyDate(iso: string): string {
   });
 }
 
-function describeMedalCopy(rec: UserMedalRecord): {
+function describeMedalEntry(rec: UserMedalRecord): {
   title: string;
   detail: string | null;
   kind: 'event' | 'gift' | 'purchase' | 'founder' | 'merit';
@@ -64,7 +71,7 @@ function describeMedalCopy(rec: UserMedalRecord): {
   if (rec.unlockMethod === 'merit') {
     return {
       title: 'Desbloqueada por mérito',
-      detail: rawEvent || 'Requisito táctico completado en COD LINK',
+      detail: rawEvent || 'Meta de constancia alcanzada en COD LINK',
       kind: 'merit',
     };
   }
@@ -84,7 +91,9 @@ function describeMedalCopy(rec: UserMedalRecord): {
     const matchHandle = rawEvent.match(/\(@?([^)]+)\)/);
     const sender = rawGiver || (matchHandle ? matchHandle[1].trim() : '');
     return {
-      title: sender ? `Regalada por @${sender.replace(/^@/, '')}` : 'Regalada por un amigo',
+      title: sender
+        ? `Regalada por @${sender.replace(/^@/, '')}`
+        : 'Regalada por un amigo',
       detail: 'Compra nueva enviada desde el catálogo oficial',
       kind: 'gift',
     };
@@ -116,6 +125,7 @@ export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> =
   medal,
   records,
   record = null,
+  meritProgress = null,
   ownerName,
   isOwnProfile,
   isFounderViewer,
@@ -128,21 +138,29 @@ export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> =
   onFounderGrant,
   onClose,
 }) => {
-  const orderedCopies = useMemo(() => {
+  const orderedEntries = useMemo(() => {
     const list: UserMedalRecord[] =
-      records && records.length > 0
-        ? [...records]
-        : record
-        ? [record]
-        : [];
-    // Orden cronológico (Copia #1 = la primera obtenida)
-    return list.sort((a, b) => Date.parse(a.unlockedAt) - Date.parse(b.unlockedAt));
+      records && records.length > 0 ? [...records] : record ? [record] : [];
+    // Orden cronológico real por unlocked_at guardado en Supabase
+    return list.sort((a, b) => {
+      const ta = Date.parse(a.unlockedAt || '') || 0;
+      const tb = Date.parse(b.unlockedAt || '') || 0;
+      return ta - tb;
+    });
   }, [records, record]);
 
-  const copyCount = orderedCopies.length;
-  const isUnlocked = copyCount > 0;
+  const count = orderedEntries.length;
+  const isUnlocked = count > 0;
   const effectiveCost = getEffectiveMedalPriceLc(medal.priceLc, isFounderViewer);
   const hasEnoughLc = isFounderViewer || currentUserLinkCoins >= effectiveCost;
+
+  const progressCurrent = meritProgress?.current ?? 0;
+  const progressTarget = meritProgress?.target ?? medal.meritTarget ?? 10;
+  const progressUnit = meritProgress?.unitLabel ?? medal.meritUnitLabel ?? 'acciones';
+  const progressPct = Math.min(
+    100,
+    Math.round((progressCurrent / Math.max(1, progressTarget)) * 100)
+  );
 
   return (
     <div
@@ -164,7 +182,7 @@ export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> =
             {isUnlocked ? (
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-emerald-500/20 border border-emerald-500/45 text-[10px] font-bold text-[#6EE7B7]">
                 <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
-                {copyCount > 1 ? `Desbloqueada · x${copyCount}` : 'Desbloqueada'}
+                {`Desbloqueada · x${count}`}
               </span>
             ) : (
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-[#1E222A] border border-[#323A48] text-[10px] font-bold text-[#9CA3AF]">
@@ -190,9 +208,9 @@ export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> =
         <div className="flex flex-col items-center text-center space-y-2.5 pt-1">
           <div className="relative">
             <TacticalMedalArtwork medal={medal} size="xl" locked={!isUnlocked} />
-            {copyCount > 1 && (
+            {isUnlocked && (
               <span className="absolute -top-1 -right-2 px-2.5 py-0.5 rounded-lg bg-[#12261C] border border-[#22C55E]/60 text-xs font-mono-tabular font-bold text-[#4ADE80] shadow-md">
-                x{copyCount}
+                x{count}
               </span>
             )}
           </div>
@@ -204,53 +222,86 @@ export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> =
               {medal.name}
             </h2>
             <p className="text-xs text-[#8B93A1]">
-              Vitrina pública de <strong className="text-[#E5E7EB]">{ownerName}</strong>
+              Vitrina pública de{' '}
+              <strong className="text-[#E5E7EB]">{ownerName}</strong>
             </p>
           </div>
         </div>
 
-        {/* Descripción y tarea de mérito */}
+        {/* Descripción, meta de constancia y progreso real */}
         <div className="p-3.5 rounded-2xl bg-[#0B0E13] border border-[#222731] space-y-2.5 text-xs">
           <p className="text-[#D1D5DB] leading-relaxed">{medal.description}</p>
-          <div className="pt-2 border-t border-[#1E242E] flex items-start gap-2">
-            <Sparkles
-              className="w-3.5 h-3.5 text-[#E2A43B] shrink-0 mt-0.5"
-              aria-hidden="true"
-            />
-            <p className="text-[#9CA3AF] leading-relaxed">
-              <strong className="text-[#FDE68A]">Mérito:</strong>{' '}
-              {medal.meritRequirement}
-            </p>
+          <div className="pt-2 border-t border-[#1E242E] space-y-2">
+            <div className="flex items-start gap-2">
+              <Sparkles
+                className="w-3.5 h-3.5 text-[#E2A43B] shrink-0 mt-0.5"
+                aria-hidden="true"
+              />
+              <p className="text-[#9CA3AF] leading-relaxed">
+                <strong className="text-[#FDE68A]">Mérito:</strong>{' '}
+                {medal.meritRequirement}
+              </p>
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[10px] font-mono-tabular">
+                <span className="text-[#9CA3AF]">
+                  Progreso ({progressUnit})
+                </span>
+                <span
+                  className={
+                    progressCurrent >= progressTarget
+                      ? 'font-bold text-[#4ADE80]'
+                      : 'font-semibold text-[#FDE68A]'
+                  }
+                >
+                  {Math.min(progressCurrent, progressTarget)} / {progressTarget}
+                </span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-[#1C212A] overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all ${
+                    progressCurrent >= progressTarget
+                      ? 'bg-emerald-400'
+                      : 'bg-[#E2A43B]'
+                  }`}
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
+            </div>
           </div>
         </div>
 
-        {/* Historial completo y público de CADA copia obtenida */}
+        {/* Historial completo y público de cada registro obtenido */}
         <div className="p-3.5 rounded-2xl bg-[#0D1311] border border-emerald-500/35 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <History className="w-4 h-4 text-[#34D399] shrink-0" aria-hidden="true" />
+              <History
+                className="w-4 h-4 text-[#34D399] shrink-0"
+                aria-hidden="true"
+              />
               <h3 className="text-xs font-bold text-[#F1F3F5]">
                 Historial unitario público
               </h3>
             </div>
             <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/40 text-[10px] font-mono-tabular font-bold text-[#6EE7B7]">
-              {copyCount} {copyCount === 1 ? 'copia' : 'copias'}
+              x{count}
             </span>
           </div>
 
           {!isUnlocked ? (
             <p className="text-[11px] text-[#9CA3AF]">
-              {ownerName} aún no posee copias de esta medalla.
+              {ownerName} aún no registra esta medalla en su vitrina.
             </p>
           ) : (
             <div className="space-y-2 max-h-56 overflow-y-auto pr-0.5">
-              {orderedCopies.map((copy, idx) => {
-                const info = describeMedalCopy(copy);
+              {orderedEntries.map((entry, idx) => {
+                const info = describeMedalEntry(entry);
                 const originBadge = getMedalOriginLabel(
-                  copy.unlockMethod,
-                  copy.eventLabel
+                  entry.unlockMethod,
+                  entry.eventLabel
                 );
-                const CopyIcon =
+                const EntryIcon =
                   info.kind === 'event'
                     ? Trophy
                     : info.kind === 'gift'
@@ -263,13 +314,16 @@ export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> =
 
                 return (
                   <div
-                    key={copy.id || `copy-${idx}`}
+                    key={entry.id || `entry-${idx}`}
                     className="p-2.5 rounded-xl bg-[#111917] border border-emerald-500/25 space-y-1.5 text-xs"
                   >
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <span className="inline-flex items-center gap-1.5 font-bold text-[#FDE68A] text-[11px]">
-                        <CopyIcon className="w-3.5 h-3.5 text-[#34D399] shrink-0" aria-hidden="true" />
-                        <span>Copia #{idx + 1}</span>
+                        <EntryIcon
+                          className="w-3.5 h-3.5 text-[#34D399] shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span>#{idx + 1}</span>
                       </span>
                       <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[9px] font-semibold text-[#A7F3D0]">
                         {originBadge}
@@ -287,8 +341,11 @@ export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> =
                     )}
 
                     <div className="pt-1 border-t border-emerald-500/15 flex items-center gap-1.5 text-[10px] text-[#CBD5E1]">
-                      <Calendar className="w-3 h-3 text-[#6EE7B7] shrink-0" aria-hidden="true" />
-                      <span>{formatCopyDate(copy.unlockedAt)}</span>
+                      <Calendar
+                        className="w-3 h-3 text-[#6EE7B7] shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span>{formatRealUnlockedDate(entry.unlockedAt)}</span>
                     </div>
                   </div>
                 );
@@ -299,9 +356,12 @@ export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> =
 
         {/* Política no transferible */}
         <div className="px-3 py-2 rounded-xl bg-[#17130C] border border-[#E2A43B]/35 text-[11px] text-[#FDE68A] flex items-center gap-2">
-          <ShieldCheck className="w-3.5 h-3.5 text-[#E2A43B] shrink-0" aria-hidden="true" />
+          <ShieldCheck
+            className="w-3.5 h-3.5 text-[#E2A43B] shrink-0"
+            aria-hidden="true"
+          />
           <span>
-            Las medallas en vitrina no son transferibles ni reenviables; puedes acumular múltiples copias y cada una queda registrada públicamente.
+            Las medallas en vitrina no son transferibles ni reenviables; cada obtención se suma como x1, x2, x3... con su fecha real en Supabase.
           </span>
         </div>
 
@@ -318,10 +378,10 @@ export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> =
           </p>
         )}
 
-        {/* Acciones en perfil propio (permite acumular múltiples copias) */}
+        {/* Acciones en perfil propio */}
         {isOwnProfile && (
           <div className="space-y-2">
-            {!isUnlocked && canUnlockByMerit && onUnlockMerit && (
+            {canUnlockByMerit && onUnlockMerit && (
               <button
                 type="button"
                 disabled={busy}
@@ -332,7 +392,7 @@ export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> =
                 <span>
                   {busy
                     ? 'Desbloqueando...'
-                    : 'Desbloquear gratis por mérito'}
+                    : 'Reclamar gratis por mérito'}
                 </span>
               </button>
             )}
@@ -350,10 +410,10 @@ export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> =
                     ? 'Procesando...'
                     : isFounderViewer
                     ? isUnlocked
-                      ? 'Añadir otra copia (0 LC · Fundador)'
+                      ? 'Añadir +1 (0 LC · Fundador)'
                       : 'Añadir a mi perfil (0 LC · Fundador)'
                     : isUnlocked
-                    ? `Comprar otra copia · ${effectiveCost.toLocaleString('es-ES')} LC`
+                    ? `Comprar +1 · ${effectiveCost.toLocaleString('es-ES')} LC`
                     : `Comprar para mí · ${effectiveCost.toLocaleString('es-ES')} LC`}
                 </span>
               </button>
@@ -361,13 +421,15 @@ export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> =
 
             {!isFounderViewer && !hasEnoughLc && (
               <p className="text-[11px] text-center text-[#FCA5A5]">
-                Te faltan {(effectiveCost - currentUserLinkCoins).toLocaleString('es-ES')} LC para comprar otra copia.
+                Te faltan{' '}
+                {(effectiveCost - currentUserLinkCoins).toLocaleString('es-ES')}{' '}
+                LC para adquirirla.
               </p>
             )}
           </div>
         )}
 
-        {/* Acción exclusiva del Fundador en perfil ajeno (permite otorgar múltiples copias) */}
+        {/* Acción exclusiva del Fundador en perfil ajeno */}
         {!isOwnProfile && isFounderViewer && onFounderGrant && (
           <button
             type="button"
@@ -380,7 +442,7 @@ export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> =
               {busy
                 ? 'Otorgando...'
                 : isUnlocked
-                ? `Otorgar otra copia a ${ownerName} (0 LC · Fundador)`
+                ? `Otorgar +1 a ${ownerName} (0 LC · Fundador)`
                 : `Otorgar a ${ownerName} (0 LC · Fundador)`}
             </span>
           </button>
