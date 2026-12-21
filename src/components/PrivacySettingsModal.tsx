@@ -18,8 +18,10 @@ const PRIVACY_OPTIONS: { value: PrivacyLevel; label: string }[] = [
   { value: 'solo_yo', label: 'Solo yo' },
 ];
 
+type PrivacyLevelSectionKey = 'badges' | 'rank' | 'friends' | 'wall' | 'gifts';
+
 const PRIVACY_SECTIONS: {
-  key: keyof PrivacySettings;
+  key: PrivacyLevelSectionKey;
   title: string;
   description: string;
 }[] = [
@@ -58,7 +60,7 @@ export const PrivacySettingsModal: React.FC<PrivacySettingsModalProps> = ({
   const [draft, setDraft] = useState<PrivacySettings>(privacy);
   const [savedFeedback, setSavedFeedback] = useState(false);
 
-  const handleChange = (key: keyof PrivacySettings, value: PrivacyLevel) => {
+  const handleChange = (key: PrivacyLevelSectionKey, value: PrivacyLevel) => {
     const next = { ...draft, [key]: value };
     setDraft(next);
     onSavePrivacy(next);
@@ -72,8 +74,19 @@ export const PrivacySettingsModal: React.FC<PrivacySettingsModalProps> = ({
     setSavedFeedback(true);
   };
 
+  const handleToggleShowCodUidPublic = () => {
+    const next = {
+      ...draft,
+      showCodUidPublic: !(draft.showCodUidPublic === true),
+    };
+    setDraft(next);
+    onSavePrivacy(next);
+    setSavedFeedback(true);
+  };
+
   const activeContactMode: ContactPrivacyMode =
     draft.contactMode === 'privado' ? 'privado' : 'publico';
+  const showCodUidPublic = draft.showCodUidPublic === true;
 
   return (
     <div
@@ -154,6 +167,42 @@ export const PrivacySettingsModal: React.FC<PrivacySettingsModalProps> = ({
                 <span>Privado</span>
               </button>
             </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-[#0F1216] border border-[#222731] flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p
+                id="modal-toggle-show-cod-uid-label"
+                className="text-sm font-semibold text-[#F1F3F5]"
+              >
+                Mostrar mi ID públicamente
+              </p>
+              <p className="text-xs text-[#8B93A1] mt-0.5 leading-snug">
+                {showCodUidPublic
+                  ? 'Visible en tu perfil público.'
+                  : 'Oculto por defecto: otros verán "ID protegido (se comparte por privado al armar squad)".'}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={showCodUidPublic}
+              aria-labelledby="modal-toggle-show-cod-uid-label"
+              onClick={handleToggleShowCodUidPublic}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                showCodUidPublic
+                  ? 'bg-[#E2A43B] border-[#E2A43B]'
+                  : 'bg-[#1D222B] border-[#323A49]'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
+                  showCodUidPublic
+                    ? 'translate-x-6 bg-[#0B0D10]'
+                    : 'translate-x-1 bg-[#9CA3AF]'
+                }`}
+              />
+            </button>
           </div>
 
           {PRIVACY_SECTIONS.map((section) => {

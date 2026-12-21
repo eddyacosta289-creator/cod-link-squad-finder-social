@@ -2324,8 +2324,11 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                                       )}
                                     </div>
                                     <p className="text-[10px] text-[#8B93A1] truncate">
-                                      {player.role} · ID:{' '}
-                                      {player.codUid || 'Operador'}
+                                      {player.role} ·{' '}
+                                      {player.privacy.showCodUidPublic === true &&
+                                      player.codUid
+                                        ? `ID: ${player.codUid}`
+                                        : 'ID protegido'}
                                     </p>
                                   </div>
                                 </div>

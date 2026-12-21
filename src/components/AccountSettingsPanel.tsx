@@ -124,6 +124,7 @@ export const AccountSettingsPanel: React.FC<AccountSettingsPanelProps> = ({
 
   const contactMode: ContactPrivacyMode =
     profile.privacy.contactMode === 'privado' ? 'privado' : 'publico';
+  const showCodUidPublic = profile.privacy.showCodUidPublic === true;
 
   const persistence = useMemo(() => getPersistenceBackendStatus(), []);
   const strength = useMemo(
@@ -222,6 +223,16 @@ export const AccountSettingsPanel: React.FC<AccountSettingsPanelProps> = ({
       privacy: {
         ...profile.privacy,
         contactMode: mode,
+      },
+    });
+  };
+
+  const handleToggleShowCodUidPublic = () => {
+    onUpdateProfile({
+      ...profile,
+      privacy: {
+        ...profile.privacy,
+        showCodUidPublic: !showCodUidPublic,
       },
     });
   };
@@ -395,6 +406,51 @@ export const AccountSettingsPanel: React.FC<AccountSettingsPanelProps> = ({
               Oculta tu contacto directo e ID público, limitando mensajes y solicitudes a tus amigos.
             </p>
           </button>
+        </div>
+
+        <div className="pt-3 border-t border-[#1E232D] space-y-2">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p
+                id="toggle-show-cod-uid-label"
+                className="text-xs sm:text-sm font-semibold text-[#F1F3F5]"
+              >
+                Mostrar mi ID públicamente
+              </p>
+              <p className="text-[11px] text-[#9CA3AF] leading-snug mt-0.5">
+                {showCodUidPublic
+                  ? 'Activo · Otros operadores pueden ver tu ID de COD Mobile en tu perfil público.'
+                  : 'Oculto por defecto · En tu perfil público verán: "ID protegido (se comparte por privado al armar squad)".'}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={showCodUidPublic}
+              aria-labelledby="toggle-show-cod-uid-label"
+              onClick={handleToggleShowCodUidPublic}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                showCodUidPublic
+                  ? 'bg-[#E2A43B] border-[#E2A43B]'
+                  : 'bg-[#1D222B] border-[#323A49]'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-[#0B0D10] transition-transform ${
+                  showCodUidPublic ? 'translate-x-6' : 'translate-x-1 bg-[#9CA3AF]'
+                }`}
+              />
+            </button>
+          </div>
+          <p className="flex items-start gap-1.5 text-[11px] text-[#9CA3AF] leading-snug">
+            <ShieldCheck
+              className="w-3.5 h-3.5 shrink-0 text-[#E2A43B] mt-0.5"
+              aria-hidden="true"
+            />
+            <span>
+              COD LINK nunca te pedirá correo ni contraseña de Activision. Tu ID es opcional.
+            </span>
+          </p>
         </div>
       </div>
 

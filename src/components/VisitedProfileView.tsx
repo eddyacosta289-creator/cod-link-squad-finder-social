@@ -241,6 +241,8 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
   const canSeeGifts = canViewSection(player.privacy.gifts, friendshipStatus);
   const isContactPrivate =
     player.privacy.contactMode === 'privado' && friendshipStatus !== 'friends';
+  const canSeeCodUid =
+    !isContactPrivate && player.privacy.showCodUidPublic === true;
 
   const playerPosts = posts.filter((p) => p.authorId === player.id);
   const playerLoadouts = loadouts.filter((l) => l.authorId === player.id);
@@ -493,8 +495,17 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
               <span aria-hidden="true">·</span>
               <span>Rol: {player.role}</span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono-tabular">
-                {isContactPrivate ? 'ID privado' : `ID ${player.codUid}`}
+              <span className={canSeeCodUid && player.codUid ? 'font-mono-tabular' : ''}>
+                {!canSeeCodUid ? (
+                  <span className="inline-flex items-center gap-1 text-[#9CA3AF]">
+                    <Lock className="w-3 h-3 text-[#E2A43B] shrink-0" aria-hidden="true" />
+                    <span>ID protegido (se comparte por privado al armar squad)</span>
+                  </span>
+                ) : player.codUid ? (
+                  `ID ${player.codUid}`
+                ) : (
+                  'ID opcional no agregado'
+                )}
               </span>
             </div>
 

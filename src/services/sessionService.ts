@@ -357,6 +357,7 @@ export const DEFAULT_PRIVACY: PrivacySettings = {
   wall: 'todos',
   gifts: 'todos',
   contactMode: 'publico',
+  showCodUidPublic: false,
 };
 
 export function normalizePlayerGender(
@@ -588,13 +589,13 @@ export function saveCachedProfileSetupState(
         ? state.role
         : prev?.role;
     const nextUid =
-      typeof state.codUid === 'string' && state.codUid.trim().length >= 4
+      typeof state.codUid === 'string'
         ? state.codUid.trim()
         : prev?.codUid;
     const nextCompleted = Boolean(
       state.profileCompleted ||
         prev?.profileCompleted ||
-        (nextGender !== null && (nextUid?.length ?? 0) >= 4)
+        nextGender !== null
     );
     window.localStorage.setItem(
       `codlink-profile-setup-${userId}`,
@@ -634,7 +635,10 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
     : [];
 
   let safeTag = raw.gamerTag?.trim() || 'Operador';
-  let safeUid = (raw.codUid ?? '').trim() || cachedSetup?.codUid || '';
+  let safeUid =
+    typeof raw.codUid === 'string'
+      ? raw.codUid.trim()
+      : cachedSetup?.codUid || '';
 
   if (isFounder) {
     safeTag = FOUNDER_GAMER_TAG;
@@ -689,7 +693,7 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
   const vipExpiresAt = isFounder ? null : raw.vipExpiresAt ?? null;
   const activeVip = isVipActive(raw.isVip, vipExpiresAt, isFounder);
   const hasCompleteGenderAndUid =
-    Boolean(safeTag) && safeUid.length >= 4 && normalizedGender !== null;
+    Boolean(safeTag) && normalizedGender !== null;
   const profileCompleted =
     isFounder ||
     raw.profileCompleted === true ||
@@ -820,6 +824,7 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
       ...rawPrivacy,
       contactMode:
         rawPrivacy.contactMode === 'privado' ? 'privado' : 'publico',
+      showCodUidPublic: rawPrivacy.showCodUidPublic === true,
     },
     friendIds: Array.isArray(raw.friendIds) ? raw.friendIds : [],
     pendingFriendIds: Array.isArray(raw.pendingFriendIds)
@@ -899,7 +904,7 @@ export function createOneTimeProfile(input: {
   const profileCompleted =
     typeof input.profileCompleted === 'boolean'
       ? input.profileCompleted
-      : isFounder || (cleanUid.length >= 4 && normalizedGender !== null);
+      : isFounder || normalizedGender !== null;
 
   return {
     id: input.id.trim(),

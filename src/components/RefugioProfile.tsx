@@ -487,33 +487,52 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     e.preventDefault();
     setUidError('');
     const trimmedUid = uidDraft.trim();
-    if (trimmedUid.length < 4) {
-      setUidError('Ingresa un ID de COD: Mobile válido (mínimo 4 dígitos).');
+    if (isFounderEmail(profile.email)) {
+      if (trimmedUid && normalizeCodUidDigits(trimmedUid) !== FOUNDER_COD_UID) {
+        setUidError(
+          `La cuenta del Director Fundador conserva exclusivamente el ID ${FOUNDER_COD_UID}.`
+        );
+        return;
+      }
+      onUpdateProfile({
+        ...profile,
+        codUid: FOUNDER_COD_UID,
+      });
+      setEditingUid(false);
       return;
     }
-    if (
-      isFounderEmail(profile.email) &&
-      normalizeCodUidDigits(trimmedUid) !== FOUNDER_COD_UID
-    ) {
+    if (trimmedUid.length > 0 && trimmedUid.length < 4) {
       setUidError(
-        `La cuenta del Director Fundador conserva exclusivamente el ID ${FOUNDER_COD_UID}.`
+        'Si ingresas tu ID de COD: Mobile, debe tener al menos 4 dígitos (o déjalo vacío).'
       );
       return;
     }
-    const reservationErr = validateFounderReservation({
-      email: profile.email,
-      gamerTag: profile.gamerTag,
-      codUid: trimmedUid,
-    });
-    if (reservationErr) {
-      setUidError(reservationErr);
-      return;
+    if (trimmedUid) {
+      const reservationErr = validateFounderReservation({
+        email: profile.email,
+        gamerTag: profile.gamerTag,
+        codUid: trimmedUid,
+      });
+      if (reservationErr) {
+        setUidError(reservationErr);
+        return;
+      }
     }
     onUpdateProfile({
       ...profile,
-      codUid: isFounderEmail(profile.email) ? FOUNDER_COD_UID : trimmedUid,
+      codUid: trimmedUid,
     });
     setEditingUid(false);
+  };
+
+  const handleToggleShowCodUidPublic = () => {
+    onUpdateProfile({
+      ...profile,
+      privacy: {
+        ...profile.privacy,
+        showCodUidPublic: !(profile.privacy.showCodUidPublic === true),
+      },
+    });
   };
 
   const handleSaveStatus = (e: React.FormEvent) => {
@@ -530,8 +549,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
 
   const handleRoleChange = (role: PlayerRole) => {
     const hasCompletedFields =
-      Boolean(profile.profileCompleted) ||
-      (Boolean(profile.gender) && profile.codUid.trim().length >= 4);
+      Boolean(profile.profileCompleted) || Boolean(profile.gender);
     onUpdateProfile({
       ...profile,
       role,
@@ -542,9 +560,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   };
 
   const handleGenderChange = (gender: PlayerGender) => {
-    const hasCompletedFields =
-      Boolean(profile.profileCompleted) ||
-      profile.codUid.trim().length >= 4;
+    const hasCompletedFields = Boolean(profile.profileCompleted) || true;
     onUpdateProfile({
       ...profile,
       gender,
@@ -961,8 +977,30 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                         )}
                       </button>
                     ) : (
-                      <span className="text-[#8B93A1]">Sin ID de COD: Mobile</span>
+                      <span className="text-[#8B93A1]">
+                        ID opcional sin agregar
+                      </span>
                     )}
+                    <span
+                      className="inline-flex items-center gap-1 text-[10px] font-medium text-[#9CA3AF]"
+                      title={
+                        profile.privacy.showCodUidPublic === true
+                          ? 'Tu ID es visible en tu perfil público'
+                          : 'Oculto en tu perfil público'
+                      }
+                    >
+                      {profile.privacy.showCodUidPublic === true ? (
+                        <>
+                          <Eye className="w-3 h-3 text-[#E2A43B]" aria-hidden="true" />
+                          <span>Público</span>
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="w-3 h-3 text-[#E2A43B]" aria-hidden="true" />
+                          <span>Protegido</span>
+                        </>
+                      )}
+                    </span>
                     <button
                       type="button"
                       onClick={() => {
@@ -979,17 +1017,17 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                 ) : (
                   <form
                     onSubmit={handleSaveUid}
-                    className="inline-flex flex-col gap-1"
+                    className="w-full mt-1 p-3 rounded-xl bg-[#0F1216] border border-[#262C36] space-y-2.5"
                   >
-                    <div className="inline-flex items-center gap-1.5 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       <input
                         type="text"
                         inputMode="numeric"
                         value={uidDraft}
                         onChange={(e) => setUidDraft(e.target.value)}
-                        placeholder="Ej. 6842-9910-4412"
+                        placeholder="Ej. 6842-9910-4412 (opcional)"
                         maxLength={24}
-                        className="min-h-[34px] w-40 px-2.5 py-1 rounded-lg bg-[#0B0D10] border border-[#E2A43B] text-xs font-mono-tabular text-[#F1F3F5] focus:outline-none"
+                        className="min-h-[34px] w-48 sm:w-56 px-2.5 py-1 rounded-lg bg-[#0B0D10] border border-[#E2A43B] text-xs font-mono-tabular text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none"
                       />
                       <button
                         type="submit"
@@ -997,6 +1035,15 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                       >
                         Guardar
                       </button>
+                      {!isFounderEmail(profile.email) && uidDraft.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => setUidDraft('')}
+                          className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#1A1F28] border border-[#2C3442] text-[#9CA3AF] hover:text-[#F1F3F5] text-xs cursor-pointer"
+                        >
+                          Dejar vacío
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -1008,8 +1055,54 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                         Cancelar
                       </button>
                     </div>
+                    <div className="flex items-center justify-between gap-3 pt-1 border-t border-[#1E232D]">
+                      <div className="min-w-0">
+                        <p
+                          id="refugio-edit-uid-public-label"
+                          className="text-[11px] font-semibold text-[#F1F3F5]"
+                        >
+                          Mostrar mi ID públicamente
+                        </p>
+                        <p className="text-[10px] text-[#8B93A1]">
+                          {profile.privacy.showCodUidPublic === true
+                            ? 'Visible en tu perfil público.'
+                            : 'Oculto por defecto (se muestra como ID protegido).'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={profile.privacy.showCodUidPublic === true}
+                        aria-labelledby="refugio-edit-uid-public-label"
+                        onClick={handleToggleShowCodUidPublic}
+                        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                          profile.privacy.showCodUidPublic === true
+                            ? 'bg-[#E2A43B] border-[#E2A43B]'
+                            : 'bg-[#1D222B] border-[#323A49]'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-3.5 w-3.5 transform rounded-full transition-transform ${
+                            profile.privacy.showCodUidPublic === true
+                              ? 'translate-x-4 bg-[#0B0D10]'
+                              : 'translate-x-0.5 bg-[#9CA3AF]'
+                          }`}
+                        />
+                      </button>
+                    </div>
+                    <p className="flex items-start gap-1.5 text-[11px] text-[#9CA3AF] leading-snug">
+                      <Shield
+                        className="w-3.5 h-3.5 shrink-0 text-[#E2A43B] mt-0.5"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        COD LINK nunca te pedirá correo ni contraseña de Activision. Tu ID es opcional.
+                      </span>
+                    </p>
                     {uidError && (
-                      <span className="text-[11px] text-[#FCA5A5]">{uidError}</span>
+                      <span className="block text-[11px] text-[#FCA5A5]">
+                        {uidError}
+                      </span>
                     )}
                   </form>
                 )}
@@ -2060,7 +2153,11 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                                         {player.gamerTag}
                                       </p>
                                       <p className="text-[11px] text-[#8B93A1] truncate">
-                                        ID {player.codUid || 'Operador'} ·{' '}
+                                        {player.privacy.showCodUidPublic === true &&
+                                        player.codUid
+                                          ? `ID ${player.codUid}`
+                                          : 'ID protegido'}{' '}
+                                        ·{' '}
                                         {playerHasVip
                                           ? 'VIP Activo'
                                           : 'Estándar'}

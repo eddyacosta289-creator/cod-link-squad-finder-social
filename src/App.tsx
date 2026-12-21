@@ -1275,8 +1275,7 @@ export default function App() {
                 const preservedCompleted = Boolean(
                   current.profileCompleted ||
                     supaProfile.profileCompleted ||
-                    (preservedGender !== null &&
-                      preservedUid.trim().length >= 4)
+                    preservedGender !== null
                 );
                 return normalizeUserProfile({
                   ...current,
@@ -1880,7 +1879,7 @@ export default function App() {
       const preservedCompleted = Boolean(
         current.profileCompleted ||
           updated.profileCompleted ||
-          (preservedGender !== null && preservedUid.trim().length >= 4)
+          preservedGender !== null
       );
       return normalizeUserProfile({
         ...current,
@@ -3144,7 +3143,7 @@ export default function App() {
               const nextProfileCompleted = Boolean(
                 current.profileCompleted ||
                   ownRow.profile_completed === true ||
-                  (nextGender !== null && current.codUid.trim().length >= 4)
+                  nextGender !== null
               );
               const nextFounderFrameStyle =
                 ownRow.founder_frame_style !== undefined
@@ -4691,6 +4690,7 @@ export default function App() {
           wall: 'todos',
           gifts: 'todos',
           contactMode: 'publico',
+          showCodUidPublic: false,
         },
       });
     }
@@ -4865,6 +4865,7 @@ export default function App() {
             friends: 'todos',
             wall: 'todos',
             gifts: 'todos',
+            showCodUidPublic: false,
           },
         };
         safeOpenPrivateChat(founderPlayer);

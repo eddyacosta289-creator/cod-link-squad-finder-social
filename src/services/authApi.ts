@@ -185,8 +185,11 @@ function buildUserProfileFromSupabase(
       'Operador'
   ).trim();
 
+  const hasExplicitRowUid = row !== null && row !== undefined && 'cod_uid' in row;
   let resolvedUid = String(
-    row?.cod_uid || meta.cod_uid || fallbackProfile?.codUid || ''
+    hasExplicitRowUid
+      ? row.cod_uid ?? ''
+      : fallbackProfile?.codUid ?? meta.cod_uid ?? ''
   ).trim();
 
   if (isFounder) {
@@ -220,7 +223,7 @@ function buildUserProfileFromSupabase(
     ? (rawRole as PlayerRole)
     : 'Rusher';
 
-  if (!isFounder && !resolvedUid && cachedSetup?.codUid) {
+  if (!isFounder && !hasExplicitRowUid && !resolvedUid && cachedSetup?.codUid) {
     resolvedUid = cachedSetup.codUid;
   }
 
@@ -260,8 +263,7 @@ function buildUserProfileFromSupabase(
     isFounder
   );
 
-  const hasGenderAndUid =
-    resolvedUid.trim().length >= 4 && resolvedGender !== null;
+  const hasGenderAndUid = resolvedGender !== null;
 
   let profileCompleted: boolean;
   if (isFounder) {
@@ -598,6 +600,14 @@ function buildUserProfileFromSupabase(
           fallbackProfile?.privacy?.gifts ?? base.privacy.gifts
         ),
         contactMode,
+        showCodUidPublic:
+          typeof rowSettings.showCodUidPublic === 'boolean'
+            ? rowSettings.showCodUidPublic
+            : typeof metaSettings.showCodUidPublic === 'boolean'
+            ? metaSettings.showCodUidPublic
+            : typeof fallbackProfile?.privacy?.showCodUidPublic === 'boolean'
+            ? fallbackProfile.privacy.showCodUidPublic
+            : false,
       };
     })(),
     onboardingCompleted: profileCompleted,
@@ -716,9 +726,9 @@ export async function registerWithEmailPassword(input: {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
     throw new Error('Ingresa un correo electrónico válido.');
   }
-  if (cleanUid.length < 4) {
+  if (cleanUid.length > 0 && cleanUid.length < 4) {
     throw new Error(
-      'Ingresa tu ID de jugador de Call of Duty: Mobile (obligatorio).'
+      'Si ingresas tu ID de Call of Duty: Mobile, debe tener al menos 4 dígitos (o déjalo vacío).'
     );
   }
   if (!normalizedGender) {
@@ -797,6 +807,7 @@ export async function registerWithEmailPassword(input: {
       wall: 'todos',
       gifts: 'todos',
       contactMode: 'publico',
+      showCodUidPublic: false,
     },
   });
 
@@ -1154,9 +1165,9 @@ export async function completeOneTimeProfileSetup(input: {
   if (cleanTag.length < 3) {
     throw new Error('Ingresa tu usuario / Gamer Tag (mínimo 3 caracteres).');
   }
-  if (cleanUid.length < 4) {
+  if (cleanUid.length > 0 && cleanUid.length < 4) {
     throw new Error(
-      'Ingresa tu ID de jugador de Call of Duty: Mobile (obligatorio).'
+      'Si ingresas tu ID de Call of Duty: Mobile, debe tener al menos 4 dígitos (o déjalo vacío).'
     );
   }
   if (!normalizedGender) {
@@ -1279,10 +1290,7 @@ export async function syncProfileToServer(
   }
   saveAwardedFriendXpIds(normalized.id, normalized.awardedFriendXpIds ?? []);
   saveLikedPostXpIds(normalized.id, normalized.likedPostXpIds ?? []);
-  if (
-    normalized.profileCompleted === true ||
-    (normalized.gender && normalized.codUid.trim().length >= 4)
-  ) {
+  if (normalized.profileCompleted === true || normalized.gender) {
     saveCachedProfileSetupState(normalized.id, {
       gender: normalized.gender ?? null,
       role: normalized.role,
@@ -1303,7 +1311,7 @@ export async function syncProfileToServer(
     if (normalized.role && meta.role !== normalized.role) {
       metaUpdate.role = normalized.role;
     }
-    if (normalized.codUid && meta.cod_uid !== normalized.codUid) {
+    if (String(meta.cod_uid ?? '') !== normalized.codUid) {
       metaUpdate.cod_uid = normalized.codUid;
     }
     if (normalized.gamerTag && meta.username !== normalized.gamerTag) {

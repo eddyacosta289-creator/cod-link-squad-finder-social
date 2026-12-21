@@ -31,6 +31,7 @@ export interface PrivacySettings {
   wall: PrivacyLevel;
   gifts: PrivacyLevel;
   contactMode?: ContactPrivacyMode;
+  showCodUidPublic?: boolean;
 }
 
 export type FriendshipStatus =

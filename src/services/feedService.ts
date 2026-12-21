@@ -581,6 +581,7 @@ export async function fetchFeedPostsFromSupabase(
               wall: 'todos',
               gifts: 'todos',
               contactMode: 'publico',
+              showCodUidPublic: false,
             },
           };
         }

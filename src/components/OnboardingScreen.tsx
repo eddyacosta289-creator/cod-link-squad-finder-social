@@ -9,6 +9,7 @@ import {
   LogOut,
   Mail,
   Shield,
+  ShieldCheck,
   User,
   UserCheck,
   UserPlus,
@@ -177,9 +178,9 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
       setError('Ingresa tu usuario / Gamer Tag (mínimo 3 caracteres).');
       return;
     }
-    if (cleanUid.length < 4) {
+    if (cleanUid.length > 0 && cleanUid.length < 4) {
       setError(
-        'Ingresa tu ID de jugador de Call of Duty: Mobile (obligatorio).'
+        'Si ingresas tu ID de Call of Duty: Mobile, debe tener al menos 4 dígitos (o déjalo vacío).'
       );
       return;
     }
@@ -238,9 +239,9 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
         setError('Ingresa un correo electrónico válido.');
         return;
       }
-      if (cleanUid.length < 4) {
+      if (cleanUid.length > 0 && cleanUid.length < 4) {
         setError(
-          'Ingresa tu ID de jugador de Call of Duty: Mobile (obligatorio).'
+          'Si ingresas tu ID de Call of Duty: Mobile, debe tener al menos 4 dígitos (o déjalo vacío).'
         );
         return;
       }
@@ -407,7 +408,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
               Completa tu perfil una sola vez
             </h1>
             <p className="mt-2 text-sm text-[#9CA3AF] leading-relaxed">
-              Configura tu Gamer Tag, ID de COD: Mobile, género y rol táctico. Después entrarás directo al feed en todos tus inicios de sesión.
+              Configura tu Gamer Tag, género y rol táctico (tu ID de COD: Mobile es opcional). Después entrarás directo al feed en todos tus inicios de sesión.
             </p>
           </div>
 
@@ -474,8 +475,8 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
                 >
                   ID de COD Mobile
                 </label>
-                <span className="text-xs font-semibold text-[#E2A43B]">
-                  Obligatorio
+                <span className="text-xs font-medium text-[#9CA3AF]">
+                  Opcional
                 </span>
               </div>
               <input
@@ -484,10 +485,19 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
                 inputMode="numeric"
                 value={codUid}
                 onChange={(e) => setCodUid(e.target.value)}
-                placeholder="Ej. 6842-9910-4412"
+                placeholder="Ej. 6842-9910-4412 (opcional)"
                 maxLength={24}
                 className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#0B0D10] border border-[#262C36] text-sm font-mono-tabular text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B] transition-colors"
               />
+              <p className="mt-1.5 flex items-start gap-1.5 text-[11px] text-[#9CA3AF] leading-snug">
+                <Shield
+                  className="w-3.5 h-3.5 shrink-0 text-[#E2A43B] mt-0.5"
+                  aria-hidden="true"
+                />
+                <span>
+                  COD LINK nunca te pedirá correo ni contraseña de Activision. Tu ID es opcional.
+                </span>
+              </p>
             </div>
 
             {renderGenderSelector()}
@@ -912,8 +922,8 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
                         >
                           ID de COD Mobile
                         </label>
-                        <span className="text-xs font-semibold text-[#E2A43B]">
-                          Obligatorio
+                        <span className="text-xs font-medium text-[#9CA3AF]">
+                          Opcional
                         </span>
                       </div>
                       <input
@@ -922,10 +932,19 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
                         inputMode="numeric"
                         value={codUid}
                         onChange={(e) => setCodUid(e.target.value)}
-                        placeholder="Ej. 6842-9910-4412"
+                        placeholder="Ej. 6842-9910-4412 (opcional)"
                         maxLength={24}
                         className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#0B0D10] border border-[#262C36] text-sm font-mono-tabular text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B] transition-colors"
                       />
+                      <p className="mt-1.5 flex items-start gap-1.5 text-[11px] text-[#9CA3AF] leading-snug">
+                        <Shield
+                          className="w-3.5 h-3.5 shrink-0 text-[#E2A43B] mt-0.5"
+                          aria-hidden="true"
+                        />
+                        <span>
+                          COD LINK nunca te pedirá correo ni contraseña de Activision. Tu ID es opcional.
+                        </span>
+                      </p>
                     </div>
 
                     <div>
@@ -988,14 +1007,25 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
                 </button>
               </form>
 
-              <div className="pt-2 border-t border-[#20252E] flex items-center gap-2 text-xs text-[#6B7280]">
-                <Shield
-                  className="w-3.5 h-3.5 shrink-0 text-[#9CA3AF]"
-                  aria-hidden="true"
-                />
-                <span>
-                  Tu sesión queda guardada de forma permanente hasta que pulses Cerrar sesión en Mi Refugio.
-                </span>
+              <div className="pt-2.5 border-t border-[#20252E] space-y-2 text-xs">
+                <div className="flex items-start gap-2 text-[#D1D5DB] bg-[#16130D] border border-[#E2A43B]/25 rounded-xl px-3 py-2">
+                  <ShieldCheck
+                    className="w-3.5 h-3.5 shrink-0 text-[#E2A43B] mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <span className="leading-snug">
+                    COD LINK nunca te pedirá correo ni contraseña de Activision. Tu ID es opcional.
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 text-[#6B7280]">
+                  <Shield
+                    className="w-3.5 h-3.5 shrink-0 text-[#9CA3AF]"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    Tu sesión queda guardada de forma permanente hasta que pulses Cerrar sesión en Mi Refugio.
+                  </span>
+                </div>
               </div>
             </>
           )}

@@ -302,6 +302,7 @@ export function mapSupabaseRowToOtherPlayer(
         wall: validLevel(rawSettings.wall),
         gifts: validLevel(row.privacy_gifts ?? rawSettings.gifts),
         contactMode: fromSupabaseVisibility(row.contact_visibility),
+        showCodUidPublic: rawSettings.showCodUidPublic === true,
       };
     })(),
   };
