@@ -3,6 +3,7 @@ import {
   Ban,
   CheckCircle2,
   Loader2,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
   X,
@@ -200,9 +201,23 @@ export const FounderBanConfirmModal: React.FC<FounderBanConfirmModalProps> = ({
           {errorMessage && (
             <div
               role="alert"
-              className="p-2.5 rounded-xl bg-[#2C1618] border border-[#5B2228] text-xs text-[#FCA5A5]"
+              className="p-2.5 rounded-xl bg-[#2C1618] border border-[#5B2228] flex flex-wrap items-center justify-between gap-2 text-xs text-[#FCA5A5]"
             >
-              {errorMessage}
+              <span className="min-w-0 flex-1">{errorMessage}</span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  onConfirm({
+                    banned: !isUnbanning,
+                    reason: isUnbanning ? undefined : reason.trim(),
+                  })
+                }
+                className="min-h-[28px] px-2.5 py-1 rounded-lg bg-[#3D1D20] hover:bg-[#4F2428] border border-[#EF4444]/45 text-[11px] font-bold text-[#FECACA] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                <span>Reintentar</span>
+              </button>
             </div>
           )}
         </div>

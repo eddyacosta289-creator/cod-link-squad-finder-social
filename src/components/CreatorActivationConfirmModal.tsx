@@ -5,6 +5,7 @@ import {
   Crown,
   Loader2,
   Receipt,
+  RefreshCw,
   ShieldCheck,
   User,
   X,
@@ -268,12 +269,21 @@ export const CreatorActivationConfirmModal: React.FC<
         </div>
 
         {errorMessage && (
-          <p
+          <div
             role="alert"
-            className="text-xs px-3 py-2 rounded-xl bg-[#2B1618] border border-[#7F2932] text-[#FCA5A5]"
+            className="text-xs px-3 py-2 rounded-xl bg-[#2B1618] border border-[#7F2932] flex flex-wrap items-center justify-between gap-2 text-[#FCA5A5]"
           >
-            {errorMessage}
-          </p>
+            <span className="min-w-0 flex-1">{errorMessage}</span>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onConfirm(origin)}
+              className="min-h-[28px] px-2.5 py-1 rounded-lg bg-[#3D1D20] hover:bg-[#4F2428] border border-[#EF4444]/45 text-[11px] font-bold text-[#FECACA] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className="w-3 h-3" aria-hidden="true" />
+              <span>Reintentar</span>
+            </button>
+          </div>
         )}
 
         {/* Acciones: Cancelar / Confirmar pago y activar creador */}

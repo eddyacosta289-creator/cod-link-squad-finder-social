@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Coins,
   Eye,
+  RefreshCw,
   Search,
   Send,
   ShoppingCart,
@@ -40,6 +41,11 @@ import { ActionConfirmModal } from './ActionConfirmModal';
 import { OperatorAvatar } from './OperatorAvatar';
 import { TacticalMedalArtwork } from './TacticalMedalArtwork';
 import { TacticalMedalViewerModal } from './TacticalMedalViewerModal';
+import { MedalsGridSkeleton } from './TacticalSkeletons';
+import {
+  formatSafeModerationError,
+  getMedalOriginBadgeMeta,
+} from '../utils/moderationGuard';
 
 interface TacticalMedalsShowcaseProps {
   currentUser: UserProfile;
@@ -84,6 +90,7 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
   const [userMedals, setUserMedals] = useState<UserMedalRecord[]>([]);
   const [meritProgress, setMeritProgress] = useState<MedalMeritProgressMap>({});
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [filter, setFilter] = useState<MedalFilter>('all');
   const [selectedMedal, setSelectedMedal] = useState<TacticalMedal | null>(null);
   const [busy, setBusy] = useState(false);
@@ -129,6 +136,7 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
 
   const loadMedals = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const loadedCatalog = await fetchTacticalMedalsCatalog();
       setCatalog(loadedCatalog);
@@ -155,7 +163,7 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
       });
       setMeritProgress(progress);
 
-      if (isOwnProfile) {
+      if (isOwnProfile && !currentUser.isBanned) {
         const autoUnlocked = await evaluateAndAutoUnlockMerits({
           userId: currentUser.id,
           catalog: loadedCatalog,
@@ -177,6 +185,13 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
           });
         }
       }
+    } catch (err) {
+      setLoadError(
+        formatSafeModerationError(
+          err,
+          'No se pudo cargar la vitrina de medallas.'
+        )
+      );
     } finally {
       setLoading(false);
     }
@@ -358,6 +373,13 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
 
   const handleUnlockMerit = async () => {
     if (!selectedMedal || busy || !isOwnProfile) return;
+    if (currentUser.isBanned && !isFounderViewer) {
+      setModalFeedback({
+        ok: false,
+        message: 'Tu cuenta se encuentra suspendida y no puede realizar esta acción.',
+      });
+      return;
+    }
     setBusy(true);
     setModalFeedback(null);
     try {
@@ -372,6 +394,14 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
           prev.some((r) => r.id === res.record!.id) ? prev : [res.record!, ...prev]
         );
       }
+    } catch (err) {
+      setModalFeedback({
+        ok: false,
+        message: formatSafeModerationError(
+          err,
+          'No se pudo desbloquear la medalla. Intenta nuevamente.'
+        ),
+      });
     } finally {
       setBusy(false);
     }
@@ -379,6 +409,13 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
 
   const handleBuyForSelfCard = async (medal: TacticalMedal) => {
     if (busyCardSlug) return;
+    if (currentUser.isBanned && !isFounderViewer) {
+      setBannerFeedback({
+        ok: false,
+        message: 'Tu cuenta se encuentra suspendida y no puede realizar compras.',
+      });
+      return;
+    }
     setBusyCardSlug(medal.slug);
     setBannerFeedback(null);
     try {
@@ -396,6 +433,14 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
       if (res.ok && typeof res.newLinkCoins === 'number') {
         onOwnLinkCoinsChanged?.(res.newLinkCoins);
       }
+    } catch (err) {
+      setBannerFeedback({
+        ok: false,
+        message: formatSafeModerationError(
+          err,
+          'No se pudo completar la compra de la medalla.'
+        ),
+      });
     } finally {
       setBusyCardSlug(null);
     }
@@ -403,6 +448,13 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
 
   const handlePurchaseSelfModal = async () => {
     if (!selectedMedal || busy || !isOwnProfile) return;
+    if (currentUser.isBanned && !isFounderViewer) {
+      setModalFeedback({
+        ok: false,
+        message: 'Tu cuenta se encuentra suspendida y no puede realizar compras.',
+      });
+      return;
+    }
     setBusy(true);
     setModalFeedback(null);
     try {
@@ -420,6 +472,14 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
           onOwnLinkCoinsChanged?.(res.newLinkCoins);
         }
       }
+    } catch (err) {
+      setModalFeedback({
+        ok: false,
+        message: formatSafeModerationError(
+          err,
+          'No se pudo completar la compra de la medalla.'
+        ),
+      });
     } finally {
       setBusy(false);
     }
@@ -442,6 +502,14 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
           prev.some((r) => r.id === res.record!.id) ? prev : [res.record!, ...prev]
         );
       }
+    } catch (err) {
+      setModalFeedback({
+        ok: false,
+        message: formatSafeModerationError(
+          err,
+          'No se pudo otorgar la medalla en Supabase.'
+        ),
+      });
     } finally {
       setBusy(false);
     }
@@ -449,6 +517,13 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
 
   const handleConfirmSendToFriend = async () => {
     if (!sendTargetMedal || !selectedRecipient || sendingToFriend) return;
+    if (currentUser.isBanned && !isFounderViewer) {
+      setSendFeedback({
+        ok: false,
+        message: 'Tu cuenta se encuentra suspendida y no puede enviar regalos.',
+      });
+      return;
+    }
     setSendingToFriend(true);
     setSendFeedback(null);
     try {
@@ -477,6 +552,14 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
           setSendFeedback(null);
         }, 1200);
       }
+    } catch (err) {
+      setSendFeedback({
+        ok: false,
+        message: formatSafeModerationError(
+          err,
+          'No se pudo enviar la medalla. Verifica tu conexión e inténtalo de nuevo.'
+        ),
+      });
     } finally {
       setSendingToFriend(false);
     }
@@ -565,7 +648,9 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
           </span>
         </div>
 
-        {earnedMedalsList.length === 0 ? (
+        {loading && userMedals.length === 0 ? (
+          <MedalsGridSkeleton count={4} />
+        ) : earnedMedalsList.length === 0 ? (
           <p className="text-[11px] text-[#9CA3AF]">
             {isOwnProfile
               ? 'Aún no exhibes medallas de honor. Avanza en tus metas de constancia o adquiere una medalla en el catálogo.'
@@ -575,6 +660,7 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 sm:gap-3">
             {earnedMedalsList.map(({ medal, copies }) => {
               const count = copies.length;
+              const originMeta = getMedalOriginBadgeMeta(copies[0]?.unlockMethod);
               return (
                 <div
                   key={`honor-${medal.slug}`}
@@ -589,10 +675,17 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
 
                   <TacticalMedalArtwork medal={medal} size="md" />
 
-                  <div className="min-w-0 w-full">
+                  <div className="min-w-0 w-full space-y-1">
                     <p className="text-xs font-bold text-[#F1F3F5] leading-tight line-clamp-2">
                       {medal.shortName}
                     </p>
+                    {originMeta && (
+                      <span
+                        className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[9px] font-bold uppercase tracking-wide ${originMeta.className}`}
+                      >
+                        {originMeta.label}
+                      </span>
+                    )}
                   </div>
 
                   <button
@@ -654,10 +747,25 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
         ))}
       </div>
 
+      {loadError && (
+        <div
+          role="alert"
+          className="p-3 rounded-xl bg-[#2B1618] border border-[#7F2932] flex flex-wrap items-center justify-between gap-2 text-xs text-[#FCA5A5]"
+        >
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={() => loadMedals()}
+            className="min-h-[30px] px-3 py-1 rounded-lg bg-[#3D1D20] hover:bg-[#4F2428] border border-[#EF4444]/45 text-[11px] font-bold text-[#FECACA] inline-flex items-center gap-1 cursor-pointer"
+          >
+            <RefreshCw className="w-3 h-3" aria-hidden="true" />
+            <span>Reintentar</span>
+          </button>
+        </div>
+      )}
+
       {loading && userMedals.length === 0 ? (
-        <p className="text-xs text-[#9CA3AF] py-4 text-center">
-          Cargando catálogo de medallas...
-        </p>
+        <MedalsGridSkeleton count={8} />
       ) : visibleCatalog.length === 0 ? (
         <div className="p-4 rounded-xl bg-[#0E1116] border border-[#222731] text-xs text-[#9CA3AF]">
           {filter === 'unlocked'

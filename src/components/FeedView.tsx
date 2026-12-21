@@ -540,17 +540,25 @@ export const FeedView: React.FC<FeedViewProps> = ({
       {moderationNotices.length > 0 && (
         <section
           aria-label="Avisos públicos de moderación"
-          className="space-y-2"
+          className="space-y-2.5"
         >
           {moderationNotices.slice(0, 4).map((notice) => (
             <div
               key={notice.id}
-              className="rounded-2xl bg-[#1D1113] border border-[#EF4444]/40 px-4 py-3 flex items-start gap-2.5"
+              className="rounded-2xl bg-[#1D1113] border border-[#EF4444]/40 px-4 py-3.5 flex items-start gap-3"
             >
               <div className="w-8 h-8 rounded-xl bg-[#341619] border border-[#EF4444]/45 flex items-center justify-center shrink-0">
                 <Shield className="w-4 h-4 text-[#F87171]" aria-hidden="true" />
               </div>
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="px-2 py-0.5 rounded bg-[#3D191E] border border-[#EF4444]/50 text-[9px] font-bold uppercase tracking-wider text-[#FCA5A5]">
+                    Baneo · Moderación
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-[#241B0D] border border-[#E2A43B]/45 text-[9px] font-bold uppercase tracking-wider text-[#FDE68A]">
+                    Fundador
+                  </span>
+                </div>
                 <p className="text-xs sm:text-sm text-[#FEE2E2] leading-snug">
                   El usuario{' '}
                   <strong className="text-[#FCA5A5]">
@@ -559,7 +567,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                   fue baneado por incumplimiento de normas:{' '}
                   <span className="text-[#FDE68A]">{notice.reason}</span>
                 </p>
-                <p className="mt-0.5 text-[10px] text-[#9CA3AF]">
+                <p className="text-[10px] text-[#9CA3AF]">
                   Aviso oficial de moderación ·{' '}
                   {new Date(notice.createdAt).toLocaleString('es-ES', {
                     day: '2-digit',
@@ -575,38 +583,38 @@ export const FeedView: React.FC<FeedViewProps> = ({
         </section>
       )}
 
-      {/* Accesos rápidos a módulos */}
+      {/* Accesos rápidos a módulos en cuadrícula compacta */}
       <section aria-label="Accesos rápidos" className="max-w-full">
-        <div className="flex flex-wrap items-center gap-2 pb-1">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 sm:gap-2.5">
           <button
             type="button"
             onClick={() => onNavigate('refugio')}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#111927] hover:bg-[#162236] border border-[#3B82F6]/45 flex items-center gap-2.5 shrink-0 transition-colors cursor-pointer"
+            className="min-h-[48px] px-3 py-2.5 rounded-xl bg-[#111824] hover:bg-[#172133] border border-[#3B82F6]/45 flex items-center gap-2 text-left transition-colors cursor-pointer"
           >
-            <Shield className="w-4 h-4 text-[#3B82F6]" aria-hidden="true" />
-            <span className="text-xs font-semibold text-[#F1F3F5] whitespace-nowrap">
-              Mi Refugio y Privacidad
+            <Shield className="w-4 h-4 text-[#60A5FA] shrink-0" aria-hidden="true" />
+            <span className="text-xs font-semibold text-[#F1F3F5] leading-tight">
+              Mi Refugio
             </span>
           </button>
 
           <button
             type="button"
             onClick={() => onNavigate('armeria')}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#111927] hover:bg-[#162236] border border-[#3B82F6]/45 flex items-center gap-2.5 shrink-0 transition-colors cursor-pointer"
+            className="min-h-[48px] px-3 py-2.5 rounded-xl bg-[#111824] hover:bg-[#172133] border border-[#3B82F6]/45 flex items-center gap-2 text-left transition-colors cursor-pointer"
           >
-            <Crosshair className="w-4 h-4 text-[#60A5FA]" aria-hidden="true" />
-            <span className="text-xs font-semibold text-[#F1F3F5] whitespace-nowrap">
-              Armería · Mis Clases
+            <Crosshair className="w-4 h-4 text-[#60A5FA] shrink-0" aria-hidden="true" />
+            <span className="text-xs font-semibold text-[#F1F3F5] leading-tight">
+              Armería Meta
             </span>
           </button>
 
           <button
             type="button"
             onClick={() => onNavigate('escuadra')}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#111927] hover:bg-[#162236] border border-[#2563EB]/55 flex items-center gap-2.5 shrink-0 transition-colors cursor-pointer"
+            className="min-h-[48px] px-3 py-2.5 rounded-xl bg-[#111824] hover:bg-[#172133] border border-[#2563EB]/55 flex items-center gap-2 text-left transition-colors cursor-pointer"
           >
-            <Users className="w-4 h-4 text-[#3B82F6]" aria-hidden="true" />
-            <span className="text-xs font-semibold text-[#F1F3F5] whitespace-nowrap">
+            <Users className="w-4 h-4 text-[#60A5FA] shrink-0" aria-hidden="true" />
+            <span className="text-xs font-semibold text-[#F1F3F5] leading-tight">
               Escuadras ({squadsCount})
             </span>
           </button>
@@ -614,45 +622,45 @@ export const FeedView: React.FC<FeedViewProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('privados')}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#101C28] hover:bg-[#152536] border border-[#38BDF8]/50 flex items-center gap-2.5 shrink-0 transition-colors cursor-pointer"
+            className="min-h-[48px] px-3 py-2.5 rounded-xl bg-[#101C28] hover:bg-[#152536] border border-[#38BDF8]/50 flex items-center gap-2 text-left transition-colors cursor-pointer"
           >
-            <MessageCircle className="w-4 h-4 text-[#38BDF8]" aria-hidden="true" />
-            <span className="text-xs font-semibold text-[#F1F3F5] whitespace-nowrap">
-              Privados (1 a 1)
+            <MessageCircle className="w-4 h-4 text-[#38BDF8] shrink-0" aria-hidden="true" />
+            <span className="text-xs font-semibold text-[#F1F3F5] leading-tight">
+              Privados 1 a 1
             </span>
           </button>
 
           <button
             type="button"
             onClick={() => onOpenEconomy('vip')}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#1C170B] hover:bg-[#29210F] border border-[#FACC15]/55 flex items-center gap-2 shrink-0 transition-colors cursor-pointer"
+            className="min-h-[48px] px-3 py-2.5 rounded-xl bg-[#1F180B] hover:bg-[#2C220F] border border-[#E2A43B]/60 flex items-center gap-2 text-left transition-colors cursor-pointer"
           >
-            <Crown className="w-4 h-4 text-[#FACC15]" aria-hidden="true" />
-            <span className="text-xs font-bold text-[#FACC15] whitespace-nowrap">
+            <Crown className="w-4 h-4 text-[#FACC15] shrink-0" aria-hidden="true" />
+            <span className="text-xs font-bold text-[#FDE68A] leading-tight">
               {profile.isVip || profile.isFounder
-                ? 'VIP y Link Coins'
-                : 'Suscribirse VIP ($5/mes)'}
+                ? 'VIP y LC'
+                : 'VIP ($5/mes)'}
             </span>
           </button>
 
           <button
             type="button"
             onClick={() => onNavigate('creadores')}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#0F2136] via-[#13283C] to-[#231D0F] hover:brightness-110 border border-[#38BDF8]/55 flex items-center gap-2 shrink-0 transition-all cursor-pointer"
+            className="min-h-[48px] px-3 py-2.5 rounded-xl bg-gradient-to-r from-[#0F2136] via-[#13283C] to-[#231D0F] hover:brightness-110 border border-[#38BDF8]/55 flex items-center gap-2 text-left transition-all cursor-pointer"
           >
-            <Video className="w-4 h-4 text-[#38BDF8]" aria-hidden="true" />
-            <span className="text-xs font-bold text-[#E0F2FE] whitespace-nowrap">
-              Zona Creadores
+            <Video className="w-4 h-4 text-[#38BDF8] shrink-0" aria-hidden="true" />
+            <span className="text-xs font-bold text-[#E0F2FE] leading-tight">
+              Creadores
             </span>
           </button>
 
           <button
             type="button"
             onClick={() => onNavigate('anuncios')}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#151920] hover:bg-[#1B2029] border border-[#F97316]/40 flex items-center gap-2.5 shrink-0 transition-colors cursor-pointer"
+            className="min-h-[48px] px-3 py-2.5 rounded-xl bg-[#1A1612] hover:bg-[#241E17] border border-[#F97316]/45 flex items-center gap-2 text-left transition-colors cursor-pointer"
           >
-            <Megaphone className="w-4 h-4 text-[#F97316]" aria-hidden="true" />
-            <span className="text-xs font-semibold text-[#FDBA74] whitespace-nowrap">
+            <Megaphone className="w-4 h-4 text-[#FB923C] shrink-0" aria-hidden="true" />
+            <span className="text-xs font-semibold text-[#FDBA74] leading-tight">
               Anuncios
             </span>
           </button>
@@ -1266,7 +1274,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
       </div>
 
       {/* Lista de publicaciones */}
-      <div className="space-y-4">
+      <div className="space-y-5">
         {/* Publicación oficial fijada del Director Fundador */}
         {(activeFilter === 'Todo' || activeFilter === 'Anuncio') && (
           <article

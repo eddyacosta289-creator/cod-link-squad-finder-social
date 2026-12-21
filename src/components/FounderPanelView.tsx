@@ -10,6 +10,7 @@ import {
   Crown,
   Flag,
   Gift,
+  History,
   Lock,
   MessageCircle,
   Receipt,
@@ -63,11 +64,15 @@ import {
   founderSetVip,
 } from '../services/founderModerationService';
 import {
+  ModerationAuditLogRecord,
   UserReportRecord,
+  fetchModerationAuditLogForFounder,
   fetchUserReportsForFounder,
   formatReportContextLabel,
   updateUserReportStatusAsFounder,
 } from '../services/moderationReportsService';
+import { ReportsListSkeleton } from './TacticalSkeletons';
+import { formatSafeModerationError } from '../utils/moderationGuard';
 import {
   CREATOR_ACTIVATION_PRICE_USD,
   CREATOR_EVENT_FEE_USD,
@@ -254,6 +259,13 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
   const [dismissReportBusy, setDismissReportBusy] = useState(false);
   const [dismissReportError, setDismissReportError] = useState('');
 
+  // Registro compacto de auditoría (public.moderation_audit_log)
+  const [auditEntries, setAuditEntries] = useState<ModerationAuditLogRecord[]>(
+    []
+  );
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditError, setAuditError] = useState('');
+
   const [directEvents, setDirectEvents] =
     useState<CreatorEventRecord[]>(creatorEvents);
   const [hasDirectEventsSnapshot, setHasDirectEventsSnapshot] = useState(false);
@@ -384,6 +396,31 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
     }
   }, [isStrictFounder, profile]);
 
+  const refreshAuditLogDirect = useCallback(async () => {
+    if (!isStrictFounder) return;
+    setAuditLoading(true);
+    setAuditError('');
+    try {
+      const res = await fetchModerationAuditLogForFounder(40);
+      if (!res.ok) {
+        setAuditError(
+          res.errorMessage || 'No se pudo cargar moderation_audit_log.'
+        );
+      } else {
+        setAuditEntries(res.entries);
+      }
+    } catch (err) {
+      setAuditError(
+        formatSafeModerationError(
+          err,
+          'Error de red al cargar el historial de auditoría.'
+        )
+      );
+    } finally {
+      setAuditLoading(false);
+    }
+  }, [isStrictFounder]);
+
   const loadMetrics = useCallback(async () => {
     if (!isStrictFounder) {
       setLoading(false);
@@ -398,6 +435,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
         refreshCreatorRequests(),
         refreshCreatorEventsDirect(true),
         refreshUserReportsDirect(),
+        refreshAuditLogDirect(),
       ]);
       if (!res.ok || !res.metrics) {
         setErrorMsg(
@@ -416,6 +454,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
     refreshCreatorRequests,
     refreshCreatorEventsDirect,
     refreshUserReportsDirect,
+    refreshAuditLogDirect,
   ]);
 
   useEffect(() => {
@@ -2695,18 +2734,25 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
             </div>
 
             {userReportsError && (
-              <p
+              <div
                 role="alert"
-                className="text-xs px-3 py-2 rounded-xl bg-[#2B1618] border border-[#5B2228] text-[#FCA5A5]"
+                className="text-xs px-3 py-2 rounded-xl bg-[#2B1618] border border-[#5B2228] flex flex-wrap items-center justify-between gap-2 text-[#FCA5A5]"
               >
-                {userReportsError}
-              </p>
+                <span className="min-w-0 flex-1">{userReportsError}</span>
+                <button
+                  type="button"
+                  disabled={userReportsLoading}
+                  onClick={() => refreshUserReportsDirect()}
+                  className="min-h-[28px] px-2.5 py-1 rounded-lg bg-[#3D1D20] hover:bg-[#4F2428] border border-[#EF4444]/45 text-[11px] font-bold text-[#FECACA] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                  <span>Reintentar</span>
+                </button>
+              </div>
             )}
 
             {userReportsLoading && userReports.length === 0 ? (
-              <div className="py-8 text-center text-xs text-[#9CA3AF]">
-                Cargando reportes de usuarios...
-              </div>
+              <ReportsListSkeleton count={3} />
             ) : visibleReports.length === 0 ? (
               <div className="p-4 rounded-xl bg-[#0E1116] border border-[#222731] text-xs text-[#9CA3AF]">
                 {reportFilter === 'pending'
@@ -2862,6 +2908,124 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
           </section>
         );
       })()}
+
+      {/* Sección compacta: Auditoría de Moderación (moderation_audit_log) */}
+      {isStrictFounder && (
+        <section className="bg-[#14171C] border border-[#E2A43B]/35 rounded-2xl p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-xl font-bold text-[#F1F3F5] flex items-center gap-2">
+                <History className="w-5 h-5 text-[#FBBF24]" aria-hidden="true" />
+                <span>Auditoría</span>
+              </h2>
+              <p className="mt-0.5 text-xs text-[#9CA3AF]">
+                Últimos cambios de VIP y baneos desde{' '}
+                <span className="text-[#E5E7EB]">moderation_audit_log</span>
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={auditLoading}
+              onClick={() => refreshAuditLogDirect()}
+              className="min-h-[34px] px-3 py-1 rounded-xl bg-[#1A2029] hover:bg-[#232B37] border border-[#2F3746] text-xs font-semibold text-[#D1D5DB] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${auditLoading ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>Actualizar</span>
+            </button>
+          </div>
+
+          {auditError && (
+            <div
+              role="alert"
+              className="text-xs px-3 py-2 rounded-xl bg-[#2B1618] border border-[#5B2228] flex flex-wrap items-center justify-between gap-2 text-[#FCA5A5]"
+            >
+              <span className="min-w-0 flex-1">{auditError}</span>
+              <button
+                type="button"
+                disabled={auditLoading}
+                onClick={() => refreshAuditLogDirect()}
+                className="min-h-[28px] px-2.5 py-1 rounded-lg bg-[#3D1D20] hover:bg-[#4F2428] border border-[#EF4444]/45 text-[11px] font-bold text-[#FECACA] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                <span>Reintentar</span>
+              </button>
+            </div>
+          )}
+
+          {auditLoading && auditEntries.length === 0 ? (
+            <ReportsListSkeleton count={3} />
+          ) : auditEntries.length === 0 ? (
+            <div className="p-4 rounded-xl bg-[#0E1116] border border-[#222731] text-xs text-[#9CA3AF]">
+              Todavía no hay registros en{' '}
+              <span className="text-[#E5E7EB]">moderation_audit_log</span>.
+            </div>
+          ) : (
+            <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
+              {auditEntries.map((entry) => {
+                const lowerAction = entry.actionType.toLowerCase();
+                const isBan =
+                  lowerAction.includes('ban') && !lowerAction.includes('unban');
+                const isUnban = lowerAction.includes('unban');
+                const isVip = lowerAction.includes('vip');
+                const badgeCls = isBan
+                  ? 'bg-[#3D191E] border-[#EF4444]/50 text-[#FCA5A5]'
+                  : isUnban
+                  ? 'bg-emerald-500/15 border-emerald-500/45 text-[#6EE7B7]'
+                  : isVip
+                  ? 'bg-[#241B0D] border-[#E2A43B]/55 text-[#FDE68A]'
+                  : 'bg-[#1D2430] border-[#333F52] text-[#CBD5E1]';
+                const actionLabel = isBan
+                  ? 'Baneo'
+                  : isUnban
+                  ? 'Desbaneo'
+                  : isVip
+                  ? 'VIP'
+                  : entry.actionType;
+
+                return (
+                  <div
+                    key={entry.id}
+                    className="p-3 rounded-xl bg-[#0E1116] border border-[#222731] flex flex-wrap items-start justify-between gap-2"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`px-2 py-0.5 rounded border text-[10px] font-bold uppercase ${badgeCls}`}
+                        >
+                          {actionLabel}
+                        </span>
+                        <span className="text-xs font-bold text-[#F1F3F5]">
+                          @{entry.targetHandle}
+                        </span>
+                        <span className="text-[10px] text-[#8B93A1]">
+                          por {entry.actorLabel}
+                        </span>
+                      </div>
+                      {entry.reason && (
+                        <p className="text-xs text-[#CBD5E1] break-words">
+                          {entry.reason}
+                        </p>
+                      )}
+                    </div>
+                    <span className="text-[10px] font-mono-tabular text-[#8B93A1] shrink-0">
+                      {new Date(entry.createdAt).toLocaleString('es-ES', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Ranking de regalos más enviados (vista founder_top_gifts) */}
       <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6 space-y-4">
@@ -3218,7 +3382,15 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                 };
               });
               onFounderVipUpdated?.(targetId, enabled, nextExpiry);
+              refreshAuditLogDirect().catch(() => {});
               setVipControlState(null);
+            } catch (err) {
+              setVipControlError(
+                formatSafeModerationError(
+                  err,
+                  'No se pudo actualizar la suscripción VIP.'
+                )
+              );
             } finally {
               setVipControlBusy(false);
             }
@@ -3308,8 +3480,16 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
               if (banned) {
                 await onModerationFeedChanged?.();
               }
+              refreshAuditLogDirect().catch(() => {});
               setPendingBanReportId(null);
               setBanModalTarget(null);
+            } catch (err) {
+              setBanModalError(
+                formatSafeModerationError(
+                  err,
+                  'No se pudo actualizar el estado de baneo.'
+                )
+              );
             } finally {
               setBanModalBusy(false);
             }

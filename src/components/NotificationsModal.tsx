@@ -11,6 +11,7 @@ import {
   MessageCircle,
   MessageSquare,
   Receipt,
+  RefreshCw,
   Share2,
   Shield,
   Sparkles,
@@ -37,9 +38,11 @@ import {
 } from '../types/codlink';
 import { ActionConfirmModal } from './ActionConfirmModal';
 import { OperatorAvatar } from './OperatorAvatar';
+import { NotificationsListSkeleton } from './TacticalSkeletons';
 
 interface NotificationsModalProps {
   notifications: NotificationItem[];
+  loading?: boolean;
   unreadMessagesCount?: number;
   pendingRequestsCount?: number;
   receivedGifts?: UserGiftRecord[];
@@ -128,6 +131,7 @@ function resolveDisplaySubtype(
 
 export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   notifications,
+  loading = false,
   unreadMessagesCount = 0,
   pendingRequestsCount = 0,
   receivedGifts = [],
@@ -160,20 +164,25 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   const [clearingAll, setClearingAll] = useState(false);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [lastFailedNotif, setLastFailedNotif] =
+    useState<NotificationItem | null>(null);
 
   const handleDeleteClick = async (notif: NotificationItem) => {
     if (!onDeleteNotification || deletingId || clearingAll) return;
     setDeleteError('');
+    setLastFailedNotif(null);
     setDeletingId(notif.id);
     try {
       const res = await onDeleteNotification(notif);
       if (!res.ok) {
+        setLastFailedNotif(notif);
         setDeleteError(
           res.errorMessage ||
             'No se pudo eliminar la notificación. Se restauró en tu bandeja.'
         );
       }
     } catch {
+      setLastFailedNotif(notif);
       setDeleteError(
         'Error de red al eliminar la notificación. Se restauró en tu bandeja.'
       );
@@ -569,17 +578,33 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
           {deleteError && (
             <div
               role="alert"
-              className="p-3 rounded-xl bg-[#2C1618] border border-[#5B2228] flex items-start justify-between gap-2 text-xs text-[#FCA5A5]"
+              className="p-3 rounded-xl bg-[#2C1618] border border-[#5B2228] flex flex-wrap items-center justify-between gap-2 text-xs text-[#FCA5A5]"
             >
-              <span>{deleteError}</span>
-              <button
-                type="button"
-                onClick={() => setDeleteError('')}
-                aria-label="Cerrar aviso de error"
-                className="text-[#FCA5A5]/80 hover:text-white shrink-0 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
+              <span className="min-w-0 flex-1">{deleteError}</span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {lastFailedNotif && (
+                  <button
+                    type="button"
+                    disabled={Boolean(deletingId) || clearingAll}
+                    onClick={() => handleDeleteClick(lastFailedNotif).catch(() => {})}
+                    className="min-h-[28px] px-2.5 py-1 rounded-lg bg-[#3D1D20] hover:bg-[#4F2428] border border-[#EF4444]/45 text-[11px] font-bold text-[#FECACA] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                    <span>Reintentar</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteError('');
+                    setLastFailedNotif(null);
+                  }}
+                  aria-label="Cerrar aviso de error"
+                  className="text-[#FCA5A5]/80 hover:text-white shrink-0 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
             </div>
           )}
 
@@ -621,7 +646,9 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
             </div>
           )}
 
-          {filtered.length === 0 ? (
+          {loading && notifications.length === 0 ? (
+            <NotificationsListSkeleton count={4} />
+          ) : filtered.length === 0 ? (
             <div className="py-12 px-4 text-center rounded-2xl bg-[#101318] border border-[#222731]">
               <Bell className="w-8 h-8 text-[#6B7280] mx-auto mb-2" />
               <p className="text-sm font-semibold text-[#E5E7EB]">

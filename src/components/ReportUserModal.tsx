@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Flag, ShieldAlert, X } from 'lucide-react';
+import { CheckCircle2, Flag, RefreshCw, ShieldAlert, X } from 'lucide-react';
 import {
   USER_REPORT_REASONS,
   UserReportContext,
@@ -234,12 +234,20 @@ export const ReportUserModal: React.FC<ReportUserModalProps> = ({
               </div>
 
               {errorMsg && (
-                <p
+                <div
                   role="alert"
-                  className="text-xs font-medium text-[#FCA5A5] bg-[#3B171A] border border-[#991B1B]/60 rounded-xl px-3 py-2"
+                  className="text-xs font-medium text-[#FCA5A5] bg-[#3B171A] border border-[#991B1B]/60 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2"
                 >
-                  {errorMsg}
-                </p>
+                  <span className="min-w-0 flex-1">{errorMsg}</span>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="min-h-[28px] px-2.5 py-1 rounded-lg bg-[#4F1D22] hover:bg-[#64242A] border border-[#EF4444]/45 text-[11px] font-bold text-[#FECACA] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                    <span>Reintentar</span>
+                  </button>
+                </div>
               )}
 
               <div className="flex items-center justify-end gap-2 pt-1">

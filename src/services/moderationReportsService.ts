@@ -2,6 +2,7 @@ import { supabase } from '../lib/supabase';
 import { PlayerGender, UserProfile } from '../types/codlink';
 import { isSupabaseUuid } from './progressionService';
 import { verifyCurrentSessionIsStrictFounder } from './walletService';
+import { formatSafeModerationError } from '../utils/moderationGuard';
 
 export const USER_REPORT_REASONS = [
   'Acoso',
@@ -129,9 +130,10 @@ export async function submitUserReport(params: {
   if (error) {
     return {
       ok: false,
-      message:
-        error.message ||
-        'No se pudo registrar el reporte en Supabase. Intenta nuevamente.',
+      message: formatSafeModerationError(
+        error,
+        'No se pudo registrar el reporte en Supabase. Intenta nuevamente.'
+      ),
     };
   }
 
@@ -295,10 +297,10 @@ export async function updateUserReportStatusAsFounder(params: {
     if (fallbackError) {
       return {
         ok: false,
-        message:
-          fallbackError.message ||
-          error.message ||
-          'No se pudo actualizar el estado del reporte.',
+        message: formatSafeModerationError(
+          fallbackError || error,
+          'No se pudo actualizar el estado del reporte.'
+        ),
       };
     }
   }
@@ -380,5 +382,128 @@ export async function fetchModerationFeed(
     });
   } catch {
     return [];
+  }
+}
+
+export interface ModerationAuditLogRecord {
+  id: string;
+  actionType: string;
+  targetUserId: string | null;
+  targetHandle: string;
+  actorLabel: string;
+  reason: string | null;
+  createdAt: string;
+}
+
+export async function fetchModerationAuditLogForFounder(
+  limit = 40
+): Promise<{
+  ok: boolean;
+  entries: ModerationAuditLogRecord[];
+  errorMessage?: string;
+}> {
+  const founderCheck = await verifyCurrentSessionIsStrictFounder();
+  if (!founderCheck.ok) {
+    return {
+      ok: false,
+      entries: [],
+      errorMessage:
+        founderCheck.errorMessage ||
+        'Acción exclusiva para el Director Fundador.',
+    };
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from('moderation_audit_log')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(limit);
+
+    if (error) {
+      return {
+        ok: false,
+        entries: [],
+        errorMessage: formatSafeModerationError(
+          error,
+          'No se pudo cargar el registro de auditoría (moderation_audit_log).'
+        ),
+      };
+    }
+
+    const rawRows = (data ?? []) as Array<Record<string, unknown>>;
+    if (rawRows.length === 0) {
+      return { ok: true, entries: [] };
+    }
+
+    const targetIds = Array.from(
+      new Set(
+        rawRows
+          .map((r) =>
+            typeof r.target_user_id === 'string' ? r.target_user_id : ''
+          )
+          .filter((id) => isSupabaseUuid(id))
+      )
+    );
+
+    const handleMap = new Map<string, string>();
+    if (targetIds.length > 0) {
+      const { data: profiles } = await supabase
+        .from('profiles')
+        .select('id, gamer_tag')
+        .in('id', targetIds);
+      for (const p of (profiles ?? []) as Array<Record<string, unknown>>) {
+        if (typeof p.id === 'string' && typeof p.gamer_tag === 'string') {
+          handleMap.set(p.id, p.gamer_tag);
+        }
+      }
+    }
+
+    const entries: ModerationAuditLogRecord[] = rawRows.map((r, idx) => {
+      const targetUserId =
+        typeof r.target_user_id === 'string' ? r.target_user_id : null;
+      const rawHandle =
+        typeof r.target_handle === 'string' && r.target_handle.trim()
+          ? r.target_handle.trim()
+          : targetUserId
+          ? handleMap.get(targetUserId) ?? 'Usuario'
+          : 'Usuario';
+
+      const actionType = String(
+        r.action_type ?? r.action ?? 'cambio_moderacion'
+      );
+      const actorLabel = String(
+        r.actor_email ?? r.performed_by_email ?? r.performed_by ?? 'Fundador'
+      );
+      const reasonRaw = r.reason ?? r.details ?? r.note;
+      const reason =
+        typeof reasonRaw === 'string' && reasonRaw.trim()
+          ? reasonRaw.trim()
+          : null;
+
+      return {
+        id: String(r.id ?? `audit-${idx}-${r.created_at ?? ''}`),
+        actionType,
+        targetUserId,
+        targetHandle: rawHandle.replace(/^@+/, ''),
+        actorLabel,
+        reason,
+        createdAt:
+          typeof r.created_at === 'string' && r.created_at
+            ? r.created_at
+            : new Date().toISOString(),
+      };
+    });
+
+    return { ok: true, entries };
+  } catch (err) {
+    return {
+      ok: false,
+      entries: [],
+      errorMessage: formatSafeModerationError(
+        err,
+        'Error de red al consultar moderation_audit_log.'
+      ),
+    };
   }
 }

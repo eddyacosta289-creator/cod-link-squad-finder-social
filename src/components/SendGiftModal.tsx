@@ -5,6 +5,7 @@ import {
   Coins,
   Crown,
   Gift,
+  RefreshCw,
   Search,
   Sparkles,
   UserCheck,
@@ -34,6 +35,8 @@ import {
 } from '../types/codlink';
 import { GiftArtwork } from './GiftArtwork';
 import { GiftPreviewModal } from './GiftPreviewModal';
+import { GiftsGridSkeleton } from './TacticalSkeletons';
+import { formatSafeModerationError } from '../utils/moderationGuard';
 
 interface SendGiftModalProps {
   initialRecipient?: OtherPlayerProfile | null;
@@ -164,14 +167,23 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
   const [syncedAllGifts, setSyncedAllGifts] = useState<GiftItem[]>(
     completeStorageCatalog
   );
+  const [catalogLoading, setCatalogLoading] = useState<boolean>(
+    completeStorageCatalog.length === 0
+  );
 
   useEffect(() => {
     let active = true;
-    fetchSyncedGiftsCatalogFromSupabase(ALL_GIFTS_CATALOG).then((items) => {
-      if (active && items.length > 0) {
-        setSyncedAllGifts(items);
-      }
-    });
+    setCatalogLoading(completeStorageCatalog.length === 0);
+    fetchSyncedGiftsCatalogFromSupabase(ALL_GIFTS_CATALOG)
+      .then((items) => {
+        if (active && items.length > 0) {
+          setSyncedAllGifts(items);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setCatalogLoading(false);
+      });
     return () => {
       active = false;
     };
@@ -255,6 +267,15 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
   const handleConfirmSendGift = async () => {
     if (sending || !effectiveTarget) return;
     if (!isSelfMode && effectiveTarget.id === profile.id) return;
+    if (profile.isBanned && !isFounderAccount) {
+      setFeedback({
+        ok: false,
+        text: 'Tu cuenta se encuentra suspendida y no puede enviar regalos.',
+        gift: selectedGift,
+      });
+      setConfirmOpen(false);
+      return;
+    }
     setSending(true);
     try {
       const normalizedGift: GiftItem = {
@@ -262,7 +283,23 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
         name: formatGiftDisplayName(selectedGift.name) || selectedGift.name,
       };
       const res = await onSendGift(effectiveTarget, normalizedGift);
-      setFeedback({ ok: res.ok, text: res.message, gift: normalizedGift });
+      setFeedback({
+        ok: res.ok,
+        text: res.ok
+          ? res.message
+          : formatSafeModerationError(res.message, 'No se pudo enviar el regalo.'),
+        gift: normalizedGift,
+      });
+      setConfirmOpen(false);
+    } catch (err) {
+      setFeedback({
+        ok: false,
+        text: formatSafeModerationError(
+          err,
+          'Error de red al enviar el regalo. Pulsa Reintentar.'
+        ),
+        gift: selectedGift,
+      });
       setConfirmOpen(false);
     } finally {
       setSending(false);
@@ -274,6 +311,15 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
     giftToSend: GiftItem
   ) => {
     if (sending) return;
+    if (profile.isBanned && !isFounderAccount) {
+      setFeedback({
+        ok: false,
+        text: 'Tu cuenta se encuentra suspendida y no puede enviar regalos.',
+        gift: giftToSend,
+      });
+      setPreviewGift(null);
+      return;
+    }
     setSending(true);
     try {
       const normalizedGift: GiftItem = {
@@ -281,8 +327,24 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
         name: formatGiftDisplayName(giftToSend.name) || giftToSend.name,
       };
       const res = await onSendGift(target, normalizedGift);
-      setFeedback({ ok: res.ok, text: res.message, gift: normalizedGift });
+      setFeedback({
+        ok: res.ok,
+        text: res.ok
+          ? res.message
+          : formatSafeModerationError(res.message, 'No se pudo enviar el regalo.'),
+        gift: normalizedGift,
+      });
       setSelectedGift(giftToSend);
+      setPreviewGift(null);
+    } catch (err) {
+      setFeedback({
+        ok: false,
+        text: formatSafeModerationError(
+          err,
+          'Error de red al enviar el regalo. Pulsa Reintentar.'
+        ),
+        gift: giftToSend,
+      });
       setPreviewGift(null);
     } finally {
       setSending(false);
@@ -693,9 +755,13 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                   Coins
                 </span>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
-                {standardFiltered.map(renderGiftCard)}
-              </div>
+              {catalogLoading ? (
+                <GiftsGridSkeleton count={8} />
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
+                  {standardFiltered.map(renderGiftCard)}
+                </div>
+              )}
             </div>
           )}
 
@@ -722,6 +788,23 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
 
         {/* Barra inferior con validación de Link Coins */}
         <div className="p-4 sm:p-5 border-t border-[#222731] bg-[#101318] space-y-2.5">
+          {feedback && !feedback.ok && (
+            <div
+              role="alert"
+              className="p-2.5 rounded-xl bg-[#271819] border border-[#5B2228] flex flex-wrap items-center justify-between gap-2 text-xs text-[#FCA5A5]"
+            >
+              <span className="min-w-0 flex-1">{feedback.text}</span>
+              <button
+                type="button"
+                disabled={sending || !effectiveTarget}
+                onClick={handlePrimaryAction}
+                className="min-h-[28px] px-2.5 py-1 rounded-lg bg-[#3D1D20] hover:bg-[#4F2428] border border-[#EF4444]/45 text-[11px] font-bold text-[#FECACA] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                <span>Reintentar</span>
+              </button>
+            </div>
+          )}
 
           {insufficientCoins && (
             <div className="p-2.5 rounded-xl bg-[#271819] border border-[#5B2228] flex items-center justify-between gap-2 text-xs text-[#FCA5A5]">
