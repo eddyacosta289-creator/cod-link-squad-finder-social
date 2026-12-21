@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Award,
   Ban,
@@ -282,6 +282,38 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
     Record<string, { ok: boolean; message: string }>
   >({});
 
+  // Flags para stale-while-revalidate (skeleton solo en la primera carga, spinner solo al pulsar "Actualizar")
+  const [hasLoadedReportsOnce, setHasLoadedReportsOnce] = useState(false);
+  const [hasLoadedAuditOnce, setHasLoadedAuditOnce] = useState(false);
+  const [manualRefreshingMetrics, setManualRefreshingMetrics] = useState(false);
+
+  // Refs estables para evitar bucles de re-render/re-suscripción por referencias nuevas desde App.tsx
+  const profileRef = useRef(profile);
+  const extraPlayersByIdRef = useRef(extraPlayersById);
+  const onRefreshPurchaseRequestsRef = useRef(onRefreshPurchaseRequests);
+  const onRefreshCreatorEventsRef = useRef(onRefreshCreatorEvents);
+  const isMountedRef = useRef(true);
+  const hasInitialLoadedForRef = useRef<string | null>(null);
+
+  const isFetchingPurchasesRef = useRef(false);
+  const isFetchingCreatorRequestsRef = useRef(false);
+  const isFetchingEventsRef = useRef(false);
+  const isFetchingReportsRef = useRef(false);
+  const isFetchingAuditRef = useRef(false);
+  const isFetchingMetricsRef = useRef(false);
+
+  profileRef.current = profile;
+  extraPlayersByIdRef.current = extraPlayersById;
+  onRefreshPurchaseRequestsRef.current = onRefreshPurchaseRequests;
+  onRefreshCreatorEventsRef.current = onRefreshCreatorEvents;
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   useEffect(() => {
     setDirectEvents((prev) =>
       hasDirectEventsSnapshot || creatorEvents.length > 0 || prev.length === 0
@@ -302,17 +334,21 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
   }, [purchaseRequests, hasDirectSnapshot]);
 
   const refreshPurchaseRequestsDirect = useCallback(
-    async (notifyParent = true) => {
-      if (!isStrictFounder) return;
-      setRefreshingPurchases(true);
+    async (notifyParent = false, manual = false) => {
+      if (!isStrictFounder || isFetchingPurchasesRef.current) return;
+      isFetchingPurchasesRef.current = true;
+      if (manual) {
+        setRefreshingPurchases(true);
+      }
       setPurchasesErrorMsg('');
       try {
         const [snapshot] = await Promise.all([
-          fetchFounderPurchaseRequestsSnapshot(profile),
-          notifyParent && onRefreshPurchaseRequests
-            ? onRefreshPurchaseRequests()
+          fetchFounderPurchaseRequestsSnapshot(profileRef.current),
+          notifyParent && onRefreshPurchaseRequestsRef.current
+            ? onRefreshPurchaseRequestsRef.current()
             : Promise.resolve(),
         ]);
+        if (!isMountedRef.current) return;
         setDirectRequests(snapshot.requests);
         setDirectPendingCount(snapshot.pendingCount);
         setHasDirectSnapshot(true);
@@ -320,48 +356,72 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
           setPurchasesErrorMsg(snapshot.errorMessage);
         }
       } catch (err) {
+        if (!isMountedRef.current) return;
         setPurchasesErrorMsg(
           err instanceof Error
             ? err.message
             : 'Error al consultar purchase_requests en Supabase.'
         );
       } finally {
-        setRefreshingPurchases(false);
+        isFetchingPurchasesRef.current = false;
+        if (isMountedRef.current && manual) {
+          setRefreshingPurchases(false);
+        }
       }
     },
-    [isStrictFounder, profile, onRefreshPurchaseRequests]
+    [isStrictFounder]
   );
 
-  const refreshCreatorRequests = useCallback(async () => {
-    if (!isStrictFounder) return;
-    setLoadingCreatorRequests(true);
-    setCreatorRequestsErrorMsg('');
-    try {
-      const res = await fetchPendingCreatorRequestsForFounder(profile);
-      if (!res.ok) {
-        setCreatorRequestsErrorMsg(
-          res.errorMessage || 'No se pudieron cargar las solicitudes de creador.'
-        );
-      } else {
-        setCreatorRequests(res.requests);
+  const refreshCreatorRequests = useCallback(
+    async (manual = false) => {
+      if (!isStrictFounder || isFetchingCreatorRequestsRef.current) return;
+      isFetchingCreatorRequestsRef.current = true;
+      if (manual) {
+        setLoadingCreatorRequests(true);
       }
-    } finally {
-      setLoadingCreatorRequests(false);
-    }
-  }, [isStrictFounder, profile]);
+      setCreatorRequestsErrorMsg('');
+      try {
+        const res = await fetchPendingCreatorRequestsForFounder(
+          profileRef.current
+        );
+        if (!isMountedRef.current) return;
+        if (!res.ok) {
+          setCreatorRequestsErrorMsg(
+            res.errorMessage ||
+              'No se pudieron cargar las solicitudes de creador.'
+          );
+        } else {
+          setCreatorRequests(res.requests);
+        }
+      } finally {
+        isFetchingCreatorRequestsRef.current = false;
+        if (isMountedRef.current && manual) {
+          setLoadingCreatorRequests(false);
+        }
+      }
+    },
+    [isStrictFounder]
+  );
 
   const refreshCreatorEventsDirect = useCallback(
-    async (notifyParent = true) => {
-      if (!isStrictFounder) return;
-      setRefreshingEvents(true);
+    async (notifyParent = false, manual = false) => {
+      if (!isStrictFounder || isFetchingEventsRef.current) return;
+      isFetchingEventsRef.current = true;
+      if (manual) {
+        setRefreshingEvents(true);
+      }
       setEventsErrorMsg('');
       try {
         const [res] = await Promise.all([
-          fetchCreatorEventsFromSupabase(extraPlayersById, profile),
-          notifyParent && onRefreshCreatorEvents
-            ? onRefreshCreatorEvents()
+          fetchCreatorEventsFromSupabase(
+            extraPlayersByIdRef.current,
+            profileRef.current
+          ),
+          notifyParent && onRefreshCreatorEventsRef.current
+            ? onRefreshCreatorEventsRef.current()
             : Promise.resolve(),
         ]);
+        if (!isMountedRef.current) return;
         if (!res.ok) {
           setEventsErrorMsg(
             res.errorMessage ||
@@ -372,113 +432,186 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
           setHasDirectEventsSnapshot(true);
         }
       } finally {
-        setRefreshingEvents(false);
+        isFetchingEventsRef.current = false;
+        if (isMountedRef.current && manual) {
+          setRefreshingEvents(false);
+        }
       }
     },
-    [isStrictFounder, extraPlayersById, profile, onRefreshCreatorEvents]
+    [isStrictFounder]
   );
 
-  const refreshUserReportsDirect = useCallback(async () => {
-    if (!isStrictFounder) return;
-    setUserReportsLoading(true);
-    setUserReportsError('');
-    try {
-      const res = await fetchUserReportsForFounder(profile);
-      if (!res.ok) {
-        setUserReportsError(
-          res.errorMessage || 'No se pudieron cargar los reportes de usuarios.'
-        );
-      } else {
-        setUserReports(res.reports);
+  const refreshUserReportsDirect = useCallback(
+    async (manual = false) => {
+      if (!isStrictFounder || isFetchingReportsRef.current) return;
+      isFetchingReportsRef.current = true;
+      if (manual) {
+        setUserReportsLoading(true);
       }
-    } finally {
-      setUserReportsLoading(false);
-    }
-  }, [isStrictFounder, profile]);
+      setUserReportsError('');
+      try {
+        const res = await fetchUserReportsForFounder(profileRef.current);
+        if (!isMountedRef.current) return;
+        if (!res.ok) {
+          setUserReportsError(
+            res.errorMessage || 'No se pudieron cargar los reportes de usuarios.'
+          );
+        } else {
+          setUserReports(res.reports);
+        }
+      } finally {
+        isFetchingReportsRef.current = false;
+        if (isMountedRef.current) {
+          setHasLoadedReportsOnce(true);
+          if (manual) {
+            setUserReportsLoading(false);
+          }
+        }
+      }
+    },
+    [isStrictFounder]
+  );
 
-  const refreshAuditLogDirect = useCallback(async () => {
-    if (!isStrictFounder) return;
-    setAuditLoading(true);
-    setAuditError('');
-    try {
-      const res = await fetchModerationAuditLogForFounder(40);
-      if (!res.ok) {
+  const refreshAuditLogDirect = useCallback(
+    async (manual = false) => {
+      if (!isStrictFounder || isFetchingAuditRef.current) return;
+      isFetchingAuditRef.current = true;
+      if (manual) {
+        setAuditLoading(true);
+      }
+      setAuditError('');
+      try {
+        const res = await fetchModerationAuditLogForFounder(40);
+        if (!isMountedRef.current) return;
+        if (!res.ok) {
+          setAuditError(
+            res.errorMessage || 'No se pudo cargar moderation_audit_log.'
+          );
+        } else {
+          setAuditEntries(res.entries);
+        }
+      } catch (err) {
+        if (!isMountedRef.current) return;
         setAuditError(
-          res.errorMessage || 'No se pudo cargar moderation_audit_log.'
+          formatSafeModerationError(
+            err,
+            'Error de red al cargar el historial de auditoría.'
+          )
         );
-      } else {
-        setAuditEntries(res.entries);
+      } finally {
+        isFetchingAuditRef.current = false;
+        if (isMountedRef.current) {
+          setHasLoadedAuditOnce(true);
+          if (manual) {
+            setAuditLoading(false);
+          }
+        }
       }
-    } catch (err) {
-      setAuditError(
-        formatSafeModerationError(
-          err,
-          'Error de red al cargar el historial de auditoría.'
-        )
-      );
-    } finally {
-      setAuditLoading(false);
-    }
-  }, [isStrictFounder]);
+    },
+    [isStrictFounder]
+  );
 
-  const loadMetrics = useCallback(async () => {
-    if (!isStrictFounder) {
+  const loadMetrics = useCallback(
+    async (opts?: { manual?: boolean }) => {
+      const isManual = Boolean(opts?.manual);
+      if (!isStrictFounder) {
+        setLoading(false);
+        return;
+      }
+      if (isFetchingMetricsRef.current) return;
+      isFetchingMetricsRef.current = true;
+      if (isManual) {
+        setManualRefreshingMetrics(true);
+      }
+      setErrorMsg('');
+      try {
+        const [res] = await Promise.all([
+          fetchFounderPanelMetrics(profileRef.current),
+          refreshPurchaseRequestsDirect(isManual, false),
+          refreshCreatorRequests(false),
+          refreshCreatorEventsDirect(isManual, false),
+          refreshUserReportsDirect(false),
+          refreshAuditLogDirect(false),
+        ]);
+        if (!isMountedRef.current) return;
+        if (!res.ok || !res.metrics) {
+          setErrorMsg(
+            res.errorMessage || 'No pudimos cargar las estadísticas del panel.'
+          );
+        } else {
+          setMetrics(res.metrics);
+        }
+      } finally {
+        isFetchingMetricsRef.current = false;
+        if (isMountedRef.current) {
+          setLoading(false);
+          if (isManual) {
+            setManualRefreshingMetrics(false);
+          }
+        }
+      }
+    },
+    [
+      isStrictFounder,
+      refreshPurchaseRequestsDirect,
+      refreshCreatorRequests,
+      refreshCreatorEventsDirect,
+      refreshUserReportsDirect,
+      refreshAuditLogDirect,
+    ]
+  );
+
+  // Carga inicial ÚNICA por cuenta fundadora (nunca se relanza por cambios de referencia de props)
+  useEffect(() => {
+    if (!isStrictFounder || !profile.id) {
       setLoading(false);
       return;
     }
-    setLoading(true);
-    setErrorMsg('');
-    try {
-      const [res] = await Promise.all([
-        fetchFounderPanelMetrics(profile),
-        refreshPurchaseRequestsDirect(true),
-        refreshCreatorRequests(),
-        refreshCreatorEventsDirect(true),
-        refreshUserReportsDirect(),
-        refreshAuditLogDirect(),
-      ]);
-      if (!res.ok || !res.metrics) {
-        setErrorMsg(
-          res.errorMessage || 'No pudimos cargar las estadísticas del panel.'
-        );
-      } else {
-        setMetrics(res.metrics);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [
-    isStrictFounder,
-    profile,
-    refreshPurchaseRequestsDirect,
-    refreshCreatorRequests,
-    refreshCreatorEventsDirect,
-    refreshUserReportsDirect,
-    refreshAuditLogDirect,
-  ]);
+    if (hasInitialLoadedForRef.current === profile.id) return;
+    hasInitialLoadedForRef.current = profile.id;
+    loadMetrics({ manual: false }).catch(() => {});
+  }, [isStrictFounder, profile.id, loadMetrics]);
 
-  useEffect(() => {
-    loadMetrics();
-  }, [loadMetrics]);
-
+  // Suscripción Realtime estable con debounce de 2s y refresco silencioso (sin spinners)
   useEffect(() => {
     if (!isStrictFounder || !profile.id) return;
+    let purchasesDebounceTimer: number | null = null;
+    let eventsDebounceTimer: number | null = null;
+
     const unsubscribePurchases = subscribeToPurchaseRequests(
       profile.id,
       true,
       () => {
-        refreshPurchaseRequestsDirect(false).catch(() => {});
+        if (purchasesDebounceTimer !== null) {
+          window.clearTimeout(purchasesDebounceTimer);
+        }
+        purchasesDebounceTimer = window.setTimeout(() => {
+          purchasesDebounceTimer = null;
+          refreshPurchaseRequestsDirect(false, false).catch(() => {});
+        }, 2000);
       },
       'founder-panel'
     );
     const unsubscribeEvents = subscribeToCreatorEvents(
       profile.id,
       () => {
-        refreshCreatorEventsDirect(false).catch(() => {});
+        if (eventsDebounceTimer !== null) {
+          window.clearTimeout(eventsDebounceTimer);
+        }
+        eventsDebounceTimer = window.setTimeout(() => {
+          eventsDebounceTimer = null;
+          refreshCreatorEventsDirect(false, false).catch(() => {});
+        }, 2000);
       },
       'founder-panel'
     );
     return () => {
+      if (purchasesDebounceTimer !== null) {
+        window.clearTimeout(purchasesDebounceTimer);
+      }
+      if (eventsDebounceTimer !== null) {
+        window.clearTimeout(eventsDebounceTimer);
+      }
       unsubscribePurchases();
       unsubscribeEvents();
     };
@@ -875,15 +1008,15 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
 
           <button
             type="button"
-            disabled={loading}
-            onClick={loadMetrics}
+            disabled={manualRefreshingMetrics}
+            onClick={() => loadMetrics({ manual: true })}
             className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1D232D] hover:bg-[#262E3B] border border-[#323B4A] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-2 cursor-pointer disabled:opacity-55 transition-colors shrink-0"
           >
             <RefreshCw
-              className={`w-4 h-4 text-[#E2A43B] ${loading ? 'animate-spin' : ''}`}
+              className={`w-4 h-4 text-[#E2A43B] ${manualRefreshingMetrics ? 'animate-spin' : ''}`}
               aria-hidden="true"
             />
-            <span>{loading ? 'Actualizando...' : 'Actualizar métricas'}</span>
+            <span>{manualRefreshingMetrics ? 'Actualizando...' : 'Actualizar métricas'}</span>
           </button>
         </div>
 
@@ -1038,17 +1171,17 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
               </div>
               <button
                 type="button"
-                disabled={loading || refreshingPurchases}
-                onClick={loadMetrics}
+                disabled={manualRefreshingMetrics || refreshingPurchases}
+                onClick={() => loadMetrics({ manual: true })}
                 className="min-h-[34px] px-3 py-1 rounded-lg bg-[#15241E] hover:bg-[#1B3128] border border-emerald-500/40 text-xs font-semibold text-[#6EE7B7] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55 transition-colors"
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 ${
-                    loading || refreshingPurchases ? 'animate-spin' : ''
+                    manualRefreshingMetrics || refreshingPurchases ? 'animate-spin' : ''
                   }`}
                   aria-hidden="true"
                 />
-                <span>Sincronizar</span>
+                <span>{manualRefreshingMetrics ? 'Sincronizando...' : 'Sincronizar'}</span>
               </button>
             </div>
 
@@ -1164,7 +1297,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                   </p>
                 ) : (
                   <div className="space-y-2">
-                    {topFinanceGifts.map((item, idx) => {
+                    {topFinanceGifts.map((item) => {
                       const matchedGift = completeGiftsCatalog.find(
                         (g) =>
                           g.name.toLowerCase() === item.giftName.toLowerCase() ||
@@ -1173,7 +1306,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                       );
                       return (
                         <div
-                          key={`${item.giftName}-${idx}`}
+                          key={item.giftName.trim().toLowerCase()}
                           className="p-2.5 rounded-lg bg-[#14171C] border border-[#222731] flex items-center justify-between gap-2.5"
                         >
                           <div className="flex items-center gap-2 min-w-0">
@@ -1360,7 +1493,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                   <button
                     type="button"
                     disabled={refreshingPurchases}
-                    onClick={() => refreshPurchaseRequestsDirect(true)}
+                    onClick={() => refreshPurchaseRequestsDirect(true, true)}
                     className="min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border border-[#E2A43B]/45 bg-[#1D232D] hover:bg-[#262E3B] text-[#FDE68A] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55 transition-colors"
                   >
                     <RefreshCw
@@ -1640,7 +1773,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
             <button
               type="button"
               disabled={loadingCreatorRequests}
-              onClick={() => refreshCreatorRequests()}
+              onClick={() => refreshCreatorRequests(true)}
               className="min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold border border-[#38BDF8]/45 bg-[#121D2A] hover:bg-[#182738] text-[#BAE6FD] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55 transition-colors"
             >
               <RefreshCw
@@ -2296,7 +2429,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                     <button
                       type="button"
                       disabled={refreshingEvents}
-                      onClick={() => refreshCreatorEventsDirect(true)}
+                      onClick={() => refreshCreatorEventsDirect(true, true)}
                       className="min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border border-[#E2A43B]/45 bg-[#1D232D] hover:bg-[#262E3B] text-[#FDE68A] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55 transition-colors"
                     >
                       <RefreshCw
@@ -2721,7 +2854,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                 <button
                   type="button"
                   disabled={userReportsLoading}
-                  onClick={() => refreshUserReportsDirect()}
+                  onClick={() => refreshUserReportsDirect(true)}
                   className="min-h-[34px] px-3 py-1 rounded-xl bg-[#1A2029] hover:bg-[#232B37] border border-[#2F3746] text-xs font-semibold text-[#D1D5DB] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <RefreshCw
@@ -2742,7 +2875,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                 <button
                   type="button"
                   disabled={userReportsLoading}
-                  onClick={() => refreshUserReportsDirect()}
+                  onClick={() => refreshUserReportsDirect(true)}
                   className="min-h-[28px] px-2.5 py-1 rounded-lg bg-[#3D1D20] hover:bg-[#4F2428] border border-[#EF4444]/45 text-[11px] font-bold text-[#FECACA] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                 >
                   <RefreshCw className="w-3 h-3" aria-hidden="true" />
@@ -2751,7 +2884,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
               </div>
             )}
 
-            {userReportsLoading && userReports.length === 0 ? (
+            {!hasLoadedReportsOnce && userReports.length === 0 ? (
               <ReportsListSkeleton count={3} />
             ) : visibleReports.length === 0 ? (
               <div className="p-4 rounded-xl bg-[#0E1116] border border-[#222731] text-xs text-[#9CA3AF]">
@@ -2926,7 +3059,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
             <button
               type="button"
               disabled={auditLoading}
-              onClick={() => refreshAuditLogDirect()}
+              onClick={() => refreshAuditLogDirect(true)}
               className="min-h-[34px] px-3 py-1 rounded-xl bg-[#1A2029] hover:bg-[#232B37] border border-[#2F3746] text-xs font-semibold text-[#D1D5DB] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               <RefreshCw
@@ -2946,7 +3079,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
               <button
                 type="button"
                 disabled={auditLoading}
-                onClick={() => refreshAuditLogDirect()}
+                onClick={() => refreshAuditLogDirect(true)}
                 className="min-h-[28px] px-2.5 py-1 rounded-lg bg-[#3D1D20] hover:bg-[#4F2428] border border-[#EF4444]/45 text-[11px] font-bold text-[#FECACA] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
               >
                 <RefreshCw className="w-3 h-3" aria-hidden="true" />
@@ -2955,7 +3088,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
             </div>
           )}
 
-          {auditLoading && auditEntries.length === 0 ? (
+          {!hasLoadedAuditOnce && auditEntries.length === 0 ? (
             <ReportsListSkeleton count={3} />
           ) : auditEntries.length === 0 ? (
             <div className="p-4 rounded-xl bg-[#0E1116] border border-[#222731] text-xs text-[#9CA3AF]">
@@ -3060,7 +3193,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
               );
               return (
                 <div
-                  key={`${item.giftName}-${idx}`}
+                  key={item.giftName.trim().toLowerCase()}
                   className="p-3 sm:p-3.5 rounded-xl bg-[#0E1116] border border-[#222731] flex flex-wrap items-center justify-between gap-3"
                 >
                   <div className="flex items-center gap-3 min-w-0">
