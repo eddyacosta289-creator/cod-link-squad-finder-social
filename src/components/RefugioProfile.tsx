@@ -45,6 +45,7 @@ import {
   getRankById,
 } from '../data/ranks';
 import { OPERATOR_AVATAR_PRESETS } from '../data/seedFeed';
+import { useLanguage } from '../context/LanguageContext';
 import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
 import {
   formatGiftDisplayName,
@@ -180,6 +181,8 @@ interface RefugioProfileProps {
   isUpdatingApp?: boolean;
   onUpdateApp?: () => void;
   onResetSession: () => void;
+  onRequestSignOut?: () => void;
+  onRequestDeleteAccount?: () => void;
   initialSectionTab?:
     | 'social'
     | 'progresion'
@@ -291,8 +294,11 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   isUpdatingApp = false,
   onUpdateApp,
   onResetSession,
+  onRequestSignOut,
+  onRequestDeleteAccount,
   initialSectionTab = null,
 }) => {
+  const { lang, t } = useLanguage();
   const { openPhotoViewer } = useProfilePhotoViewer();
   const isFounder = isStrictFounderAccount(profile);
   const totalWheelTickets =
@@ -794,20 +800,22 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3 pb-2.5 border-b border-[#20252E]">
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#152236] border border-[#3B82F6]/50 text-[11px] font-bold text-[#93C5FD]">
             <Shield className="w-3.5 h-3.5 text-[#60A5FA]" aria-hidden="true" />
-            <span>Dónde estoy: Refugio</span>
+            <span>{t('whereAmI')}</span>
           </span>
 
           <button
             type="button"
             onClick={() => onOpenEconomy('wallet')}
-            title="Tu saldo privado de Link Coins"
+            title={t('walletTitle')}
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0F2418] hover:bg-[#153322] border border-[#22C55E]/55 text-[11px] font-bold font-mono-tabular text-[#4ADE80] cursor-pointer transition-colors"
           >
             <Coins className="w-3.5 h-3.5 text-[#FACC15]" aria-hidden="true" />
             <span>
               {isFounder
-                ? '∞ Ilimitado (Fundador)'
-                : `${profile.linkCoins.toLocaleString('es-ES')} LC`}
+                ? t('unlimitedFounder')
+                : `${profile.linkCoins.toLocaleString(
+                    lang === 'en' ? 'en-US' : 'es-ES'
+                  )} LC`}
             </span>
           </button>
         </div>
@@ -855,7 +863,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                 }}
                 aria-label="Cambiar foto de perfil"
                 title="Cambiar foto de perfil"
-                className="absolute -top-2 -right-2 z-30 w-8 h-8 rounded-xl bg-[#1C222C] hover:bg-[#262E3B] border border-[#323A48] text-[#E2A43B] flex items-center justify-center shadow-md cursor-pointer transition-colors"
+                className="absolute -top-2 -right-2 z-20 w-8 h-8 rounded-xl bg-[#1C222C] hover:bg-[#262E3B] border border-[#323A48] text-[#E2A43B] flex items-center justify-center shadow-md cursor-pointer transition-colors"
               >
                 <Camera className="w-4 h-4" />
               </button>
@@ -978,26 +986,26 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                       </button>
                     ) : (
                       <span className="text-[#8B93A1]">
-                        ID opcional sin agregar
+                        {t('idOptionalUnset')}
                       </span>
                     )}
                     <span
                       className="inline-flex items-center gap-1 text-[10px] font-medium text-[#9CA3AF]"
                       title={
                         profile.privacy.showCodUidPublic === true
-                          ? 'Tu ID es visible en tu perfil público'
-                          : 'Oculto en tu perfil público'
+                          ? t('showIdPublicOnShort')
+                          : t('showIdPublicOffShort')
                       }
                     >
                       {profile.privacy.showCodUidPublic === true ? (
                         <>
                           <Eye className="w-3 h-3 text-[#E2A43B]" aria-hidden="true" />
-                          <span>Público</span>
+                          <span>{t('idPublicBadge')}</span>
                         </>
                       ) : (
                         <>
                           <Lock className="w-3 h-3 text-[#E2A43B]" aria-hidden="true" />
-                          <span>Protegido</span>
+                          <span>{t('idProtectedBadge')}</span>
                         </>
                       )}
                     </span>
@@ -1011,7 +1019,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-[11px] font-semibold text-[#E2A43B] cursor-pointer"
                     >
                       <Edit3 className="w-3 h-3" />
-                      <span>{profile.codUid ? 'Editar ID' : 'Agregar ID'}</span>
+                      <span>{profile.codUid ? t('editId') : t('addId')}</span>
                     </button>
                   </div>
                 ) : (
@@ -1025,7 +1033,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                         inputMode="numeric"
                         value={uidDraft}
                         onChange={(e) => setUidDraft(e.target.value)}
-                        placeholder="Ej. 6842-9910-4412 (opcional)"
+                        placeholder={t('idPlaceholderOptional')}
                         maxLength={24}
                         className="min-h-[34px] w-48 sm:w-56 px-2.5 py-1 rounded-lg bg-[#0B0D10] border border-[#E2A43B] text-xs font-mono-tabular text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none"
                       />
@@ -1033,7 +1041,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                         type="submit"
                         className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#E2A43B] text-[#0B0D10] text-xs font-semibold cursor-pointer"
                       >
-                        Guardar
+                        {t('save')}
                       </button>
                       {!isFounderEmail(profile.email) && uidDraft.trim() && (
                         <button
@@ -1041,7 +1049,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                           onClick={() => setUidDraft('')}
                           className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#1A1F28] border border-[#2C3442] text-[#9CA3AF] hover:text-[#F1F3F5] text-xs cursor-pointer"
                         >
-                          Dejar vacío
+                          {t('leaveEmpty')}
                         </button>
                       )}
                       <button
@@ -1052,7 +1060,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                         }}
                         className="min-h-[34px] px-2 py-1 rounded-lg bg-[#1A1F28] text-[#9CA3AF] hover:text-[#F1F3F5] text-xs cursor-pointer"
                       >
-                        Cancelar
+                        {t('cancel')}
                       </button>
                     </div>
                     <div className="flex items-center justify-between gap-3 pt-1 border-t border-[#1E232D]">
@@ -1061,12 +1069,12 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                           id="refugio-edit-uid-public-label"
                           className="text-[11px] font-semibold text-[#F1F3F5]"
                         >
-                          Mostrar mi ID públicamente
+                          {t('showIdPublic')}
                         </p>
                         <p className="text-[10px] text-[#8B93A1]">
                           {profile.privacy.showCodUidPublic === true
-                            ? 'Visible en tu perfil público.'
-                            : 'Oculto por defecto (se muestra como ID protegido).'}
+                            ? t('showIdPublicOnShort')
+                            : t('showIdPublicOffShort')}
                         </p>
                       </div>
                       <button
@@ -1095,9 +1103,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                         className="w-3.5 h-3.5 shrink-0 text-[#E2A43B] mt-0.5"
                         aria-hidden="true"
                       />
-                      <span>
-                        COD LINK nunca te pedirá correo ni contraseña de Activision. Tu ID es opcional.
-                      </span>
+                      <span>{t('antiPhishingNote')}</span>
                     </p>
                     {uidError && (
                       <span className="block text-[11px] text-[#FCA5A5]">
@@ -1490,7 +1496,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
         <div className="mt-5 pt-4 border-t border-[#20252E] grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="p-3.5 rounded-xl bg-[#0F1216] border border-[#222731] flex items-center justify-between gap-3">
             <div>
-              <p className="text-xs text-[#8B93A1]">Monedero Link Coins</p>
+              <p className="text-xs text-[#8B93A1]">{t('walletTitle')}</p>
               <p className="mt-0.5 text-lg sm:text-xl font-bold font-mono-tabular text-[#F1F3F5] flex items-center gap-2">
                 <img
                   src={
@@ -1503,9 +1509,14 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                   className="w-6 h-6 rounded-md object-contain shrink-0"
                 />
                 {isFounder ? (
-                  <span className="text-[#FBBF24]">∞ Ilimitado (Fundador)</span>
+                  <span className="text-[#FBBF24]">{t('unlimitedFounder')}</span>
                 ) : (
-                  <span>{profile.linkCoins.toLocaleString('es-ES')} LC</span>
+                  <span>
+                    {profile.linkCoins.toLocaleString(
+                      lang === 'en' ? 'en-US' : 'es-ES'
+                    )}{' '}
+                    LC
+                  </span>
                 )}
               </p>
             </div>
@@ -1514,13 +1525,13 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
               onClick={() => onOpenEconomy('wallet')}
               className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
             >
-              Monedero
+              {t('walletBtn')}
             </button>
           </div>
 
           <div className="p-3.5 rounded-xl bg-[#0F1216] border border-[#222731] flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-xs text-[#8B93A1]">Membresía comunitaria</p>
+              <p className="text-xs text-[#8B93A1]">{t('membershipTitle')}</p>
               <p className="mt-0.5 text-base font-semibold text-[#F1F3F5] flex items-center gap-1.5">
                 <Crown
                   className={`w-4 h-4 shrink-0 ${
@@ -1530,10 +1541,10 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                 />
                 <span className="truncate">
                   {isFounder
-                    ? 'VIP incluido (Fundador)'
+                    ? t('vipIncludedFounder')
                     : effectiveVip
-                    ? 'Estado VIP activo'
-                    : 'Operador estándar'}
+                    ? t('vipActiveStatus')
+                    : t('standardOperator')}
                 </span>
               </p>
               {!isFounder && effectiveVip && profile.vipExpiresAt && (
@@ -1724,31 +1735,31 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
             [
               {
                 id: 'resumen',
-                label: 'Resumen',
+                label: t('tabSummary'),
                 icon: Shield,
                 badge: incomingPendingPlayers.length,
               },
               {
                 id: 'medallas',
-                label: 'Medallas',
+                label: t('tabMedals'),
                 icon: Award,
                 badge: 0,
               },
               {
                 id: 'regalos',
-                label: 'Regalos',
+                label: t('tabGifts'),
                 icon: Gift,
                 badge: 0,
               },
               {
                 id: 'armas',
-                label: 'Armas / Clases',
+                label: t('tabWeapons'),
                 icon: Crosshair,
                 badge: 0,
               },
               {
                 id: 'ajustes',
-                label: 'Ajustes',
+                label: t('tabSettings'),
                 icon: Settings,
                 badge: 0,
               },
@@ -1834,6 +1845,8 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
             isUpdatingApp={isUpdatingApp}
             onUpdateApp={onUpdateApp}
             onResetSession={onResetSession}
+            onRequestSignOut={onRequestSignOut}
+            onRequestDeleteAccount={onRequestDeleteAccount}
           />
 
           {/* Escudo Anti-Tóxicos: Lista de operadores bloqueados */}
@@ -1842,20 +1855,20 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
               <div className="flex items-center gap-2">
                 <ShieldAlert className="w-4 h-4 text-[#FCA5A5]" aria-hidden="true" />
                 <h2 className="font-display text-xl font-bold tracking-wide text-[#F1F3F5]">
-                  Usuarios bloqueados
+                  {t('blockedUsersTitle')}
                 </h2>
                 <span className="px-2 py-0.5 rounded-lg bg-[#1E1316] border border-[#4A2227] text-xs font-mono-tabular font-semibold text-[#FCA5A5]">
                   {myBlockedIds.length}
                 </span>
               </div>
               <span className="text-xs text-[#8B93A1]">
-                Escudo Anti-Tóxicos
+                {t('antiToxicShield')}
               </span>
             </div>
 
             {myBlockedIds.length === 0 ? (
               <p className="text-xs text-[#8B93A1]">
-                No tienes usuarios bloqueados. Si bloqueas o reportas a un usuario desde el chat o su perfil, sus mensajes y publicaciones quedarán ocultos aquí.
+                {t('noBlockedUsers')}
               </p>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

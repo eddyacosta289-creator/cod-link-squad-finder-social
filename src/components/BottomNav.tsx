@@ -1,5 +1,6 @@
 import React from 'react';
 import { Crosshair, MessageCircle, Shield, Users } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext';
 import { NavDestination } from '../types/codlink';
 import { CodLinkLogo } from './CodLinkLogo';
 
@@ -12,24 +13,6 @@ interface BottomNavProps {
   onNavigate: (dest: NavDestination) => void;
 }
 
-const MOBILE_TABS: {
-  id: NavDestination;
-  label: string;
-  ariaLabel?: string;
-  icon?: React.ComponentType<{ className?: string }>;
-}[] = [
-  { id: 'feed', label: 'Inicio' },
-  { id: 'armeria', label: 'Armería', icon: Crosshair },
-  { id: 'escuadra', label: 'Escuadras', icon: Users },
-  {
-    id: 'privados',
-    label: 'Privados',
-    ariaLabel: 'Mensajes Privados (1 a 1)',
-    icon: MessageCircle,
-  },
-  { id: 'refugio', label: 'Refugio', icon: Shield },
-];
-
 export const BottomNav: React.FC<BottomNavProps> = ({
   activeNav,
   isFounder = false,
@@ -38,21 +21,43 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   pendingPurchaseRequestsCount = 0,
   onNavigate,
 }) => {
+  const { t } = useLanguage();
+
+  const mobileTabs: {
+    id: NavDestination;
+    label: string;
+    ariaLabel?: string;
+    icon?: React.ComponentType<{ className?: string }>;
+  }[] = [
+    { id: 'feed', label: t('navFeed') },
+    { id: 'armeria', label: t('navArmeria'), icon: Crosshair },
+    { id: 'escuadra', label: t('navEscuadra'), icon: Users },
+    {
+      id: 'privados',
+      label: t('navPrivados'),
+      ariaLabel: t('navPrivados'),
+      icon: MessageCircle,
+    },
+    { id: 'refugio', label: t('navRefugio'), icon: Shield },
+  ];
+
   const getTabBadge = (id: NavDestination): number => {
     if (id === 'privados') return unreadPrivateMessagesCount;
     if (id === 'refugio') {
-      return pendingFriendRequestsCount + (isFounder ? pendingPurchaseRequestsCount : 0);
+      return (
+        pendingFriendRequestsCount + (isFounder ? pendingPurchaseRequestsCount : 0)
+      );
     }
     return 0;
   };
 
   return (
     <nav
-      aria-label="Navegación inferior móvil"
+      aria-label={t('mobileNavAria')}
       className="lg:hidden fixed bottom-0 left-0 right-0 z-40 w-full max-w-full overflow-x-hidden bg-[#0E1116]/95 backdrop-blur-md border-t border-[#222730] pb-safe"
     >
       <div className="grid grid-cols-5 h-[58px] items-center w-full max-w-lg mx-auto px-1">
-        {MOBILE_TABS.map((tab) => {
+        {mobileTabs.map((tab) => {
           const Icon = tab.icon;
           const active = activeNav === tab.id;
           const badgeCount = getTabBadge(tab.id);
@@ -84,10 +89,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                   />
                 ) : (
                   Icon && (
-                    <Icon
-                      className="w-[20px] h-[20px]"
-                      aria-hidden="true"
-                    />
+                    <Icon className="w-[20px] h-[20px]" aria-hidden="true" />
                   )
                 )}
                 {badgeCount > 0 && (
@@ -112,5 +114,3 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     </nav>
   );
 };
-
-

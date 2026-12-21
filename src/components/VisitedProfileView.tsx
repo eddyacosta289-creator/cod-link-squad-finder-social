@@ -23,6 +23,7 @@ import {
   Users,
   Video,
 } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext';
 import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
 import { scrollToTopInstant } from '../utils/scroll';
 import { CODLINK_ASSETS } from '../data/assetRegistry';
@@ -223,6 +224,7 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
     ok: boolean;
     message: string;
   } | null>(null);
+  const { t } = useLanguage();
   const strictCurrentUserIsFounder = isStrictFounderAccount(currentUser);
 
   const playerIsFounder = Boolean(
@@ -499,12 +501,12 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
                 {!canSeeCodUid ? (
                   <span className="inline-flex items-center gap-1 text-[#9CA3AF]">
                     <Lock className="w-3 h-3 text-[#E2A43B] shrink-0" aria-hidden="true" />
-                    <span>ID protegido (se comparte por privado al armar squad)</span>
+                    <span>{t('idProtectedFull')}</span>
                   </span>
                 ) : player.codUid ? (
                   `ID ${player.codUid}`
                 ) : (
-                  'ID opcional no agregado'
+                  t('idOptionalNotAdded')
                 )}
               </span>
             </div>

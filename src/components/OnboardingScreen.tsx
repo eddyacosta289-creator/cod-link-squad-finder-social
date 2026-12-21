@@ -24,6 +24,7 @@ import {
 } from '../services/authApi';
 import { validateFounderReservation } from '../services/sessionService';
 import { PlayerGender, PlayerRole, UserProfile } from '../types/codlink';
+import { useLanguage } from '../context/LanguageContext';
 import { CodLinkLogo } from './CodLinkLogo';
 import { ForgotPasswordFlow } from './ForgotPasswordFlow';
 
@@ -125,6 +126,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
   onAuthenticated,
   onSignOut,
 }) => {
+  const { t } = useLanguage();
   const [mode, setMode] = useState<AuthMode>('login');
   const [identifier, setIdentifier] = useState('');
   const [gamerTag, setGamerTag] = useState(completionProfile?.gamerTag ?? '');
@@ -476,7 +478,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
                   ID de COD Mobile
                 </label>
                 <span className="text-xs font-medium text-[#9CA3AF]">
-                  Opcional
+                  {t('optionalLabel')}
                 </span>
               </div>
               <input
@@ -485,7 +487,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
                 inputMode="numeric"
                 value={codUid}
                 onChange={(e) => setCodUid(e.target.value)}
-                placeholder="Ej. 6842-9910-4412 (opcional)"
+                placeholder={t('idPlaceholderOptional')}
                 maxLength={24}
                 className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#0B0D10] border border-[#262C36] text-sm font-mono-tabular text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B] transition-colors"
               />
@@ -494,9 +496,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
                   className="w-3.5 h-3.5 shrink-0 text-[#E2A43B] mt-0.5"
                   aria-hidden="true"
                 />
-                <span>
-                  COD LINK nunca te pedirá correo ni contraseña de Activision. Tu ID es opcional.
-                </span>
+                <span>{t('antiPhishingNote')}</span>
               </p>
             </div>
 
@@ -923,7 +923,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
                           ID de COD Mobile
                         </label>
                         <span className="text-xs font-medium text-[#9CA3AF]">
-                          Opcional
+                          {t('optionalLabel')}
                         </span>
                       </div>
                       <input
@@ -932,7 +932,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
                         inputMode="numeric"
                         value={codUid}
                         onChange={(e) => setCodUid(e.target.value)}
-                        placeholder="Ej. 6842-9910-4412 (opcional)"
+                        placeholder={t('idPlaceholderOptional')}
                         maxLength={24}
                         className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#0B0D10] border border-[#262C36] text-sm font-mono-tabular text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B] transition-colors"
                       />
@@ -941,9 +941,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
                           className="w-3.5 h-3.5 shrink-0 text-[#E2A43B] mt-0.5"
                           aria-hidden="true"
                         />
-                        <span>
-                          COD LINK nunca te pedirá correo ni contraseña de Activision. Tu ID es opcional.
-                        </span>
+                        <span>{t('antiPhishingNote')}</span>
                       </p>
                     </div>
 
@@ -1014,7 +1012,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
                     aria-hidden="true"
                   />
                   <span className="leading-snug">
-                    COD LINK nunca te pedirá correo ni contraseña de Activision. Tu ID es opcional.
+                    {t('antiPhishingNote')}
                   </span>
                 </div>
                 <div className="flex items-center gap-2 text-[#6B7280]">

@@ -1424,3 +1424,14 @@ export async function logoutSession(): Promise<void> {
     // ignore signOut failure
   }
 }
+
+export async function deleteOwnAccountRpc(): Promise<void> {
+  const { error } = await supabase.rpc('delete_own_account');
+  if (error) {
+    throw new Error(
+      error.message ||
+        'No se pudo eliminar la cuenta en Supabase. Inténtalo de nuevo.'
+    );
+  }
+}
+

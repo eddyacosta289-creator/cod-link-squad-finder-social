@@ -39,6 +39,10 @@ import { OperatorAvatar } from './components/OperatorAvatar';
 import { PasswordRecoveryModal } from './components/PasswordRecoveryModal';
 import { PlayerSearchModal } from './components/PlayerSearchModal';
 import { PostShareContext } from './components/PostInteractionsBar';
+import {
+  DeleteAccountConfirmModal,
+  SignOutConfirmModal,
+} from './components/AccountActionModals';
 import { PrivacySettingsModal } from './components/PrivacySettingsModal';
 import { PrivateChatModal } from './components/PrivateChatModal';
 import { PrivateMessagesView } from './components/PrivateMessagesView';
@@ -548,7 +552,16 @@ export default function App() {
 
   const [activeNav, setActiveNav] = useState<NavDestination>('feed');
   const [refugioInitialTab, setRefugioInitialTab] = useState<
-    'social' | 'progresion' | 'monedero' | 'creador' | null
+    | 'social'
+    | 'progresion'
+    | 'monedero'
+    | 'creador'
+    | 'resumen'
+    | 'medallas'
+    | 'regalos'
+    | 'armas'
+    | 'ajustes'
+    | null
   >(null);
   const [visitedPlayer, setVisitedPlayer] = useState<OtherPlayerProfile | null>(
     null
@@ -578,6 +591,9 @@ export default function App() {
     recipientId?: string;
   }>({ open: false });
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
+  const [deleteAccountConfirmOpen, setDeleteAccountConfirmOpen] =
+    useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [connectedPlayersOpen, setConnectedPlayersOpen] = useState(false);
   const [playerSearchOpen, setPlayerSearchOpen] = useState(false);
@@ -3736,6 +3752,13 @@ export default function App() {
     }
     setVisitedPlayer(null);
     setActiveNav(dest);
+    scrollToTopInstant(mainRef.current);
+  };
+
+  const handleOpenSettings = () => {
+    setVisitedPlayer(null);
+    setRefugioInitialTab('ajustes');
+    setActiveNav('refugio');
     scrollToTopInstant(mainRef.current);
   };
 
@@ -8141,6 +8164,8 @@ export default function App() {
     setEconomyModalState({ open: false });
     setFounderTransferModal({ open: false });
     setPrivacyOpen(false);
+    setSignOutConfirmOpen(false);
+    setDeleteAccountConfirmOpen(false);
     setNotificationsOpen(false);
     setConnectedPlayersOpen(false);
     setPlayerSearchOpen(false);
@@ -8370,6 +8395,9 @@ export default function App() {
         onOpenPlayerSearch={() => setPlayerSearchOpen(true)}
         onOpenWheel={() => setWheelModalOpen(true)}
         onOpenTutorial={() => setTutorialModalOpen(true)}
+        onOpenSettings={handleOpenSettings}
+        onRequestSignOut={() => setSignOutConfirmOpen(true)}
+        onRequestDeleteAccount={() => setDeleteAccountConfirmOpen(true)}
       />
 
       <main
@@ -9068,6 +9096,10 @@ export default function App() {
                     isUpdatingApp={isUpdatingApp}
                     onUpdateApp={handleUpdateApp}
                     onResetSession={handleResetSession}
+                    onRequestSignOut={() => setSignOutConfirmOpen(true)}
+                    onRequestDeleteAccount={() =>
+                      setDeleteAccountConfirmOpen(true)
+                    }
                   />
                 )}
 
@@ -9326,6 +9358,19 @@ export default function App() {
           onClose={() => setPrivacyOpen(false)}
         />
       )}
+
+      <SignOutConfirmModal
+        open={signOutConfirmOpen}
+        onConfirm={handleResetSession}
+        onCancel={() => setSignOutConfirmOpen(false)}
+      />
+
+      <DeleteAccountConfirmModal
+        open={deleteAccountConfirmOpen}
+        gamerTag={profile.gamerTag}
+        onDeleted={handleResetSession}
+        onCancel={() => setDeleteAccountConfirmOpen(false)}
+      />
 
       {privateChatTarget && (
         <PrivateChatModal

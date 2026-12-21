@@ -11,6 +11,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext';
 
 interface SafetyPrivacyPolicyModalProps {
   open: boolean;
@@ -23,6 +24,8 @@ interface SafetyPrivacyPolicyModalProps {
 export const SafetyPrivacyPolicyModal: React.FC<
   SafetyPrivacyPolicyModalProps
 > = ({ open, accepted = false, onAccept, onOpenTutorial, onClose }) => {
+  const { t } = useLanguage();
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -40,7 +43,7 @@ export const SafetyPrivacyPolicyModal: React.FC<
       aria-modal="true"
       aria-labelledby="safety-privacy-policy-title"
       onClick={onClose}
-      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4"
+      className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -50,20 +53,20 @@ export const SafetyPrivacyPolicyModal: React.FC<
           <div className="min-w-0">
             <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#FBBF24]">
               <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Normativa Oficial · COD LINK</span>
+              <span>{t('policyEyebrow')}</span>
             </div>
             <h2
               id="safety-privacy-policy-title"
               className="mt-1 font-display text-xl sm:text-2xl font-bold text-[#F1F3F5]"
             >
-              Política de Seguridad y Privacidad + Normas y Tutoriales
+              {t('policyTitle')}
             </h2>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            aria-label="Cerrar Política de Seguridad y Privacidad"
+            aria-label={t('policyCloseAria')}
             className="w-9 h-9 rounded-xl flex items-center justify-center text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#1E2430] shrink-0 cursor-pointer"
           >
             <X className="w-5 h-5" aria-hidden="true" />
@@ -78,44 +81,29 @@ export const SafetyPrivacyPolicyModal: React.FC<
             />
             <div className="space-y-1 text-xs sm:text-sm">
               <p className="font-bold text-[#FCA5A5]">
-                Tolerancia cero · Baneo inmediato
+                {t('policyZeroToleranceTitle')}
               </p>
-              <p className="text-[#FEE2E2]/90">
-                Esta política aplica <strong>por igual</strong> a{' '}
-                <strong>usuarios normales, miembros VIP y creadores verificados</strong>.
-                Cualquier infracción grave conlleva la suspensión inmediata de la
-                cuenta y el bloqueo de acceso al feed, chats, escuadras, Refugio,
-                ruleta y compras.
-              </p>
+              <p className="text-[#FEE2E2]/90">{t('policyZeroToleranceBody')}</p>
             </div>
           </div>
 
           <section className="space-y-2">
             <h3 className="text-sm font-bold text-[#F1F3F5] flex items-center gap-2">
               <Ban className="w-4 h-4 text-[#F87171]" aria-hidden="true" />
-              <span>1. Conductas prohibidas (baneo inmediato)</span>
+              <span>{t('policyS1Title')}</span>
             </h3>
             <ul className="space-y-1.5 text-xs sm:text-sm text-[#CBD5E1] pl-5 list-disc">
               <li>
-                <strong>Acoso, amenazas u hostigamiento:</strong> insultos
-                reiterados, discriminación, doxxing o intimidación hacia cualquier
-                jugador en feed, privados o chats de escuadra.
+                <strong>{t('policyS1B1Title')}</strong> {t('policyS1B1Body')}
               </li>
               <li>
-                <strong>Suplantación de identidad:</strong> hacerse pasar por el
-                Director Fundador (Eddyboom28), moderadores, creadores oficiales u
-                otros jugadores.
+                <strong>{t('policyS1B2Title')}</strong> {t('policyS1B2Body')}
               </li>
               <li>
-                <strong>Spam, estafas o fraudes:</strong> envío masivo de enlaces
-                maliciosos, publicidad engañosa, comprobantes falsos o intentos de
-                robar cuentas/datos.
+                <strong>{t('policyS1B3Title')}</strong> {t('policyS1B3Body')}
               </li>
               <li>
-                <strong>Contenido prohibido o pornografía:</strong> subir,
-                compartir o enviar imágenes, videos, avatares o enlaces con
-                pornografía, contenido sexual explícito, violencia extrema o
-                material ilegal.
+                <strong>{t('policyS1B4Title')}</strong> {t('policyS1B4Body')}
               </li>
             </ul>
           </section>
@@ -123,66 +111,59 @@ export const SafetyPrivacyPolicyModal: React.FC<
           <section className="space-y-2">
             <h3 className="text-sm font-bold text-[#F1F3F5] flex items-center gap-2">
               <Users className="w-4 h-4 text-[#38BDF8]" aria-hidden="true" />
-              <span>2. Igualdad de reglas para toda la comunidad</span>
+              <span>{t('policyS2Title')}</span>
             </h3>
             <p className="text-xs sm:text-sm text-[#CBD5E1]">
-              Tener una suscripción VIP activa, medallas coleccionables o la
-              insignia de Creador Verificado <strong>no exime</strong> del
-              cumplimiento de estas normas. Las sanciones se aplican con el mismo
-              criterio en toda la plataforma.
+              {t('policyS2Body')}
             </p>
           </section>
 
           <section className="space-y-2">
             <h3 className="text-sm font-bold text-[#F1F3F5] flex items-center gap-2">
               <Lock className="w-4 h-4 text-[#34D399]" aria-hidden="true" />
-              <span>3. Privacidad y protección de tu cuenta</span>
+              <span>{t('policyS3Title')}</span>
             </h3>
             <ul className="space-y-1.5 text-xs sm:text-sm text-[#CBD5E1] pl-5 list-disc">
               <li>
-                <span className="inline-flex items-center gap-1">
-                  <EyeOff className="w-3.5 h-3.5 text-[#34D399]" aria-hidden="true" />
-                  <strong>Saldos privados:</strong> tu saldo de Link Coins nunca es
-                  visible para otros usuarios.
+                <span className="inline-flex items-center gap-1 flex-wrap">
+                  <EyeOff
+                    className="w-3.5 h-3.5 text-[#34D399]"
+                    aria-hidden="true"
+                  />
+                  <strong>{t('policyS3B1Title')}</strong> {t('policyS3B1Body')}
                 </span>
               </li>
               <li>
-                <strong>Control en tu Refugio:</strong> puedes configurar quién ve
-                tu rango, amistades, muro, insignias y modo de contacto desde
-                <em> Mi Refugio y Privacidad</em>.
+                <strong>{t('policyS3B2Title')}</strong> {t('policyS3B2Body')}
               </li>
               <li>
-                <strong>Regalos y medallas protegidos:</strong> los artículos
-                exhibidos en tu vitrina no se pueden reenviar ni transferir a
-                terceros.
+                <strong>{t('policyS3B3Title')}</strong> {t('policyS3B3Body')}
               </li>
               <li>
-                <strong>Notificaciones independientes:</strong> eliminar alertas de
-                tu bandeja nunca borra tu historial real de chats, regalos ni
-                medallas.
+                <strong>{t('policyS3B4Title')}</strong> {t('policyS3B4Body')}
               </li>
             </ul>
           </section>
 
           <section className="space-y-2">
             <h3 className="text-sm font-bold text-[#F1F3F5] flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-[#FBBF24]" aria-hidden="true" />
-              <span>4. Moderación, reportes y bloqueos</span>
+              <AlertTriangle
+                className="w-4 h-4 text-[#FBBF24]"
+                aria-hidden="true"
+              />
+              <span>{t('policyS4Title')}</span>
             </h3>
             <p className="text-xs sm:text-sm text-[#CBD5E1]">
-              Puedes bloquear y reportar a cualquier usuario directamente desde su
-              perfil o chat. El Director Fundador revisa los reportes y puede
-              suspender cuentas o revocar beneficios VIP de inmediato para mantener
-              una comunidad segura y competitiva.
+              {t('policyS4Body')}
             </p>
           </section>
 
           <div className="p-3 rounded-xl bg-[#101D17] border border-emerald-500/35 flex items-center gap-2 text-xs text-[#A7F3D0]">
-            <CheckCircle2 className="w-4 h-4 text-[#34D399] shrink-0" aria-hidden="true" />
-            <span>
-              Al usar COD LINK aceptas respetar esta Política de Seguridad y
-              Privacidad.
-            </span>
+            <CheckCircle2
+              className="w-4 h-4 text-[#34D399] shrink-0"
+              aria-hidden="true"
+            />
+            <span>{t('policyFooterNotice')}</span>
           </div>
         </div>
 
@@ -197,8 +178,11 @@ export const SafetyPrivacyPolicyModal: React.FC<
                 }}
                 className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#122030] hover:bg-[#192D44] border border-[#38BDF8]/45 text-xs font-semibold text-[#BAE6FD] inline-flex items-center gap-2 cursor-pointer transition-colors"
               >
-                <BookOpen className="w-4 h-4 text-[#38BDF8]" aria-hidden="true" />
-                <span>Ver tutoriales</span>
+                <BookOpen
+                  className="w-4 h-4 text-[#38BDF8]"
+                  aria-hidden="true"
+                />
+                <span>{t('policyViewTutorials')}</span>
               </button>
             )}
           </div>
@@ -212,7 +196,7 @@ export const SafetyPrivacyPolicyModal: React.FC<
                 }}
                 className="min-h-[40px] px-5 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold cursor-pointer transition-colors"
               >
-                Entendido / Aceptar
+                {t('policyAcceptBtn')}
               </button>
             ) : (
               <button
@@ -220,7 +204,7 @@ export const SafetyPrivacyPolicyModal: React.FC<
                 onClick={onClose}
                 className="min-h-[40px] px-5 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold cursor-pointer transition-colors"
               >
-                Entendido
+                {t('policyUnderstoodBtn')}
               </button>
             )}
           </div>
