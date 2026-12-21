@@ -2,6 +2,7 @@ import { supabase } from '../lib/supabase';
 import { isSupabaseUuid } from './progressionService';
 import { FOUNDER_EMAIL } from './sessionService';
 import { verifyCurrentSessionIsStrictFounder } from './walletService';
+import { insertModerationFeedBan } from './moderationReportsService';
 
 export type FounderVipSource = 'promo_1m' | 'paid_manual';
 
@@ -222,6 +223,7 @@ export async function founderSetVip(params: {
 
 export async function founderSetBan(params: {
   targetUserId: string;
+  targetHandle?: string;
   banned: boolean;
   reason?: string;
 }): Promise<FounderSetBanResult> {
@@ -353,6 +355,14 @@ export async function founderSetBan(params: {
           'No se pudo ejecutar founder_set_ban en Supabase.',
       };
     }
+  }
+
+  if (params.banned && cleanReason) {
+    await insertModerationFeedBan({
+      targetUserId: params.targetUserId,
+      targetHandle: params.targetHandle,
+      reason: cleanReason,
+    });
   }
 
   return {

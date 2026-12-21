@@ -8,8 +8,10 @@ import {
   Clock,
   Coins,
   Crown,
+  Flag,
   Gift,
   Lock,
+  MessageCircle,
   Receipt,
   RefreshCw,
   Search,
@@ -60,6 +62,12 @@ import {
   founderSetBan,
   founderSetVip,
 } from '../services/founderModerationService';
+import {
+  UserReportRecord,
+  fetchUserReportsForFounder,
+  formatReportContextLabel,
+  updateUserReportStatusAsFounder,
+} from '../services/moderationReportsService';
 import {
   CREATOR_ACTIVATION_PRICE_USD,
   CREATOR_EVENT_FEE_USD,
@@ -133,6 +141,8 @@ interface FounderPanelViewProps {
     banReason: string | null,
     bannedAt: string | null
   ) => void;
+  onModerationFeedChanged?: () => Promise<void> | void;
+  onOpenPrivateChat?: (player: OtherPlayerProfile) => void;
   onVisitPlayer?: (player: OtherPlayerProfile) => void;
   onBackToFeed?: () => void;
 }
@@ -154,6 +164,8 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
   onCreatorVerificationChanged,
   onFounderVipUpdated,
   onFounderBanUpdated,
+  onModerationFeedChanged,
+  onOpenPrivateChat,
   onVisitPlayer,
   onBackToFeed,
 }) => {
@@ -225,6 +237,22 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
   );
   const [banModalBusy, setBanModalBusy] = useState(false);
   const [banModalError, setBanModalError] = useState('');
+  const [pendingBanReportId, setPendingBanReportId] = useState<string | null>(
+    null
+  );
+
+  // Bandeja de reportes de usuarios (public.user_reports)
+  const [userReports, setUserReports] = useState<UserReportRecord[]>([]);
+  const [userReportsLoading, setUserReportsLoading] = useState(false);
+  const [userReportsError, setUserReportsError] = useState('');
+  const [reportFilter, setReportFilter] = useState<'pending' | 'all'>('pending');
+  const [reportActionMsgById, setReportActionMsgById] = useState<
+    Record<string, { ok: boolean; message: string }>
+  >({});
+  const [pendingDismissReport, setPendingDismissReport] =
+    useState<UserReportRecord | null>(null);
+  const [dismissReportBusy, setDismissReportBusy] = useState(false);
+  const [dismissReportError, setDismissReportError] = useState('');
 
   const [directEvents, setDirectEvents] =
     useState<CreatorEventRecord[]>(creatorEvents);
@@ -338,6 +366,24 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
     [isStrictFounder, extraPlayersById, profile, onRefreshCreatorEvents]
   );
 
+  const refreshUserReportsDirect = useCallback(async () => {
+    if (!isStrictFounder) return;
+    setUserReportsLoading(true);
+    setUserReportsError('');
+    try {
+      const res = await fetchUserReportsForFounder(profile);
+      if (!res.ok) {
+        setUserReportsError(
+          res.errorMessage || 'No se pudieron cargar los reportes de usuarios.'
+        );
+      } else {
+        setUserReports(res.reports);
+      }
+    } finally {
+      setUserReportsLoading(false);
+    }
+  }, [isStrictFounder, profile]);
+
   const loadMetrics = useCallback(async () => {
     if (!isStrictFounder) {
       setLoading(false);
@@ -351,6 +397,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
         refreshPurchaseRequestsDirect(true),
         refreshCreatorRequests(),
         refreshCreatorEventsDirect(true),
+        refreshUserReportsDirect(),
       ]);
       if (!res.ok || !res.metrics) {
         setErrorMsg(
@@ -368,6 +415,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
     refreshPurchaseRequestsDirect,
     refreshCreatorRequests,
     refreshCreatorEventsDirect,
+    refreshUserReportsDirect,
   ]);
 
   useEffect(() => {
@@ -2541,6 +2589,280 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
         </section>
       )}
 
+      {/* Bandeja de Reportes de Usuarios (public.user_reports) */}
+      {isStrictFounder && (() => {
+        const pendingCount = userReports.filter((r) => r.status === 'pending').length;
+        const visibleReports =
+          reportFilter === 'pending'
+            ? userReports.filter((r) => r.status === 'pending')
+            : userReports;
+
+        const buildPlayerFromReportSide = (
+          id: string,
+          gamerTag: string,
+          avatarUrl?: string,
+          isVip?: boolean,
+          vipExpiresAt?: string | null,
+          gender?: OtherPlayerProfile['gender'],
+          isCreator?: boolean,
+          isBanned?: boolean,
+          banReason?: string | null
+        ): OtherPlayerProfile => {
+          const existing = extraPlayersById[id];
+          if (existing) return existing;
+          return {
+            id,
+            gamerTag,
+            codUid: '',
+            role: 'Flex',
+            gender: gender ?? null,
+            statusText: '',
+            avatarUrl: avatarUrl || '',
+            equippedRankId: 'novato',
+            unlockedRankIds: ['novato'],
+            xp: 0,
+            isOnline: false,
+            isVip: Boolean(isVip),
+            vipExpiresAt: vipExpiresAt ?? null,
+            isVerifiedCreator: Boolean(isCreator),
+            isBanned: Boolean(isBanned),
+            banReason: banReason ?? null,
+            friendsList: [],
+            privacy: {
+              rank: 'todos',
+              badges: 'todos',
+              friends: 'todos',
+              wall: 'todos',
+              gifts: 'todos',
+              contactMode: 'publico',
+            },
+            receivedGifts: [],
+          };
+        };
+
+        return (
+          <section className="bg-[#14171C] border border-[#3B2226] rounded-2xl p-5 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-xl font-bold text-[#F1F3F5] flex items-center gap-2">
+                  <Flag className="w-5 h-5 text-[#F87171]" aria-hidden="true" />
+                  <span>Reportes de usuarios</span>
+                </h2>
+                <p className="mt-0.5 text-xs text-[#9CA3AF]">
+                  Bandeja de moderación desde{' '}
+                  <span className="text-[#E5E7EB]">public.user_reports</span> ·{' '}
+                  {pendingCount} pendiente{pendingCount === 1 ? '' : 's'}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-xl bg-[#0E1116] border border-[#232832] p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setReportFilter('pending')}
+                    className={`min-h-[30px] px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors ${
+                      reportFilter === 'pending'
+                        ? 'bg-[#3D191E] text-[#FECACA]'
+                        : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
+                    }`}
+                  >
+                    Pendientes ({pendingCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReportFilter('all')}
+                    className={`min-h-[30px] px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors ${
+                      reportFilter === 'all'
+                        ? 'bg-[#252B36] text-[#F1F3F5]'
+                        : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
+                    }`}
+                  >
+                    Todos ({userReports.length})
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  disabled={userReportsLoading}
+                  onClick={() => refreshUserReportsDirect()}
+                  className="min-h-[34px] px-3 py-1 rounded-xl bg-[#1A2029] hover:bg-[#232B37] border border-[#2F3746] text-xs font-semibold text-[#D1D5DB] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${userReportsLoading ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>Actualizar</span>
+                </button>
+              </div>
+            </div>
+
+            {userReportsError && (
+              <p
+                role="alert"
+                className="text-xs px-3 py-2 rounded-xl bg-[#2B1618] border border-[#5B2228] text-[#FCA5A5]"
+              >
+                {userReportsError}
+              </p>
+            )}
+
+            {userReportsLoading && userReports.length === 0 ? (
+              <div className="py-8 text-center text-xs text-[#9CA3AF]">
+                Cargando reportes de usuarios...
+              </div>
+            ) : visibleReports.length === 0 ? (
+              <div className="p-4 rounded-xl bg-[#0E1116] border border-[#222731] text-xs text-[#9CA3AF]">
+                {reportFilter === 'pending'
+                  ? 'No hay reportes pendientes por revisar.'
+                  : 'No hay reportes registrados en public.user_reports.'}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {visibleReports.map((report) => {
+                  const statusMeta =
+                    report.status === 'banned'
+                      ? {
+                          label: 'Baneado',
+                          cls: 'bg-[#3D191E] border-[#EF4444]/55 text-[#FCA5A5]',
+                        }
+                      : report.status === 'dismissed'
+                      ? {
+                          label: 'Descartado',
+                          cls: 'bg-[#1D222B] border-[#333B48] text-[#9CA3AF]',
+                        }
+                      : {
+                          label: 'Pendiente',
+                          cls: 'bg-[#2C210F] border-[#E2A43B]/55 text-[#FDE68A]',
+                        };
+                  const feedback = reportActionMsgById[report.id];
+                  const reportedPlayerObj = buildPlayerFromReportSide(
+                    report.reportedUserId,
+                    report.reportedHandle,
+                    report.reportedAvatar,
+                    report.reportedIsVip,
+                    report.reportedVipExpiresAt,
+                    report.reportedGender,
+                    report.reportedIsCreator,
+                    report.reportedIsBanned,
+                    report.reportedBanReason
+                  );
+
+                  return (
+                    <div
+                      key={report.id}
+                      className="p-4 rounded-xl bg-[#0E1116] border border-[#262C37] space-y-3"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`px-2 py-0.5 rounded-md border text-[10px] font-bold uppercase ${statusMeta.cls}`}
+                            >
+                              {statusMeta.label}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-md bg-[#18202B] border border-[#2B3749] text-[10px] font-semibold text-[#BAE6FD]">
+                              {formatReportContextLabel(report.context)}
+                            </span>
+                            <span className="text-[11px] text-[#8B93A1]">
+                              {new Date(report.createdAt).toLocaleString('es-ES', {
+                                day: '2-digit',
+                                month: 'short',
+                                year: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          </div>
+                          <p className="text-xs sm:text-sm text-[#E5E7EB]">
+                            <span className="text-[#9CA3AF]">Reportó:</span>{' '}
+                            <strong className="text-[#F1F3F5]">
+                              @{report.reporterHandle}
+                            </strong>{' '}
+                            <span className="text-[#6B7280]">→</span>{' '}
+                            <span className="text-[#9CA3AF]">Reportado:</span>{' '}
+                            <strong className="text-[#FCA5A5]">
+                              @{report.reportedHandle}
+                            </strong>
+                          </p>
+                          <p className="text-xs text-[#FDE68A] font-semibold">
+                            Motivo: {report.reason}
+                          </p>
+                          {report.details && (
+                            <p className="text-xs text-[#CBD5E1] bg-[#141820] border border-[#222834] rounded-lg px-3 py-2 leading-relaxed">
+                              {report.details}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        {onOpenPrivateChat && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenPrivateChat(reportedPlayerObj)}
+                            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#142230] hover:bg-[#1B2F42] border border-[#38BDF8]/45 text-[#BAE6FD] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Enviar mensaje</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBanModalError('');
+                            setPendingBanReportId(report.id);
+                            setBanModalTarget({
+                              id: report.reportedUserId,
+                              gamerTag: report.reportedHandle,
+                              avatarUrl: report.reportedAvatar,
+                              isVip: report.reportedIsVip,
+                              vipExpiresAt: report.reportedVipExpiresAt,
+                              isCreator: report.reportedIsCreator,
+                              isBanned: Boolean(report.reportedIsBanned),
+                              banReason: report.reportedBanReason ?? report.reason,
+                              gender: report.reportedGender,
+                            });
+                          }}
+                          className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#2C1618] hover:bg-[#3D1D20] border border-[#EF4444]/55 text-[#FCA5A5] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <Ban className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Banear cuenta</span>
+                        </button>
+
+                        {report.status === 'pending' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDismissReportError('');
+                              setPendingDismissReport(report);
+                            }}
+                            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#1A1F28] hover:bg-[#252C38] border border-[#323A49] text-[#D1D5DB] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Descartar</span>
+                          </button>
+                        )}
+                      </div>
+
+                      {feedback && (
+                        <p
+                          role="status"
+                          className={`text-xs px-2.5 py-1.5 rounded-lg border ${
+                            feedback.ok
+                              ? 'bg-[#15291E] border-emerald-500/40 text-[#6EE7B7]'
+                              : 'bg-[#2B1618] border-[#5B2228] text-[#FCA5A5]'
+                          }`}
+                        >
+                          {feedback.message}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        );
+      })()}
+
       {/* Ranking de regalos más enviados (vista founder_top_gifts) */}
       <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2921,8 +3243,10 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
             setBanModalBusy(true);
             try {
               const targetId = banModalTarget.id;
+              const targetHandle = banModalTarget.gamerTag;
               const res = await founderSetBan({
                 targetUserId: targetId,
+                targetHandle,
                 banned,
                 reason,
               });
@@ -2946,12 +3270,45 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                     : item
                 )
               );
+              setUserReports((prev) =>
+                prev.map((rep) => {
+                  if (rep.id === pendingBanReportId && banned) {
+                    return { ...rep, status: 'banned', reportedIsBanned: true, reportedBanReason: res.banReason ?? reason ?? null };
+                  }
+                  if (rep.reportedUserId === targetId) {
+                    return {
+                      ...rep,
+                      reportedIsBanned: banned,
+                      reportedBanReason: banned ? res.banReason ?? reason ?? null : null,
+                    };
+                  }
+                  return rep;
+                })
+              );
+              if (pendingBanReportId && banned) {
+                await updateUserReportStatusAsFounder({
+                  reportId: pendingBanReportId,
+                  status: 'banned',
+                  currentUser: profile,
+                });
+                setReportActionMsgById((prev) => ({
+                  ...prev,
+                  [pendingBanReportId]: {
+                    ok: true,
+                    message: 'Cuenta baneada, aviso publicado en el feed y reporte actualizado.',
+                  },
+                }));
+              }
               onFounderBanUpdated?.(
                 targetId,
                 banned,
                 banned ? res.banReason ?? reason ?? null : null,
                 banned ? res.bannedAt ?? new Date().toISOString() : null
               );
+              if (banned) {
+                await onModerationFeedChanged?.();
+              }
+              setPendingBanReportId(null);
               setBanModalTarget(null);
             } finally {
               setBanModalBusy(false);
@@ -2959,8 +3316,63 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
           }}
           onCancel={() => {
             if (!banModalBusy) {
+              setPendingBanReportId(null);
               setBanModalTarget(null);
               setBanModalError('');
+            }
+          }}
+        />
+      )}
+
+      {pendingDismissReport && (
+        <ActionConfirmModal
+          open
+          title="Descartar reporte"
+          itemName={`Reporte contra @${pendingDismissReport.reportedHandle}`}
+          description={`Motivo indicado por @${pendingDismissReport.reporterHandle}: "${pendingDismissReport.reason}".`}
+          costLabel="Sin sanción"
+          isFreeFounder
+          badgeLabel="Moderación"
+          confirmLabel="Descartar reporte"
+          cancelLabel="Cancelar"
+          busy={dismissReportBusy}
+          busyLabel="Descartando..."
+          errorMessage={dismissReportError || null}
+          accent="amber"
+          onConfirm={async () => {
+            setDismissReportError('');
+            setDismissReportBusy(true);
+            try {
+              const targetReport = pendingDismissReport;
+              const res = await updateUserReportStatusAsFounder({
+                reportId: targetReport.id,
+                status: 'dismissed',
+                currentUser: profile,
+              });
+              if (!res.ok) {
+                setDismissReportError(res.message);
+                return;
+              }
+              setUserReports((prev) =>
+                prev.map((r) =>
+                  r.id === targetReport.id
+                    ? { ...r, status: 'dismissed', reviewedAt: new Date().toISOString() }
+                    : r
+                )
+              );
+              setReportActionMsgById((prev) => ({
+                ...prev,
+                [targetReport.id]: { ok: true, message: res.message },
+              }));
+              setPendingDismissReport(null);
+            } finally {
+              setDismissReportBusy(false);
+            }
+          }}
+          onCancel={() => {
+            if (!dismissReportBusy) {
+              setPendingDismissReport(null);
+              setDismissReportError('');
             }
           }}
         />

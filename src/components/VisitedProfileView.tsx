@@ -10,6 +10,7 @@ import {
   Copy,
   Crosshair,
   Crown,
+  Flag,
   Gift,
   Lock,
   MessageCircle,
@@ -69,6 +70,7 @@ import {
 } from './SocialShortcutChips';
 import { VerifiedCreatorBadge } from './VerifiedCreatorBadge';
 import { TacticalMedalsShowcase } from './TacticalMedalsShowcase';
+import { ReportUserModal } from './ReportUserModal';
 
 interface VisitedProfileViewProps {
   currentUser: UserProfile;
@@ -207,6 +209,7 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
   const [blockPanelOpen, setBlockPanelOpen] = useState(false);
   const [blockReason, setBlockReason] = useState('Acoso o lenguaje tóxico');
   const [blockingPlayer, setBlockingPlayer] = useState(false);
+  const [reportModalOpen, setReportModalOpen] = useState(false);
   const [visitedTab, setVisitedTab] = useState<
     'resumen' | 'medallas' | 'regalos' | 'armas'
   >('resumen');
@@ -791,6 +794,17 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
             >
               <ShieldAlert className="w-3.5 h-3.5 shrink-0 text-[#EF4444]" aria-hidden="true" />
               <span>Bloquear / Reportar</span>
+            </button>
+          )}
+
+          {!playerIsFounder && currentUser.id !== player.id && (
+            <button
+              type="button"
+              onClick={() => setReportModalOpen(true)}
+              className="h-9 px-2.5 py-1 rounded-lg bg-[#241315] hover:bg-[#341A1D] border border-[#EF4444]/55 text-[#FCA5A5] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Flag className="w-3.5 h-3.5 shrink-0 text-[#F87171]" aria-hidden="true" />
+              <span>Reportar usuario</span>
             </button>
           )}
         </div>
@@ -1472,6 +1486,22 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
               setBanModalError('');
             }
           }}
+        />
+      )}
+      {reportModalOpen && !playerIsFounder && (
+        <ReportUserModal
+          open
+          reporterId={currentUser.id}
+          context="profile"
+          targetPlayer={{
+            id: player.id,
+            gamerTag: player.gamerTag,
+            avatarUrl: player.avatarUrl,
+            isVip: effectiveVip,
+            vipExpiresAt: player.vipExpiresAt,
+            gender: player.gender,
+          }}
+          onClose={() => setReportModalOpen(false)}
         />
       )}
     </div>

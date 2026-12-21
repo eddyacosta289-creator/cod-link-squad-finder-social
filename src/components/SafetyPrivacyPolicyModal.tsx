@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import {
   AlertTriangle,
   Ban,
+  BookOpen,
   CheckCircle2,
   EyeOff,
   Lock,
@@ -13,12 +14,15 @@ import {
 
 interface SafetyPrivacyPolicyModalProps {
   open: boolean;
+  accepted?: boolean;
+  onAccept?: () => void;
+  onOpenTutorial?: () => void;
   onClose: () => void;
 }
 
 export const SafetyPrivacyPolicyModal: React.FC<
   SafetyPrivacyPolicyModalProps
-> = ({ open, onClose }) => {
+> = ({ open, accepted = false, onAccept, onOpenTutorial, onClose }) => {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -52,7 +56,7 @@ export const SafetyPrivacyPolicyModal: React.FC<
               id="safety-privacy-policy-title"
               className="mt-1 font-display text-xl sm:text-2xl font-bold text-[#F1F3F5]"
             >
-              Política de Seguridad y Privacidad
+              Política de Seguridad y Privacidad + Normas y Tutoriales
             </h2>
           </div>
 
@@ -182,14 +186,44 @@ export const SafetyPrivacyPolicyModal: React.FC<
           </div>
         </div>
 
-        <div className="p-4 border-t border-[#222834] bg-[#10141A] flex justify-end">
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-[40px] px-5 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold cursor-pointer transition-colors"
-          >
-            Entendido
-          </button>
+        <div className="p-4 border-t border-[#222834] bg-[#10141A] flex flex-wrap items-center justify-between gap-2">
+          <div>
+            {onOpenTutorial && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenTutorial();
+                }}
+                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#122030] hover:bg-[#192D44] border border-[#38BDF8]/45 text-xs font-semibold text-[#BAE6FD] inline-flex items-center gap-2 cursor-pointer transition-colors"
+              >
+                <BookOpen className="w-4 h-4 text-[#38BDF8]" aria-hidden="true" />
+                <span>Ver tutoriales</span>
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-2 ml-auto">
+            {onAccept && !accepted ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onAccept();
+                  onClose();
+                }}
+                className="min-h-[40px] px-5 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold cursor-pointer transition-colors"
+              >
+                Entendido / Aceptar
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onClose}
+                className="min-h-[40px] px-5 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold cursor-pointer transition-colors"
+              >
+                Entendido
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>

@@ -6,6 +6,7 @@ import {
   Clock,
   Coins,
   Crown,
+  Flag,
   Gift,
   Lock,
   MessageCircle,
@@ -70,6 +71,7 @@ import {
   VoiceChatBar,
   VoiceNotePlayer,
 } from './VoiceChatControls';
+import { ReportUserModal } from './ReportUserModal';
 
 interface PrivateChatModalProps {
   targetPlayer: OtherPlayerProfile;
@@ -160,6 +162,7 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
   const [deletingMsgId, setDeletingMsgId] = useState<string | null>(null);
   const [copiedShareMsgId, setCopiedShareMsgId] = useState<string | null>(null);
   const [blockPanelOpen, setBlockPanelOpen] = useState(false);
+  const [reportModalOpen, setReportModalOpen] = useState(false);
   const [blockReason, setBlockReason] = useState(BLOCK_REASONS[0]);
   const [blockingUser, setBlockingUser] = useState(false);
   const [purchaseActionBusyId, setPurchaseActionBusyId] = useState<string | null>(
@@ -1131,6 +1134,18 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                   <span className="hidden sm:inline">Bloquear / Reportar</span>
                 </button>
               )}
+              {!targetIsFounder && currentUser.id !== targetPlayer.id && (
+                <button
+                  type="button"
+                  onClick={() => setReportModalOpen(true)}
+                  aria-label={`Reportar usuario ${targetPlayer.gamerTag}`}
+                  title="Reportar usuario"
+                  className="min-h-[36px] px-2 py-1.5 flex items-center justify-center gap-1 rounded-xl border bg-[#241315] hover:bg-[#341A1D] border-[#EF4444]/55 text-[#FCA5A5] text-[11px] font-semibold cursor-pointer transition-colors"
+                >
+                  <Flag className="w-3.5 h-3.5 shrink-0 text-[#F87171]" aria-hidden="true" />
+                  <span className="hidden sm:inline">Reportar usuario</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onVisitProfile}
@@ -1742,6 +1757,23 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
         imageUrl={expandedImageUrl}
         onClose={() => setExpandedImageUrl(null)}
       />
+
+      {reportModalOpen && !targetIsFounder && (
+        <ReportUserModal
+          open
+          reporterId={currentUser.id}
+          context="private_chat"
+          targetPlayer={{
+            id: targetPlayer.id,
+            gamerTag: targetPlayer.gamerTag,
+            avatarUrl: targetPlayer.avatarUrl,
+            isVip: targetIsVip,
+            vipExpiresAt: targetPlayer.vipExpiresAt,
+            gender: targetPlayer.gender,
+          }}
+          onClose={() => setReportModalOpen(false)}
+        />
+      )}
     </>
   );
 };

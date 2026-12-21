@@ -80,10 +80,12 @@ import {
 } from '../services/tacticalMedalsService';
 import { SafetyPrivacyPolicyModal } from './SafetyPrivacyPolicyModal';
 import { VerifiedCreatorBadge } from './VerifiedCreatorBadge';
+import { ModerationFeedRecord } from '../services/moderationReportsService';
 
 interface FeedViewProps {
   profile: UserProfile;
   posts: FeedPost[];
+  moderationNotices?: ModerationFeedRecord[];
   onlinePlayersCount: number;
   squadsCount?: number;
   blockedIds?: string[];
@@ -199,6 +201,7 @@ function canSeeAuthorWall(
 export const FeedView: React.FC<FeedViewProps> = ({
   profile,
   posts,
+  moderationNotices = [],
   onlinePlayersCount,
   squadsCount = 0,
   blockedIds = [],
@@ -255,6 +258,34 @@ export const FeedView: React.FC<FeedViewProps> = ({
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
   const [officialGuideCollapsed, setOfficialGuideCollapsed] = useState(false);
   const [safetyPolicyOpen, setSafetyPolicyOpen] = useState(false);
+  const policyStorageKey = `codlink-safety-policy-accepted-${profile.id || 'guest'}`;
+  const [policyAccepted, setPolicyAccepted] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(policyStorageKey) === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      setPolicyAccepted(
+        window.localStorage.getItem(policyStorageKey) === 'true'
+      );
+    } catch {
+      setPolicyAccepted(false);
+    }
+  }, [policyStorageKey]);
+
+  const handleAcceptSafetyPolicy = () => {
+    try {
+      window.localStorage.setItem(policyStorageKey, 'true');
+    } catch {
+      // Ignorar si localStorage no está disponible
+    }
+    setPolicyAccepted(true);
+    setSafetyPolicyOpen(false);
+  };
 
   const isCurrentUserFounder = isStrictFounderAccount(profile);
   const [earnedMedals, setEarnedMedals] = useState<UserMedalRecord[]>([]);
@@ -467,32 +498,82 @@ export const FeedView: React.FC<FeedViewProps> = ({
         </div>
       </section>
 
-      {/* Banner público de Política de Seguridad y Privacidad */}
-      <section
-        aria-label="Política de Seguridad y Privacidad"
-        className="bg-[#12161E] border border-[#2B3444] rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
-      >
-        <div className="flex items-start sm:items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-[#241B0D] border border-[#E2A43B]/45 flex items-center justify-center shrink-0">
-            <ShieldCheck className="w-4 h-4 text-[#FBBF24]" aria-hidden="true" />
-          </div>
-          <div className="min-w-0">
-            <p className="text-xs sm:text-sm font-bold text-[#F1F3F5]">
-              Política de Seguridad y Privacidad
-            </p>
-            <p className="text-[11px] text-[#9CA3AF] leading-snug">
-              Aplica por igual a usuarios normales, VIP y creadores: acoso, suplantación, spam o contenido prohibido/pornografía conllevan baneo inmediato.
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => setSafetyPolicyOpen(true)}
-          className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#1A2029] hover:bg-[#232B37] border border-[#E2A43B]/50 text-xs font-bold text-[#FDE68A] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+      {/* Banner de primera vez: Política de Seguridad y Privacidad + Normas y Tutoriales */}
+      {!policyAccepted && (
+        <section
+          aria-label="Política de Seguridad y Privacidad + Normas y Tutoriales"
+          className="bg-[#12161E] border border-[#E2A43B]/45 rounded-2xl px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         >
-          Leer política
-        </button>
-      </section>
+          <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-[#241B0D] border border-[#E2A43B]/45 flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-4 h-4 text-[#FBBF24]" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-bold text-[#F1F3F5]">
+                Política de Seguridad y Privacidad + Normas y Tutoriales
+              </p>
+              <p className="text-[11px] text-[#9CA3AF] leading-snug">
+                Aplica por igual a usuarios normales, VIP y creadores: acoso, suplantación, spam o contenido prohibido/pornografía conllevan baneo inmediato. Luego podrás consultarla en Refugio → Ajustes.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSafetyPolicyOpen(true)}
+              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#1A2029] hover:bg-[#232B37] border border-[#2F3746] text-xs font-semibold text-[#D1D5DB] whitespace-nowrap cursor-pointer transition-colors"
+            >
+              Leer política
+            </button>
+            <button
+              type="button"
+              onClick={handleAcceptSafetyPolicy}
+              className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-xs font-bold text-[#0B0D10] whitespace-nowrap cursor-pointer transition-colors"
+            >
+              Entendido / Aceptar
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Avisos públicos automáticos de moderación / baneos */}
+      {moderationNotices.length > 0 && (
+        <section
+          aria-label="Avisos públicos de moderación"
+          className="space-y-2"
+        >
+          {moderationNotices.slice(0, 4).map((notice) => (
+            <div
+              key={notice.id}
+              className="rounded-2xl bg-[#1D1113] border border-[#EF4444]/40 px-4 py-3 flex items-start gap-2.5"
+            >
+              <div className="w-8 h-8 rounded-xl bg-[#341619] border border-[#EF4444]/45 flex items-center justify-center shrink-0">
+                <Shield className="w-4 h-4 text-[#F87171]" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs sm:text-sm text-[#FEE2E2] leading-snug">
+                  El usuario{' '}
+                  <strong className="text-[#FCA5A5]">
+                    @{notice.targetHandle}
+                  </strong>{' '}
+                  fue baneado por incumplimiento de normas:{' '}
+                  <span className="text-[#FDE68A]">{notice.reason}</span>
+                </p>
+                <p className="mt-0.5 text-[10px] text-[#9CA3AF]">
+                  Aviso oficial de moderación ·{' '}
+                  {new Date(notice.createdAt).toLocaleString('es-ES', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </p>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
 
       {/* Accesos rápidos a módulos */}
       <section aria-label="Accesos rápidos" className="max-w-full">
@@ -2100,6 +2181,9 @@ export const FeedView: React.FC<FeedViewProps> = ({
 
       <SafetyPrivacyPolicyModal
         open={safetyPolicyOpen}
+        accepted={policyAccepted}
+        onAccept={handleAcceptSafetyPolicy}
+        onOpenTutorial={onOpenTutorial}
         onClose={() => setSafetyPolicyOpen(false)}
       />
     </div>

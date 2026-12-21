@@ -138,6 +138,10 @@ import {
   founderSetVip,
 } from './services/founderModerationService';
 import {
+  ModerationFeedRecord,
+  fetchModerationFeed,
+} from './services/moderationReportsService';
+import {
   createCommentInSupabase,
   createPostInSupabase,
   fetchExtraInteractionsFromSupabase,
@@ -494,6 +498,9 @@ export default function App() {
   const [creatorEventsLoading, setCreatorEventsLoading] =
     useState<boolean>(false);
   const [creatorEventsError, setCreatorEventsError] = useState<string>('');
+  const [moderationFeed, setModerationFeed] = useState<ModerationFeedRecord[]>(
+    []
+  );
   const [pendingCreatorRequests, setPendingCreatorRequests] = useState<
     FounderCreatorAccountRecord[]
   >([]);
@@ -6006,6 +6013,16 @@ export default function App() {
     return res;
   };
 
+  const refreshModerationFeedNow = async () => {
+    const rows = await fetchModerationFeed(8);
+    setModerationFeed(rows);
+  };
+
+  useEffect(() => {
+    if (!profile?.id) return;
+    refreshModerationFeedNow().catch(() => {});
+  }, [profile?.id]);
+
   const handleVisitedFounderSetBan = async (
     target: OtherPlayerProfile,
     payload: { banned: boolean; reason?: string }
@@ -6019,6 +6036,7 @@ export default function App() {
 
     const res = await founderSetBan({
       targetUserId: target.id,
+      targetHandle: target.gamerTag,
       banned: payload.banned,
       reason: payload.reason,
     });
@@ -6030,6 +6048,9 @@ export default function App() {
         payload.banned ? res.banReason ?? payload.reason ?? null : null,
         payload.banned ? res.bannedAt ?? new Date().toISOString() : null
       );
+      if (payload.banned) {
+        refreshModerationFeedNow().catch(() => {});
+      }
       showXpFeedback(res.message);
     }
     return res;
@@ -8735,6 +8756,7 @@ export default function App() {
                       );
                     })}
                     onlinePlayersCount={visibleOnlinePublicPlayers.length}
+                    moderationNotices={moderationFeed}
                     squadsCount={allTacticalSquads.length}
                     blockedIds={mutuallyBlockedIds}
                     incomingPendingIds={socialSnapshot.incomingPendingIds}
@@ -9085,6 +9107,8 @@ export default function App() {
                     }
                     onFounderVipUpdated={applyFounderVipUpdatedState}
                     onFounderBanUpdated={applyFounderBanUpdatedState}
+                    onModerationFeedChanged={refreshModerationFeedNow}
+                    onOpenPrivateChat={safeOpenPrivateChat}
                     onVisitPlayer={safeVisitPlayer}
                     onBackToFeed={() => handleNavigate('feed')}
                   />

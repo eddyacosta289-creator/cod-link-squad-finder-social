@@ -14,8 +14,10 @@ import {
   RefreshCw,
   Save,
   Shield,
+  ShieldCheck,
   SlidersHorizontal,
 } from 'lucide-react';
+import { SafetyPrivacyPolicyModal } from './SafetyPrivacyPolicyModal';
 import { CODLINK_ASSETS } from '../data/assetRegistry';
 import { changeAccountPassword } from '../services/authApi';
 import { sanitizePhoneDisplay } from '../services/sessionService';
@@ -118,6 +120,7 @@ export const AccountSettingsPanel: React.FC<AccountSettingsPanelProps> = ({
   const [pwError, setPwError] = useState('');
   const [pwSaved, setPwSaved] = useState(false);
   const [genderSaved, setGenderSaved] = useState(false);
+  const [safetyPolicyOpen, setSafetyPolicyOpen] = useState(false);
 
   const contactMode: ContactPrivacyMode =
     profile.privacy.contactMode === 'privado' ? 'privado' : 'publico';
@@ -645,22 +648,30 @@ export const AccountSettingsPanel: React.FC<AccountSettingsPanelProps> = ({
         </div>
       </form>
 
-      {/* 4. Guías, Tutoriales y Sesión */}
-      {(onOpenTutorial || onOpenCreatorTutorial || onUpdateApp || onResetSession) && (
-        <div className="p-4 rounded-xl bg-[#0F1216] border border-[#222731] space-y-3">
-          <div>
-            <p className="text-sm font-semibold text-[#F1F3F5]">
-              Ayuda, tutorial y sesión de cuenta
-            </p>
-            <p className="text-xs text-[#8B93A1]">
-              {profile.email
-                ? `Sesión activa: ${profile.email}`
-                : 'Consulta la guía de la plataforma o administra tu sesión actual.'}
-            </p>
-          </div>
+      {/* 4. Política de Seguridad, Normas, Tutoriales y Sesión */}
+      <div className="p-4 rounded-xl bg-[#0F1216] border border-[#222731] space-y-3">
+        <div>
+          <p className="text-sm font-semibold text-[#F1F3F5]">
+            Política de Seguridad, Normas y Tutoriales
+          </p>
+          <p className="text-xs text-[#8B93A1]">
+            {profile.email
+              ? `Sesión activa: ${profile.email} · Consulta las normas, privacidad y tutoriales cuando lo necesites.`
+              : 'Consulta las normas de seguridad, privacidad, tutoriales o administra tu sesión actual.'}
+          </p>
+        </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            {onOpenTutorial && (
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setSafetyPolicyOpen(true)}
+            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#241B0D] hover:bg-[#312412] border border-[#E2A43B]/55 text-xs font-bold text-[#FDE68A] inline-flex items-center gap-2 transition-colors cursor-pointer"
+          >
+            <ShieldCheck className="w-4 h-4 text-[#FBBF24]" aria-hidden="true" />
+            <span>Política de Seguridad, Normas y Tutoriales</span>
+          </button>
+
+          {onOpenTutorial && (
               <button
                 type="button"
                 onClick={onOpenTutorial}
@@ -724,9 +735,15 @@ export const AccountSettingsPanel: React.FC<AccountSettingsPanelProps> = ({
                 <span>Cerrar sesión</span>
               </button>
             )}
-          </div>
         </div>
-      )}
+      </div>
+
+      <SafetyPrivacyPolicyModal
+        open={safetyPolicyOpen}
+        accepted
+        onOpenTutorial={onOpenTutorial}
+        onClose={() => setSafetyPolicyOpen(false)}
+      />
 
       {/* 5. Persistencia en Supabase */}
       <div className="pt-2 border-t border-[#20252E] flex items-center justify-between gap-2 text-xs text-[#8B93A1] flex-wrap">
