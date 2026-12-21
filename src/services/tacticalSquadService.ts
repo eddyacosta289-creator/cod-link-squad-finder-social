@@ -1932,6 +1932,135 @@ export async function markAllNotificationsReadInSupabase(
   }
 }
 
+export async function deleteNotificationInSupabase(
+  notifId: string,
+  currentUserId: string
+): Promise<{ ok: boolean; errorMessage?: string }> {
+  const cleanId = extractDbNotificationId(notifId);
+  if (!cleanId) {
+    // Notificación sintética/local (no existe como fila en public.notifications)
+    return { ok: true };
+  }
+  if (!isSupabaseUuid(currentUserId)) {
+    return {
+      ok: false,
+      errorMessage: 'Sesión inválida para eliminar la notificación.',
+    };
+  }
+
+  const tryDeleteByOwnerCol = async (
+    col: 'user_id' | 'recipient_id'
+  ): Promise<{ ok: boolean; skipped?: boolean; deleted?: boolean; error?: string }> => {
+    const res = await supabase
+      .from('notifications')
+      .delete()
+      .eq('id', cleanId)
+      .eq(col, currentUserId)
+      .select('id');
+
+    if (res.error) {
+      if (isMissingColumnError(res.error)) {
+        return { ok: true, skipped: true, deleted: false };
+      }
+      return { ok: false, error: res.error.message };
+    }
+    return { ok: true, deleted: Array.isArray(res.data) && res.data.length > 0 };
+  };
+
+  try {
+    const rUser = await tryDeleteByOwnerCol('user_id');
+    const rRec = rUser.deleted ? { ok: true, deleted: false } : await tryDeleteByOwnerCol('recipient_id');
+
+    if (!rUser.ok && !rRec.ok) {
+      return {
+        ok: false,
+        errorMessage:
+          rUser.error ||
+          rRec.error ||
+          'No se pudo eliminar la notificación en Supabase.',
+      };
+    }
+
+    if (rUser.error && !rUser.skipped && !rRec.deleted) {
+      return { ok: false, errorMessage: rUser.error };
+    }
+    if (rRec.error && !rRec.skipped && !rUser.deleted) {
+      return { ok: false, errorMessage: rRec.error };
+    }
+
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      errorMessage:
+        err instanceof Error
+          ? err.message
+          : 'Error inesperado al eliminar la notificación.',
+    };
+  }
+}
+
+export async function deleteAllNotificationsInSupabase(
+  currentUserId: string
+): Promise<{ ok: boolean; errorMessage?: string }> {
+  if (!isSupabaseUuid(currentUserId)) {
+    return {
+      ok: false,
+      errorMessage: 'Sesión inválida para limpiar las notificaciones.',
+    };
+  }
+
+  const tryDeleteScope = async (
+    col: 'user_id' | 'recipient_id'
+  ): Promise<{ ok: boolean; skipped?: boolean; error?: string }> => {
+    const res = await supabase
+      .from('notifications')
+      .delete()
+      .eq(col, currentUserId);
+
+    if (res.error) {
+      if (isMissingColumnError(res.error)) {
+        return { ok: true, skipped: true };
+      }
+      return { ok: false, error: res.error.message };
+    }
+    return { ok: true };
+  };
+
+  try {
+    const [rUser, rRec] = await Promise.all([
+      tryDeleteScope('user_id'),
+      tryDeleteScope('recipient_id'),
+    ]);
+
+    if (!rUser.ok && !rRec.ok) {
+      return {
+        ok: false,
+        errorMessage:
+          rUser.error ||
+          rRec.error ||
+          'No se pudieron eliminar las notificaciones en Supabase.',
+      };
+    }
+    if (!rUser.ok && !rUser.skipped) {
+      return { ok: false, errorMessage: rUser.error };
+    }
+    if (!rRec.ok && !rRec.skipped) {
+      return { ok: false, errorMessage: rRec.error };
+    }
+
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      errorMessage:
+        err instanceof Error
+          ? err.message
+          : 'Error inesperado al limpiar las notificaciones.',
+    };
+  }
+}
+
 export function subscribeToTacticalSquads(
   currentUserId: string,
   onChange: () => void

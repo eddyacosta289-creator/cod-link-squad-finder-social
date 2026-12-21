@@ -1120,11 +1120,22 @@ export async function searchProfilesForCreatorBadgeAsFounder(params: {
   }
 }
 
+export type CreatorActivationOrigin = 'verified_payment' | 'founder_grant';
+
+export const CREATOR_ACTIVATION_ORIGIN_LABELS: Record<
+  CreatorActivationOrigin,
+  string
+> = {
+  verified_payment: 'Activación de creador verificada',
+  founder_grant: 'Regalo del fundador',
+};
+
 export async function reviewCreatorRequestAsFounder(params: {
   targetUserId: string;
   decision: 'approved' | 'in_review' | 'rejected';
   currentUser: UserProfile | null;
-}): Promise<{ ok: boolean; message: string }> {
+  activationOrigin?: CreatorActivationOrigin;
+}): Promise<{ ok: boolean; message: string; originLabel?: string }> {
   if (!isStrictFounderAccount(params.currentUser)) {
     return {
       ok: false,
@@ -1136,6 +1147,9 @@ export async function reviewCreatorRequestAsFounder(params: {
     return { ok: false, message: 'ID de usuario inválido.' };
   }
 
+  const origin: CreatorActivationOrigin =
+    params.activationOrigin ?? 'verified_payment';
+  const originLabel = CREATOR_ACTIVATION_ORIGIN_LABELS[origin];
   const nowIso = new Date().toISOString();
   const dynamicPayload: Record<string, unknown> =
     params.decision === 'approved'
@@ -1144,7 +1158,7 @@ export async function reviewCreatorRequestAsFounder(params: {
           is_creator: true,
           is_verified_creator: true,
           creator_activated_at: nowIso,
-          creator_fee_paid: true,
+          creator_fee_paid: origin === 'verified_payment',
           updated_at: nowIso,
         }
       : params.decision === 'in_review'
@@ -1203,9 +1217,10 @@ export async function reviewCreatorRequestAsFounder(params: {
 
     return {
       ok: true,
+      originLabel: params.decision === 'approved' ? originLabel : undefined,
       message:
         params.decision === 'approved'
-          ? '¡Creador activado! Ya tiene acceso completo en Zona Creadores.'
+          ? `¡Creador activado! Origen registrado: ${originLabel}. Ya tiene acceso completo en Zona Creadores.`
           : params.decision === 'in_review'
           ? 'Solicitud marcada En revisión.'
           : 'Solicitud rechazada.',
@@ -1225,7 +1240,8 @@ export async function setUserVerifiedCreatorStatusAsFounder(params: {
   targetUserId: string;
   isVerified: boolean;
   currentUser: UserProfile | null;
-}): Promise<{ ok: boolean; message: string }> {
+  activationOrigin?: CreatorActivationOrigin;
+}): Promise<{ ok: boolean; message: string; originLabel?: string }> {
   if (!isStrictFounderAccount(params.currentUser)) {
     return {
       ok: false,
@@ -1240,13 +1256,21 @@ export async function setUserVerifiedCreatorStatusAsFounder(params: {
     };
   }
 
+  const origin: CreatorActivationOrigin =
+    params.activationOrigin ?? 'verified_payment';
+  const originLabel = CREATOR_ACTIVATION_ORIGIN_LABELS[origin];
   const nowIso = new Date().toISOString();
   const nextStatus = params.isVerified ? 'approved' : 'none';
   const dynamicPayload: Record<string, unknown> = {
     is_creator: params.isVerified,
     is_verified_creator: params.isVerified,
     creator_status: nextStatus,
-    ...(params.isVerified ? { creator_activated_at: nowIso } : {}),
+    ...(params.isVerified
+      ? {
+          creator_activated_at: nowIso,
+          creator_fee_paid: origin === 'verified_payment',
+        }
+      : {}),
     updated_at: nowIso,
   };
 
@@ -1300,8 +1324,9 @@ export async function setUserVerifiedCreatorStatusAsFounder(params: {
 
     return {
       ok: true,
+      originLabel: params.isVerified ? originLabel : undefined,
       message: params.isVerified
-        ? '¡Creador Verificado activado!'
+        ? `¡Creador Verificado activado! Origen registrado: ${originLabel}.`
         : 'Rol de creador desactivado.',
     };
   } catch (err) {

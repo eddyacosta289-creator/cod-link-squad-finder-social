@@ -40,6 +40,7 @@ import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
 import { getRankById } from '../data/ranks';
 import { scrollToTopInstant } from '../utils/scroll';
 import {
+  CreatorActivationOrigin,
   getCreatorEventStatusLabel,
   isCreatorEventActive,
   isCreatorEventApproved,
@@ -63,6 +64,7 @@ import {
   normalizeCreatorPlatform,
 } from '../services/sessionService';
 import { FounderScheduleNotice } from './FounderScheduleNotice';
+import { CreatorActivationConfirmModal } from './CreatorActivationConfirmModal';
 import { CreatorMedalBatchesPanel } from './CreatorMedalBatchesPanel';
 import {
   CreatorEventDurationDays,
@@ -128,7 +130,8 @@ interface CreatorZoneViewProps {
   onRefreshPendingCreatorRequests?: () => Promise<void> | void;
   onReviewPendingCreatorRequest?: (
     account: FounderCreatorAccountRecord,
-    decision: 'approved' | 'rejected'
+    decision: 'approved' | 'rejected',
+    activationOrigin?: CreatorActivationOrigin
   ) => Promise<{ ok: boolean; message: string }>;
   onSaveCreatorPayout?: (input: {
     paymentMethod: string;
@@ -334,6 +337,9 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
   const [pendingReviewFeedbackById, setPendingReviewFeedbackById] = useState<
     Record<string, { ok: boolean; message: string }>
   >({});
+  const [pendingActivationTarget, setPendingActivationTarget] =
+    useState<FounderCreatorAccountRecord | null>(null);
+  const [pendingActivationError, setPendingActivationError] = useState('');
 
   // Configuración de cobro propio del Creador / Fundador
   const [payoutMethodDraft, setPayoutMethodDraft] = useState(
@@ -991,18 +997,30 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
 
   const handleFounderPendingDecision = async (
     account: FounderCreatorAccountRecord,
-    decision: 'approved' | 'rejected'
-  ) => {
+    decision: 'approved' | 'rejected',
+    activationOrigin?: CreatorActivationOrigin
+  ): Promise<boolean> => {
     if (!isFounder || !onReviewPendingCreatorRequest || pendingReviewBusyId) {
-      return;
+      return false;
     }
     setPendingReviewBusyId(`${account.id}-${decision}`);
+    if (decision === 'approved') {
+      setPendingActivationError('');
+    }
     try {
-      const res = await onReviewPendingCreatorRequest(account, decision);
+      const res = await onReviewPendingCreatorRequest(
+        account,
+        decision,
+        activationOrigin
+      );
       setPendingReviewFeedbackById((prev) => ({
         ...prev,
         [account.id]: res,
       }));
+      if (!res.ok && decision === 'approved') {
+        setPendingActivationError(res.message);
+      }
+      return res.ok;
     } finally {
       setPendingReviewBusyId(null);
     }
@@ -2211,16 +2229,17 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                       <button
                         type="button"
                         disabled={Boolean(pendingReviewBusyId)}
-                        onClick={() =>
-                          handleFounderPendingDecision(reqUser, 'approved')
-                        }
+                        onClick={() => {
+                          setPendingActivationError('');
+                          setPendingActivationTarget(reqUser);
+                        }}
                         className="min-h-[34px] px-3 py-1 rounded-lg bg-[#15291E] hover:bg-[#1D3829] disabled:opacity-50 border border-emerald-500/55 text-[#6EE7B7] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                         <span>
                           {pendingReviewBusyId === `${reqUser.id}-approved`
-                            ? 'Aprobando...'
-                            : 'Aprobar Creador'}
+                            ? 'Activando...'
+                            : 'Revisar y activar Creador'}
                         </span>
                       </button>
 
@@ -4518,6 +4537,46 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
             </div>
           </form>
         </div>
+      )}
+
+      {pendingActivationTarget && isFounder && (
+        <CreatorActivationConfirmModal
+          open
+          target={{
+            id: pendingActivationTarget.id,
+            gamerTag: pendingActivationTarget.gamerTag,
+            avatarUrl: pendingActivationTarget.avatarUrl,
+            role: pendingActivationTarget.role,
+            codUid: pendingActivationTarget.codUid,
+            isVip: pendingActivationTarget.isVip,
+            vipExpiresAt: pendingActivationTarget.vipExpiresAt,
+            gender: pendingActivationTarget.gender,
+            creatorStatus: pendingActivationTarget.creatorStatus,
+            creatorPlatform: pendingActivationTarget.creatorPlatform,
+            creatorDisplayName: pendingActivationTarget.creatorDisplayName,
+            creatorPaymentRef: pendingActivationTarget.creatorPaymentRef,
+            creatorFeePaid: pendingActivationTarget.creatorFeePaid,
+          }}
+          busy={Boolean(pendingReviewBusyId)}
+          errorMessage={pendingActivationError || null}
+          onConfirm={async (origin) => {
+            const ok = await handleFounderPendingDecision(
+              pendingActivationTarget,
+              'approved',
+              origin
+            );
+            if (ok) {
+              setPendingActivationTarget(null);
+              setPendingActivationError('');
+            }
+          }}
+          onCancel={() => {
+            if (!pendingReviewBusyId) {
+              setPendingActivationTarget(null);
+              setPendingActivationError('');
+            }
+          }}
+        />
       )}
     </div>
   );

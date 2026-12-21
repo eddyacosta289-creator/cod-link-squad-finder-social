@@ -102,6 +102,8 @@ import {
   createAutonomousCreatorEventInSupabase,
   createCreatorVideoInSupabase,
   deleteCreatorEventInSupabase,
+  CREATOR_ACTIVATION_ORIGIN_LABELS,
+  CreatorActivationOrigin,
   deleteCreatorVideoInSupabase,
   fetchCreatorEventsFromSupabase,
   fetchCreatorVideosFromSupabase,
@@ -227,6 +229,8 @@ import {
   checkUsersBlockedForCall,
   createSquadJoinRequestInSupabase,
   createTacticalSquadInSupabase,
+  deleteAllNotificationsInSupabase,
+  deleteNotificationInSupabase,
   dissolveTacticalSquadInSupabase,
   fetchAllTacticalSquads,
   fetchMyTacticalSquads,
@@ -388,6 +392,37 @@ function saveReadNotificationIds(userId: string, ids: Set<string>): void {
     window.localStorage.setItem(
       `codlink-read-notifs-${userId}`,
       JSON.stringify(Array.from(ids).slice(-250))
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function loadDismissedNotificationIds(userId: string): Set<string> {
+  if (!userId || typeof window === 'undefined') return new Set();
+  try {
+    const raw = window.localStorage.getItem(
+      `codlink-dismissed-notifs-${userId}`
+    );
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? new Set(parsed.map((item) => String(item)))
+      : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function saveDismissedNotificationIds(
+  userId: string,
+  ids: Set<string>
+): void {
+  if (!userId || typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      `codlink-dismissed-notifs-${userId}`,
+      JSON.stringify(Array.from(ids).slice(-400))
     );
   } catch {
     // ignore storage quota errors
@@ -719,6 +754,8 @@ export default function App() {
   const seenWalletTxIdsRef = useRef<Set<string>>(new Set());
   const prevIncomingPendingIdsRef = useRef<Set<string> | null>(null);
   const readNotifIdsRef = useRef<Set<string>>(new Set());
+  const dismissedNotifIdsRef = useRef<Set<string>>(new Set());
+  const [dismissedNotifVersion, setDismissedNotifVersion] = useState(0);
   const purchaseStatusMapRef = useRef<Map<string, string>>(new Map());
   const awardedFriendXpLockRef = useRef<{
     userId: string | null;
@@ -2367,6 +2404,9 @@ export default function App() {
         supabaseUserId = session.user.id;
         supabaseAccessToken = session.access_token ?? '';
         readNotifIdsRef.current = loadReadNotificationIds(supabaseUserId);
+        dismissedNotifIdsRef.current =
+          loadDismissedNotificationIds(supabaseUserId);
+        setDismissedNotifVersion((v) => v + 1);
         const savedUserConfirmNotifs = loadUserConfirmNotifications(
           supabaseUserId
         ).map((item) => ({
@@ -6210,7 +6250,8 @@ export default function App() {
 
   const handleReviewPendingCreatorRequestInZone = async (
     account: FounderCreatorAccountRecord,
-    decision: 'approved' | 'rejected'
+    decision: 'approved' | 'rejected',
+    activationOrigin?: CreatorActivationOrigin
   ): Promise<{ ok: boolean; message: string }> => {
     if (!profile || !isStrictFounderAccount(profile)) {
       return {
@@ -6220,10 +6261,15 @@ export default function App() {
       };
     }
 
+    const origin: CreatorActivationOrigin =
+      activationOrigin ?? 'verified_payment';
+    const originLabel = CREATOR_ACTIVATION_ORIGIN_LABELS[origin];
+
     const res = await reviewCreatorRequestAsFounder({
       targetUserId: account.id,
       decision,
       currentUser: profile,
+      activationOrigin: decision === 'approved' ? origin : undefined,
     });
 
     if (res.ok) {
@@ -6257,7 +6303,7 @@ export default function App() {
             ? '¡Solicitud de Creador aprobada!'
             : 'Solicitud de Creador rechazada',
           message: nextApproved
-            ? 'Eddyboom28 activó tu cuenta como Creador de Contenido en COD LINK. Ya tienes acceso completo para crear y gestionar eventos en Zona Creadores.'
+            ? `Eddyboom28 activó tu cuenta como Creador de Contenido en COD LINK (Origen: ${originLabel}). Ya tienes acceso completo para crear y gestionar eventos en Zona Creadores.`
             : 'Tu solicitud de Creador de Contenido fue rechazada en esta revisión. Puedes actualizar tus enlaces y volver a enviarla en Zona Creadores.',
         }).catch(() => {});
       }
@@ -6863,7 +6909,8 @@ export default function App() {
 
   const handleToggleVisitedPlayerCreatorStatus = async (
     targetPlayer: OtherPlayerProfile,
-    nextActive: boolean
+    nextActive: boolean,
+    activationOrigin?: CreatorActivationOrigin
   ): Promise<{ ok: boolean; message: string }> => {
     if (!profile || !isStrictFounderAccount(profile)) {
       return {
@@ -6872,10 +6919,15 @@ export default function App() {
       };
     }
 
+    const origin: CreatorActivationOrigin =
+      activationOrigin ?? 'verified_payment';
+    const originLabel = CREATOR_ACTIVATION_ORIGIN_LABELS[origin];
+
     const res = await setUserVerifiedCreatorStatusAsFounder({
       targetUserId: targetPlayer.id,
       isVerified: nextActive,
       currentUser: profile,
+      activationOrigin: nextActive ? origin : undefined,
     });
 
     if (res.ok) {
@@ -6915,7 +6967,7 @@ export default function App() {
             ? 'Rol de Creador Verificado activado'
             : 'Rol de Creador desactivado',
           message: nextActive
-            ? 'Eddyboom28 activó tu rol de Creador de Contenido en COD LINK. Ya puedes publicar eventos y clips en Zona Creadores.'
+            ? `Eddyboom28 activó tu rol de Creador de Contenido en COD LINK (Origen: ${originLabel}). Ya puedes publicar eventos y clips en Zona Creadores.`
             : 'Eddyboom28 desactivó tu rol de Creador de Contenido en COD LINK.',
         }).catch(() => {});
       }
@@ -7311,6 +7363,100 @@ export default function App() {
       }
     }
     markNotificationReadInSupabase(notifId).catch(() => {});
+  };
+
+  const handleDeleteNotification = async (
+    notif: NotificationItem
+  ): Promise<{ ok: boolean; errorMessage?: string }> => {
+    if (!profile) {
+      return { ok: false, errorMessage: 'Sesión no disponible.' };
+    }
+
+    const prevIndex = notifications.findIndex((n) => n.id === notif.id);
+    // Eliminación optimista solo en la bandeja de notificaciones
+    setNotifications((prev) => prev.filter((n) => n.id !== notif.id));
+
+    const res = await deleteNotificationInSupabase(notif.id, profile.id);
+    if (!res.ok) {
+      // Rollback si Supabase rechaza el DELETE
+      setNotifications((prev) => {
+        if (prev.some((n) => n.id === notif.id)) return prev;
+        const copy = [...prev];
+        if (prevIndex >= 0 && prevIndex <= copy.length) {
+          copy.splice(prevIndex, 0, notif);
+        } else {
+          copy.unshift(notif);
+        }
+        return copy;
+      });
+      return {
+        ok: false,
+        errorMessage:
+          res.errorMessage ||
+          'No se pudo eliminar la notificación en Supabase. Se restauró en tu bandeja.',
+      };
+    }
+
+    if (!notif.id.startsWith('notif-db-')) {
+      dismissedNotifIdsRef.current.add(notif.id);
+      saveDismissedNotificationIds(profile.id, dismissedNotifIdsRef.current);
+      setDismissedNotifVersion((v) => v + 1);
+    }
+
+    const localConfirms = loadUserConfirmNotifications(profile.id);
+    if (localConfirms.some((c) => c.id === notif.id)) {
+      saveUserConfirmNotifications(
+        profile.id,
+        localConfirms.filter((c) => c.id !== notif.id)
+      );
+    }
+    return { ok: true };
+  };
+
+  const handleClearAllNotifications = async (): Promise<{
+    ok: boolean;
+    errorMessage?: string;
+  }> => {
+    if (!profile) {
+      return { ok: false, errorMessage: 'Sesión no disponible.' };
+    }
+
+    const prevSnapshot = notifications;
+    const prevDismissed = new Set(dismissedNotifIdsRef.current);
+
+    setNotifications([]);
+
+    const res = await deleteAllNotificationsInSupabase(profile.id);
+    if (!res.ok) {
+      // Rollback completo si falla el DELETE masivo en Supabase
+      setNotifications(prevSnapshot);
+      dismissedNotifIdsRef.current = prevDismissed;
+      return {
+        ok: false,
+        errorMessage:
+          res.errorMessage ||
+          'No se pudieron limpiar las notificaciones en Supabase. Se restauraron en tu bandeja.',
+      };
+    }
+
+    let addedSynthetic = false;
+    for (const item of prevSnapshot) {
+      if (!item.id.startsWith('notif-db-')) {
+        dismissedNotifIdsRef.current.add(item.id);
+        addedSynthetic = true;
+      }
+    }
+    for (const p of incomingPendingPlayers) {
+      const frId = `notif-fr-${p.id}`;
+      dismissedNotifIdsRef.current.add(frId);
+      addedSynthetic = true;
+    }
+    if (addedSynthetic) {
+      saveDismissedNotificationIds(profile.id, dismissedNotifIdsRef.current);
+      setDismissedNotifVersion((v) => v + 1);
+    }
+    saveUserConfirmNotifications(profile.id, []);
+    return { ok: true };
   };
 
   const handleAcceptNotificationRequest = (notif: NotificationItem) => {
@@ -7742,6 +7888,8 @@ export default function App() {
     seenWalletTxIdsRef.current.clear();
     prevIncomingPendingIdsRef.current = null;
     readNotifIdsRef.current.clear();
+    dismissedNotifIdsRef.current.clear();
+    setDismissedNotifVersion((v) => v + 1);
     purchaseStatusMapRef.current.clear();
     setSocialLoaded(false);
     setVisitedFriendsList([]);
@@ -7933,14 +8081,21 @@ export default function App() {
     (sum, g) => sum + g.count,
     0
   );
-  const visibleNotifications = notifications.filter(
-    (n) => !mutuallyBlockedIds.includes(n.actorId)
-  );
+  const visibleNotifications =
+    dismissedNotifVersion >= 0
+      ? notifications.filter(
+          (n) =>
+            !mutuallyBlockedIds.includes(n.actorId) &&
+            !dismissedNotifIdsRef.current.has(n.id)
+        )
+      : [];
   const pendingRequestsNotInNotifsCount = incomingPendingPlayers.filter(
     (p) =>
       !visibleNotifications.some(
         (n) => n.subtype === 'friend_request' && n.actorId === p.id
-      ) && !readNotifIdsRef.current.has(`notif-fr-${p.id}`)
+      ) &&
+      !readNotifIdsRef.current.has(`notif-fr-${p.id}`) &&
+      !dismissedNotifIdsRef.current.has(`notif-fr-${p.id}`)
   ).length;
   const unreadNotificationsCount =
     visibleNotifications.filter(
@@ -9048,6 +9203,8 @@ export default function App() {
           }}
           onMarkAllRead={handleMarkAllNotificationsRead}
           onMarkRead={handleMarkNotificationRead}
+          onDeleteNotification={handleDeleteNotification}
+          onClearAllNotifications={handleClearAllNotifications}
           onAcceptRequest={handleAcceptNotificationRequest}
           onRejectRequest={handleRejectNotificationRequest}
           onOpenPrivateChatFromNotif={handleOpenPrivateChatFromNotif}

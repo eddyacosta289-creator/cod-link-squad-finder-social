@@ -7,12 +7,14 @@ import {
   Crown,
   Flame,
   Gift,
+  Loader2,
   MessageCircle,
   MessageSquare,
   Receipt,
   Share2,
   Shield,
   Sparkles,
+  Trash2,
   UserPlus,
   Users,
   Volume2,
@@ -33,6 +35,7 @@ import {
   NotificationItem,
   UserGiftRecord,
 } from '../types/codlink';
+import { ActionConfirmModal } from './ActionConfirmModal';
 import { OperatorAvatar } from './OperatorAvatar';
 
 interface NotificationsModalProps {
@@ -44,6 +47,13 @@ interface NotificationsModalProps {
   onRequestSystemNotifications?: () => void;
   onMarkAllRead: () => void;
   onMarkRead: (notifId: string) => void;
+  onDeleteNotification?: (
+    notif: NotificationItem
+  ) => Promise<{ ok: boolean; errorMessage?: string }>;
+  onClearAllNotifications?: () => Promise<{
+    ok: boolean;
+    errorMessage?: string;
+  }>;
   onAcceptRequest: (notif: NotificationItem) => void;
   onRejectRequest: (notif: NotificationItem) => void;
   onOpenPrivateChatFromNotif: (notif: NotificationItem) => void;
@@ -125,6 +135,8 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   onRequestSystemNotifications,
   onMarkAllRead,
   onMarkRead,
+  onDeleteNotification,
+  onClearAllNotifications,
   onAcceptRequest,
   onRejectRequest,
   onOpenPrivateChatFromNotif,
@@ -144,6 +156,54 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
     isSoundAlertsEnabled()
   );
   const [audioHint, setAudioHint] = useState('');
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [clearingAll, setClearingAll] = useState(false);
+  const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+
+  const handleDeleteClick = async (notif: NotificationItem) => {
+    if (!onDeleteNotification || deletingId || clearingAll) return;
+    setDeleteError('');
+    setDeletingId(notif.id);
+    try {
+      const res = await onDeleteNotification(notif);
+      if (!res.ok) {
+        setDeleteError(
+          res.errorMessage ||
+            'No se pudo eliminar la notificación. Se restauró en tu bandeja.'
+        );
+      }
+    } catch {
+      setDeleteError(
+        'Error de red al eliminar la notificación. Se restauró en tu bandeja.'
+      );
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const handleConfirmClearAll = async () => {
+    if (!onClearAllNotifications || clearingAll) return;
+    setDeleteError('');
+    setClearingAll(true);
+    try {
+      const res = await onClearAllNotifications();
+      if (!res.ok) {
+        setDeleteError(
+          res.errorMessage ||
+            'No se pudieron limpiar las notificaciones. Se restauraron en tu bandeja.'
+        );
+      } else {
+        setClearConfirmOpen(false);
+      }
+    } catch {
+      setDeleteError(
+        'Error de red al limpiar las notificaciones. Se restauraron en tu bandeja.'
+      );
+    } finally {
+      setClearingAll(false);
+    }
+  };
 
   useEffect(() => {
     const syncAudio = () => {
@@ -371,7 +431,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
               </h2>
             </div>
 
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 flex-wrap justify-end">
               {canMarkAllRead ? (
                 <button
                   type="button"
@@ -387,6 +447,21 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                   <CheckCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span className="hidden sm:inline">Al día</span>
                 </span>
+              )}
+              {onClearAllNotifications && notifications.length > 0 && (
+                <button
+                  type="button"
+                  disabled={clearingAll || Boolean(deletingId)}
+                  onClick={() => {
+                    setDeleteError('');
+                    setClearConfirmOpen(true);
+                  }}
+                  aria-label="Limpiar todas las notificaciones"
+                  className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-[#24161A] hover:bg-[#321D23] border border-[#EF4444]/45 text-xs font-semibold text-[#FCA5A5] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span className="hidden sm:inline">Limpiar todas</span>
+                </button>
               )}
               <button
                 type="button"
@@ -491,6 +566,23 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
         </div>
 
         <div className="p-4 sm:p-6 overflow-y-auto overflow-x-hidden space-y-3 flex-1 max-w-full">
+          {deleteError && (
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-[#2C1618] border border-[#5B2228] flex items-start justify-between gap-2 text-xs text-[#FCA5A5]"
+            >
+              <span>{deleteError}</span>
+              <button
+                type="button"
+                onClick={() => setDeleteError('')}
+                aria-label="Cerrar aviso de error"
+                className="text-[#FCA5A5]/80 hover:text-white shrink-0 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
           {activeTab === 'todas' && totalReceivedGifts > 0 && (
             <div className="p-3 rounded-2xl bg-[#161B23] border border-[#E2A43B]/35 max-w-full overflow-hidden">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -610,9 +702,36 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                             </span>
                           )}
                         </div>
-                        <span className="text-[11px] text-[#8B93A1]">
-                          {notif.createdAtLabel}
-                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="text-[11px] text-[#8B93A1]">
+                            {notif.createdAtLabel}
+                          </span>
+                          {onDeleteNotification && (
+                            <button
+                              type="button"
+                              disabled={deletingId === notif.id || clearingAll}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeleteClick(notif).catch(() => {});
+                              }}
+                              aria-label="Eliminar notificación"
+                              title="Eliminar solo esta notificación"
+                              className="w-7 h-7 rounded-lg flex items-center justify-center text-[#8B93A1] hover:text-[#FCA5A5] hover:bg-[#2C1618] disabled:opacity-45 cursor-pointer transition-colors"
+                            >
+                              {deletingId === notif.id ? (
+                                <Loader2
+                                  className="w-3.5 h-3.5 animate-spin"
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <Trash2
+                                  className="w-3.5 h-3.5"
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </button>
+                          )}
+                        </div>
                       </div>
 
                       <p
@@ -897,6 +1016,31 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
           )}
         </div>
       </div>
+
+      {clearConfirmOpen && onClearAllNotifications && (
+        <ActionConfirmModal
+          open
+          accent="amber"
+          badgeLabel="Centro de Notificaciones"
+          title="Limpiar todas las notificaciones"
+          itemName={`Eliminar ${notifications.length} notificaciones`}
+          description="Solo se eliminarán los avisos de esta bandeja. Tus chats, escuadras, regalos, vitrinas y medallas permanecerán intactos."
+          costLabel="Sin costo"
+          warningText="Esta acción no altera ni elimina tu historial real de mensajes privados, chats de escuadra, regalos enviados/recibidos, vitrinas ni user_medals."
+          confirmLabel="Limpiar notificaciones"
+          cancelLabel="Cancelar"
+          busy={clearingAll}
+          errorMessage={deleteError || null}
+          onConfirm={() => {
+            handleConfirmClearAll().catch(() => {});
+          }}
+          onCancel={() => {
+            if (!clearingAll) {
+              setClearConfirmOpen(false);
+            }
+          }}
+        />
+      )}
     </div>
   );
 };

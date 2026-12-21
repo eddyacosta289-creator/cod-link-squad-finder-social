@@ -30,6 +30,7 @@ import {
   formatGiftDisplayName,
   getCompleteStorageGiftsCatalog,
 } from '../services/giftStorageService';
+import { CreatorActivationOrigin } from '../services/creatorService';
 import {
   FOUNDER_BADGE_LABEL,
   isFounderGamerTag,
@@ -47,7 +48,9 @@ import {
   UserGiftRecord,
   UserProfile,
 } from '../types/codlink';
+import { ActionConfirmModal } from './ActionConfirmModal';
 import { PostInteractionSnapshot } from './ArmeriaView';
+import { CreatorActivationConfirmModal } from './CreatorActivationConfirmModal';
 import { FounderVipConfirmModal } from './FounderVipConfirmModal';
 import { GiftArtwork } from './GiftArtwork';
 import { OperatorAvatar } from './OperatorAvatar';
@@ -90,7 +93,8 @@ interface VisitedProfileViewProps {
   ) => Promise<{ ok: boolean; message: string; vipExpiresAt?: string }>;
   onToggleCreatorStatus?: (
     player: OtherPlayerProfile,
-    nextActive: boolean
+    nextActive: boolean,
+    activationOrigin?: CreatorActivationOrigin
   ) => Promise<{ ok: boolean; message: string }>;
   onBlockAndReport?: (
     player: OtherPlayerProfile,
@@ -169,6 +173,11 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
   const [confirmVipModalOpen, setConfirmVipModalOpen] = useState(false);
   const [activatingPaidVip, setActivatingPaidVip] = useState(false);
   const [togglingCreator, setTogglingCreator] = useState(false);
+  const [creatorActivateModalOpen, setCreatorActivateModalOpen] =
+    useState(false);
+  const [creatorDeactivateModalOpen, setCreatorDeactivateModalOpen] =
+    useState(false);
+  const [creatorModalError, setCreatorModalError] = useState('');
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
   const [blockPanelOpen, setBlockPanelOpen] = useState(false);
   const [blockReason, setBlockReason] = useState('Acoso o lenguaje tóxico');
@@ -280,7 +289,10 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
 
   const playerIsCreator = Boolean(player.isCreator || player.isVerifiedCreator);
 
-  const handleToggleCreatorClick = async () => {
+  const handleConfirmCreatorChange = async (
+    nextActive: boolean,
+    activationOrigin?: CreatorActivationOrigin
+  ) => {
     if (
       !strictCurrentUserIsFounder ||
       playerIsFounder ||
@@ -290,10 +302,21 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
       return;
     }
     setFounderVipFeedback(null);
+    setCreatorModalError('');
     setTogglingCreator(true);
     try {
-      const res = await onToggleCreatorStatus(player, !playerIsCreator);
+      const res = await onToggleCreatorStatus(
+        player,
+        nextActive,
+        nextActive ? activationOrigin : undefined
+      );
       setFounderVipFeedback({ ok: res.ok, message: res.message });
+      if (res.ok) {
+        setCreatorActivateModalOpen(false);
+        setCreatorDeactivateModalOpen(false);
+      } else {
+        setCreatorModalError(res.message);
+      }
     } finally {
       setTogglingCreator(false);
     }
@@ -666,7 +689,14 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
             <button
               type="button"
               disabled={togglingCreator}
-              onClick={handleToggleCreatorClick}
+              onClick={() => {
+                setCreatorModalError('');
+                if (playerIsCreator) {
+                  setCreatorDeactivateModalOpen(true);
+                } else {
+                  setCreatorActivateModalOpen(true);
+                }
+              }}
               className={`h-9 px-2.5 py-1 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
                 playerIsCreator
                   ? 'bg-[#24161A] hover:bg-[#321D23] border-[#F87171]/45 text-[#FCA5A5]'
@@ -1246,6 +1276,57 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
           onConfirm={handleGrantVipClick}
           onCancel={() => {
             if (!grantingVip) setConfirmVipModalOpen(false);
+          }}
+        />
+      )}
+
+      {creatorActivateModalOpen && strictCurrentUserIsFounder && !playerIsFounder && (
+        <CreatorActivationConfirmModal
+          open
+          target={{
+            id: player.id,
+            gamerTag: player.gamerTag,
+            avatarUrl: player.avatarUrl,
+            role: player.role,
+            codUid: player.codUid,
+            isVip: player.isVip,
+            vipExpiresAt: player.vipExpiresAt,
+            gender: player.gender,
+            creatorStatus: player.creatorStatus,
+          }}
+          busy={togglingCreator}
+          errorMessage={creatorModalError || null}
+          onConfirm={(origin) => handleConfirmCreatorChange(true, origin)}
+          onCancel={() => {
+            if (!togglingCreator) {
+              setCreatorActivateModalOpen(false);
+              setCreatorModalError('');
+            }
+          }}
+        />
+      )}
+
+      {creatorDeactivateModalOpen && strictCurrentUserIsFounder && !playerIsFounder && (
+        <ActionConfirmModal
+          open
+          accent="amber"
+          badgeLabel="Rol de Creador"
+          title="Desactivar Creador"
+          itemName={`Retirar rol a ${player.gamerTag}`}
+          description="Se retirará la insignia de Creador Verificado de su perfil y el acceso a publicar en Zona Creadores."
+          recipientName={player.gamerTag}
+          costLabel="Sin costo"
+          warningText="Sus publicaciones y eventos anteriores permanecerán intactos."
+          confirmLabel="Confirmar desactivación"
+          cancelLabel="Cancelar"
+          busy={togglingCreator}
+          errorMessage={creatorModalError || null}
+          onConfirm={() => handleConfirmCreatorChange(false)}
+          onCancel={() => {
+            if (!togglingCreator) {
+              setCreatorDeactivateModalOpen(false);
+              setCreatorModalError('');
+            }
           }}
         />
       )}

@@ -24,6 +24,8 @@ import {
 } from 'lucide-react';
 import { ALL_GIFTS_CATALOG } from '../data/gifts';
 import {
+  CREATOR_ACTIVATION_ORIGIN_LABELS,
+  CreatorActivationOrigin,
   deleteCreatorEventAsFounder,
   fetchCreatorEventsFromSupabase,
   fetchPendingCreatorRequestsForFounder,
@@ -66,6 +68,8 @@ import {
   PurchaseRequestRecord,
   UserProfile,
 } from '../types/codlink';
+import { ActionConfirmModal } from './ActionConfirmModal';
+import { CreatorActivationConfirmModal } from './CreatorActivationConfirmModal';
 import { GiftArtwork } from './GiftArtwork';
 import { OperatorAvatar } from './OperatorAvatar';
 import { SocialShortcutChips } from './SocialShortcutChips';
@@ -172,6 +176,14 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
   const [creatorActionMsgById, setCreatorActionMsgById] = useState<
     Record<string, { ok: boolean; message: string }>
   >({});
+  const [pendingCreatorActivation, setPendingCreatorActivation] = useState<{
+    kind: 'request' | 'manual';
+    account: FounderCreatorAccountRecord;
+  } | null>(null);
+  const [creatorActivationError, setCreatorActivationError] = useState('');
+  const [pendingDeactivateCreator, setPendingDeactivateCreator] =
+    useState<FounderCreatorAccountRecord | null>(null);
+  const [creatorDeactivateError, setCreatorDeactivateError] = useState('');
 
   const [directEvents, setDirectEvents] =
     useState<CreatorEventRecord[]>(creatorEvents);
@@ -403,15 +415,21 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
 
   const handleReviewCreatorRequest = async (
     account: FounderCreatorAccountRecord,
-    decision: 'approved' | 'in_review' | 'rejected'
+    decision: 'approved' | 'in_review' | 'rejected',
+    activationOrigin?: CreatorActivationOrigin
   ) => {
-    if (!isStrictFounder || creatorRequestBusyId) return;
+    if (!isStrictFounder || creatorRequestBusyId) return false;
     setCreatorRequestBusyId(`${account.id}-${decision}`);
+    setCreatorActivationError('');
     try {
+      const origin: CreatorActivationOrigin =
+        activationOrigin ?? 'verified_payment';
+      const originLabel = CREATOR_ACTIVATION_ORIGIN_LABELS[origin];
       const res = await reviewCreatorRequestAsFounder({
         targetUserId: account.id,
         decision,
         currentUser: profile,
+        activationOrigin: decision === 'approved' ? origin : undefined,
       });
       setCreatorRequestFeedbackById((prev) => ({
         ...prev,
@@ -445,14 +463,19 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                 : 'Solicitud de Creador revisada',
             message:
               decision === 'approved'
-                ? 'Eddyboom28 activó tu cuenta como Creador de Contenido en COD LINK. Ya puedes publicar videos y eventos en Zona Creadores.'
+                ? `Eddyboom28 activó tu cuenta como Creador de Contenido en COD LINK (Origen: ${originLabel}). Ya puedes publicar videos y eventos en Zona Creadores.`
                 : 'Tu solicitud de Creador de Contenido fue rechazada en esta revisión. Puedes actualizar tus enlaces y volver a enviarla en Zona Creadores.',
           }).catch(() => {});
         }
         if (onCreatorVerificationChanged) {
           await onCreatorVerificationChanged();
         }
+        return true;
       }
+      if (decision === 'approved') {
+        setCreatorActivationError(res.message);
+      }
+      return false;
     } finally {
       setCreatorRequestBusyId(null);
     }
@@ -490,19 +513,33 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
   };
 
   const handleToggleVerifiedCreator = async (
-    account: FounderCreatorAccountRecord
-  ) => {
-    if (!isStrictFounder || creatorBusyUserId) return;
+    account: FounderCreatorAccountRecord,
+    nextVerifiedOverride?: boolean,
+    activationOrigin?: CreatorActivationOrigin
+  ): Promise<boolean> => {
+    if (!isStrictFounder || creatorBusyUserId) return false;
     const currentlyActive = Boolean(
       account.isCreator || account.isVerifiedCreator
     );
-    const nextVerified = !currentlyActive;
+    const nextVerified =
+      typeof nextVerifiedOverride === 'boolean'
+        ? nextVerifiedOverride
+        : !currentlyActive;
+    const origin: CreatorActivationOrigin =
+      activationOrigin ?? 'verified_payment';
+    const originLabel = CREATOR_ACTIVATION_ORIGIN_LABELS[origin];
     setCreatorBusyUserId(account.id);
+    if (nextVerified) {
+      setCreatorActivationError('');
+    } else {
+      setCreatorDeactivateError('');
+    }
     try {
       const res = await setUserVerifiedCreatorStatusAsFounder({
         targetUserId: account.id,
         isVerified: nextVerified,
         currentUser: profile,
+        activationOrigin: nextVerified ? origin : undefined,
       });
       setCreatorActionMsgById((prev) => ({
         ...prev,
@@ -533,14 +570,21 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
               ? '¡Cuenta de Creador activada!'
               : 'Rol de Creador actualizado',
             message: nextVerified
-              ? 'Eddyboom28 activó tu cuenta como Creador de Contenido en COD LINK. Ya tienes acceso completo en Zona Creadores.'
+              ? `Eddyboom28 activó tu cuenta como Creador de Contenido en COD LINK (Origen: ${originLabel}). Ya tienes acceso completo en Zona Creadores.`
               : 'Eddyboom28 desactivó tu estado de Creador de Contenido en COD LINK.',
           }).catch(() => {});
         }
         if (onCreatorVerificationChanged) {
           await onCreatorVerificationChanged();
         }
+        return true;
       }
+      if (nextVerified) {
+        setCreatorActivationError(res.message);
+      } else {
+        setCreatorDeactivateError(res.message);
+      }
+      return false;
     } finally {
       setCreatorBusyUserId(null);
     }
@@ -1619,16 +1663,20 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                       <button
                         type="button"
                         disabled={Boolean(creatorRequestBusyId)}
-                        onClick={() =>
-                          handleReviewCreatorRequest(reqUser, 'approved')
-                        }
+                        onClick={() => {
+                          setCreatorActivationError('');
+                          setPendingCreatorActivation({
+                            kind: 'request',
+                            account: reqUser,
+                          });
+                        }}
                         className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-45 text-[#05120A] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                       >
                         <Check className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>
                           {creatorRequestBusyId === `${reqUser.id}-approved`
                             ? 'Activando...'
-                            : '✅ Activar Creador'}
+                            : 'Revisar y activar Creador'}
                         </span>
                       </button>
 
@@ -1833,7 +1881,18 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                     <button
                       type="button"
                       disabled={Boolean(creatorBusyUserId)}
-                      onClick={() => handleToggleVerifiedCreator(account)}
+                      onClick={() => {
+                        if (accountIsCreator) {
+                          setCreatorDeactivateError('');
+                          setPendingDeactivateCreator(account);
+                        } else {
+                          setCreatorActivationError('');
+                          setPendingCreatorActivation({
+                            kind: 'manual',
+                            account,
+                          });
+                        }
+                      }}
                       className={`h-9 px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 transition-colors ${
                         accountIsCreator
                           ? 'bg-[#2C1618] hover:bg-[#3D1D20] border border-[#EF4444]/50 text-[#FCA5A5]'
@@ -1946,7 +2005,10 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                         <button
                           type="button"
                           disabled={Boolean(creatorBusyUserId)}
-                          onClick={() => handleToggleVerifiedCreator(asAccount)}
+                          onClick={() => {
+                            setCreatorDeactivateError('');
+                            setPendingDeactivateCreator(asAccount);
+                          }}
                           className="h-8 px-2.5 rounded-lg bg-[#24161A] hover:bg-[#321D23] border border-[#EF4444]/45 text-[#FCA5A5] text-[11px] font-semibold cursor-pointer disabled:opacity-50 shrink-0"
                         >
                           {isBusy ? 'Guardando...' : 'Desactivar'}
@@ -2540,6 +2602,90 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
           </div>
         )}
       </section>
+
+      {pendingCreatorActivation && (
+        <CreatorActivationConfirmModal
+          open
+          target={{
+            id: pendingCreatorActivation.account.id,
+            gamerTag: pendingCreatorActivation.account.gamerTag,
+            avatarUrl: pendingCreatorActivation.account.avatarUrl,
+            role: pendingCreatorActivation.account.role,
+            codUid: pendingCreatorActivation.account.codUid,
+            isVip: pendingCreatorActivation.account.isVip,
+            vipExpiresAt: pendingCreatorActivation.account.vipExpiresAt,
+            gender: pendingCreatorActivation.account.gender,
+            creatorStatus: pendingCreatorActivation.account.creatorStatus,
+            creatorPlatform: pendingCreatorActivation.account.creatorPlatform,
+            creatorDisplayName:
+              pendingCreatorActivation.account.creatorDisplayName,
+            creatorPaymentRef:
+              pendingCreatorActivation.account.creatorPaymentRef,
+            creatorFeePaid: pendingCreatorActivation.account.creatorFeePaid,
+          }}
+          busy={Boolean(creatorRequestBusyId || creatorBusyUserId)}
+          errorMessage={creatorActivationError || null}
+          onConfirm={async (origin) => {
+            const target = pendingCreatorActivation;
+            const ok =
+              target.kind === 'request'
+                ? await handleReviewCreatorRequest(
+                    target.account,
+                    'approved',
+                    origin
+                  )
+                : await handleToggleVerifiedCreator(
+                    target.account,
+                    true,
+                    origin
+                  );
+            if (ok) {
+              setPendingCreatorActivation(null);
+              setCreatorActivationError('');
+            }
+          }}
+          onCancel={() => {
+            if (!creatorRequestBusyId && !creatorBusyUserId) {
+              setPendingCreatorActivation(null);
+              setCreatorActivationError('');
+            }
+          }}
+        />
+      )}
+
+      {pendingDeactivateCreator && (
+        <ActionConfirmModal
+          open
+          accent="amber"
+          badgeLabel="Rol de Creador"
+          title="Desactivar Creador"
+          itemName={`Retirar rol a ${pendingDeactivateCreator.gamerTag}`}
+          description="Se retirará la insignia de Creador Verificado en su perfil y el acceso a publicar en Zona Creadores."
+          recipientName={pendingDeactivateCreator.gamerTag}
+          costLabel="Sin costo"
+          warningText="Sus videos y eventos ya publicados permanecerán guardados, pero no podrá crear nuevos hasta reactivar el rol."
+          confirmLabel="Confirmar desactivación"
+          cancelLabel="Cancelar"
+          busy={creatorBusyUserId === pendingDeactivateCreator.id}
+          errorMessage={creatorDeactivateError || null}
+          onConfirm={async () => {
+            const ok = await handleToggleVerifiedCreator(
+              pendingDeactivateCreator,
+              false
+            );
+            if (ok) {
+              setPendingDeactivateCreator(null);
+              setCreatorDeactivateError('');
+            }
+          }}
+          onCancel={() => {
+            if (!creatorBusyUserId) {
+              setPendingDeactivateCreator(null);
+              setCreatorDeactivateError('');
+            }
+          }}
+        />
+      )}
     </div>
   );
 };
