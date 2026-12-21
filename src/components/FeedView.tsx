@@ -21,6 +21,7 @@ import {
   Plus,
   Search,
   Shield,
+  ShieldCheck,
   Sparkles,
   Ticket,
   Trophy,
@@ -77,6 +78,7 @@ import {
   UserMedalRecord,
   fetchUserMedalsPublic,
 } from '../services/tacticalMedalsService';
+import { SafetyPrivacyPolicyModal } from './SafetyPrivacyPolicyModal';
 import { VerifiedCreatorBadge } from './VerifiedCreatorBadge';
 
 interface FeedViewProps {
@@ -252,6 +254,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
   const [officialGuideCollapsed, setOfficialGuideCollapsed] = useState(false);
+  const [safetyPolicyOpen, setSafetyPolicyOpen] = useState(false);
 
   const isCurrentUserFounder = isStrictFounderAccount(profile);
   const [earnedMedals, setEarnedMedals] = useState<UserMedalRecord[]>([]);
@@ -462,6 +465,33 @@ export const FeedView: React.FC<FeedViewProps> = ({
             <Search className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
+      </section>
+
+      {/* Banner público de Política de Seguridad y Privacidad */}
+      <section
+        aria-label="Política de Seguridad y Privacidad"
+        className="bg-[#12161E] border border-[#2B3444] rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+      >
+        <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-[#241B0D] border border-[#E2A43B]/45 flex items-center justify-center shrink-0">
+            <ShieldCheck className="w-4 h-4 text-[#FBBF24]" aria-hidden="true" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs sm:text-sm font-bold text-[#F1F3F5]">
+              Política de Seguridad y Privacidad
+            </p>
+            <p className="text-[11px] text-[#9CA3AF] leading-snug">
+              Aplica por igual a usuarios normales, VIP y creadores: acoso, suplantación, spam o contenido prohibido/pornografía conllevan baneo inmediato.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setSafetyPolicyOpen(true)}
+          className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#1A2029] hover:bg-[#232B37] border border-[#E2A43B]/50 text-xs font-bold text-[#FDE68A] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+        >
+          Leer política
+        </button>
       </section>
 
       {/* Accesos rápidos a módulos */}
@@ -2067,6 +2097,11 @@ export const FeedView: React.FC<FeedViewProps> = ({
           );
         })}
       </div>
+
+      <SafetyPrivacyPolicyModal
+        open={safetyPolicyOpen}
+        onClose={() => setSafetyPolicyOpen(false)}
+      />
     </div>
   );
 };

@@ -286,6 +286,9 @@ export function mapSupabaseRowToOtherPlayer(
       : null,
     isOnline: Boolean(row.is_online),
     lastSeen: row.last_seen ?? undefined,
+    isBanned: isFounder ? false : Boolean(row.is_banned),
+    banReason: isFounder ? null : row.ban_reason ?? null,
+    bannedAt: isFounder ? null : row.banned_at ?? null,
     friendsList: [],
     receivedGifts: [],
     privacy: (() => {

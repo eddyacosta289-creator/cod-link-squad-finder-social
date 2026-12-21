@@ -18,6 +18,7 @@ import {
   Video,
   X,
 } from 'lucide-react';
+import { AccountSuspendedScreen } from './components/AccountSuspendedScreen';
 import { AnnouncementsView } from './components/AnnouncementsView';
 import { ArmeriaView, PostInteractionSnapshot } from './components/ArmeriaView';
 import { BottomNav } from './components/BottomNav';
@@ -131,6 +132,11 @@ import {
   sendDirectMessageInSupabase,
   subscribeToDirectMessages,
 } from './services/directMessagesService';
+import {
+  FounderVipSource,
+  founderSetBan,
+  founderSetVip,
+} from './services/founderModerationService';
 import {
   createCommentInSupabase,
   createPostInSupabase,
@@ -1924,7 +1930,7 @@ export default function App() {
           const primary = await supabase
             .from('profiles')
             .select(
-              'link_coins, is_vip, vip_expires_at, xp, rank_level, equipped_rank_id, is_creator, is_verified_creator, creator_status, creator_platform, creator_display_name, creator_channel_url, creator_bio, creator_requested_at, creator_activated_at, creator_fee_paid, creator_payout_info, creator_payment_method, whatsapp_url, tiktok_url, facebook_url, has_seen_creator_onboarding'
+              'link_coins, is_vip, vip_expires_at, xp, rank_level, equipped_rank_id, is_creator, is_verified_creator, creator_status, creator_platform, creator_display_name, creator_channel_url, creator_bio, creator_requested_at, creator_activated_at, creator_fee_paid, creator_payout_info, creator_payment_method, whatsapp_url, tiktok_url, facebook_url, has_seen_creator_onboarding, is_banned, ban_reason, banned_at'
             )
             .eq('id', uid)
             .maybeSingle();
@@ -1972,6 +1978,9 @@ export default function App() {
             tiktok_url?: string | null;
             facebook_url?: string | null;
             has_seen_creator_onboarding?: boolean | null;
+            is_banned?: boolean | null;
+            ban_reason?: string | null;
+            banned_at?: string | null;
           };
           const rowCreatorActive = Boolean(
             typedRow.is_creator || typedRow.is_verified_creator
@@ -1999,12 +2008,15 @@ export default function App() {
                 ? Math.max(0, Math.floor(typedRow.link_coins))
                 : current.linkCoins;
             const nextVipExpiresAt =
-              vipSub?.expiresAt ??
-              (typedRow.vip_expires_at !== undefined
+              typedRow.vip_expires_at !== undefined
                 ? typedRow.vip_expires_at
-                : current.vipExpiresAt);
+                : vipSub?.expiresAt ?? current.vipExpiresAt;
+            const authoritativeVipFlag =
+              typeof typedRow.is_vip === 'boolean'
+                ? typedRow.is_vip || Boolean(vipSub?.isVip)
+                : Boolean(vipSub?.isVip ?? current.isVip);
             const nextIsVip = isVipActive(
-              Boolean(vipSub?.isVip || typedRow.is_vip || current.isVip),
+              authoritativeVipFlag,
               nextVipExpiresAt,
               current.isFounder
             );
@@ -2025,6 +2037,21 @@ export default function App() {
                 : nextCoins,
               isVip: nextIsVip,
               vipExpiresAt: nextVipExpiresAt,
+              isBanned: current.isFounder
+                ? false
+                : typeof typedRow.is_banned === 'boolean'
+                ? typedRow.is_banned
+                : current.isBanned,
+              banReason: current.isFounder
+                ? null
+                : typedRow.ban_reason !== undefined
+                ? typedRow.ban_reason
+                : current.banReason,
+              bannedAt: current.isFounder
+                ? null
+                : typedRow.banned_at !== undefined
+                ? typedRow.banned_at
+                : current.bannedAt,
               isCreator: nextIsVerifiedCreator,
               isVerifiedCreator: nextIsVerifiedCreator,
               creatorStatus: typedRow.creator_status
@@ -3134,6 +3161,21 @@ export default function App() {
                   current.isFounder
                 ),
                 vipExpiresAt: nextVipExpiresAt,
+                isBanned: current.isFounder
+                  ? false
+                  : typeof ownRow.is_banned === 'boolean'
+                  ? ownRow.is_banned
+                  : current.isBanned,
+                banReason: current.isFounder
+                  ? null
+                  : ownRow.ban_reason !== undefined
+                  ? ownRow.ban_reason
+                  : current.banReason,
+                bannedAt: current.isFounder
+                  ? null
+                  : ownRow.banned_at !== undefined
+                  ? ownRow.banned_at
+                  : current.bannedAt,
                 isCreator: nextCreatorFlag,
                 isVerifiedCreator: nextCreatorFlag,
                 creatorStatus: ownRow.creator_status
@@ -5850,6 +5892,149 @@ export default function App() {
     return res;
   };
 
+  const applyFounderVipUpdatedState = (
+    targetId: string,
+    isVip: boolean,
+    vipExpiresAt: string | null
+  ) => {
+    const active = isVipActive(isVip, vipExpiresAt, false);
+    setSocialSnapshot((prev) => {
+      const existing = prev.playersById[targetId];
+      if (!existing) return prev;
+      return {
+        ...prev,
+        playersById: {
+          ...prev.playersById,
+          [targetId]: {
+            ...existing,
+            isVip: active,
+            vipExpiresAt,
+          },
+        },
+      };
+    });
+    setVisitedPlayer((prev) =>
+      prev && prev.id === targetId
+        ? { ...prev, isVip: active, vipExpiresAt }
+        : prev
+    );
+  };
+
+  const applyFounderBanUpdatedState = (
+    targetId: string,
+    isBanned: boolean,
+    banReason: string | null,
+    bannedAt: string | null
+  ) => {
+    setSocialSnapshot((prev) => {
+      const existing = prev.playersById[targetId];
+      if (!existing) return prev;
+      return {
+        ...prev,
+        playersById: {
+          ...prev.playersById,
+          [targetId]: {
+            ...existing,
+            isBanned,
+            banReason,
+            bannedAt,
+          },
+        },
+      };
+    });
+    setVisitedPlayer((prev) =>
+      prev && prev.id === targetId
+        ? { ...prev, isBanned, banReason, bannedAt }
+        : prev
+    );
+  };
+
+  const handleVisitedFounderSetVip = async (
+    target: OtherPlayerProfile,
+    payload: {
+      enabled: boolean;
+      durationDays: number;
+      source: FounderVipSource;
+      note?: string;
+    }
+  ): Promise<{ ok: boolean; message: string; vipExpiresAt?: string | null }> => {
+    if (!profile || !isFounderAccount || target.isFounder) {
+      return {
+        ok: false,
+        message: 'Acción disponible exclusivamente para el Director Fundador.',
+      };
+    }
+
+    const res = await founderSetVip({
+      targetUserId: target.id,
+      enabled: payload.enabled,
+      durationDays: payload.durationDays,
+      source: payload.source,
+      note: payload.note,
+    });
+
+    if (res.ok) {
+      const nextExpiry = payload.enabled ? res.vipExpiresAt ?? null : null;
+      applyFounderVipUpdatedState(target.id, payload.enabled, nextExpiry);
+      sendNotificationToRecipientsInSupabase({
+        recipientIds: [target.id],
+        senderId: profile.id,
+        type: payload.enabled
+          ? payload.source === 'paid_manual'
+            ? 'vip_paid'
+            : 'vip_gift'
+          : 'vip_paid',
+        title: payload.enabled
+          ? payload.source === 'paid_manual'
+            ? 'Suscripción VIP activada'
+            : `¡${FOUNDER_GAMER_TAG} activó tu VIP (1 mes)!`
+          : 'Suscripción VIP desactivada',
+        message: payload.enabled
+          ? `Tu membresía VIP está activa${
+              nextExpiry
+                ? ` hasta el ${new Date(nextExpiry).toLocaleDateString('es-ES', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                  })}`
+                : ''
+            }${payload.note ? ` (${payload.note})` : ''}.`
+          : 'El Director Fundador desactivó tu estado de suscripción VIP.',
+      }).catch(() => {});
+      showXpFeedback(res.message);
+    }
+    return res;
+  };
+
+  const handleVisitedFounderSetBan = async (
+    target: OtherPlayerProfile,
+    payload: { banned: boolean; reason?: string }
+  ): Promise<{ ok: boolean; message: string }> => {
+    if (!profile || !isFounderAccount || target.isFounder) {
+      return {
+        ok: false,
+        message: 'Acción disponible exclusivamente para el Director Fundador.',
+      };
+    }
+
+    const res = await founderSetBan({
+      targetUserId: target.id,
+      banned: payload.banned,
+      reason: payload.reason,
+    });
+
+    if (res.ok) {
+      applyFounderBanUpdatedState(
+        target.id,
+        payload.banned,
+        payload.banned ? res.banReason ?? payload.reason ?? null : null,
+        payload.banned ? res.bannedAt ?? new Date().toISOString() : null
+      );
+      showXpFeedback(res.message);
+    }
+    return res;
+  };
+
   const refreshPurchaseRequestsNow = async () => {
     const currentUser = profileRef.current;
     if (!currentUser) return;
@@ -7975,6 +8160,15 @@ export default function App() {
     );
   }
 
+  if (profile.isBanned && !isFounderAccount) {
+    return (
+      <AccountSuspendedScreen
+        profile={profile}
+        onSignOut={handleResetSession}
+      />
+    );
+  }
+
   if (profile.profileCompleted === false && !isFounderAccount) {
     return (
       <OnboardingScreen
@@ -8494,6 +8688,12 @@ export default function App() {
                     ? handleToggleVisitedPlayerCreatorStatus
                     : undefined
                 }
+                onFounderSetVip={
+                  isFounderAccount ? handleVisitedFounderSetVip : undefined
+                }
+                onFounderSetBan={
+                  isFounderAccount ? handleVisitedFounderSetBan : undefined
+                }
                 onBlockAndReport={(player, reason) =>
                   handleBlockPlayer(player.id, reason)
                 }
@@ -8883,6 +9083,8 @@ export default function App() {
                     onCreatorVerificationChanged={
                       handleCreatorVerificationChanged
                     }
+                    onFounderVipUpdated={applyFounderVipUpdatedState}
+                    onFounderBanUpdated={applyFounderBanUpdatedState}
                     onVisitPlayer={safeVisitPlayer}
                     onBackToFeed={() => handleNavigate('feed')}
                   />

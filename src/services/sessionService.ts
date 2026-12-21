@@ -799,6 +799,9 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
     founderFrameStyle: resolvedFounderFrame,
     isVip: activeVip,
     vipExpiresAt,
+    isBanned: isFounder ? false : Boolean(raw.isBanned),
+    banReason: isFounder ? null : raw.banReason ?? null,
+    bannedAt: isFounder ? null : raw.bannedAt ?? null,
     linkCoins: isFounder
       ? Math.max(Number(raw.linkCoins ?? 0), 50000)
       : Math.max(0, Number(raw.linkCoins ?? 120)),

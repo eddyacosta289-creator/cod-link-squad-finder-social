@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Award,
+  Ban,
   BarChart3,
   CalendarClock,
   Check,
@@ -12,6 +13,7 @@ import {
   Receipt,
   RefreshCw,
   Search,
+  ShieldCheck,
   Sparkles,
   Ticket,
   Trash2,
@@ -54,11 +56,17 @@ import {
   subscribeToPurchaseRequests,
 } from '../services/purchaseRequestsService';
 import {
+  FounderVipSource,
+  founderSetBan,
+  founderSetVip,
+} from '../services/founderModerationService';
+import {
   CREATOR_ACTIVATION_PRICE_USD,
   CREATOR_EVENT_FEE_USD,
   FOUNDER_EMAIL,
   FOUNDER_GAMER_TAG,
   isStrictFounderAccount,
+  isVipActive,
 } from '../services/sessionService';
 import {
   CreatorEventRecord,
@@ -70,6 +78,15 @@ import {
 } from '../types/codlink';
 import { ActionConfirmModal } from './ActionConfirmModal';
 import { CreatorActivationConfirmModal } from './CreatorActivationConfirmModal';
+import {
+  FounderBanConfirmModal,
+  FounderBanTarget,
+} from './FounderBanConfirmModal';
+import {
+  FounderVipControlModal,
+  FounderVipControlMode,
+  FounderVipControlTarget,
+} from './FounderVipControlModal';
 import { GiftArtwork } from './GiftArtwork';
 import { OperatorAvatar } from './OperatorAvatar';
 import { SocialShortcutChips } from './SocialShortcutChips';
@@ -105,6 +122,17 @@ interface FounderPanelViewProps {
   ) => Promise<{ ok: boolean; message: string }>;
   onRefreshCreatorEvents?: () => Promise<void>;
   onCreatorVerificationChanged?: () => Promise<void> | void;
+  onFounderVipUpdated?: (
+    userId: string,
+    isVip: boolean,
+    vipExpiresAt: string | null
+  ) => void;
+  onFounderBanUpdated?: (
+    userId: string,
+    isBanned: boolean,
+    banReason: string | null,
+    bannedAt: string | null
+  ) => void;
   onVisitPlayer?: (player: OtherPlayerProfile) => void;
   onBackToFeed?: () => void;
 }
@@ -124,6 +152,8 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
   onDeleteCreatorEvent,
   onRefreshCreatorEvents,
   onCreatorVerificationChanged,
+  onFounderVipUpdated,
+  onFounderBanUpdated,
   onVisitPlayer,
   onBackToFeed,
 }) => {
@@ -184,6 +214,17 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
   const [pendingDeactivateCreator, setPendingDeactivateCreator] =
     useState<FounderCreatorAccountRecord | null>(null);
   const [creatorDeactivateError, setCreatorDeactivateError] = useState('');
+  const [vipControlState, setVipControlState] = useState<{
+    target: FounderVipControlTarget;
+    initialMode: FounderVipControlMode;
+  } | null>(null);
+  const [vipControlBusy, setVipControlBusy] = useState(false);
+  const [vipControlError, setVipControlError] = useState('');
+  const [banModalTarget, setBanModalTarget] = useState<FounderBanTarget | null>(
+    null
+  );
+  const [banModalBusy, setBanModalBusy] = useState(false);
+  const [banModalError, setBanModalError] = useState('');
 
   const [directEvents, setDirectEvents] =
     useState<CreatorEventRecord[]>(creatorEvents);
@@ -1742,10 +1783,10 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
           <div>
             <h2 className="font-display text-xl font-bold text-[#F1F3F5] flex items-center gap-2">
               <Search className="w-5 h-5 text-[#38BDF8]" aria-hidden="true" />
-              <span>Buscador por nombre de usuario · Insignia manual</span>
+              <span>Gestión de usuarios · Creador, VIP y Baneo</span>
             </h2>
             <p className="mt-0.5 text-xs text-[#9CA3AF]">
-              Busca a un jugador específico por su Gamer Tag o ID de COD Mobile para asignarle o retirarle manualmente la insignia de Creador Verificado.
+              Busca por Gamer Tag o ID de COD Mobile para activar/desactivar Creador, controlar suscripciones VIP (1 mes promo, manual o revocar) y banear o desbanear cuentas.
             </p>
           </div>
 
@@ -1810,27 +1851,41 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                 const accountIsCreator = Boolean(
                   account.isCreator || account.isVerifiedCreator
                 );
+                const accountVipActive = isVipActive(
+                  account.isVip,
+                  account.vipExpiresAt,
+                  false
+                );
+                const accountExpiryLabel = account.vipExpiresAt
+                  ? new Date(account.vipExpiresAt).toLocaleDateString('es-ES', {
+                      day: '2-digit',
+                      month: 'short',
+                      year: 'numeric',
+                    })
+                  : null;
                 return (
                   <div
                     key={account.id}
-                    className={`p-3 rounded-xl bg-[#0E1116] border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                      accountIsCreator
+                    className={`p-3 rounded-xl bg-[#0E1116] border flex flex-col gap-3 ${
+                      account.isBanned
+                        ? 'border-[#EF4444]/65'
+                        : accountIsCreator
                         ? 'border-[#38BDF8]/45'
                         : 'border-[#222731]'
                     }`}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-start gap-2.5 min-w-0">
                       <OperatorAvatar
                         src={account.avatarUrl}
                         alt={account.gamerTag}
-                        isVip={account.isVip}
+                        isVip={accountVipActive}
                         vipExpiresAt={account.vipExpiresAt}
                         isFounder={account.isFounder}
                         founderFrameStyle={account.founderFrameStyle}
                         gender={account.gender}
                         size="sm"
                       />
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           {cachedPlayer && onVisitPlayer ? (
                             <button
@@ -1848,11 +1903,31 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                           {accountIsCreator && (
                             <VerifiedCreatorBadge size="xs" />
                           )}
+                          {accountVipActive ? (
+                            <span className="px-2 py-0.5 rounded-md bg-[#E2A43B]/15 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
+                              VIP{accountExpiryLabel ? ` · hasta ${accountExpiryLabel}` : ''}
+                            </span>
+                          ) : accountExpiryLabel ? (
+                            <span className="px-2 py-0.5 rounded-md bg-[#251A1C] border border-[#4B272B] text-[10px] font-semibold text-[#FCA5A5]">
+                              VIP Expirado
+                            </span>
+                          ) : null}
+                          {account.isBanned && (
+                            <span className="px-2 py-0.5 rounded-md bg-[#2C1618] border border-[#EF4444]/60 text-[10px] font-bold text-[#FCA5A5] inline-flex items-center gap-1">
+                              <Ban className="w-3 h-3" aria-hidden="true" />
+                              Baneada
+                            </span>
+                          )}
                         </div>
                         <p className="text-[11px] text-[#8B93A1] truncate">
                           {account.role}
                           {account.codUid ? ` · ID: ${account.codUid}` : ''}
                         </p>
+                        {account.isBanned && account.banReason && (
+                          <p className="mt-1 text-[11px] text-[#FCA5A5]">
+                            Motivo: {account.banReason}
+                          </p>
+                        )}
                         {(account.whatsappUrl ||
                           account.tiktokUrl ||
                           account.facebookUrl) && (
@@ -1878,41 +1953,101 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      disabled={Boolean(creatorBusyUserId)}
-                      onClick={() => {
-                        if (accountIsCreator) {
-                          setCreatorDeactivateError('');
-                          setPendingDeactivateCreator(account);
-                        } else {
-                          setCreatorActivationError('');
-                          setPendingCreatorActivation({
-                            kind: 'manual',
-                            account,
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={Boolean(creatorBusyUserId)}
+                        onClick={() => {
+                          if (accountIsCreator) {
+                            setCreatorDeactivateError('');
+                            setPendingDeactivateCreator(account);
+                          } else {
+                            setCreatorActivationError('');
+                            setPendingCreatorActivation({
+                              kind: 'manual',
+                              account,
+                            });
+                          }
+                        }}
+                        className={`h-9 px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 transition-colors ${
+                          accountIsCreator
+                            ? 'bg-[#2C1618] hover:bg-[#3D1D20] border border-[#EF4444]/50 text-[#FCA5A5]'
+                            : 'bg-gradient-to-r from-[#0284C7] to-[#2563EB] hover:brightness-110 border border-[#38BDF8]/60 text-white'
+                        }`}
+                      >
+                        {isBusy ? (
+                          <span>Guardando...</span>
+                        ) : accountIsCreator ? (
+                          <>
+                            <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Desactivar Creador</span>
+                          </>
+                        ) : (
+                          <>
+                            <Video className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Activar Creador</span>
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVipControlError('');
+                          setVipControlState({
+                            target: {
+                              id: account.id,
+                              gamerTag: account.gamerTag,
+                              avatarUrl: account.avatarUrl,
+                              isVip: accountVipActive,
+                              vipExpiresAt: account.vipExpiresAt,
+                              gender: account.gender,
+                            },
+                            initialMode: accountVipActive ? 'revoke' : 'promo_1m',
                           });
-                        }
-                      }}
-                      className={`h-9 px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 transition-colors ${
-                        accountIsCreator
-                          ? 'bg-[#2C1618] hover:bg-[#3D1D20] border border-[#EF4444]/50 text-[#FCA5A5]'
-                          : 'bg-gradient-to-r from-[#0284C7] to-[#2563EB] hover:brightness-110 border border-[#38BDF8]/60 text-white'
-                      }`}
-                    >
-                      {isBusy ? (
-                        <span>Guardando...</span>
-                      ) : accountIsCreator ? (
-                        <>
-                          <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Desactivar Creador</span>
-                        </>
-                      ) : (
-                        <>
-                          <Video className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Activar Creador</span>
-                        </>
-                      )}
-                    </button>
+                        }}
+                        className="h-9 px-3 py-1.5 rounded-lg bg-[#221B0D] hover:bg-[#302612] border border-[#E2A43B]/55 text-[#FDE68A] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <Crown className="w-3.5 h-3.5 text-[#FBBF24]" aria-hidden="true" />
+                        <span>{accountVipActive ? 'Gestionar / Revocar VIP' : 'Activar VIP'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBanModalError('');
+                          setBanModalTarget({
+                            id: account.id,
+                            gamerTag: account.gamerTag,
+                            avatarUrl: account.avatarUrl,
+                            role: account.role,
+                            isVip: accountVipActive,
+                            vipExpiresAt: account.vipExpiresAt,
+                            isCreator: accountIsCreator,
+                            isBanned: Boolean(account.isBanned),
+                            banReason: account.banReason,
+                            gender: account.gender,
+                          });
+                        }}
+                        className={`h-9 px-3 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                          account.isBanned
+                            ? 'bg-[#102419] hover:bg-[#163223] border-emerald-500/55 text-[#6EE7B7]'
+                            : 'bg-[#2C1618] hover:bg-[#3D1D20] border-[#EF4444]/55 text-[#FCA5A5]'
+                        }`}
+                      >
+                        {account.isBanned ? (
+                          <>
+                            <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Quitar baneo</span>
+                          </>
+                        ) : (
+                          <>
+                            <Ban className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Banear cuenta</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </div>
                 );
               })}
@@ -2595,6 +2730,26 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                     >
                       {sub.isVip ? 'Activo' : 'Expirado'}
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVipControlError('');
+                        setVipControlState({
+                          target: {
+                            id: sub.userId,
+                            gamerTag: displayName,
+                            avatarUrl: displayAvatar,
+                            isVip: sub.isVip,
+                            vipExpiresAt: sub.expiresAt,
+                            gender: cachedPlayer?.gender,
+                          },
+                          initialMode: sub.isVip ? 'revoke' : 'promo_1m',
+                        });
+                      }}
+                      className="h-7 px-2.5 rounded-lg bg-[#1A2029] hover:bg-[#242C38] border border-[#E2A43B]/45 text-[10px] font-bold text-[#FDE68A] cursor-pointer transition-colors"
+                    >
+                      {sub.isVip ? 'Gestionar / Revocar' : 'Reactivar VIP'}
+                    </button>
                   </div>
                 </div>
               );
@@ -2682,6 +2837,130 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
             if (!creatorBusyUserId) {
               setPendingDeactivateCreator(null);
               setCreatorDeactivateError('');
+            }
+          }}
+        />
+      )}
+
+      {vipControlState && (
+        <FounderVipControlModal
+          open
+          target={vipControlState.target}
+          initialMode={vipControlState.initialMode}
+          busy={vipControlBusy}
+          errorMessage={vipControlError || null}
+          onConfirm={async ({ enabled, durationDays, source, note }) => {
+            setVipControlError('');
+            setVipControlBusy(true);
+            try {
+              const targetId = vipControlState.target.id;
+              const res = await founderSetVip({
+                targetUserId: targetId,
+                enabled,
+                durationDays,
+                source,
+                note,
+              });
+              setCreatorActionMsgById((prev) => ({
+                ...prev,
+                [targetId]: { ok: res.ok, message: res.message },
+              }));
+              if (!res.ok) {
+                setVipControlError(res.message);
+                return;
+              }
+              const nextExpiry = enabled ? res.vipExpiresAt ?? null : null;
+              setManualSearchResults((prev) =>
+                prev.map((item) =>
+                  item.id === targetId
+                    ? { ...item, isVip: enabled, vipExpiresAt: nextExpiry }
+                    : item
+                )
+              );
+              setMetrics((prev) => {
+                if (!prev) return prev;
+                const nextSubs = prev.vipSubscriptions.map((s) =>
+                  s.userId === targetId
+                    ? {
+                        ...s,
+                        isVip: enabled,
+                        expiresAt: nextExpiry,
+                        giftedByFounder: enabled && source === 'promo_1m',
+                      }
+                    : s
+                );
+                return {
+                  ...prev,
+                  activeVipCount: nextSubs.filter((s) => s.isVip).length,
+                  vipSubscriptions: nextSubs,
+                };
+              });
+              onFounderVipUpdated?.(targetId, enabled, nextExpiry);
+              setVipControlState(null);
+            } finally {
+              setVipControlBusy(false);
+            }
+          }}
+          onCancel={() => {
+            if (!vipControlBusy) {
+              setVipControlState(null);
+              setVipControlError('');
+            }
+          }}
+        />
+      )}
+
+      {banModalTarget && (
+        <FounderBanConfirmModal
+          open
+          target={banModalTarget}
+          busy={banModalBusy}
+          errorMessage={banModalError || null}
+          onConfirm={async ({ banned, reason }) => {
+            setBanModalError('');
+            setBanModalBusy(true);
+            try {
+              const targetId = banModalTarget.id;
+              const res = await founderSetBan({
+                targetUserId: targetId,
+                banned,
+                reason,
+              });
+              setCreatorActionMsgById((prev) => ({
+                ...prev,
+                [targetId]: { ok: res.ok, message: res.message },
+              }));
+              if (!res.ok) {
+                setBanModalError(res.message);
+                return;
+              }
+              setManualSearchResults((prev) =>
+                prev.map((item) =>
+                  item.id === targetId
+                    ? {
+                        ...item,
+                        isBanned: banned,
+                        banReason: banned ? res.banReason ?? reason ?? null : null,
+                        bannedAt: banned ? res.bannedAt ?? new Date().toISOString() : null,
+                      }
+                    : item
+                )
+              );
+              onFounderBanUpdated?.(
+                targetId,
+                banned,
+                banned ? res.banReason ?? reason ?? null : null,
+                banned ? res.bannedAt ?? new Date().toISOString() : null
+              );
+              setBanModalTarget(null);
+            } finally {
+              setBanModalBusy(false);
+            }
+          }}
+          onCancel={() => {
+            if (!banModalBusy) {
+              setBanModalTarget(null);
+              setBanModalError('');
             }
           }}
         />

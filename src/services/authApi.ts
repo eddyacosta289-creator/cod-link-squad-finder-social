@@ -545,6 +545,19 @@ function buildUserProfileFromSupabase(
     founderFrameStyle: resolvedFounderFrame,
     isVip: activeVip,
     vipExpiresAt,
+    isBanned: isFounder ? false : Boolean(row?.is_banned ?? fallbackProfile?.isBanned),
+    banReason: isFounder
+      ? null
+      : typeof row?.ban_reason === 'string'
+      ? row.ban_reason
+      : row?.ban_reason === null
+      ? null
+      : fallbackProfile?.banReason ?? null,
+    bannedAt: isFounder
+      ? null
+      : row?.banned_at !== undefined
+      ? row.banned_at
+      : fallbackProfile?.bannedAt ?? null,
     linkCoins: isFounder
       ? Math.max(Number(row?.link_coins ?? 0), 50000)
       : Math.max(Number(row?.link_coins ?? base.linkCoins), 0),

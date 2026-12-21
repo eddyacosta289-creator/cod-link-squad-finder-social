@@ -159,6 +159,9 @@ export interface UserProfile {
   profileCompleted?: boolean;
   hasSeenOnboarding?: boolean;
   hasSeenCreatorOnboarding?: boolean;
+  isBanned?: boolean;
+  banReason?: string | null;
+  bannedAt?: string | null;
   createdAt: string;
 }
 
@@ -195,6 +198,9 @@ export interface OtherPlayerProfile {
   friendsList: { id: string; gamerTag: string; role: PlayerRole }[];
   receivedGifts: UserGiftRecord[];
   privacy: PrivacySettings;
+  isBanned?: boolean;
+  banReason?: string | null;
+  bannedAt?: string | null;
 }
 
 export interface NormalizedFriendship {
@@ -620,6 +626,9 @@ export interface FounderCreatorAccountRecord {
   founderFrameStyle?: FounderFrameStyle | null;
   gender?: PlayerGender | null;
   isOnline?: boolean;
+  isBanned?: boolean;
+  banReason?: string | null;
+  bannedAt?: string | null;
   createdAt?: string | null;
 }
 

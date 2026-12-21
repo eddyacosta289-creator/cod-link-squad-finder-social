@@ -623,6 +623,9 @@ function mapFounderCreatorAccountRows(
           ? normalizeFounderFrameStyle(row.founder_frame_style)
           : null,
         gender: normalizePlayerGender(row.gender) ?? (isFounder ? 'male' : null),
+        isBanned: isFounder ? false : Boolean(row.is_banned),
+        banReason: isFounder ? null : row.ban_reason ?? null,
+        bannedAt: isFounder ? null : row.banned_at ?? null,
         isOnline: Boolean(row.is_online),
         createdAt: row.created_at ?? null,
       };
@@ -1066,7 +1069,7 @@ export async function searchProfilesForCreatorBadgeAsFounder(params: {
     const res = await supabase
       .from('profiles')
       .select(
-        'id, email, username, gamer_tag, cod_uid, role, avatar_url, is_vip, vip_expires_at, is_founder, is_creator, is_verified_creator, creator_status, creator_platform, creator_display_name, creator_channel_url, creator_bio, creator_requested_at, creator_activated_at, creator_payment_ref, creator_fee_paid, creator_payout_info, creator_payment_method, whatsapp_url, tiktok_url, facebook_url, founder_frame_style, gender, is_online, created_at'
+        'id, email, username, gamer_tag, cod_uid, role, avatar_url, is_vip, vip_expires_at, is_founder, is_creator, is_verified_creator, creator_status, creator_platform, creator_display_name, creator_channel_url, creator_bio, creator_requested_at, creator_activated_at, creator_payment_ref, creator_fee_paid, creator_payout_info, creator_payment_method, whatsapp_url, tiktok_url, facebook_url, founder_frame_style, gender, is_online, is_banned, ban_reason, banned_at, created_at'
       )
       .or(
         `username.ilike.${pattern},gamer_tag.ilike.${pattern},cod_uid.ilike.${pattern}`

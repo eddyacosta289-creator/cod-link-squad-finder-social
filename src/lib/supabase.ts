@@ -184,6 +184,9 @@ export interface SupabaseProfileRow {
   recovery_email?: string | null;
   is_online?: boolean | null;
   last_seen?: string | null;
+  is_banned?: boolean | null;
+  ban_reason?: string | null;
+  banned_at?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
 }

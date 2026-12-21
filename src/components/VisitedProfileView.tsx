@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   ArrowLeft,
   Award,
+  Ban,
   Check,
   CheckCircle2,
   Clock,
@@ -31,6 +32,7 @@ import {
   getCompleteStorageGiftsCatalog,
 } from '../services/giftStorageService';
 import { CreatorActivationOrigin } from '../services/creatorService';
+import { FounderVipSource } from '../services/founderModerationService';
 import {
   FOUNDER_BADGE_LABEL,
   isFounderGamerTag,
@@ -51,7 +53,9 @@ import {
 import { ActionConfirmModal } from './ActionConfirmModal';
 import { PostInteractionSnapshot } from './ArmeriaView';
 import { CreatorActivationConfirmModal } from './CreatorActivationConfirmModal';
+import { FounderBanConfirmModal } from './FounderBanConfirmModal';
 import { FounderVipConfirmModal } from './FounderVipConfirmModal';
+import { FounderVipControlModal } from './FounderVipControlModal';
 import { GiftArtwork } from './GiftArtwork';
 import { OperatorAvatar } from './OperatorAvatar';
 import {
@@ -95,6 +99,19 @@ interface VisitedProfileViewProps {
     player: OtherPlayerProfile,
     nextActive: boolean,
     activationOrigin?: CreatorActivationOrigin
+  ) => Promise<{ ok: boolean; message: string }>;
+  onFounderSetVip?: (
+    player: OtherPlayerProfile,
+    payload: {
+      enabled: boolean;
+      durationDays: number;
+      source: FounderVipSource;
+      note?: string;
+    }
+  ) => Promise<{ ok: boolean; message: string; vipExpiresAt?: string | null }>;
+  onFounderSetBan?: (
+    player: OtherPlayerProfile,
+    payload: { banned: boolean; reason?: string }
   ) => Promise<{ ok: boolean; message: string }>;
   onBlockAndReport?: (
     player: OtherPlayerProfile,
@@ -163,6 +180,8 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
   onActivatePaidVip,
   onGrantFounderVip,
   onToggleCreatorStatus,
+  onFounderSetVip,
+  onFounderSetBan,
   onBlockAndReport,
   onToggleReaction,
   onAddComment,
@@ -178,6 +197,12 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
   const [creatorDeactivateModalOpen, setCreatorDeactivateModalOpen] =
     useState(false);
   const [creatorModalError, setCreatorModalError] = useState('');
+  const [vipControlOpen, setVipControlOpen] = useState(false);
+  const [vipControlBusy, setVipControlBusy] = useState(false);
+  const [vipControlError, setVipControlError] = useState('');
+  const [banModalOpen, setBanModalOpen] = useState(false);
+  const [banModalBusy, setBanModalBusy] = useState(false);
+  const [banModalError, setBanModalError] = useState('');
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
   const [blockPanelOpen, setBlockPanelOpen] = useState(false);
   const [blockReason, setBlockReason] = useState('Acoso o lenguaje tóxico');
@@ -341,6 +366,14 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
     strictCurrentUserIsFounder &&
     !playerIsFounder &&
     Boolean(onToggleCreatorStatus);
+  const showFounderVipControlBtn =
+    strictCurrentUserIsFounder &&
+    !playerIsFounder &&
+    Boolean(onFounderSetVip);
+  const showFounderBanBtn =
+    strictCurrentUserIsFounder &&
+    !playerIsFounder &&
+    Boolean(onFounderSetBan);
   const showBlockShieldBtn = !playerIsFounder && Boolean(onBlockAndReport);
 
   const handleConfirmBlockPlayer = async () => {
@@ -711,6 +744,38 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
                   ? 'Desactivar Creador'
                   : 'Activar Creador'}
               </span>
+            </button>
+          )}
+
+          {showFounderVipControlBtn && (
+            <button
+              type="button"
+              onClick={() => {
+                setVipControlError('');
+                setVipControlOpen(true);
+              }}
+              className="h-9 px-2.5 py-1 rounded-lg bg-[#221B0D] hover:bg-[#302612] border border-[#E2A43B]/60 text-[#FDE68A] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Crown className="w-3.5 h-3.5 text-[#FBBF24] shrink-0" aria-hidden="true" />
+              <span>{effectiveVip ? 'Gestionar / Revocar VIP' : 'Control VIP'}</span>
+            </button>
+          )}
+
+          {showFounderBanBtn && (
+            <button
+              type="button"
+              onClick={() => {
+                setBanModalError('');
+                setBanModalOpen(true);
+              }}
+              className={`h-9 px-2.5 py-1 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                player.isBanned
+                  ? 'bg-[#102419] hover:bg-[#163223] border-emerald-500/55 text-[#6EE7B7]'
+                  : 'bg-[#2C1618] hover:bg-[#3D1D20] border-[#EF4444]/55 text-[#FCA5A5]'
+              }`}
+            >
+              <Ban className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>{player.isBanned ? 'Quitar baneo' : 'Banear cuenta'}</span>
             </button>
           )}
 
@@ -1326,6 +1391,85 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
             if (!togglingCreator) {
               setCreatorDeactivateModalOpen(false);
               setCreatorModalError('');
+            }
+          }}
+        />
+      )}
+
+      {vipControlOpen && strictCurrentUserIsFounder && !playerIsFounder && onFounderSetVip && (
+        <FounderVipControlModal
+          open
+          target={{
+            id: player.id,
+            gamerTag: player.gamerTag,
+            avatarUrl: player.avatarUrl,
+            isVip: effectiveVip,
+            vipExpiresAt: player.vipExpiresAt,
+            gender: player.gender,
+          }}
+          initialMode={effectiveVip ? 'revoke' : 'promo_1m'}
+          busy={vipControlBusy}
+          errorMessage={vipControlError || null}
+          onConfirm={async (payload) => {
+            setVipControlError('');
+            setVipControlBusy(true);
+            try {
+              const res = await onFounderSetVip(player, payload);
+              setFounderVipFeedback({ ok: res.ok, message: res.message });
+              if (res.ok) {
+                setVipControlOpen(false);
+              } else {
+                setVipControlError(res.message);
+              }
+            } finally {
+              setVipControlBusy(false);
+            }
+          }}
+          onCancel={() => {
+            if (!vipControlBusy) {
+              setVipControlOpen(false);
+              setVipControlError('');
+            }
+          }}
+        />
+      )}
+
+      {banModalOpen && strictCurrentUserIsFounder && !playerIsFounder && onFounderSetBan && (
+        <FounderBanConfirmModal
+          open
+          target={{
+            id: player.id,
+            gamerTag: player.gamerTag,
+            avatarUrl: player.avatarUrl,
+            role: player.role,
+            isVip: effectiveVip,
+            vipExpiresAt: player.vipExpiresAt,
+            isCreator: playerIsCreator,
+            isBanned: Boolean(player.isBanned),
+            banReason: player.banReason,
+            gender: player.gender,
+          }}
+          busy={banModalBusy}
+          errorMessage={banModalError || null}
+          onConfirm={async (payload) => {
+            setBanModalError('');
+            setBanModalBusy(true);
+            try {
+              const res = await onFounderSetBan(player, payload);
+              setFounderVipFeedback({ ok: res.ok, message: res.message });
+              if (res.ok) {
+                setBanModalOpen(false);
+              } else {
+                setBanModalError(res.message);
+              }
+            } finally {
+              setBanModalBusy(false);
+            }
+          }}
+          onCancel={() => {
+            if (!banModalBusy) {
+              setBanModalOpen(false);
+              setBanModalError('');
             }
           }}
         />
