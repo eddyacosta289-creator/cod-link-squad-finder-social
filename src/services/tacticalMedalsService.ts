@@ -44,8 +44,131 @@ export interface CreatorMedalBatchRecord {
   createdAt: string;
 }
 
+export type EventMedalLotStatus = 'active' | 'postponed' | 'exhausted';
+
+export interface EventMedalLotItem {
+  medalId: string;
+  medalSlug: string;
+  medalName: string;
+  qty: number;
+  remainingQty: number;
+  unitBaseLc: number;
+  unitDiscountedLc: number;
+}
+
+export interface EventMedalLotRecord {
+  id: string;
+  creatorId: string;
+  creatorName?: string | null;
+  totalQty: number;
+  remainingQty: number;
+  baseTotalLc: number;
+  totalCostLc: number;
+  savingsLc: number;
+  eventScope: MedalEventScope;
+  eventLabel: string;
+  status: EventMedalLotStatus;
+  items: EventMedalLotItem[];
+  sourceTable: 'event_medal_lots' | 'creator_medal_batches';
+  createdAt: string;
+  updatedAt?: string;
+}
+
 const LOCAL_USER_MEDALS_PREFIX = 'codlink_user_medals_v1_';
 const LOCAL_BATCHES_PREFIX = 'codlink_creator_medal_batches_v1_';
+const LOCAL_EVENT_LOTS_PREFIX = 'codlink_event_medal_lots_v1_';
+
+export const CANNOT_CREDIT_TO_CREATOR_CODE = 'cannot_credit_to_creator';
+export const CANNOT_CREDIT_TO_CREATOR_MESSAGE =
+  'No permitido: las medallas de un Lote de Eventos no pueden acreditarse ni enviarse a la cuenta del propio creador (cannot_credit_to_creator).';
+
+export const EVENT_LOT_NO_SELF_CREDIT_NOTICE =
+  'Estas medallas NO se acreditan ni se exhiben en tu perfil/Refugio; quedan reservadas exclusivamente para repartir en eventos';
+
+/**
+ * Detecta si un registro pertenece a una compra o reserva de lote de eventos.
+ * Esos registros NUNCA deben aparecer en la vitrina personal ni en los contadores
+ * del perfil/Refugio del creador.
+ */
+function isExcludedEventLotRawRow(row: Record<string, unknown>): boolean {
+  const method = String(row.unlock_method ?? '').trim().toLowerCase();
+  const source = String(row.source ?? row.origin ?? '').trim().toLowerCase();
+  if (
+    method === 'event_lot' ||
+    method === 'event_lot_purchase' ||
+    method === 'batch_purchase' ||
+    method === 'lot_purchase' ||
+    method === 'event_medal_lot' ||
+    source === 'event_medal_lots' ||
+    source === 'creator_medal_batches' ||
+    source === 'event_lot_purchase' ||
+    source === 'batch_purchase'
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isExcludedEventLotLocalRecord(record: UserMedalRecord): boolean {
+  const method = String(record.unlockMethod ?? '').trim().toLowerCase();
+  return (
+    method === 'event_lot' ||
+    method === 'event_lot_purchase' ||
+    method === 'batch_purchase' ||
+    method === 'lot_purchase' ||
+    method === 'event_medal_lot'
+  );
+}
+
+export function isCannotCreditToCreatorError(err: unknown): boolean {
+  if (!err) return false;
+  if (typeof err === 'string') {
+    return /cannot_credit_to_creator/i.test(err);
+  }
+  if (typeof err === 'object') {
+    const obj = err as Record<string, unknown>;
+    const hay = [
+      obj.code,
+      obj.error,
+      obj.error_code,
+      obj.message,
+      obj.details,
+      obj.hint,
+    ]
+      .filter(Boolean)
+      .map((v) => String(v))
+      .join(' ');
+    return /cannot_credit_to_creator/i.test(hay);
+  }
+  return false;
+}
+
+function readLocalEventLots(creatorId: string): EventMedalLotRecord[] {
+  if (typeof window === 'undefined' || !creatorId) return [];
+  try {
+    const raw = window.localStorage.getItem(`${LOCAL_EVENT_LOTS_PREFIX}${creatorId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as EventMedalLotRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalEventLots(
+  creatorId: string,
+  lots: EventMedalLotRecord[]
+): void {
+  if (typeof window === 'undefined' || !creatorId) return;
+  try {
+    window.localStorage.setItem(
+      `${LOCAL_EVENT_LOTS_PREFIX}${creatorId}`,
+      JSON.stringify(lots)
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function isSchemaMismatchError(err: { code?: string; message?: string } | null): boolean {
   if (!err) return false;
@@ -208,7 +331,9 @@ export async function fetchUserMedalsPublic(
   userId: string,
   catalog: TacticalMedal[] = TACTICAL_MEDALS_CATALOG
 ): Promise<UserMedalRecord[]> {
-  const localRecords = readLocalUserMedals(userId);
+  const localRecords = readLocalUserMedals(userId).filter(
+    (r) => !isExcludedEventLotLocalRecord(r)
+  );
   if (!isSupabaseUuid(userId)) {
     return [...localRecords].sort(
       (a, b) => Date.parse(b.unlockedAt) - Date.parse(a.unlockedAt)
@@ -230,6 +355,7 @@ export async function fetchUserMedalsPublic(
     }
 
     const remoteMapped: UserMedalRecord[] = (data as Record<string, unknown>[])
+      .filter((row) => !isExcludedEventLotRawRow(row))
       .map((row, idx) => {
         const rawMedalRef = String(
           row.medal_id ?? row.medal_slug ?? row.slug ?? row.code ?? ''
@@ -368,7 +494,14 @@ function createUniqueMedalRecordId(medalSlug: string): string {
 }
 
 function saveLocalMedalRecord(record: UserMedalRecord): UserMedalRecord[] {
-  const current = readLocalUserMedals(record.userId);
+  if (isExcludedEventLotLocalRecord(record)) {
+    return readLocalUserMedals(record.userId).filter(
+      (r) => !isExcludedEventLotLocalRecord(r)
+    );
+  }
+  const current = readLocalUserMedals(record.userId).filter(
+    (r) => !isExcludedEventLotLocalRecord(r)
+  );
   const existsById = current.some((r) => r.id === record.id);
   const next = existsById ? current : [record, ...current];
   writeLocalUserMedals(record.userId, next);
@@ -939,6 +1072,13 @@ export async function awardMedalFromBatch(input: {
     };
   }
 
+  if (!recipientId || recipientId === batch.creatorId || recipientId === profile.id) {
+    return {
+      ok: false,
+      message: CANNOT_CREDIT_TO_CREATOR_MESSAGE,
+    };
+  }
+
   if (batch.remainingQty <= 0) {
     return {
       ok: false,
@@ -1011,6 +1151,859 @@ export async function awardMedalFromBatch(input: {
     ok: true,
     updatedBatch,
     message: `Entregaste 1 medalla "${batch.medalName}" a ${recipientName}. Restantes en el lote: ${nextRemaining}.`,
+  };
+}
+
+function normalizeLotStatus(
+  rawStatus: unknown,
+  remainingQty: number
+): EventMedalLotStatus {
+  if (remainingQty <= 0) return 'exhausted';
+  const tok = String(rawStatus ?? '').trim().toLowerCase();
+  if (tok === 'postponed' || tok === 'pospuesto' || tok === 'saved' || tok === 'reserved') {
+    return 'postponed';
+  }
+  return 'active';
+}
+
+function parseLotItemsFromRow(
+  row: Record<string, unknown>,
+  catalog: TacticalMedal[]
+): EventMedalLotItem[] {
+  const rawItems =
+    row.items ?? row.medal_items ?? row.breakdown ?? row.medals_breakdown;
+
+  if (Array.isArray(rawItems) && rawItems.length > 0) {
+    return rawItems
+      .map((entry) => {
+        if (!entry || typeof entry !== 'object') return null;
+        const e = entry as Record<string, unknown>;
+        const ref = String(
+          e.medal_slug ?? e.medalSlug ?? e.medal_id ?? e.medalId ?? e.slug ?? ''
+        ).trim();
+        const found = findTacticalMedalBySlugOrId(ref, catalog);
+        const qty = Math.max(0, Math.floor(Number(e.qty ?? e.quantity ?? e.count ?? 0) || 0));
+        if (qty <= 0) return null;
+        const rem = Math.max(
+          0,
+          Math.min(
+            qty,
+            Math.floor(
+              Number(
+                e.remaining_qty ?? e.remainingQty ?? e.remaining ?? qty
+              ) || 0
+            )
+          )
+        );
+        const unitBaseLc = Math.max(
+          MIN_MEDAL_LC_PRICE,
+          Math.round(Number(e.unit_base_lc ?? e.unitBaseLc ?? found?.priceLc ?? MIN_MEDAL_LC_PRICE) || MIN_MEDAL_LC_PRICE)
+        );
+        const unitDiscountedLc = Math.max(
+          0,
+          Math.round(
+            Number(
+              e.unit_discounted_lc ??
+                e.unitDiscountedLc ??
+                getMedalBatchPricing(unitBaseLc, 1, false).discountedUnitLc
+            ) || 0
+          )
+        );
+        return {
+          medalId: found?.id ?? String(e.medal_id ?? e.medalId ?? ref),
+          medalSlug: found?.slug ?? ref.toLowerCase(),
+          medalName: found?.name ?? String(e.medal_name ?? e.medalName ?? 'Medalla'),
+          qty,
+          remainingQty: rem,
+          unitBaseLc,
+          unitDiscountedLc,
+        } satisfies EventMedalLotItem;
+      })
+      .filter((x): x is EventMedalLotItem => Boolean(x));
+  }
+
+  // Fallback para filas de una sola medalla (esquema legado)
+  const singleRef = String(row.medal_id ?? row.medal_slug ?? '').trim();
+  const found = findTacticalMedalBySlugOrId(singleRef, catalog);
+  const totalQty = Math.max(1, Math.floor(Number(row.total_qty ?? row.quantity ?? 1) || 1));
+  const remainingQty = Math.max(
+    0,
+    Math.min(totalQty, Math.floor(Number(row.remaining_qty ?? row.remaining ?? totalQty) || 0))
+  );
+  const unitBaseLc = found?.priceLc ?? MIN_MEDAL_LC_PRICE;
+  const unitDiscountedLc = Math.max(
+    0,
+    Math.round(
+      Number(
+        row.unit_cost_lc ??
+          getMedalBatchPricing(unitBaseLc, 1, false).discountedUnitLc
+      ) || 0
+    )
+  );
+  return [
+    {
+      medalId: found?.id ?? singleRef,
+      medalSlug: found?.slug ?? singleRef.toLowerCase(),
+      medalName: found?.name ?? String(row.medal_name ?? 'Medalla'),
+      qty: totalQty,
+      remainingQty,
+      unitBaseLc,
+      unitDiscountedLc,
+    },
+  ];
+}
+
+function batchToEventLot(
+  batch: CreatorMedalBatchRecord,
+  catalog: TacticalMedal[]
+): EventMedalLotRecord {
+  const found = findTacticalMedalBySlugOrId(batch.medalSlug, catalog);
+  const baseUnit = found?.priceLc ?? MIN_MEDAL_LC_PRICE;
+  const baseTotalLc = baseUnit * batch.totalQty;
+  const savingsLc = Math.max(0, baseTotalLc - batch.totalCostLc);
+  return {
+    id: batch.id,
+    creatorId: batch.creatorId,
+    creatorName: batch.creatorName ?? null,
+    totalQty: batch.totalQty,
+    remainingQty: batch.remainingQty,
+    baseTotalLc,
+    totalCostLc: batch.totalCostLc,
+    savingsLc,
+    eventScope: batch.eventScope,
+    eventLabel: batch.eventLabel,
+    status: batch.remainingQty <= 0 ? 'exhausted' : 'active',
+    items: [
+      {
+        medalId: batch.medalId,
+        medalSlug: batch.medalSlug,
+        medalName: batch.medalName,
+        qty: batch.totalQty,
+        remainingQty: batch.remainingQty,
+        unitBaseLc: baseUnit,
+        unitDiscountedLc: batch.unitCostLc,
+      },
+    ],
+    sourceTable: 'creator_medal_batches',
+    createdAt: batch.createdAt,
+  };
+}
+
+/**
+ * Carga la "Bolsa de Eventos (Solo Reparto)" desde event_medal_lots (y fusiona
+ * compatibilidad con lotes legados en creator_medal_batches).
+ * NUNCA agrega ni mezcla estos registros en user_medals del creador.
+ */
+export async function fetchEventMedalLots(
+  creatorId: string,
+  includeAllForFounder = false,
+  catalog: TacticalMedal[] = TACTICAL_MEDALS_CATALOG
+): Promise<EventMedalLotRecord[]> {
+  const localLots = readLocalEventLots(creatorId);
+  const byId = new Map<string, EventMedalLotRecord>();
+  for (const lot of localLots) {
+    byId.set(lot.id, lot);
+  }
+
+  let loadedFromEventTable = false;
+  if (isSupabaseUuid(creatorId)) {
+    try {
+      let query = supabase
+        .from('event_medal_lots')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(120);
+
+      if (!includeAllForFounder) {
+        query = query.eq('creator_id', creatorId);
+      }
+
+      const { data, error } = await query;
+      if (!error && Array.isArray(data)) {
+        loadedFromEventTable = true;
+        for (const row of data as Record<string, unknown>[]) {
+          const id = String(row.id ?? '');
+          if (!id) continue;
+          const items = parseLotItemsFromRow(row, catalog);
+          const totalQty = Math.max(
+            items.reduce((s, it) => s + it.qty, 0),
+            Math.floor(Number(row.total_qty ?? row.quantity ?? 0) || 0)
+          );
+          const computedRemaining = items.reduce((s, it) => s + it.remainingQty, 0);
+          const remainingQty = Math.max(
+            0,
+            Math.floor(
+              Number(row.remaining_qty ?? computedRemaining) || 0
+            )
+          );
+          const baseTotalLc = items.reduce((s, it) => s + it.unitBaseLc * it.qty, 0);
+          const totalCostLc = Math.max(
+            0,
+            Math.floor(
+              Number(
+                row.total_cost_lc ??
+                  row.cost_lc ??
+                  items.reduce((s, it) => s + it.unitDiscountedLc * it.qty, 0)
+              ) || 0
+            )
+          );
+          const lot: EventMedalLotRecord = {
+            id,
+            creatorId: String(row.creator_id ?? creatorId),
+            creatorName: row.creator_name ? String(row.creator_name) : null,
+            totalQty: Math.max(1, totalQty),
+            remainingQty,
+            baseTotalLc,
+            totalCostLc,
+            savingsLc: Math.max(0, baseTotalLc - totalCostLc),
+            eventScope: normalizeEventScope(row.event_scope ?? row.scope),
+            eventLabel: String(row.event_label ?? 'Bolsa de Eventos').trim(),
+            status: normalizeLotStatus(row.status, remainingQty),
+            items,
+            sourceTable: 'event_medal_lots',
+            createdAt: String(row.created_at ?? new Date().toISOString()),
+            updatedAt: row.updated_at ? String(row.updated_at) : undefined,
+          };
+          byId.set(lot.id, lot);
+        }
+      }
+    } catch {
+      // ignore and fall back cleanly
+    }
+  }
+
+  // Fusionar lotes existentes en creator_medal_batches para mantener compatibilidad total
+  try {
+    const legacyBatches = await fetchCreatorMedalBatches(
+      creatorId,
+      includeAllForFounder,
+      catalog
+    );
+    for (const batch of legacyBatches) {
+      if (!byId.has(batch.id)) {
+        byId.set(batch.id, batchToEventLot(batch, catalog));
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  const merged = Array.from(byId.values()).sort(
+    (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
+  );
+  if (loadedFromEventTable || merged.length > 0) {
+    writeLocalEventLots(creatorId, merged);
+  }
+  return merged;
+}
+
+export interface MixedLotAllocationInput {
+  medal: TacticalMedal;
+  qty: number;
+}
+
+/**
+ * Compra de un Lote Mixto para Eventos (event_medal_lots).
+ * POLÍTICA ESTRICTA:
+ * - NO acredita ni exhibe ninguna medalla en user_medals / Refugio del creador.
+ * - Descuenta -20% sobre precios reales desde Supabase (piso 2500 LC).
+ * - Fundador mantiene exención total de 0 LC sin descontar saldo.
+ */
+export async function purchaseMixedEventMedalLot(input: {
+  profile: UserProfile;
+  allocations: MixedLotAllocationInput[];
+  eventScope: MedalEventScope;
+  eventLabel: string;
+}): Promise<{
+  ok: boolean;
+  lot?: EventMedalLotRecord;
+  newLinkCoins?: number;
+  message: string;
+}> {
+  const { profile, allocations, eventScope, eventLabel } = input;
+  const isFounder = isStrictFounderAccount(profile);
+  const canBuyLot =
+    isFounder || Boolean(profile.isCreator || profile.isVerifiedCreator);
+
+  if (!canBuyLot) {
+    return {
+      ok: false,
+      message:
+        'Solo Creadores Verificados y el Director Fundador pueden comprar lotes mixtos para eventos.',
+    };
+  }
+
+  const cleanAllocations = allocations
+    .map((a) => ({
+      medal: a.medal,
+      qty: Math.max(0, Math.floor(Number(a.qty) || 0)),
+    }))
+    .filter((a) => a.qty > 0);
+
+  const totalQty = cleanAllocations.reduce((sum, a) => sum + a.qty, 0);
+  if (totalQty <= 0) {
+    return {
+      ok: false,
+      message: 'Asigna al menos 1 medalla para crear el lote mixto.',
+    };
+  }
+  if (totalQty > 100) {
+    return {
+      ok: false,
+      message: 'El tamaño máximo permitido por lote es de 100 medallas.',
+    };
+  }
+
+  const items: EventMedalLotItem[] = cleanAllocations.map(({ medal, qty }) => {
+    const qp = getMedalBatchPricing(medal.priceLc, qty, isFounder);
+    return {
+      medalId: medal.id,
+      medalSlug: medal.slug,
+      medalName: medal.name,
+      qty,
+      remainingQty: qty,
+      unitBaseLc: qp.baseUnitLc,
+      unitDiscountedLc: qp.discountedUnitLc,
+    };
+  });
+
+  const baseTotalLc = items.reduce((s, it) => s + it.unitBaseLc * it.qty, 0);
+  const totalCostLc = isFounder
+    ? 0
+    : items.reduce((s, it) => s + getMedalBatchPricing(it.unitBaseLc, it.qty, false).totalLc, 0);
+  const savingsLc = Math.max(0, baseTotalLc - totalCostLc);
+  const cleanLabel = eventLabel.trim() || `Lote Mixto (${totalQty} medallas)`;
+
+  if (!isFounder && profile.linkCoins < totalCostLc) {
+    return {
+      ok: false,
+      message: `Saldo insuficiente. El lote mixto de ${totalQty} medallas (-20% OFF) cuesta ${totalCostLc.toLocaleString(
+        'es-ES'
+      )} LC.`,
+    };
+  }
+
+  const nextBalance = isFounder
+    ? profile.linkCoins
+    : Math.max(0, profile.linkCoins - totalCostLc);
+
+  if (!isFounder && isSupabaseUuid(profile.id) && totalCostLc > 0) {
+    try {
+      const { error: balErr } = await supabase
+        .from('profiles')
+        .update({ link_coins: nextBalance })
+        .eq('id', profile.id);
+      if (balErr) {
+        return {
+          ok: false,
+          message: 'No se pudo procesar el descuento de Link Coins en Supabase.',
+        };
+      }
+    } catch {
+      return {
+        ok: false,
+        message: 'Error de conexión al descontar Link Coins del lote mixto.',
+      };
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  let lotId = `lot-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  let sourceTable: 'event_medal_lots' | 'creator_medal_batches' = 'event_medal_lots';
+  let insertedIntoEventLots = false;
+
+  const dbItemsPayload = items.map((it) => ({
+    medal_id: it.medalId,
+    medal_slug: it.medalSlug,
+    medal_name: it.medalName,
+    qty: it.qty,
+    remaining_qty: it.remainingQty,
+    unit_base_lc: it.unitBaseLc,
+    unit_discounted_lc: it.unitDiscountedLc,
+  }));
+
+  if (isSupabaseUuid(profile.id)) {
+    const lotCandidates: Record<string, unknown>[] = [
+      {
+        creator_id: profile.id,
+        creator_name: profile.gamerTag,
+        total_qty: totalQty,
+        remaining_qty: totalQty,
+        base_total_lc: baseTotalLc,
+        total_cost_lc: totalCostLc,
+        event_scope: eventScope,
+        event_label: cleanLabel,
+        status: 'active',
+        items: dbItemsPayload,
+        created_at: nowIso,
+      },
+      {
+        creator_id: profile.id,
+        total_qty: totalQty,
+        remaining_qty: totalQty,
+        total_cost_lc: totalCostLc,
+        event_scope: eventScope,
+        event_label: cleanLabel,
+        status: 'active',
+        items: dbItemsPayload,
+        created_at: nowIso,
+      },
+      {
+        creator_id: profile.id,
+        quantity: totalQty,
+        remaining_qty: totalQty,
+        event_label: cleanLabel,
+        medal_items: dbItemsPayload,
+        created_at: nowIso,
+      },
+    ];
+
+    for (const payload of lotCandidates) {
+      try {
+        const res = await supabase
+          .from('event_medal_lots')
+          .insert(payload)
+          .select('id')
+          .maybeSingle();
+        if (!res.error) {
+          insertedIntoEventLots = true;
+          sourceTable = 'event_medal_lots';
+          if (res.data?.id) lotId = String(res.data.id);
+          break;
+        }
+        if (!isSchemaMismatchError(res.error)) break;
+      } catch {
+        break;
+      }
+    }
+
+    // Respaldo compatible si event_medal_lots aún no existe en Supabase:
+    // guardar cada ítem en creator_medal_batches sin acreditar NADA en user_medals.
+    if (!insertedIntoEventLots) {
+      sourceTable = 'creator_medal_batches';
+      for (const item of items) {
+        const itemCost = isFounder
+          ? 0
+          : getMedalBatchPricing(item.unitBaseLc, item.qty, false).totalLc;
+        const batchPayloads: Record<string, unknown>[] = [
+          {
+            creator_id: profile.id,
+            medal_id: item.medalId,
+            medal_slug: item.medalSlug,
+            medal_name: item.medalName,
+            total_qty: item.qty,
+            remaining_qty: item.qty,
+            unit_cost_lc: item.unitDiscountedLc,
+            total_cost_lc: itemCost,
+            event_scope: eventScope,
+            event_label: cleanLabel,
+            created_at: nowIso,
+          },
+          {
+            creator_id: profile.id,
+            medal_id: item.medalId,
+            total_qty: item.qty,
+            remaining_qty: item.qty,
+            event_scope: eventScope,
+            event_label: cleanLabel,
+            created_at: nowIso,
+          },
+        ];
+        for (const bp of batchPayloads) {
+          try {
+            const bRes = await supabase
+              .from('creator_medal_batches')
+              .insert(bp)
+              .select('id')
+              .maybeSingle();
+            if (!bRes.error) break;
+            if (!isSchemaMismatchError(bRes.error)) break;
+          } catch {
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  const lot: EventMedalLotRecord = {
+    id: lotId,
+    creatorId: profile.id,
+    creatorName: profile.gamerTag,
+    totalQty,
+    remainingQty: totalQty,
+    baseTotalLc,
+    totalCostLc,
+    savingsLc,
+    eventScope,
+    eventLabel: cleanLabel,
+    status: 'active',
+    items,
+    sourceTable,
+    createdAt: nowIso,
+  };
+
+  const currentLots = readLocalEventLots(profile.id);
+  writeLocalEventLots(profile.id, [lot, ...currentLots]);
+
+  return {
+    ok: true,
+    lot,
+    newLinkCoins: nextBalance,
+    message: isFounder
+      ? `Lote mixto de ${totalQty} medallas guardado en Bolsa de Eventos (0 LC · Fundador). No se acreditó en tu perfil.`
+      : `Lote mixto de ${totalQty} medallas guardado en Bolsa de Eventos por ${totalCostLc.toLocaleString(
+          'es-ES'
+        )} LC. No se acreditó en tu perfil.`,
+  };
+}
+
+/**
+ * Reasigna un lote a otro evento o lo marca como pospuesto conservando intacto
+ * su saldo de medallas (remaining_qty).
+ */
+export async function reassignEventMedalLot(input: {
+  profile: UserProfile;
+  lot: EventMedalLotRecord;
+  eventLabel: string;
+  eventScope: MedalEventScope;
+  status: EventMedalLotStatus;
+}): Promise<{ ok: boolean; updatedLot?: EventMedalLotRecord; message: string }> {
+  const { profile, lot, eventLabel, eventScope, status } = input;
+  const isFounder = isStrictFounderAccount(profile);
+  if (!isFounder && lot.creatorId !== profile.id) {
+    return {
+      ok: false,
+      message: 'Solo el creador propietario o el Fundador pueden reasignar este lote.',
+    };
+  }
+
+  const cleanLabel = eventLabel.trim() || lot.eventLabel;
+  const nextStatus: EventMedalLotStatus =
+    lot.remainingQty <= 0 ? 'exhausted' : status;
+  const nowIso = new Date().toISOString();
+
+  if (isSupabaseUuid(lot.id)) {
+    const tableName =
+      lot.sourceTable === 'event_medal_lots'
+        ? 'event_medal_lots'
+        : 'creator_medal_batches';
+    const updateCandidates: Record<string, unknown>[] =
+      tableName === 'event_medal_lots'
+        ? [
+            {
+              event_label: cleanLabel,
+              event_scope: eventScope,
+              status: nextStatus,
+              updated_at: nowIso,
+            },
+            {
+              event_label: cleanLabel,
+              event_scope: eventScope,
+            },
+          ]
+        : [
+            {
+              event_label: cleanLabel,
+              event_scope: eventScope,
+            },
+          ];
+
+    for (const payload of updateCandidates) {
+      try {
+        const { error } = await supabase
+          .from(tableName)
+          .update(payload)
+          .eq('id', lot.id);
+        if (!error) break;
+        if (!isSchemaMismatchError(error)) break;
+      } catch {
+        break;
+      }
+    }
+  }
+
+  const updatedLot: EventMedalLotRecord = {
+    ...lot,
+    eventLabel: cleanLabel,
+    eventScope,
+    status: nextStatus,
+    updatedAt: nowIso,
+  };
+
+  const localLots = readLocalEventLots(profile.id);
+  writeLocalEventLots(
+    profile.id,
+    localLots.map((l) => (l.id === lot.id ? updatedLot : l))
+  );
+
+  return {
+    ok: true,
+    updatedLot,
+    message:
+      nextStatus === 'postponed'
+        ? `Lote reservado como "Pospuesto" con ${updatedLot.remainingQty} medalla(s) intactas para "${cleanLabel}".`
+        : `Lote reasignado al evento "${cleanLabel}" con ${updatedLot.remainingQty} medalla(s) disponibles.`,
+  };
+}
+
+/**
+ * Reparte 1 medalla de un lote mixto EXCLUSIVAMENTE a otro participante mediante
+ * el RPC `distribute_event_medal`.
+ * Bloquea cualquier intento de auto-acreditación (creador -> creador) y captura
+ * explícitamente el error `cannot_credit_to_creator`.
+ */
+export async function distributeEventMedalFromLot(input: {
+  profile: UserProfile;
+  lot: EventMedalLotRecord;
+  medalSlug: string;
+  recipientId: string;
+  recipientName: string;
+  catalog?: TacticalMedal[];
+}): Promise<{
+  ok: boolean;
+  errorCode?: string;
+  updatedLot?: EventMedalLotRecord;
+  message: string;
+}> {
+  const {
+    profile,
+    lot,
+    medalSlug,
+    recipientId,
+    recipientName,
+    catalog = TACTICAL_MEDALS_CATALOG,
+  } = input;
+
+  const isFounder = isStrictFounderAccount(profile);
+  if (!isFounder && lot.creatorId !== profile.id) {
+    return {
+      ok: false,
+      message: 'Solo el creador propietario de este lote o el Fundador pueden repartir medallas.',
+    };
+  }
+
+  // Bloqueo estricto en cliente: nunca permitir auto-acreditación
+  if (
+    !recipientId ||
+    recipientId === profile.id ||
+    recipientId === lot.creatorId
+  ) {
+    return {
+      ok: false,
+      errorCode: CANNOT_CREDIT_TO_CREATOR_CODE,
+      message: CANNOT_CREDIT_TO_CREATOR_MESSAGE,
+    };
+  }
+
+  const itemIndex = lot.items.findIndex(
+    (it) => it.medalSlug.toLowerCase() === medalSlug.toLowerCase()
+  );
+  if (itemIndex === -1) {
+    return {
+      ok: false,
+      message: 'La medalla seleccionada no pertenece a este lote.',
+    };
+  }
+
+  const targetItem = lot.items[itemIndex];
+  if (targetItem.remainingQty <= 0 || lot.remainingQty <= 0) {
+    return {
+      ok: false,
+      message: `No quedan unidades disponibles de "${targetItem.medalName}" en este lote.`,
+    };
+  }
+
+  const catalogMedal = findTacticalMedalBySlugOrId(targetItem.medalSlug, catalog);
+  const resolvedMedalId = catalogMedal?.id ?? targetItem.medalId;
+
+  let rpcSucceeded = false;
+  let rpcMissing = false;
+
+  if (isSupabaseUuid(recipientId) && isSupabaseUuid(lot.id)) {
+    const rpcPayloads: Record<string, unknown>[] = [
+      {
+        p_lot_id: lot.id,
+        p_medal_id: resolvedMedalId,
+        p_medal_slug: targetItem.medalSlug,
+        p_recipient_id: recipientId,
+        p_event_label: lot.eventLabel,
+      },
+      {
+        p_lot_id: lot.id,
+        p_medal_slug: targetItem.medalSlug,
+        p_recipient_id: recipientId,
+      },
+      {
+        p_lot_id: lot.id,
+        p_medal_id: resolvedMedalId,
+        p_recipient_id: recipientId,
+      },
+    ];
+
+    for (const args of rpcPayloads) {
+      try {
+        const { data, error } = await supabase.rpc('distribute_event_medal', args);
+
+        if (isCannotCreditToCreatorError(error) || isCannotCreditToCreatorError(data)) {
+          return {
+            ok: false,
+            errorCode: CANNOT_CREDIT_TO_CREATOR_CODE,
+            message: CANNOT_CREDIT_TO_CREATOR_MESSAGE,
+          };
+        }
+
+        if (
+          data &&
+          typeof data === 'object' &&
+          (data as Record<string, unknown>).ok === false
+        ) {
+          const dErr = String(
+            (data as Record<string, unknown>).error ??
+              (data as Record<string, unknown>).code ??
+              (data as Record<string, unknown>).message ??
+              ''
+          );
+          if (/cannot_credit_to_creator/i.test(dErr)) {
+            return {
+              ok: false,
+              errorCode: CANNOT_CREDIT_TO_CREATOR_CODE,
+              message: CANNOT_CREDIT_TO_CREATOR_MESSAGE,
+            };
+          }
+          return {
+            ok: false,
+            message: dErr || 'No se pudo entregar la medalla del lote.',
+          };
+        }
+
+        if (!error) {
+          rpcSucceeded = true;
+          break;
+        }
+
+        // Si el RPC existe pero devolvió un error distinto a "función no existe", detenerse
+        const errCode = String(error.code ?? '');
+        const errMsg = String(error.message ?? '');
+        const isMissingFn =
+          errCode === 'PGRST202' ||
+          errCode === '42883' ||
+          /could not find the function|function .* does not exist/i.test(errMsg);
+        if (!isMissingFn) {
+          return {
+            ok: false,
+            message: errMsg || 'Error al ejecutar distribute_event_medal en Supabase.',
+          };
+        }
+        rpcMissing = true;
+      } catch (err) {
+        if (isCannotCreditToCreatorError(err)) {
+          return {
+            ok: false,
+            errorCode: CANNOT_CREDIT_TO_CREATOR_CODE,
+            message: CANNOT_CREDIT_TO_CREATOR_MESSAGE,
+          };
+        }
+        rpcMissing = true;
+        break;
+      }
+    }
+  } else {
+    rpcMissing = true;
+  }
+
+  const nextItems = lot.items.map((it, idx) =>
+    idx === itemIndex
+      ? { ...it, remainingQty: Math.max(0, it.remainingQty - 1) }
+      : it
+  );
+  const nextRemainingTotal = nextItems.reduce((s, it) => s + it.remainingQty, 0);
+  const nextStatus: EventMedalLotStatus =
+    nextRemainingTotal <= 0 ? 'exhausted' : lot.status;
+
+  // Fallback seguro cuando el RPC distribute_event_medal aún no está desplegado:
+  // solo se acredita al PARTICIPANTE externo (recipientId !== creatorId ya validado arriba).
+  if (!rpcSucceeded && rpcMissing) {
+    if (isSupabaseUuid(lot.id)) {
+      const tableName =
+        lot.sourceTable === 'event_medal_lots'
+          ? 'event_medal_lots'
+          : 'creator_medal_batches';
+      const updPayload =
+        tableName === 'event_medal_lots'
+          ? {
+              remaining_qty: nextRemainingTotal,
+              status: nextStatus,
+              items: nextItems.map((it) => ({
+                medal_id: it.medalId,
+                medal_slug: it.medalSlug,
+                medal_name: it.medalName,
+                qty: it.qty,
+                remaining_qty: it.remainingQty,
+                unit_base_lc: it.unitBaseLc,
+                unit_discounted_lc: it.unitDiscountedLc,
+              })),
+            }
+          : { remaining_qty: nextRemainingTotal };
+
+      try {
+        await supabase.from(tableName).update(updPayload).eq('id', lot.id);
+      } catch {
+        // continue cleanly with local update fallback
+      }
+    }
+
+    const awardRecord: UserMedalRecord = {
+      id: createUniqueMedalRecordId(targetItem.medalSlug),
+      userId: recipientId,
+      medalId: resolvedMedalId,
+      medalSlug: targetItem.medalSlug,
+      unlockMethod:
+        isFounder && lot.creatorId !== profile.id
+          ? 'founder_grant'
+          : 'event_grant',
+      unlockedAt: new Date().toISOString(),
+      grantedBy: profile.id,
+      grantedByName: profile.gamerTag,
+      eventLabel: lot.eventLabel,
+      coinsPaid: 0,
+    };
+
+    const inserted = await insertUserMedalRow(awardRecord);
+    const finalRecord: UserMedalRecord = inserted.insertedId
+      ? { ...awardRecord, id: inserted.insertedId }
+      : awardRecord;
+    saveLocalMedalRecord(finalRecord);
+  }
+
+  const updatedLot: EventMedalLotRecord = {
+    ...lot,
+    remainingQty: nextRemainingTotal,
+    status: nextStatus,
+    items: nextItems,
+    updatedAt: new Date().toISOString(),
+  };
+
+  const localLots = readLocalEventLots(profile.id);
+  writeLocalEventLots(
+    profile.id,
+    localLots.map((l) => (l.id === lot.id ? updatedLot : l))
+  );
+
+  if (isSupabaseUuid(recipientId)) {
+    sendNotificationToRecipientsInSupabase({
+      recipientIds: [recipientId],
+      senderId: profile.id,
+      type: 'gift',
+      title: `¡Ganaste la medalla "${targetItem.medalName}"!`,
+      message: `${profile.gamerTag} te entregó la medalla "${targetItem.medalName}" desde la Bolsa de Eventos "${lot.eventLabel}".`,
+    }).catch(() => {});
+  }
+
+  return {
+    ok: true,
+    updatedLot,
+    message: `Entregaste 1× "${targetItem.medalName}" a ${recipientName}. Restantes en el lote: ${nextRemainingTotal}.`,
   };
 }
 

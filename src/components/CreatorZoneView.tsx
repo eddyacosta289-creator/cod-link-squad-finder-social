@@ -1704,15 +1704,15 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
               </p>
             </div>
             <div className="p-3 rounded-xl bg-[#0E131A] border border-[#22C55E]/35 space-y-1">
-              <p className="font-bold text-[#6EE7B7]">2. Lotes y Pagos (-20% OFF)</p>
+              <p className="font-bold text-[#6EE7B7]">2. Lotes Mixtos (-20% OFF)</p>
               <p className="text-[#CBD5E1] leading-relaxed">
-                Elige cualquiera de las 16 medallas en lotes de <strong>5, 10 o 15</strong> unidades con <strong>20% OFF</strong> usando Link Coins.
+                Reparte lotes de <strong>5, 10, 15 o personalizado</strong> entre las 16 medallas con <strong>20% OFF</strong> en LC. No se acreditan a tu perfil.
               </p>
             </div>
             <div className="p-3 rounded-xl bg-[#0E131A] border border-[#A855F7]/35 space-y-1">
-              <p className="font-bold text-[#DDD6FE]">3. Premiar Ganadores</p>
+              <p className="font-bold text-[#DDD6FE]">3. Bolsa de Eventos (Solo Reparto)</p>
               <p className="text-[#CBD5E1] leading-relaxed">
-                Entrega 1 medalla del lote a cada ganador. Se descuenta <code>remaining_qty</code> y se registra el nombre y fecha real del evento.
+                Reparte tus medallas únicamente a otros participantes mediante <code>distribute_event_medal</code> o guárdalas si el evento se pospone.
               </p>
             </div>
           </div>
@@ -3614,9 +3614,9 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                 </p>
               </div>
               <div className="p-2.5 rounded-xl bg-[#0C1219] border border-[#22C55E]/35">
-                <p className="font-bold text-[#6EE7B7]">Lotes de Medallas: Link Coins (-20% OFF)</p>
+                <p className="font-bold text-[#6EE7B7]">Lotes Mixtos: Link Coins (-20% OFF)</p>
                 <p className="mt-0.5 text-[11px] text-[#9CA3AF]">
-                  Elige lotes de 5, 10 o 15 unidades de cualquiera de las 16 medallas usando tu saldo LC. {isFounder ? 'Privilegio Fundador: 0 LC.' : ''}
+                  Combina cualquiera de las 16 medallas en lotes de 5, 10, 15 o personalizado. Quedan en tu Bolsa de Eventos (solo reparto, NO se acreditan a tu perfil). {isFounder ? 'Privilegio Fundador: 0 LC.' : ''}
                 </p>
               </div>
             </div>

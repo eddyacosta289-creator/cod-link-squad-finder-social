@@ -19,6 +19,7 @@ export interface ActionConfirmModalProps {
   isFreeFounder?: boolean;
   badgeLabel?: string;
   warningText?: string;
+  detailsSlot?: React.ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
   busy?: boolean;
@@ -74,6 +75,7 @@ export const ActionConfirmModal: React.FC<ActionConfirmModalProps> = ({
   isFreeFounder = false,
   badgeLabel,
   warningText,
+  detailsSlot,
   confirmLabel = 'Confirmar',
   cancelLabel = 'Cancelar',
   busy = false,
@@ -110,7 +112,7 @@ export const ActionConfirmModal: React.FC<ActionConfirmModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-md bg-[#11151C] border ${styles.border} rounded-2xl p-5 shadow-[0_24px_80px_rgba(0,0,0,0.85)] space-y-4`}
+        className={`w-full max-w-md max-h-[90dvh] overflow-y-auto bg-[#11151C] border ${styles.border} rounded-2xl p-5 shadow-[0_24px_80px_rgba(0,0,0,0.85)] space-y-4`}
       >
         {/* Header */}
         <div className="flex items-start justify-between gap-3">
@@ -186,6 +188,8 @@ export const ActionConfirmModal: React.FC<ActionConfirmModalProps> = ({
             </span>
           </div>
         </div>
+
+        {detailsSlot && <div className="space-y-2">{detailsSlot}</div>}
 
         {warningText && (
           <div className="px-3 py-2 rounded-xl bg-[#18130B] border border-[#E2A43B]/35 text-[11px] text-[#FDE68A] flex items-start gap-2">
