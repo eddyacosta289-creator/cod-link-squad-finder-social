@@ -1,13 +1,11 @@
 [
   {
-    "relation": [
-      "delegate_permission/common.handle_all_urls"
-    ],
+    "relation": ["delegate_permission/common.handle_all_urls"],
     "target": {
       "namespace": "android_app",
-      "package_name": "com.codlink.twa",
+      "package_name": "app.vercel.cod_link_squad_finder_social.twa",
       "sha256_cert_fingerprints": [
-        "REEMPLAZAR_CON_HUELLA_SHA256_DE_GOOGLE_PLAY_EJ_AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99"
+        "31:94:AD:F9:34:C2:40:80:2C:28:60:58:C1:A1:60:3D:68:56:7E:89:D0:24:4C:7A:C8:63:00:24:56:06:FA:C3"
       ]
     }
   }
