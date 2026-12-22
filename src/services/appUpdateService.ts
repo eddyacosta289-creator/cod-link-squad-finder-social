@@ -47,6 +47,12 @@ export function initAppUpdateMonitor(): void {
     return;
   }
 
+  const isProdOrHttps =
+    Boolean(import.meta.env.PROD) || window.location.protocol === 'https:';
+  if (!isProdOrHttps) {
+    return;
+  }
+
   const registerAndMonitor = () => {
     const hadInitialController = Boolean(navigator.serviceWorker.controller);
 

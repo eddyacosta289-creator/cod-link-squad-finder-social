@@ -1,10 +1,13 @@
-const CACHE_NAME = 'codlink-pwa-v2';
+const CACHE_NAME = 'codlink-pwa-v3';
 const APP_SHELL = [
   '/',
   '/index.html',
+  '/manifest.json',
   '/manifest.webmanifest',
   '/icon-192.png',
   '/icon-512.png',
+  '/icon-maskable-192.png',
+  '/icon-maskable-512.png',
   '/apple-touch-icon.png',
 ];
 
@@ -59,10 +62,19 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/')) return;
 
-  if (request.mode === 'navigate') {
+  // Nunca cachear Supabase, WebSockets, API ni recursos de otros orígenes
+  if (
+    url.origin !== self.location.origin ||
+    url.hostname.includes('supabase.') ||
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/.well-known/')
+  ) {
+    return;
+  }
+
+  // Estrategia network-first para navegación/HTML (siempre recibe actualizaciones en vivo)
+  if (request.mode === 'navigate' || url.pathname === '/index.html') {
     event.respondWith(
       fetch(request)
         .then((response) => {
@@ -77,12 +89,14 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Solo cachear íconos y manifest estáticos con refresco en segundo plano
   const isCacheableStatic =
-    url.pathname.startsWith('/assets/') ||
-    url.pathname.startsWith('/src/assets/') ||
+    url.pathname === '/manifest.json' ||
     url.pathname === '/manifest.webmanifest' ||
     url.pathname === '/icon-192.png' ||
     url.pathname === '/icon-512.png' ||
+    url.pathname === '/icon-maskable-192.png' ||
+    url.pathname === '/icon-maskable-512.png' ||
     url.pathname === '/apple-touch-icon.png' ||
     url.pathname === '/favicon.ico';
 
