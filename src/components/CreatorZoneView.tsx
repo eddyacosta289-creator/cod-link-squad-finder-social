@@ -66,6 +66,26 @@ import {
 import { FounderScheduleNotice } from './FounderScheduleNotice';
 import { CreatorActivationConfirmModal } from './CreatorActivationConfirmModal';
 import { CreatorMedalBatchesPanel } from './CreatorMedalBatchesPanel';
+import { ActionConfirmModal } from './ActionConfirmModal';
+import { EventPackageTierPicker } from './EventPackageTierPicker';
+import { TacticalMedalArtwork } from './TacticalMedalArtwork';
+import {
+  TACTICAL_MEDALS_CATALOG,
+  TacticalMedal,
+  getMedalBatchPricing,
+} from '../data/tacticalMedals';
+import {
+  DEFAULT_EVENT_PACKAGE_TIERS,
+  EVENT_PACKAGE_NO_SELF_CREDIT_NOTICE,
+  EventPackageTier,
+  fetchEventPackageTiers,
+  formatUsdPrice,
+  getTierPlayersSummary,
+} from '../services/eventPackageTiersService';
+import {
+  fetchTacticalMedalsCatalog,
+  purchaseMixedEventMedalLot,
+} from '../services/tacticalMedalsService';
 import {
   CreatorEventDurationDays,
   CreatorEventModality,
@@ -383,6 +403,127 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
     message: string;
     savedDraftEvent?: CreatorEventRecord;
   } | null>(null);
+  const [packageTiers, setPackageTiers] = useState<EventPackageTier[]>(
+    DEFAULT_EVENT_PACKAGE_TIERS
+  );
+  const [selectedTierKey, setSelectedTierKey] = useState<string>('basic');
+  const [medalsCatalog, setMedalsCatalog] = useState<TacticalMedal[]>(
+    TACTICAL_MEDALS_CATALOG
+  );
+  const [includedMedalAllocations, setIncludedMedalAllocations] = useState<
+    Record<string, number>
+  >({});
+  const [extraLcAllocations, setExtraLcAllocations] = useState<
+    Record<string, number>
+  >({});
+  const [confirmEventPublishOpen, setConfirmEventPublishOpen] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const loadTiersAndCatalog = async () => {
+      const [loadedTiers, loadedCatalog] = await Promise.all([
+        fetchEventPackageTiers(false),
+        fetchTacticalMedalsCatalog(),
+      ]);
+      if (!active) return;
+      if (loadedTiers.length > 0) {
+        setPackageTiers(loadedTiers);
+        setSelectedTierKey((prev) =>
+          loadedTiers.some((t) => t.tierKey === prev)
+            ? prev
+            : loadedTiers[0].tierKey
+        );
+      }
+      if (loadedCatalog.length > 0) {
+        setMedalsCatalog(loadedCatalog);
+      }
+    };
+    loadTiersAndCatalog();
+    const handleTiersUpdated = () => {
+      loadTiersAndCatalog();
+    };
+    window.addEventListener('codlink:event-tiers-updated', handleTiersUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener(
+        'codlink:event-tiers-updated',
+        handleTiersUpdated
+      );
+    };
+  }, []);
+
+  const selectedPackageTier = useMemo(
+    () =>
+      packageTiers.find((t) => t.tierKey === selectedTierKey) ??
+      packageTiers[0] ??
+      DEFAULT_EVENT_PACKAGE_TIERS[0],
+    [packageTiers, selectedTierKey]
+  );
+
+  const includedAllocationEntries = useMemo(() => {
+    return medalsCatalog
+      .map((medal) => {
+        const qty = Math.max(
+          0,
+          Math.floor(includedMedalAllocations[medal.slug] ?? 0)
+        );
+        return qty > 0 ? { medal, qty } : null;
+      })
+      .filter((x): x is { medal: TacticalMedal; qty: number } => Boolean(x));
+  }, [medalsCatalog, includedMedalAllocations]);
+
+  const assignedIncludedQty = useMemo(
+    () => includedAllocationEntries.reduce((s, e) => s + e.qty, 0),
+    [includedAllocationEntries]
+  );
+
+  const extraLcEntries = useMemo(() => {
+    return medalsCatalog
+      .map((medal) => {
+        const qty = Math.max(0, Math.floor(extraLcAllocations[medal.slug] ?? 0));
+        if (qty <= 0) return null;
+        const qp = getMedalBatchPricing(medal.priceLc, qty, isFounder);
+        return {
+          medal,
+          qty,
+          totalLc: qp.totalLc,
+        };
+      })
+      .filter(
+        (x): x is { medal: TacticalMedal; qty: number; totalLc: number } =>
+          Boolean(x)
+      );
+  }, [medalsCatalog, extraLcAllocations, isFounder]);
+
+  const extraLcTotalQty = useMemo(
+    () => extraLcEntries.reduce((s, e) => s + e.qty, 0),
+    [extraLcEntries]
+  );
+
+  const extraLcTotalCost = useMemo(
+    () => (isFounder ? 0 : extraLcEntries.reduce((s, e) => s + e.totalLc, 0)),
+    [extraLcEntries, isFounder]
+  );
+
+  const handleSelectPackageTier = (tier: EventPackageTier) => {
+    setSelectedTierKey(tier.tierKey);
+    setEventMaxSlotsDraft(String(tier.maxPlayers));
+    setEventFormFeedback(null);
+    // Si cambia a un paquete más pequeño, recortar suavemente para no exceder el nuevo tope
+    setIncludedMedalAllocations((prev) => {
+      let remaining = tier.includedMedals;
+      const next: Record<string, number> = {};
+      for (const [slug, rawQty] of Object.entries(prev)) {
+        if (remaining <= 0) break;
+        const q = Math.min(remaining, Math.max(0, Math.floor(rawQty || 0)));
+        if (q > 0) {
+          next[slug] = q;
+          remaining -= q;
+        }
+      }
+      return next;
+    });
+  };
   const [eventManagerFilter, setEventManagerFilter] = useState<
     'all' | 'draft' | 'pending_review' | 'approved' | 'rejected'
   >('all');
@@ -842,10 +983,13 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
     setEventDescDraft('');
     setEventPrizeDraft('');
     setEventEntryFeeDraft('Gratis');
-    setEventMaxSlotsDraft('16');
+    setEventMaxSlotsDraft(String(selectedPackageTier.maxPlayers));
     setEventDateDraft('');
     setEventPublishPaymentRefDraft('');
     setEventPublishToFeed(true);
+    setIncludedMedalAllocations({});
+    setExtraLcAllocations({});
+    setConfirmEventPublishOpen(false);
     clearEventCoverSelection('');
   };
 
@@ -1102,6 +1246,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
       ? myManagedEvents.find((ev) => ev.id === editingEventId)
       : undefined;
 
+    const effectiveFeeUsd = selectedPackageTier.priceUsd;
     if (
       !isDraftMode &&
       !isFounder &&
@@ -1110,9 +1255,34 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
     ) {
       setEventFormFeedback({
         ok: false,
-        message: `Ingresa la referencia de tu pago de $${CREATOR_EVENT_FEE_USD} USD para enviar el evento a revisión.`,
+        message: `Ingresa la referencia de tu pago de ${formatUsdPrice(
+          effectiveFeeUsd
+        )} (${selectedPackageTier.name}) para enviar el evento a revisión.`,
       });
       return;
+    }
+
+    if (!isDraftMode && !targetEdit) {
+      if (assignedIncludedQty !== selectedPackageTier.includedMedals) {
+        const missing = Math.max(
+          0,
+          selectedPackageTier.includedMedals - assignedIncludedQty
+        );
+        setEventFormFeedback({
+          ok: false,
+          message: `Completa tus medallas incluidas del ${selectedPackageTier.name}: Asignadas: ${assignedIncludedQty} / ${selectedPackageTier.includedMedals} • Faltan ${missing}.`,
+        });
+        return;
+      }
+      if (!isFounder && extraLcTotalCost > profile.linkCoins) {
+        setEventFormFeedback({
+          ok: false,
+          message: `Saldo insuficiente para las medallas extra en LC. Necesitas ${extraLcTotalCost.toLocaleString(
+            'es-ES'
+          )} LC.`,
+        });
+        return;
+      }
     }
 
     const resolvedType: CreatorEventType =
@@ -1219,6 +1389,55 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
         }
         const autoPosted = eventPublishToFeed;
         const savedEv = res.event;
+        const eventTitleSaved = eventTitleDraft.trim();
+        const eventScopeSaved =
+          eventModalityDraft === 'squads' ? 'escuadras' : 'general';
+        let lotSaveNote = '';
+
+        // Al confirmar publicación de un evento nuevo, guardar sus lotes separados en public.event_medal_lots
+        // sin acreditar jamás al creador (credited_to_creator = false).
+        if (!isDraftMode && includedAllocationEntries.length > 0) {
+          const pkgLotRes = await purchaseMixedEventMedalLot({
+            profile,
+            allocations: includedAllocationEntries,
+            eventScope: eventScopeSaved,
+            eventLabel: eventTitleSaved,
+            packageSource: 'event_package_usd',
+            packageTier: selectedPackageTier.tierKey,
+            maxPlayers: selectedPackageTier.maxPlayers,
+            packagePriceUsd: selectedPackageTier.priceUsd,
+            skipLcCharge: true,
+          });
+          if (!pkgLotRes.ok) {
+            lotSaveNote = ` (Aviso lote incluido: ${pkgLotRes.message})`;
+          }
+
+          // Si compró extras con LC, guardarlas como registro SEPARADO con package_source = 'lc_extra'
+          if (extraLcEntries.length > 0) {
+            const extraLotRes = await purchaseMixedEventMedalLot({
+              profile,
+              allocations: extraLcEntries.map((e) => ({
+                medal: e.medal,
+                qty: e.qty,
+              })),
+              eventScope: eventScopeSaved,
+              eventLabel: `${eventTitleSaved} (Extras LC)`,
+              packageSource: 'lc_extra',
+              packageTier: selectedPackageTier.tierKey,
+              maxPlayers: selectedPackageTier.maxPlayers,
+              packagePriceUsd: 0,
+              skipLcCharge: false,
+            });
+            if (extraLotRes.ok) {
+              if (typeof extraLotRes.newLinkCoins === 'number') {
+                onLinkCoinsChanged?.(extraLotRes.newLinkCoins);
+              }
+            } else {
+              lotSaveNote += ` (Aviso extras LC: ${extraLotRes.message})`;
+            }
+          }
+        }
+
         resetEventForm();
         setEventCenterFormOpen(false);
         setEventManagerOpen(true);
@@ -1242,7 +1461,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                 savedDraftEvent: isDraftMode ? savedEv : undefined,
                 message: isDraftMode
                   ? `✅ Borrador guardado en Zona Creadores → Borradores (sin flyer: ${res.coverUploadError}). Puedes pulsar "✏️ Editar" para intentar con otra imagen.`
-                  : `Evento guardado en Zona Creadores, pero falló la subida del flyer al bucket "events": ${res.coverUploadError}`,
+                  : `Evento guardado en Zona Creadores, pero falló la subida del flyer al bucket "events": ${res.coverUploadError}${lotSaveNote}`,
               }
             : {
                 ok: true,
@@ -1251,9 +1470,11 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                   ? '✅ Borrador guardado en Zona Creadores → Eventos Creados y Administración → Borradores (oculto del Feed de Inicio). Pulsa "✏️ Editar" cuando quieras retomarlo o publicarlo.'
                   : isFounder
                   ? autoPosted
-                    ? '¡Evento aprobado y publicado en Zona Creadores e Inicio!'
-                    : '¡Evento aprobado directamente en Zona Creadores!'
-                  : `Evento enviado en estado "En revisión" con tu referencia de $${CREATOR_EVENT_FEE_USD} USD. Solo aparecerá en Inicio cuando ${FOUNDER_GAMER_TAG} lo apruebe.`,
+                    ? `¡Evento aprobado y publicado en Zona Creadores e Inicio! Medallas guardadas en tu Bolsa de Eventos.${lotSaveNote}`
+                    : `¡Evento aprobado directamente en Zona Creadores! Medallas guardadas en tu Bolsa de Eventos.${lotSaveNote}`
+                  : `Evento enviado en estado "En revisión" (${selectedPackageTier.name} · ${formatUsdPrice(
+                      selectedPackageTier.priceUsd
+                    )}). Medallas guardadas en tu Bolsa de Eventos sin acreditarse a tu perfil.${lotSaveNote}`,
               }
         );
       }
@@ -1264,12 +1485,87 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
       });
     } finally {
       setSavingEvent(false);
+      setConfirmEventPublishOpen(false);
     }
   };
 
   const handleSaveAutonomousEvent = async (e: React.FormEvent) => {
     e.preventDefault();
-    await submitAutonomousEvent('publish');
+    if (!canUploadVideo || savingEvent) return;
+    setEventFormFeedback(null);
+
+    if (eventTitleDraft.trim().length < 3) {
+      setEventFormFeedback({
+        ok: false,
+        message: 'Escribe un título de al menos 3 caracteres.',
+      });
+      return;
+    }
+    if (eventDescDraft.trim().length < 5) {
+      setEventFormFeedback({
+        ok: false,
+        message: 'Agrega una descripción clara de tu evento o competencia.',
+      });
+      return;
+    }
+    if (eventPrizeDraft.trim().length < 3) {
+      setEventFormFeedback({
+        ok: false,
+        message: 'Indica los premios, reglas o formato de competencia.',
+      });
+      return;
+    }
+    if (!eventDateDraft.trim()) {
+      setEventFormFeedback({
+        ok: false,
+        message: 'Selecciona la fecha y hora de inicio.',
+      });
+      return;
+    }
+
+    const targetEdit = editingEventId
+      ? myManagedEvents.find((ev) => ev.id === editingEventId)
+      : undefined;
+
+    if (
+      !isFounder &&
+      (!targetEdit || !targetEdit.publishFeePaid) &&
+      eventPublishPaymentRefDraft.trim().length < 4
+    ) {
+      setEventFormFeedback({
+        ok: false,
+        message: `Ingresa la referencia de tu pago de ${formatUsdPrice(
+          selectedPackageTier.priceUsd
+        )} (${selectedPackageTier.name}) para enviar el evento a revisión.`,
+      });
+      return;
+    }
+
+    if (!targetEdit) {
+      if (assignedIncludedQty !== selectedPackageTier.includedMedals) {
+        const missing = Math.max(
+          0,
+          selectedPackageTier.includedMedals - assignedIncludedQty
+        );
+        setEventFormFeedback({
+          ok: false,
+          message: `Completa tus medallas incluidas del ${selectedPackageTier.name}: Asignadas: ${assignedIncludedQty} / ${selectedPackageTier.includedMedals} • Faltan ${missing}.`,
+        });
+        return;
+      }
+      if (!isFounder && extraLcTotalCost > profile.linkCoins) {
+        setEventFormFeedback({
+          ok: false,
+          message: `Saldo insuficiente para las medallas extra en LC. Necesitas ${extraLcTotalCost.toLocaleString(
+            'es-ES'
+          )} LC.`,
+        });
+        return;
+      }
+    }
+
+    // Abrir modal obligatorio de confirmación con desglose antes de publicar
+    setConfirmEventPublishOpen(true);
   };
 
   const handleConfirmParticipantPayment = async (
@@ -1641,7 +1937,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
           {(
             [
               { id: 'guia', label: 'Guía / Tutorial', icon: BookOpen },
-              { id: 'eventos', label: 'Eventos (10 USD)', icon: Trophy },
+              { id: 'eventos', label: 'Eventos (USD)', icon: Trophy },
               { id: 'lotes', label: 'Lotes y Pagos', icon: Wallet },
               { id: 'premiar', label: 'Premiar Ganadores', icon: Award },
             ] as {
@@ -1698,9 +1994,9 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
             <div className="p-3 rounded-xl bg-[#0E131A] border border-[#E2A43B]/35 space-y-1">
-              <p className="font-bold text-[#FDE68A]">1. Eventos (10 USD)</p>
+              <p className="font-bold text-[#FDE68A]">1. Paquetes de Evento (USD)</p>
               <p className="text-[#CBD5E1] leading-relaxed">
-                Publica tu torneo, scrim o sorteo. La tarifa del evento es de <strong>10 USD</strong> (independiente de los lotes de medallas).
+                Básico ($12.50 · 5 med.), Intermedio ($15.00 · 10 med.) o Élite ($20.00 · 15 med.) desde <code>event_package_tiers</code>.
               </p>
             </div>
             <div className="p-3 rounded-xl bg-[#0E131A] border border-[#22C55E]/35 space-y-1">
@@ -2485,7 +2781,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
               <p className="text-xs sm:text-sm text-[#9CA3AF]">
                 {isFounder
                   ? 'Crea eventos por escuadras o internos de 2, 3 o 4 días sin tarifa, valida inscritos y publícalos en el Feed Principal.'
-                  : `Crea torneos o competencias de 2, 3 o 4 días ($${CREATOR_EVENT_FEE_USD} USD al Fundador por evento), configura tu cobro propio y valida pagos de tus inscritos aquí mismo.`}
+                  : `Crea torneos o competencias de 2, 3 o 4 días eligiendo tu paquete USD (Básico $12.50 · Intermedio $15.00 · Élite $20.00), con medallas incluidas en tu Bolsa de Eventos.`}
               </p>
             </div>
 
@@ -2525,7 +2821,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                     <span>
                       {isFounder
                         ? 'Crear Evento Aquí'
-                        : `Crear Evento Aquí ($${CREATOR_EVENT_FEE_USD} USD)`}
+                        : 'Crear Evento Aquí'}
                     </span>
                   </>
                 )}
@@ -2647,7 +2943,9 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                     ? 'Fundador · Exento de tarifa ($0 USD)'
                     : editingEventId
                     ? 'Edición sin costo adicional'
-                    : `Tarifa única de publicación: $${CREATOR_EVENT_FEE_USD} USD`}
+                    : `${selectedPackageTier.name}: ${formatUsdPrice(
+                        selectedPackageTier.priceUsd
+                      )} (${selectedPackageTier.includedMedals} med. incl.)`}
                 </span>
               </div>
 
@@ -2927,6 +3225,20 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                     className="w-4 h-4 accent-[#E2A43B] rounded cursor-pointer shrink-0"
                   />
                 </label>
+                {!editingEventId && (
+                  <EventPackageTierPicker
+                    tiers={packageTiers}
+                    selectedTierKey={selectedPackageTier.tierKey}
+                    onSelectTier={handleSelectPackageTier}
+                    catalog={medalsCatalog}
+                    includedAllocations={includedMedalAllocations}
+                    onChangeIncludedAllocations={setIncludedMedalAllocations}
+                    extraLcAllocations={extraLcAllocations}
+                    onChangeExtraLcAllocations={setExtraLcAllocations}
+                    isFounder={isFounder}
+                    userLinkCoins={profile.linkCoins}
+                  />
+                )}
               </div>
 
               {!isFounder &&
@@ -2935,11 +3247,15 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                     ?.publishFeePaid) && (
                   <div className="space-y-3 pt-2 border-t border-[#222B38]">
                     <FounderPaymentMethodsCard
-                      amountUsd={CREATOR_EVENT_FEE_USD}
-                      conceptLabel={`Publicación Evento ${eventDurationDraft} días (${profile.gamerTag})`}
+                      amountUsd={selectedPackageTier.priceUsd}
+                      conceptLabel={`${selectedPackageTier.name} · Evento ${eventDurationDraft} días (${profile.gamerTag})`}
                       gamerTag={profile.gamerTag}
                       codUid={profile.codUid}
-                      helperText={`Para publicar este evento (quedará En revisión), envía $${CREATOR_EVENT_FEE_USD} USD al Fundador y anota tu referencia de pago. Si solo quieres guardar borrador, puedes dejarla vacía.`}
+                      helperText={`Para publicar con ${selectedPackageTier.name} (${getTierPlayersSummary(
+                        selectedPackageTier
+                      )}, ${selectedPackageTier.includedMedals} medallas incluidas), envía ${formatUsdPrice(
+                        selectedPackageTier.priceUsd
+                      )} al Fundador y anota tu referencia.`}
                     />
 
                     <div>
@@ -2947,7 +3263,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
                         htmlFor="cz-event-publish-ref"
                         className="block text-xs font-semibold text-[#FDE68A] mb-1"
                       >
-                        Referencia de pago al Fundador (${CREATOR_EVENT_FEE_USD} USD) *
+                        Referencia de pago al Fundador ({formatUsdPrice(selectedPackageTier.priceUsd)}) *
                       </label>
                       <input
                         id="cz-event-publish-ref"
@@ -3608,9 +3924,9 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[#D1D5DB]">
               <div className="p-2.5 rounded-xl bg-[#0C1219] border border-[#243242]">
-                <p className="font-bold text-[#FDE68A]">Publicación de Evento: 10 USD</p>
+                <p className="font-bold text-[#FDE68A]">Paquetes de Evento (USD)</p>
                 <p className="mt-0.5 text-[11px] text-[#9CA3AF]">
-                  Se paga por separado (PayPal, Binance o coordinación directa con el Fundador) y NO incluye lotes de medallas.
+                  Básico ($12.50 · 5 med.), Intermedio ($15.00 · 10 med.) o Élite ($20.00 · 15 med.) se eligen al crear el evento y se guardan aparte de las extras en LC.
                 </p>
               </div>
               <div className="p-2.5 rounded-xl bg-[#0C1219] border border-[#22C55E]/35">
@@ -4578,6 +4894,112 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
           }}
         />
       )}
+      <ActionConfirmModal
+        open={confirmEventPublishOpen}
+        title="Confirmar publicación de evento"
+        itemName={`${eventTitleDraft.trim() || 'Evento'} (${
+          eventModalityDraft === 'squads' ? 'Por Escuadras' : 'Interno / Solitario'
+        })`}
+        recipientName={`${selectedPackageTier.name} · Máx. ${selectedPackageTier.maxPlayers} jugadores`}
+        description={`Duración: ${eventDurationDraft} días · Tipo: ${
+          eventModalityDraft === 'squads'
+            ? eventTypeDraft === 'torneo'
+              ? 'Torneo de escuadras'
+              : 'Evento de escuadras'
+            : eventTypeDraft === 'sorteo'
+            ? 'Sorteo comunitario'
+            : 'Dinámica interna'
+        }.`}
+        costLabel={
+          isFounder
+            ? `$0.00 USD (Fundador)${
+                extraLcTotalQty > 0 ? ' + 0 LC extras' : ''
+              }`
+            : `${formatUsdPrice(selectedPackageTier.priceUsd)}${
+                extraLcTotalQty > 0
+                  ? ` + ${extraLcTotalCost.toLocaleString('es-ES')} LC extras`
+                  : ''
+              }`
+        }
+        isFreeFounder={isFounder}
+        detailsSlot={
+          !editingEventId ? (
+            <div className="space-y-2.5">
+              <div className="rounded-xl bg-[#0B0E14] border border-[#E2A43B]/40 p-3 space-y-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#FDE68A]">
+                  Medallas incluidas en {selectedPackageTier.name} ({assignedIncludedQty})
+                </p>
+                <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
+                  {includedAllocationEntries.map((entry) => (
+                    <div
+                      key={`cfm-inc-${entry.medal.slug}`}
+                      className="flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <TacticalMedalArtwork medal={entry.medal} size="xs" />
+                        <span className="font-semibold text-[#F1F3F5] truncate">
+                          {entry.qty}× {entry.medal.name}
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-bold text-[#6EE7B7] shrink-0">
+                        Incluida
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {extraLcEntries.length > 0 && (
+                <div className="rounded-xl bg-[#110D19] border border-[#A855F7]/45 p-3 space-y-2">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#E9D5FF]">
+                    Medallas extra con LC ({extraLcTotalQty} · registro separado lc_extra)
+                  </p>
+                  <div className="max-h-32 overflow-y-auto space-y-1.5 pr-1">
+                    {extraLcEntries.map((entry) => (
+                      <div
+                        key={`cfm-ext-${entry.medal.slug}`}
+                        className="flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <TacticalMedalArtwork medal={entry.medal} size="xs" />
+                          <span className="font-semibold text-[#F1F3F5] truncate">
+                            {entry.qty}× {entry.medal.name}
+                          </span>
+                        </div>
+                        <span className="font-mono-tabular font-bold text-[#C084FC] shrink-0">
+                          {isFounder
+                            ? '0 LC'
+                            : `${entry.totalLc.toLocaleString('es-ES')} LC`}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="pt-1.5 border-t border-[#2D2140] flex items-center justify-between text-xs">
+                    <span className="text-[#CBD5E1]">Total extras en LC</span>
+                    <span className="font-mono-tabular font-extrabold text-[#E9D5FF]">
+                      {isFounder
+                        ? '0 LC (Fundador)'
+                        : `${extraLcTotalCost.toLocaleString('es-ES')} LC`}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : undefined
+        }
+        warningText={EVENT_PACKAGE_NO_SELF_CREDIT_NOTICE}
+        confirmLabel="Confirmar"
+        cancelLabel="Cancelar"
+        busy={savingEvent}
+        busyLabel="Publicando evento..."
+        accent="amber"
+        onCancel={() => {
+          if (!savingEvent) setConfirmEventPublishOpen(false);
+        }}
+        onConfirm={async () => {
+          await submitAutonomousEvent('publish');
+        }}
+      />
     </div>
   );
 };

@@ -63,6 +63,7 @@ import {
   founderSetBan,
   founderSetVip,
 } from '../services/founderModerationService';
+import { FounderEventPackageTiersCard } from './FounderEventPackageTiersCard';
 import {
   ModerationAuditLogRecord,
   UserReportRecord,
@@ -2407,7 +2408,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                   <div>
                     <h2 className="font-display text-xl font-bold text-[#F1F3F5] flex items-center gap-2 flex-wrap">
                       <Trophy className="w-5 h-5 text-[#FACC15]" aria-hidden="true" />
-                      <span>Eventos y Competencias ($10 USD)</span>
+                      <span>Eventos y Paquetes (USD)</span>
                       <span
                         className={`px-2 py-0.5 rounded-full text-xs font-mono-tabular font-bold ${
                           pendingPayEvents.length > 0
@@ -2421,7 +2422,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                       </span>
                     </h2>
                     <p className="mt-0.5 text-xs text-[#9CA3AF]">
-                      Confirma las referencias de <strong className="text-[#FDE68A]">${CREATOR_EVENT_FEE_USD} USD</strong> para activar los eventos de 2, 3 o 4 días en Zona Creadores.
+                      Administra los 3 paquetes escalonados en <strong className="text-[#FDE68A]">event_package_tiers</strong> y confirma las referencias USD de eventos en Zona Creadores.
                     </p>
                   </div>
 
@@ -2488,6 +2489,8 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                     </button>
                   </div>
                 </div>
+
+                <FounderEventPackageTiersCard founderProfile={profile} />
 
                 {eventsErrorMsg && (
                   <div

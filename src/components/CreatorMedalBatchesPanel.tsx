@@ -970,10 +970,35 @@ export const CreatorMedalBatchesPanel: React.FC<CreatorMedalBatchesPanelProps> =
                               ? 'Pospuesto · Saldo intacto'
                               : 'Solo Reparto'}
                           </span>
+                          {lot.packageSource === 'event_package_usd' && (
+                            <span className="px-1.5 py-0.5 rounded border border-[#E2A43B]/45 bg-[#241B0D] text-[9px] font-bold uppercase tracking-wide text-[#FDE68A]">
+                              Paquete USD
+                              {lot.packageTier
+                                ? ` · ${
+                                    lot.packageTier === 'elite'
+                                      ? 'Élite'
+                                      : lot.packageTier === 'intermediate'
+                                      ? 'Intermedio'
+                                      : 'Básico'
+                                  }`
+                                : ''}
+                            </span>
+                          )}
+                          {lot.packageSource === 'lc_extra' && (
+                            <span className="px-1.5 py-0.5 rounded border border-[#C084FC]/45 bg-[#241835] text-[9px] font-bold uppercase tracking-wide text-[#E9D5FF]">
+                              Extra LC
+                            </span>
+                          )}
                         </div>
                         <p className="text-[11px] text-[#9CA3AF]">
                           {getMedalEventScopeLabel(lot.eventScope)} ·{' '}
-                          {lot.totalCostLc === 0
+                          {lot.packageSource === 'event_package_usd'
+                            ? lot.packagePriceUsd != null
+                              ? `$${Number(lot.packagePriceUsd).toFixed(2)} USD${
+                                  lot.maxPlayers ? ` · ${lot.maxPlayers} jug.` : ''
+                                }`
+                              : 'Incluido en paquete USD'
+                            : lot.totalCostLc === 0
                             ? '0 LC (Fundador)'
                             : `${lot.totalCostLc.toLocaleString('es-ES')} LC`}
                           {' · '}

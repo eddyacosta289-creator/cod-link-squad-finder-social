@@ -56,6 +56,9 @@ export interface EventMedalLotItem {
   unitDiscountedLc: number;
 }
 
+export type EventLotPackageSource = 'event_package_usd' | 'lc_extra' | 'legacy';
+export type EventLotPackageTier = 'basic' | 'intermediate' | 'elite';
+
 export interface EventMedalLotRecord {
   id: string;
   creatorId: string;
@@ -70,6 +73,11 @@ export interface EventMedalLotRecord {
   status: EventMedalLotStatus;
   items: EventMedalLotItem[];
   sourceTable: 'event_medal_lots' | 'creator_medal_batches';
+  packageSource?: EventLotPackageSource;
+  packageTier?: EventLotPackageTier | null;
+  maxPlayers?: number | null;
+  packagePriceUsd?: number | null;
+  creditedToCreator?: boolean;
   createdAt: string;
   updatedAt?: string;
 }
@@ -1347,6 +1355,20 @@ export async function fetchEventMedalLots(
               ) || 0
             )
           );
+          const rawPkgSrc = String(row.package_source ?? '').trim().toLowerCase();
+          const packageSource: EventLotPackageSource =
+            rawPkgSrc === 'event_package_usd'
+              ? 'event_package_usd'
+              : rawPkgSrc === 'lc_extra'
+              ? 'lc_extra'
+              : 'legacy';
+          const rawPkgTier = String(row.package_tier ?? '').trim().toLowerCase();
+          const packageTier: EventLotPackageTier | null =
+            rawPkgTier === 'basic' ||
+            rawPkgTier === 'intermediate' ||
+            rawPkgTier === 'elite'
+              ? rawPkgTier
+              : null;
           const lot: EventMedalLotRecord = {
             id,
             creatorId: String(row.creator_id ?? creatorId),
@@ -1361,6 +1383,15 @@ export async function fetchEventMedalLots(
             status: normalizeLotStatus(row.status, remainingQty),
             items,
             sourceTable: 'event_medal_lots',
+            packageSource,
+            packageTier,
+            maxPlayers: Number.isFinite(Number(row.max_players))
+              ? Number(row.max_players)
+              : null,
+            packagePriceUsd: Number.isFinite(Number(row.package_price_usd))
+              ? Number(row.package_price_usd)
+              : null,
+            creditedToCreator: false,
             createdAt: String(row.created_at ?? new Date().toISOString()),
             updatedAt: row.updated_at ? String(row.updated_at) : undefined,
           };
@@ -1414,13 +1445,28 @@ export async function purchaseMixedEventMedalLot(input: {
   allocations: MixedLotAllocationInput[];
   eventScope: MedalEventScope;
   eventLabel: string;
+  packageSource?: EventLotPackageSource;
+  packageTier?: EventLotPackageTier | null;
+  maxPlayers?: number | null;
+  packagePriceUsd?: number | null;
+  skipLcCharge?: boolean;
 }): Promise<{
   ok: boolean;
   lot?: EventMedalLotRecord;
   newLinkCoins?: number;
   message: string;
 }> {
-  const { profile, allocations, eventScope, eventLabel } = input;
+  const {
+    profile,
+    allocations,
+    eventScope,
+    eventLabel,
+    packageSource = 'lc_extra',
+    packageTier = null,
+    maxPlayers = null,
+    packagePriceUsd = null,
+    skipLcCharge = false,
+  } = input;
   const isFounder = isStrictFounderAccount(profile);
   const canBuyLot =
     isFounder || Boolean(profile.isCreator || profile.isVerifiedCreator);
@@ -1468,13 +1514,14 @@ export async function purchaseMixedEventMedalLot(input: {
   });
 
   const baseTotalLc = items.reduce((s, it) => s + it.unitBaseLc * it.qty, 0);
-  const totalCostLc = isFounder
+  const effectiveSkipCharge = skipLcCharge || isFounder;
+  const totalCostLc = effectiveSkipCharge
     ? 0
     : items.reduce((s, it) => s + getMedalBatchPricing(it.unitBaseLc, it.qty, false).totalLc, 0);
-  const savingsLc = Math.max(0, baseTotalLc - totalCostLc);
+  const savingsLc = effectiveSkipCharge ? baseTotalLc : Math.max(0, baseTotalLc - totalCostLc);
   const cleanLabel = eventLabel.trim() || `Lote Mixto (${totalQty} medallas)`;
 
-  if (!isFounder && profile.linkCoins < totalCostLc) {
+  if (!effectiveSkipCharge && profile.linkCoins < totalCostLc) {
     return {
       ok: false,
       message: `Saldo insuficiente. El lote mixto de ${totalQty} medallas (-20% OFF) cuesta ${totalCostLc.toLocaleString(
@@ -1483,11 +1530,11 @@ export async function purchaseMixedEventMedalLot(input: {
     };
   }
 
-  const nextBalance = isFounder
+  const nextBalance = effectiveSkipCharge
     ? profile.linkCoins
     : Math.max(0, profile.linkCoins - totalCostLc);
 
-  if (!isFounder && isSupabaseUuid(profile.id) && totalCostLc > 0) {
+  if (!effectiveSkipCharge && isSupabaseUuid(profile.id) && totalCostLc > 0) {
     try {
       const { error: balErr } = await supabase
         .from('profiles')
@@ -1535,6 +1582,11 @@ export async function purchaseMixedEventMedalLot(input: {
         event_label: cleanLabel,
         status: 'active',
         items: dbItemsPayload,
+        package_source: packageSource,
+        package_tier: packageTier,
+        max_players: maxPlayers,
+        package_price_usd: packagePriceUsd,
+        credited_to_creator: false,
         created_at: nowIso,
       },
       {
@@ -1546,6 +1598,8 @@ export async function purchaseMixedEventMedalLot(input: {
         event_label: cleanLabel,
         status: 'active',
         items: dbItemsPayload,
+        package_source: packageSource,
+        credited_to_creator: false,
         created_at: nowIso,
       },
       {
@@ -1640,6 +1694,11 @@ export async function purchaseMixedEventMedalLot(input: {
     status: 'active',
     items,
     sourceTable,
+    packageSource,
+    packageTier,
+    maxPlayers,
+    packagePriceUsd,
+    creditedToCreator: false,
     createdAt: nowIso,
   };
 
@@ -1650,11 +1709,14 @@ export async function purchaseMixedEventMedalLot(input: {
     ok: true,
     lot,
     newLinkCoins: nextBalance,
-    message: isFounder
-      ? `Lote mixto de ${totalQty} medallas guardado en Bolsa de Eventos (0 LC · Fundador). No se acreditó en tu perfil.`
-      : `Lote mixto de ${totalQty} medallas guardado en Bolsa de Eventos por ${totalCostLc.toLocaleString(
-          'es-ES'
-        )} LC. No se acreditó en tu perfil.`,
+    message:
+      packageSource === 'event_package_usd'
+        ? `Lote incluido (${totalQty} medallas) guardado en tu Bolsa de Eventos. NO se acreditó en tu perfil/Refugio.`
+        : isFounder
+        ? `Lote extra de ${totalQty} medallas guardado en Bolsa de Eventos (0 LC · Fundador). No se acreditó en tu perfil.`
+        : `Lote extra de ${totalQty} medallas guardado en Bolsa de Eventos por ${totalCostLc.toLocaleString(
+            'es-ES'
+          )} LC. No se acreditó en tu perfil.`,
   };
 }
 
