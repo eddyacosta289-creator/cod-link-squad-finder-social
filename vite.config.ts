@@ -32,6 +32,16 @@ export default defineConfig(() => {
               filter: (src) => !src.toLowerCase().endsWith('.zip'),
             });
           }
+          // Ensure dotfiles in public/.well-known (e.g. assetlinks.json) are
+          // always copied intact into dist/.well-known for Android TWA / Vercel.
+          const publicWellKnown = path.resolve(rootDir, 'public/.well-known');
+          const distWellKnown = path.resolve(distDir, '.well-known');
+          if (fs.existsSync(distDir) && fs.existsSync(publicWellKnown)) {
+            fs.cpSync(publicWellKnown, distWellKnown, {
+              recursive: true,
+              force: true,
+            });
+          }
         },
       },
     ],
