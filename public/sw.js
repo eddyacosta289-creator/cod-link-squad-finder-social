@@ -1,7 +1,5 @@
-const CACHE_NAME = 'codlink-pwa-v3';
-const APP_SHELL = [
-  '/',
-  '/index.html',
+const CACHE_NAME = 'codlink-pwa-v4';
+const STATIC_ICON_SHELL = [
   '/manifest.json',
   '/manifest.webmanifest',
   '/icon-192.png',
@@ -15,8 +13,18 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(APP_SHELL))
-      .catch(() => {})
+      .then(async (cache) => {
+        await cache.addAll(STATIC_ICON_SHELL).catch(() => {});
+        // Obtener la versión más reciente de index.html desde red para respaldo offline
+        try {
+          const freshIndex = await fetch('/index.html', { cache: 'no-store' });
+          if (freshIndex && freshIndex.ok) {
+            await cache.put('/index.html', freshIndex.clone());
+          }
+        } catch {
+          // Sin conexión durante instalación
+        }
+      })
       .then(() => self.skipWaiting())
   );
 });
@@ -28,7 +36,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key.startsWith('codlink-pwa-') && key !== CACHE_NAME)
+            .filter((key) => key !== CACHE_NAME)
             .map((key) => caches.delete(key))
         )
       )
@@ -63,7 +71,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Nunca cachear Supabase, WebSockets, API ni recursos de otros orígenes
+  // Nunca cachear Supabase, WebSockets, API, /.well-known/ ni recursos de otros orígenes
   if (
     url.origin !== self.location.origin ||
     url.hostname.includes('supabase.') ||
@@ -73,10 +81,24 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Estrategia network-first para navegación/HTML (siempre recibe actualizaciones en vivo)
-  if (request.mode === 'navigate' || url.pathname === '/index.html') {
+  // Nunca cachear bundles CSS/JS/MJS ni /assets/ para evitar pantallas en blanco tras despliegues en Vercel
+  const isBuildAsset =
+    url.pathname.startsWith('/assets/') ||
+    /\.(?:css|js|mjs|map)$/i.test(url.pathname);
+  if (isBuildAsset) {
+    return;
+  }
+
+  // Estrategia Network-First estricta para navegación y documentos HTML
+  const acceptHeader = request.headers.get('accept') || '';
+  const isHtmlRequest =
+    request.mode === 'navigate' ||
+    url.pathname === '/index.html' ||
+    acceptHeader.includes('text/html');
+
+  if (isHtmlRequest) {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-store' })
         .then((response) => {
           if (response && response.ok) {
             const copy = response.clone();
