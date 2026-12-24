@@ -23,6 +23,7 @@ import {
   formatWheelResetCountdown,
   getNextWheelResetDate,
 } from '../services/tacticalWheelService';
+import { useRewardCelebration } from '../context/RewardCelebrationContext';
 import { GiftItem, UserProfile } from '../types/codlink';
 import { ActionConfirmModal } from './ActionConfirmModal';
 import { GiftArtwork } from './GiftArtwork';
@@ -114,6 +115,7 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
   onBuyTickets,
   onResetReached,
 }) => {
+  const { enqueueCelebration } = useRewardCelebration();
   const [rotationDeg, setRotationDeg] = useState(0);
   const [spinning, setSpinning] = useState(false);
   const [buyingPackId, setBuyingPackId] = useState<string | null>(null);
@@ -211,6 +213,21 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
       setSpinning(false);
       setLastResult(res);
       setFeedback({ ok: true, message: res.message });
+      if (res.winningPrize) {
+        const prize = res.winningPrize;
+        const resolvedGift = resolveGift(prize);
+        enqueueCelebration({
+          id: `spin-${prize.id}-${Date.now()}`,
+          mode: 'spin',
+          prizeLabel: prize.label,
+          prizeType: prize.type,
+          amount: prize.type === 'lc' || prize.type === 'xp' ? prize.value : undefined,
+          gift: resolvedGift,
+          rankedUp: res.rankedUp,
+          newRankName: res.newRankName,
+          isFounderTest: res.spinSource === 'founder_test',
+        });
+      }
     }, SPIN_DURATION_MS + 80);
   };
 

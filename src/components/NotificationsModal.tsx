@@ -22,7 +22,12 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { getGiftById } from '../data/gifts';
+import { ALL_GIFTS_CATALOG, getGiftById } from '../data/gifts';
+import { useRewardCelebration } from '../context/RewardCelebrationContext';
+import {
+  formatGiftDisplayName,
+  getCompleteStorageGiftsCatalog,
+} from '../services/giftStorageService';
 import {
   SystemNotificationPermission,
   TacticalAudioState,
@@ -152,6 +157,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   onOpenCreatorZoneFromNotif,
   onClose,
 }) => {
+  const { enqueueCelebration } = useRewardCelebration();
   const [activeTab, setActiveTab] = useState<NotificationPanelTab>('todas');
   const [audioState, setAudioState] = useState<TacticalAudioState>(() =>
     getTacticalAudioState()
@@ -977,6 +983,53 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                                 ? 'Ir a Zona Creadores'
                                 : 'Abrir mi Refugio'}
                             </span>
+                          </button>
+                        )}
+
+                        {notif.subtype === 'gift' && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (!notif.read) onMarkRead(notif.id);
+                              const combinedText = `${notif.title} ${notif.preview}`.toLowerCase();
+                              const catalog = getCompleteStorageGiftsCatalog(ALL_GIFTS_CATALOG);
+                              const matchedGift = catalog.find((g) => {
+                                const display = (formatGiftDisplayName(g.name) || g.name).toLowerCase();
+                                return (
+                                  (display.length > 2 && combinedText.includes(display)) ||
+                                  (g.name.length > 2 && combinedText.includes(g.name.toLowerCase()))
+                                );
+                              });
+                              const isVip = Boolean(
+                                matchedGift?.isVipExclusive ||
+                                  matchedGift?.tier === 'vip' ||
+                                  combinedText.includes('vip')
+                              );
+                              const fallbackName = notif.title
+                                .replace(/^.*te envi[oó]\s*/i, '')
+                                .trim();
+                              enqueueCelebration({
+                                id: `gift-notif-${notif.id}`,
+                                mode: 'gift',
+                                senderName: notif.actorName || 'Un operador',
+                                senderAvatar: notif.actorAvatar,
+                                gift: matchedGift,
+                                itemName:
+                                  (matchedGift
+                                    ? formatGiftDisplayName(matchedGift.name) || matchedGift.name
+                                    : fallbackName) || 'un regalo',
+                                isVip,
+                                rarityLabel: isVip ? 'Regalo VIP Premium' : 'Regalo Táctico',
+                                requireTapToOpen: true,
+                                ctaLabel: 'Ver en mi Refugio',
+                                onAction: () => onOpenRefugioFromNotif(notif),
+                              });
+                            }}
+                            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            <span>Abrir regalo</span>
                           </button>
                         )}
 

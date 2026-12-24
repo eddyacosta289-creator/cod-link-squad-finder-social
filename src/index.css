@@ -256,3 +256,300 @@
   animation: codlink-vip-sparkle-twinkle 1.6s ease-in-out infinite;
 }
 
+/* ============================================================================
+ * Sistema Ligero de Celebraciones (Ruleta, Regalos, Medallas y Link Coins)
+ * CSS/SVG puro sin dependencias pesadas · Respeta prefers-reduced-motion
+ * ============================================================================ */
+@keyframes codlink-celeb-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes codlink-celeb-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.84) translateY(18px);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.035) translateY(-4px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes codlink-celeb-radial-pulse {
+  0%,
+  100% {
+    transform: translate(-50%, -50%) scale(0.92);
+    opacity: 0.65;
+  }
+  50% {
+    transform: translate(-50%, -50%) scale(1.08);
+    opacity: 1;
+  }
+}
+
+@keyframes codlink-celeb-confetti {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(0.6);
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--cx, 0px), var(--cy, 90px), 0) rotate(var(--cr, 240deg)) scale(1);
+  }
+}
+
+@keyframes codlink-gift-shake {
+  0%,
+  100% {
+    transform: rotate(0deg) scale(1);
+  }
+  18% {
+    transform: rotate(-8deg) scale(1.06);
+  }
+  36% {
+    transform: rotate(8deg) scale(1.08);
+  }
+  54% {
+    transform: rotate(-6deg) scale(1.05);
+  }
+  72% {
+    transform: rotate(5deg) scale(1.03);
+  }
+}
+
+@keyframes codlink-gift-burst {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) rotate(var(--angle, 0deg)) translateY(0) scale(0.4);
+  }
+  65% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) rotate(var(--angle, 0deg)) translateY(calc(-1 * var(--dist, 100px))) scale(1.1);
+  }
+}
+
+@keyframes codlink-medal-forge {
+  0% {
+    opacity: 0;
+    transform: perspective(900px) scale(0.38) rotateY(-210deg);
+  }
+  58% {
+    opacity: 1;
+    transform: perspective(900px) scale(1.08) rotateY(14deg);
+  }
+  78% {
+    transform: perspective(900px) scale(0.98) rotateY(-6deg);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(900px) scale(1) rotateY(0deg);
+  }
+}
+
+@keyframes codlink-medal-sweep {
+  0% {
+    transform: translateX(-160%) skewX(-24deg);
+    opacity: 0;
+  }
+  28% {
+    opacity: 0.78;
+  }
+  100% {
+    transform: translateX(220%) skewX(-24deg);
+    opacity: 0;
+  }
+}
+
+@keyframes codlink-medal-ring {
+  0% {
+    transform: translate(-50%, -50%) scale(0.5);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1.95);
+    opacity: 0;
+  }
+}
+
+@keyframes codlink-coin-arc {
+  0% {
+    opacity: 0;
+    transform: translate(-56px, 24px) scale(0.55) rotate(-18deg);
+  }
+  30% {
+    opacity: 1;
+  }
+  52% {
+    transform: translate(0px, -28px) scale(1.16) rotate(8deg);
+  }
+  80% {
+    transform: translate(42px, 4px) scale(1.04) rotate(-6deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0px, 0px) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes codlink-coin-rain {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -18px, 0) rotateY(0deg);
+  }
+  18% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--dx, 14px), 110px, 0) rotateY(360deg);
+  }
+}
+
+@keyframes codlink-vault-door-left {
+  0% {
+    transform: translateX(0%);
+    opacity: 0.96;
+  }
+  35% {
+    transform: translateX(0%);
+    opacity: 0.96;
+  }
+  100% {
+    transform: translateX(-108%);
+    opacity: 0.15;
+  }
+}
+
+@keyframes codlink-vault-door-right {
+  0% {
+    transform: translateX(0%);
+    opacity: 0.96;
+  }
+  35% {
+    transform: translateX(0%);
+    opacity: 0.96;
+  }
+  100% {
+    transform: translateX(108%);
+    opacity: 0.15;
+  }
+}
+
+@keyframes codlink-vault-energy-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(38px) scaleY(0.55);
+  }
+  45% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-48px) scaleY(1.25);
+  }
+}
+
+.celeb-backdrop {
+  animation: codlink-celeb-fade-in 0.22s ease-out both;
+}
+
+.celeb-card-pop {
+  animation: codlink-celeb-pop 0.46s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.celeb-radial-glow {
+  animation: codlink-celeb-radial-pulse 2.4s ease-in-out infinite;
+}
+
+.celeb-confetti-dot {
+  animation: codlink-celeb-confetti var(--dur, 1.35s) cubic-bezier(0.16, 0.84, 0.44, 1) var(--delay, 0s) both;
+}
+
+.celeb-gift-idle {
+  animation: codlink-gift-shake 1.6s ease-in-out infinite;
+}
+
+.celeb-gift-shaking {
+  animation: codlink-gift-shake 0.36s ease-in-out 2 both;
+}
+
+.celeb-spark-ray {
+  animation: codlink-gift-burst 0.78s cubic-bezier(0.16, 0.84, 0.44, 1) var(--delay, 0s) both;
+}
+
+.celeb-medal-forge {
+  animation: codlink-medal-forge 0.85s cubic-bezier(0.2, 0.85, 0.25, 1.05) both;
+  transform-style: preserve-3d;
+}
+
+.celeb-medal-sweep {
+  animation: codlink-medal-sweep 1.25s ease-out 0.35s both;
+}
+
+.celeb-medal-ring {
+  animation: codlink-medal-ring 1.15s cubic-bezier(0.12, 0.8, 0.32, 1) 0.15s both;
+}
+
+.celeb-coin-arc {
+  animation: codlink-coin-arc 0.92s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.celeb-coin-rain {
+  animation: codlink-coin-rain var(--dur, 1.4s) ease-in var(--delay, 0s) infinite;
+}
+
+.celeb-vault-left {
+  animation: codlink-vault-door-left 0.95s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.celeb-vault-right {
+  animation: codlink-vault-door-right 0.95s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.celeb-vault-rise {
+  animation: codlink-vault-energy-rise 1.35s ease-out 0.15s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .celeb-backdrop,
+  .celeb-card-pop,
+  .celeb-radial-glow,
+  .celeb-confetti-dot,
+  .celeb-gift-idle,
+  .celeb-gift-shaking,
+  .celeb-spark-ray,
+  .celeb-medal-forge,
+  .celeb-medal-sweep,
+  .celeb-medal-ring,
+  .celeb-coin-arc,
+  .celeb-coin-rain,
+  .celeb-vault-left,
+  .celeb-vault-right,
+  .celeb-vault-rise {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .celeb-vault-left,
+  .celeb-vault-right {
+    display: none !important;
+  }
+}
+
+
+

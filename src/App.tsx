@@ -59,6 +59,8 @@ import { VerifiedCreatorBadge } from './components/VerifiedCreatorBadge';
 import { VisitedProfileView } from './components/VisitedProfileView';
 import { WelcomeTutorialModal } from './components/WelcomeTutorialModal';
 import { useProfilePhotoViewer } from './context/ProfilePhotoViewerContext';
+import { useRewardCelebration } from './context/RewardCelebrationContext';
+import { findTacticalMedalBySlugOrId } from './data/tacticalMedals';
 import { MEDIA_ASSETS } from './data/assetRegistry';
 import { getGiftById } from './data/gifts';
 import {
@@ -479,6 +481,7 @@ function saveUserConfirmNotifications(
 
 export default function App() {
   const { openPhotoViewer } = useProfilePhotoViewer();
+  const { enqueueCelebration } = useRewardCelebration();
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [authRestoring, setAuthRestoring] = useState<boolean>(true);
   const [posts, setPosts] = useState<FeedPost[]>([]);
@@ -781,6 +784,7 @@ export default function App() {
 
   const seenGiftLogIdsRef = useRef<Set<string>>(new Set());
   const seenWalletTxIdsRef = useRef<Set<string>>(new Set());
+  const celebratedPurchaseIdsRef = useRef<Set<string>>(new Set());
   const prevIncomingPendingIdsRef = useRef<Set<string> | null>(null);
   const readNotifIdsRef = useRef<Set<string>>(new Set());
   const dismissedNotifIdsRef = useRef<Set<string>>(new Set());
@@ -1200,6 +1204,15 @@ export default function App() {
             `¡Medalla obtenida: "${label}"! Ahora tienes x${res.totalOwned}.`,
             true
           );
+          const matchedMedal = findTacticalMedalBySlugOrId(res.medalSlug || medalId);
+          if (matchedMedal) {
+            enqueueCelebration({
+              id: `medal-merit-${matchedMedal.slug}-${res.totalOwned}`,
+              mode: 'medal',
+              medal: matchedMedal,
+              acquisitionType: 'unlocked',
+            });
+          }
         }
       })
       .catch(() => {});
@@ -1645,6 +1658,20 @@ export default function App() {
             tag: `codlink-gift-${logId}`,
           }).catch(() => {});
         }
+        const isVipGiftItem = Boolean(
+          giftItem?.isVipExclusive || giftItem?.tier === 'vip'
+        );
+        enqueueCelebration({
+          id: `gift-in-${logId}`,
+          mode: 'gift',
+          senderName,
+          senderAvatar,
+          gift: giftItem ?? undefined,
+          itemName: giftLabel,
+          isVip: isVipGiftItem,
+          rarityLabel: isVipGiftItem ? 'Regalo VIP Premium' : 'Regalo Táctico',
+          requireTapToOpen: true,
+        });
       }
     };
 
@@ -2978,6 +3005,28 @@ export default function App() {
               (newStatus === 'aprobado' || newStatus === 'approved') &&
               String(change?.newRow?.user_id ?? '') === supabaseUserId
             ) {
+              const reqId = String(change?.newRow?.id ?? '').trim();
+              const reqType = String(change?.newRow?.request_type ?? '').toLowerCase();
+              const coinsAmt = Math.max(
+                0,
+                Math.floor(Number(change?.newRow?.coins_amount ?? 0) || 0)
+              );
+              if (
+                reqType !== 'vip' &&
+                coinsAmt > 0 &&
+                (!reqId || !celebratedPurchaseIdsRef.current.has(reqId))
+              ) {
+                if (reqId) celebratedPurchaseIdsRef.current.add(reqId);
+                enqueueCelebration({
+                  id: reqId ? `lc-purchase-${reqId}` : `lc-purchase-${coinsAmt}-${Date.now()}`,
+                  mode: 'linkcoin_purchase',
+                  amount: coinsAmt,
+                  packageName: change?.newRow?.package_name
+                    ? String(change.newRow.package_name)
+                    : undefined,
+                  statusLabel: 'Acreditado en tu monedero privado',
+                });
+              }
               refreshOwnWalletAndProfileFromDb(supabaseUserId).catch(() => {});
             }
             refreshPurchaseRequestsFromDb(
@@ -3038,6 +3087,15 @@ export default function App() {
                     body: notifItem.preview,
                     tag: `codlink-wallet-${mapped.id}`,
                   }).catch(() => {});
+                  if (mapped.txType === 'received' && mapped.amount > 0) {
+                    enqueueCelebration({
+                      id: `lc-gift-in-${mapped.id}`,
+                      mode: 'linkcoin_gift',
+                      direction: 'received',
+                      amount: mapped.amount,
+                      counterpartyName: notifItem.actorName || 'Un operador',
+                    });
+                  }
                 }
               }
             }
@@ -5652,7 +5710,24 @@ export default function App() {
       );
     }
 
-    if (!isSelfPurchase) {
+    if (isSelfPurchase) {
+      enqueueCelebration({
+        id: `gift-self-${txResult.giftLogId || gift.id}-${Date.now()}`,
+        mode: 'gift',
+        senderName: profile.gamerTag,
+        gift,
+        itemName: gift.name,
+        isVip: isVipGift,
+        rarityLabel: isVipGift ? 'Regalo VIP Premium' : 'Regalo Táctico',
+        requireTapToOpen: false,
+        customHeadline: `¡${gift.name} agregado a tu Vitrina!`,
+        subtitle:
+          isFounderAccount && gift.coinCost > 0
+            ? 'Exhibido en tu Refugio · Acceso libre Fundador.'
+            : 'Exhibido en tu Vitrina del Refugio.',
+        ctaLabel: '¡Genial!',
+      });
+    } else {
       triggerMeritTrack('best_friend');
     }
 
@@ -5817,6 +5892,18 @@ export default function App() {
             'es-ES'
           )} Link Coins en tu monedero${note ? ` (${note})` : ''}.`,
         }).catch(() => {});
+      }
+
+      if (res.ok) {
+        enqueueCelebration({
+          id: `lc-grant-${record.id}`,
+          mode: 'linkcoin_gift',
+          direction: 'sent',
+          amount: cleanAmount,
+          counterpartyName: recipient.gamerTag,
+          note: note || undefined,
+          isFounderExempt: true,
+        });
       }
     }
   };
@@ -6161,6 +6248,22 @@ export default function App() {
           .catch(() => {});
       }
       showXpFeedback(res.message, true);
+      if (
+        profile &&
+        req.requestType === 'link_coins' &&
+        req.userId === profile.id &&
+        req.coinsAmount > 0 &&
+        !celebratedPurchaseIdsRef.current.has(req.id)
+      ) {
+        celebratedPurchaseIdsRef.current.add(req.id);
+        enqueueCelebration({
+          id: `lc-purchase-${req.id}`,
+          mode: 'linkcoin_purchase',
+          amount: req.coinsAmount,
+          packageName: req.packageName,
+          statusLabel: 'Acreditado en tu monedero privado',
+        });
+      }
     } else {
       showXpFeedback(res.message);
     }
@@ -8116,6 +8219,7 @@ export default function App() {
     await logoutSession();
     seenGiftLogIdsRef.current.clear();
     seenWalletTxIdsRef.current.clear();
+    celebratedPurchaseIdsRef.current.clear();
     prevIncomingPendingIdsRef.current = null;
     readNotifIdsRef.current.clear();
     dismissedNotifIdsRef.current.clear();
@@ -9308,6 +9412,15 @@ export default function App() {
                 senderXp,
                 `Regalo enviado (${gift.name})`
               );
+            } else if (amount > 0) {
+              enqueueCelebration({
+                id: `lc-send-${recipient.id}-${amount}-${Date.now()}`,
+                mode: 'linkcoin_gift',
+                direction: 'sent',
+                amount,
+                counterpartyName: recipient.gamerTag,
+                isFounderExempt: isFounderAccount,
+              });
             }
 
             fetchWalletTransactions(profile.id, socialSnapshot.playersById)

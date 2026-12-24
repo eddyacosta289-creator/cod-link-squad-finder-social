@@ -36,6 +36,7 @@ import {
   purchaseMedalForSelf,
   unlockMedalByMerit,
 } from '../services/tacticalMedalsService';
+import { useRewardCelebration } from '../context/RewardCelebrationContext';
 import { OtherPlayerProfile, UserProfile } from '../types/codlink';
 import { ActionConfirmModal } from './ActionConfirmModal';
 import { OperatorAvatar } from './OperatorAvatar';
@@ -86,6 +87,7 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
   meritContext,
   onOwnLinkCoinsChanged,
 }) => {
+  const { enqueueCelebration } = useRewardCelebration();
   const [catalog, setCatalog] = useState<TacticalMedal[]>(TACTICAL_MEDALS_CATALOG);
   const [userMedals, setUserMedals] = useState<UserMedalRecord[]>([]);
   const [meritProgress, setMeritProgress] = useState<MedalMeritProgressMap>({});
@@ -393,6 +395,12 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
         setUserMedals((prev) =>
           prev.some((r) => r.id === res.record!.id) ? prev : [res.record!, ...prev]
         );
+        enqueueCelebration({
+          id: `medal-unlock-${res.record.id}`,
+          mode: 'medal',
+          medal: selectedMedal,
+          acquisitionType: 'unlocked',
+        });
       }
     } catch (err) {
       setModalFeedback({
@@ -429,6 +437,12 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
         setUserMedals((prev) =>
           prev.some((r) => r.id === res.record!.id) ? prev : [res.record!, ...prev]
         );
+        enqueueCelebration({
+          id: `medal-buy-${res.record.id}`,
+          mode: 'medal',
+          medal,
+          acquisitionType: 'purchased',
+        });
       }
       if (res.ok && typeof res.newLinkCoins === 'number') {
         onOwnLinkCoinsChanged?.(res.newLinkCoins);
@@ -468,6 +482,12 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
         setUserMedals((prev) =>
           prev.some((r) => r.id === res.record!.id) ? prev : [res.record!, ...prev]
         );
+        enqueueCelebration({
+          id: `medal-buy-${res.record.id}`,
+          mode: 'medal',
+          medal: selectedMedal,
+          acquisitionType: 'purchased',
+        });
         if (typeof res.newLinkCoins === 'number') {
           onOwnLinkCoinsChanged?.(res.newLinkCoins);
         }
