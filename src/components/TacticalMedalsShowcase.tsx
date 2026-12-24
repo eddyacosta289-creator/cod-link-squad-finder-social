@@ -150,6 +150,11 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
         isOwnProfile ? currentUser.vipExpiresAt : undefined,
         targetIsFounder
       );
+      const ownedMeritSlugs = new Set(
+        records
+          .filter((r) => r.unlockMethod === 'merit')
+          .map((r) => r.medalSlug.toLowerCase())
+      );
       const progress = await fetchUserMeritProgress(targetUserId, loadedCatalog, {
         isOwnProfile,
         role: meritContext?.role ?? (isOwnProfile ? currentUser.role : undefined),
@@ -162,6 +167,7 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
         leadsSquadCount: meritContext?.leadsSquadCount,
         friendsCount: meritContext?.friendsCount,
         favoriteWeaponsCount: meritContext?.favoriteWeaponsCount,
+        ownedMeritSlugs,
       });
       setMeritProgress(progress);
 
@@ -227,12 +233,18 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
 
       const slugKey = detail.medalSlug?.toLowerCase();
       if (slugKey) {
+        const matchedCatalogMedal = catalog.find(
+          (m) => m.slug.toLowerCase() === slugKey
+        );
         setMeritProgress((prev) => ({
           ...prev,
           [slugKey]: {
             current: detail.progress,
             target: detail.target,
-            unitLabel: prev[slugKey]?.unitLabel ?? 'acciones',
+            unitLabel:
+              prev[slugKey]?.unitLabel ??
+              matchedCatalogMedal?.meritUnitLabel ??
+              (slugKey === 'suerte' ? 'giros' : 'acciones'),
             eligible: detail.progress >= detail.target,
             fromDbProgress: true,
           },
@@ -395,11 +407,16 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
         setUserMedals((prev) =>
           prev.some((r) => r.id === res.record!.id) ? prev : [res.record!, ...prev]
         );
+        const nextCopies =
+          userMedals.filter(
+            (r) => r.medalSlug.toLowerCase() === selectedMedal.slug.toLowerCase()
+          ).length + 1;
         enqueueCelebration({
           id: `medal-unlock-${res.record.id}`,
           mode: 'medal',
           medal: selectedMedal,
           acquisitionType: 'unlocked',
+          multiplier: nextCopies,
         });
       }
     } catch (err) {
@@ -437,11 +454,16 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
         setUserMedals((prev) =>
           prev.some((r) => r.id === res.record!.id) ? prev : [res.record!, ...prev]
         );
+        const nextCopies =
+          userMedals.filter(
+            (r) => r.medalSlug.toLowerCase() === medal.slug.toLowerCase()
+          ).length + 1;
         enqueueCelebration({
           id: `medal-buy-${res.record.id}`,
           mode: 'medal',
           medal,
           acquisitionType: 'purchased',
+          multiplier: nextCopies,
         });
       }
       if (res.ok && typeof res.newLinkCoins === 'number') {
@@ -482,11 +504,16 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
         setUserMedals((prev) =>
           prev.some((r) => r.id === res.record!.id) ? prev : [res.record!, ...prev]
         );
+        const nextCopies =
+          userMedals.filter(
+            (r) => r.medalSlug.toLowerCase() === selectedMedal.slug.toLowerCase()
+          ).length + 1;
         enqueueCelebration({
           id: `medal-buy-${res.record.id}`,
           mode: 'medal',
           medal: selectedMedal,
           acquisitionType: 'purchased',
+          multiplier: nextCopies,
         });
         if (typeof res.newLinkCoins === 'number') {
           onOwnLinkCoinsChanged?.(res.newLinkCoins);

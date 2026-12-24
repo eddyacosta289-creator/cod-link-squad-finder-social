@@ -2120,66 +2120,139 @@ export async function trackMeritAction(
     };
   }
 
+  const candidateIds: string[] = [cleanId];
+  if (matched?.slug && matched.slug.toLowerCase() !== cleanId.toLowerCase()) {
+    candidateIds.push(matched.slug);
+  }
+  if (
+    matched?.dbCode &&
+    matched.dbCode.toLowerCase() !== cleanId.toLowerCase() &&
+    !candidateIds.some((id) => id.toLowerCase() === matched.dbCode!.toLowerCase())
+  ) {
+    candidateIds.push(matched.dbCode);
+  }
+
+  let lastErrorMessage = '';
+
   try {
-    const { data, error } = await supabase.rpc('track_merit_action', {
-      p_medal_id: cleanId,
-      p_increment: safeIncrement,
-    });
+    for (let i = 0; i < candidateIds.length; i++) {
+      const candidate = candidateIds[i];
+      const { data, error } = await supabase.rpc('track_merit_action', {
+        p_medal_id: candidate,
+        p_increment: safeIncrement,
+      });
 
-    if (error || data == null) {
-      return {
-        ok: false,
-        medalId: cleanId,
+      if (error || data == null) {
+        lastErrorMessage = error?.message || 'Respuesta vacía del RPC track_merit_action';
+        // Solo intentar alias alternativo si el error sugiere clave/medalla no encontrada
+        const canRetryAlias =
+          i < candidateIds.length - 1 &&
+          (!error ||
+            /not found|no exist|unknown|invalid|desconocid|encontr/i.test(
+              error.message ?? ''
+            ));
+        if (canRetryAlias) {
+          continue;
+        }
+        console.warn(
+          `[COD LINK][trackMeritAction] Error al registrar progreso para "${candidate}":`,
+          lastErrorMessage
+        );
+        return {
+          ok: false,
+          medalId: cleanId,
+          medalSlug: matched?.slug,
+          medalName: matched?.name,
+          unlocked: false,
+          awardsGranted: 0,
+          progress: 0,
+          target: matched?.meritTarget ?? 10,
+          totalOwned: 0,
+        };
+      }
+
+      const rawObj = (Array.isArray(data) ? data[0] : data) as
+        | Record<string, unknown>
+        | undefined;
+      if (!rawObj) {
+        lastErrorMessage = 'Objeto vacío devuelto por track_merit_action';
+        continue;
+      }
+
+      const result: TrackMeritActionResult = {
+        ok: true,
+        medalId: candidate,
         medalSlug: matched?.slug,
         medalName: matched?.name,
-        unlocked: false,
-        awardsGranted: 0,
-        progress: 0,
-        target: matched?.meritTarget ?? 10,
-        totalOwned: 0,
+        unlocked: Boolean(rawObj.unlocked ?? rawObj.awarded ?? false),
+        awardsGranted: Math.max(
+          0,
+          Math.floor(Number(rawObj.awards_granted ?? rawObj.granted_count ?? 0) || 0)
+        ),
+        progress: Math.max(
+          0,
+          Math.floor(
+            Number(
+              rawObj.progress ??
+                rawObj.current_count ??
+                rawObj.new_count ??
+                rawObj.count ??
+                0
+            ) || 0
+          )
+        ),
+        target: Math.max(
+          1,
+          Math.floor(
+            Number(
+              rawObj.target ?? rawObj.target_count ?? matched?.meritTarget ?? 10
+            ) || 10
+          )
+        ),
+        totalOwned: Math.max(
+          0,
+          Math.floor(
+            Number(
+              rawObj.total_owned ?? rawObj.copies_count ?? rawObj.owned_count ?? 0
+            ) || 0
+          )
+        ),
       };
+
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent<TrackMeritActionResult>(MERIT_UPDATED_EVENT, {
+            detail: result,
+          })
+        );
+      }
+
+      return result;
     }
 
-    const rawObj = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | undefined;
-    if (!rawObj) {
-      return {
-        ok: false,
-        medalId: cleanId,
-        medalSlug: matched?.slug,
-        medalName: matched?.name,
-        unlocked: false,
-        awardsGranted: 0,
-        progress: 0,
-        target: matched?.meritTarget ?? 10,
-        totalOwned: 0,
-      };
-    }
-
-    const result: TrackMeritActionResult = {
-      ok: true,
-      medalId: cleanId,
-      medalSlug: matched?.slug,
-      medalName: matched?.name,
-      unlocked: Boolean(rawObj.unlocked),
-      awardsGranted: Math.max(0, Math.floor(Number(rawObj.awards_granted ?? 0) || 0)),
-      progress: Math.max(0, Math.floor(Number(rawObj.progress ?? 0) || 0)),
-      target: Math.max(
-        1,
-        Math.floor(Number(rawObj.target ?? matched?.meritTarget ?? 10) || 10)
-      ),
-      totalOwned: Math.max(0, Math.floor(Number(rawObj.total_owned ?? 0) || 0)),
-    };
-
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(
-        new CustomEvent<TrackMeritActionResult>(MERIT_UPDATED_EVENT, {
-          detail: result,
-        })
+    if (lastErrorMessage) {
+      console.warn(
+        `[COD LINK][trackMeritAction] No se pudo incrementar mérito "${cleanId}":`,
+        lastErrorMessage
       );
     }
 
-    return result;
-  } catch {
+    return {
+      ok: false,
+      medalId: cleanId,
+      medalSlug: matched?.slug,
+      medalName: matched?.name,
+      unlocked: false,
+      awardsGranted: 0,
+      progress: 0,
+      target: matched?.meritTarget ?? 10,
+      totalOwned: 0,
+    };
+  } catch (err) {
+    console.warn(
+      `[COD LINK][trackMeritAction] Excepción para "${cleanId}":`,
+      err
+    );
     return {
       ok: false,
       medalId: cleanId,
@@ -2222,7 +2295,15 @@ export async function fetchUserMeritProgressRows(
       const key = (found?.slug ?? ref).toLowerCase();
       const current = Math.max(
         0,
-        Math.floor(Number(row.current_count ?? row.progress ?? 0) || 0)
+        Math.floor(
+          Number(
+            row.current_count ??
+              row.progress ??
+              row.actions_count ??
+              row.count ??
+              0
+          ) || 0
+        )
       );
       const target = Math.max(
         1,
@@ -2251,6 +2332,7 @@ export interface MeritEvaluationHints {
   leadsSquadCount?: number;
   friendsCount?: number;
   favoriteWeaponsCount?: number;
+  ownedMeritSlugs?: Set<string>;
 }
 
 function classifyRoleSlug(roleRaw?: string): string | null {
@@ -2548,17 +2630,34 @@ export async function fetchUserMeritProgress(
   }
 
   // Priorizar los valores autoritativos de user_merit_progress (que se reinician a 0 tras otorgar x1, x2, x3...)
+  // Si user_merit_progress está en 0 pero el usuario NO ha obtenido todavía la medalla por mérito y sí hay
+  // actividad histórica real (ej. giros en wheel_history para "Suerte"), mostrar el conteo de ciclo real.
   if (isSupabaseUuid(userId)) {
     const dbProgressMap = await fetchUserMeritProgressRows(userId, catalog);
+    const ownedMerit = hints.ownedMeritSlugs;
     for (const [slugKey, dbEntry] of Object.entries(dbProgressMap)) {
       const prev = progressMap[slugKey];
       const medal = catalog.find((m) => m.slug.toLowerCase() === slugKey);
+      const hasMeritCopy = Boolean(ownedMerit?.has(slugKey));
+      const useFallbackHistorical =
+        dbEntry.current === 0 &&
+        !hasMeritCopy &&
+        (prev?.current ?? 0) > 0 &&
+        slugKey === 'suerte';
+
+      const safeTarget = Math.max(1, dbEntry.target || medal?.meritTarget || 30);
+      const effectiveCurrent = useFallbackHistorical
+        ? prev!.current >= safeTarget && !hasMeritCopy
+          ? safeTarget
+          : prev!.current % safeTarget
+        : dbEntry.current;
+
       progressMap[slugKey] = {
-        current: dbEntry.current,
+        current: effectiveCurrent,
         target: dbEntry.target,
         unitLabel: prev?.unitLabel ?? medal?.meritUnitLabel ?? 'acciones',
-        eligible: dbEntry.current >= dbEntry.target,
-        fromDbProgress: true,
+        eligible: effectiveCurrent >= dbEntry.target,
+        fromDbProgress: !useFallbackHistorical,
       };
     }
   }

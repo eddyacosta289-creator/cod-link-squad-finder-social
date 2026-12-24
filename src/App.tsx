@@ -1211,6 +1211,7 @@ export default function App() {
               mode: 'medal',
               medal: matchedMedal,
               acquisitionType: 'unlocked',
+              multiplier: Math.max(1, res.totalOwned),
             });
           }
         }
@@ -9897,7 +9898,23 @@ export default function App() {
             }
 
             // Registrar giro real en la Ruleta Táctica para mérito repetible "Suerte"
-            triggerMeritTrack('luck');
+            // Se envía meritResult al modal para celebrar el desbloqueo DESPUÉS del giro
+            let meritResult: Awaited<ReturnType<typeof trackMeritAction>> | undefined;
+            try {
+              meritResult = await trackMeritAction('luck', 1);
+              if (meritResult.ok && meritResult.unlocked) {
+                const label = meritResult.medalName || 'Suerte';
+                showXpFeedback(
+                  `¡Medalla obtenida: "${label}"! Ahora tienes x${meritResult.totalOwned}.`,
+                  true
+                );
+              }
+            } catch (err) {
+              console.warn(
+                '[COD LINK][TacticalWheel] No se pudo actualizar el progreso de Suerte:',
+                err
+              );
+            }
 
             return {
               ok: true,
@@ -9907,6 +9924,7 @@ export default function App() {
               spinSource: res.spinSource,
               rankedUp,
               newRankName,
+              meritResult,
             };
           }}
         />

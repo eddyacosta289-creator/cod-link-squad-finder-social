@@ -272,11 +272,14 @@
 @keyframes codlink-celeb-pop {
   0% {
     opacity: 0;
-    transform: scale(0.84) translateY(18px);
+    transform: scale(0.72) translateY(28px);
   }
-  55% {
+  48% {
     opacity: 1;
-    transform: scale(1.035) translateY(-4px);
+    transform: scale(1.06) translateY(-6px);
+  }
+  72% {
+    transform: scale(0.985) translateY(2px);
   }
   100% {
     opacity: 1;
@@ -284,14 +287,23 @@
   }
 }
 
+@keyframes codlink-celeb-sunburst-spin {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
 @keyframes codlink-celeb-radial-pulse {
   0%,
   100% {
-    transform: translate(-50%, -50%) scale(0.92);
+    transform: translate(-50%, -50%) scale(0.88);
     opacity: 0.65;
   }
   50% {
-    transform: translate(-50%, -50%) scale(1.08);
+    transform: translate(-50%, -50%) scale(1.16);
     opacity: 1;
   }
 }
@@ -299,14 +311,15 @@
 @keyframes codlink-celeb-confetti {
   0% {
     opacity: 0;
-    transform: translate3d(0, 0, 0) rotate(0deg) scale(0.6);
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(0.45);
   }
-  15% {
+  14% {
     opacity: 1;
+    transform: translate3d(calc(var(--cx, 0px) * 0.25), calc(var(--cy, 90px) * 0.15), 0) rotate(calc(var(--cr, 240deg) * 0.2)) scale(1.15);
   }
   100% {
     opacity: 0;
-    transform: translate3d(var(--cx, 0px), var(--cy, 90px), 0) rotate(var(--cr, 240deg)) scale(1);
+    transform: translate3d(var(--cx, 0px), var(--cy, 120px), 0) rotate(var(--cr, 360deg)) scale(0.85);
   }
 }
 
@@ -315,45 +328,45 @@
   100% {
     transform: rotate(0deg) scale(1);
   }
-  18% {
+  16% {
+    transform: rotate(-11deg) scale(1.08);
+  }
+  34% {
+    transform: rotate(11deg) scale(1.1);
+  }
+  52% {
     transform: rotate(-8deg) scale(1.06);
   }
-  36% {
-    transform: rotate(8deg) scale(1.08);
-  }
-  54% {
-    transform: rotate(-6deg) scale(1.05);
-  }
-  72% {
-    transform: rotate(5deg) scale(1.03);
+  70% {
+    transform: rotate(7deg) scale(1.04);
   }
 }
 
 @keyframes codlink-gift-burst {
   0% {
     opacity: 1;
-    transform: translate(-50%, -50%) rotate(var(--angle, 0deg)) translateY(0) scale(0.4);
+    transform: translate(-50%, -50%) rotate(var(--angle, 0deg)) translateY(0) scale(0.45);
   }
-  65% {
+  55% {
     opacity: 1;
   }
   100% {
     opacity: 0;
-    transform: translate(-50%, -50%) rotate(var(--angle, 0deg)) translateY(calc(-1 * var(--dist, 100px))) scale(1.1);
+    transform: translate(-50%, -50%) rotate(var(--angle, 0deg)) translateY(calc(-1 * var(--dist, 122px))) scale(1.2);
   }
 }
 
 @keyframes codlink-medal-forge {
   0% {
     opacity: 0;
-    transform: perspective(900px) scale(0.38) rotateY(-210deg);
+    transform: perspective(900px) scale(0.32) rotateY(-360deg);
   }
-  58% {
+  52% {
     opacity: 1;
-    transform: perspective(900px) scale(1.08) rotateY(14deg);
+    transform: perspective(900px) scale(1.14) rotateY(18deg);
   }
-  78% {
-    transform: perspective(900px) scale(0.98) rotateY(-6deg);
+  76% {
+    transform: perspective(900px) scale(0.96) rotateY(-8deg);
   }
   100% {
     opacity: 1;
@@ -363,25 +376,25 @@
 
 @keyframes codlink-medal-sweep {
   0% {
-    transform: translateX(-160%) skewX(-24deg);
+    transform: translateX(-180%) skewX(-24deg);
     opacity: 0;
   }
-  28% {
-    opacity: 0.78;
+  25% {
+    opacity: 0.92;
   }
   100% {
-    transform: translateX(220%) skewX(-24deg);
+    transform: translateX(250%) skewX(-24deg);
     opacity: 0;
   }
 }
 
 @keyframes codlink-medal-ring {
   0% {
-    transform: translate(-50%, -50%) scale(0.5);
-    opacity: 0.9;
+    transform: translate(-50%, -50%) scale(0.45);
+    opacity: 0.95;
   }
   100% {
-    transform: translate(-50%, -50%) scale(1.95);
+    transform: translate(-50%, -50%) scale(2.15);
     opacity: 0;
   }
 }
@@ -389,16 +402,16 @@
 @keyframes codlink-coin-arc {
   0% {
     opacity: 0;
-    transform: translate(-56px, 24px) scale(0.55) rotate(-18deg);
+    transform: translate(-64px, 28px) scale(0.5) rotate(-24deg);
   }
-  30% {
+  28% {
     opacity: 1;
   }
-  52% {
-    transform: translate(0px, -28px) scale(1.16) rotate(8deg);
+  50% {
+    transform: translate(0px, -34px) scale(1.22) rotate(10deg);
   }
-  80% {
-    transform: translate(42px, 4px) scale(1.04) rotate(-6deg);
+  78% {
+    transform: translate(48px, 5px) scale(1.06) rotate(-8deg);
   }
   100% {
     opacity: 1;
@@ -411,106 +424,114 @@
     opacity: 0;
     transform: translate3d(0, -18px, 0) rotateY(0deg);
   }
-  18% {
-    opacity: 0.95;
+  16% {
+    opacity: 1;
   }
   100% {
     opacity: 0;
-    transform: translate3d(var(--dx, 14px), 110px, 0) rotateY(360deg);
+    transform: translate3d(var(--dx, 14px), 130px, 0) rotateY(540deg);
   }
 }
 
 @keyframes codlink-vault-door-left {
   0% {
     transform: translateX(0%);
-    opacity: 0.96;
+    opacity: 0.98;
   }
-  35% {
+  30% {
     transform: translateX(0%);
-    opacity: 0.96;
+    opacity: 0.98;
   }
   100% {
-    transform: translateX(-108%);
-    opacity: 0.15;
+    transform: translateX(-110%);
+    opacity: 0.1;
   }
 }
 
 @keyframes codlink-vault-door-right {
   0% {
     transform: translateX(0%);
-    opacity: 0.96;
+    opacity: 0.98;
   }
-  35% {
+  30% {
     transform: translateX(0%);
-    opacity: 0.96;
+    opacity: 0.98;
   }
   100% {
-    transform: translateX(108%);
-    opacity: 0.15;
+    transform: translateX(110%);
+    opacity: 0.1;
   }
 }
 
 @keyframes codlink-vault-energy-rise {
   0% {
     opacity: 0;
-    transform: translateY(38px) scaleY(0.55);
+    transform: translateY(42px) scaleY(0.5);
   }
   45% {
-    opacity: 0.9;
+    opacity: 0.95;
   }
   100% {
     opacity: 0;
-    transform: translateY(-48px) scaleY(1.25);
+    transform: translateY(-54px) scaleY(1.3);
   }
 }
 
 .celeb-backdrop {
-  animation: codlink-celeb-fade-in 0.22s ease-out both;
+  animation: codlink-celeb-fade-in 0.2s ease-out both;
 }
 
 .celeb-card-pop {
-  animation: codlink-celeb-pop 0.46s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: codlink-celeb-pop 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.celeb-sunburst-spin {
+  animation: codlink-celeb-sunburst-spin 9s linear infinite;
 }
 
 .celeb-radial-glow {
-  animation: codlink-celeb-radial-pulse 2.4s ease-in-out infinite;
+  animation: codlink-celeb-radial-pulse 2.2s ease-in-out infinite;
 }
 
 .celeb-confetti-dot {
-  animation: codlink-celeb-confetti var(--dur, 1.35s) cubic-bezier(0.16, 0.84, 0.44, 1) var(--delay, 0s) both;
+  animation: codlink-celeb-confetti var(--dur, 1.45s) cubic-bezier(0.16, 0.84, 0.44, 1) var(--delay, 0s) both;
 }
 
 .celeb-gift-idle {
-  animation: codlink-gift-shake 1.6s ease-in-out infinite;
+  animation: codlink-gift-shake 1.4s ease-in-out infinite;
 }
 
 .celeb-gift-shaking {
-  animation: codlink-gift-shake 0.36s ease-in-out 2 both;
+  animation: codlink-gift-shake 0.32s ease-in-out 2 both;
 }
 
 .celeb-spark-ray {
-  animation: codlink-gift-burst 0.78s cubic-bezier(0.16, 0.84, 0.44, 1) var(--delay, 0s) both;
+  animation: codlink-gift-burst 0.82s cubic-bezier(0.16, 0.84, 0.44, 1) var(--delay, 0s) both;
 }
 
 .celeb-medal-forge {
-  animation: codlink-medal-forge 0.85s cubic-bezier(0.2, 0.85, 0.25, 1.05) both;
+  animation: codlink-medal-forge 0.92s cubic-bezier(0.2, 0.85, 0.25, 1.05) both;
   transform-style: preserve-3d;
 }
 
 .celeb-medal-sweep {
-  animation: codlink-medal-sweep 1.25s ease-out 0.35s both;
+  animation: codlink-medal-sweep 1.2s ease-out 0.38s both;
+}
+
+.celeb-medal-sweep-2 {
+  animation: codlink-medal-sweep 1.15s ease-out 0.95s both;
 }
 
 .celeb-medal-ring {
-  animation: codlink-medal-ring 1.15s cubic-bezier(0.12, 0.8, 0.32, 1) 0.15s both;
+  animation: codlink-medal-ring 1.15s cubic-bezier(0.12, 0.8, 0.32, 1) 0.12s both;
 }
 
 .celeb-coin-arc {
-  animation: codlink-coin-arc 0.92s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: codlink-coin-arc 0.96s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .celeb-coin-rain {
-  animation: codlink-coin-rain var(--dur, 1.4s) ease-in var(--delay, 0s) infinite;
+  animation: codlink-coin-rain var(--dur, 1.45s) ease-in var(--delay, 0s) infinite;
 }
 
 .celeb-vault-left {
@@ -522,12 +543,13 @@
 }
 
 .celeb-vault-rise {
-  animation: codlink-vault-energy-rise 1.35s ease-out 0.15s infinite;
+  animation: codlink-vault-energy-rise 1.3s ease-out 0.12s infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .celeb-backdrop,
   .celeb-card-pop,
+  .celeb-sunburst-spin,
   .celeb-radial-glow,
   .celeb-confetti-dot,
   .celeb-gift-idle,
@@ -535,6 +557,7 @@
   .celeb-spark-ray,
   .celeb-medal-forge,
   .celeb-medal-sweep,
+  .celeb-medal-sweep-2,
   .celeb-medal-ring,
   .celeb-coin-arc,
   .celeb-coin-rain,

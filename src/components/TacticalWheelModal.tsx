@@ -12,7 +12,9 @@ import {
   Zap,
 } from 'lucide-react';
 import { ALL_GIFTS_CATALOG } from '../data/gifts';
+import { findTacticalMedalBySlugOrId } from '../data/tacticalMedals';
 import { getCompleteStorageGiftsCatalog } from '../services/giftStorageService';
+import { TrackMeritActionResult } from '../services/tacticalMedalsService';
 import {
   FREE_DAILY_WHEEL_SPINS,
   WHEEL_TICKET_PACKS,
@@ -36,6 +38,7 @@ export interface WheelSpinActionResult {
   spinSource?: WheelSpinSource;
   rankedUp?: boolean;
   newRankName?: string;
+  meritResult?: TrackMeritActionResult;
 }
 
 interface TacticalWheelModalProps {
@@ -227,6 +230,20 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
           newRankName: res.newRankName,
           isFounderTest: res.spinSource === 'founder_test',
         });
+      }
+      if (res.meritResult?.ok && res.meritResult.unlocked) {
+        const unlockedMedal = findTacticalMedalBySlugOrId(
+          res.meritResult.medalSlug || res.meritResult.medalId || 'suerte'
+        );
+        if (unlockedMedal) {
+          enqueueCelebration({
+            id: `medal-merit-${unlockedMedal.slug}-${res.meritResult.totalOwned}-${Date.now()}`,
+            mode: 'medal',
+            medal: unlockedMedal,
+            acquisitionType: 'unlocked',
+            multiplier: Math.max(1, res.meritResult.totalOwned),
+          });
+        }
       }
     }, SPIN_DURATION_MS + 80);
   };

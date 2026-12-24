@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Award,
   CheckCircle2,
@@ -52,6 +53,7 @@ export type MedalCelebrationEvent = {
   mode: 'medal';
   medal: TacticalMedal;
   acquisitionType: 'unlocked' | 'purchased' | 'granted';
+  multiplier?: number;
   categoryLabel?: string;
   subtitle?: string;
   equipLabel?: string;
@@ -92,18 +94,22 @@ interface RewardCelebrationModalProps {
 }
 
 const CONFETTI_PIECES = [
-  { cx: '-96px', cy: '76px', cr: '210deg', color: '#FACC15', delay: '0.02s', dur: '1.25s', left: '46%', top: '34%' },
-  { cx: '92px', cy: '84px', cr: '-190deg', color: '#E2A43B', delay: '0.05s', dur: '1.32s', left: '54%', top: '34%' },
-  { cx: '-124px', cy: '38px', cr: '150deg', color: '#FDE68A', delay: '0.08s', dur: '1.4s', left: '44%', top: '30%' },
-  { cx: '126px', cy: '34px', cr: '-240deg', color: '#38BDF8', delay: '0.06s', dur: '1.28s', left: '56%', top: '30%' },
-  { cx: '-68px', cy: '112px', cr: '300deg', color: '#34D399', delay: '0.1s', dur: '1.45s', left: '48%', top: '32%' },
-  { cx: '66px', cy: '118px', cr: '-280deg', color: '#FBBF24', delay: '0.04s', dur: '1.38s', left: '52%', top: '32%' },
-  { cx: '-142px', cy: '-24px', cr: '190deg', color: '#E2A43B', delay: '0.12s', dur: '1.3s', left: '45%', top: '36%' },
-  { cx: '138px', cy: '-28px', cr: '-160deg', color: '#FDE68A', delay: '0.11s', dur: '1.34s', left: '55%', top: '36%' },
-  { cx: '-40px', cy: '-84px', cr: '240deg', color: '#FACC15', delay: '0.03s', dur: '1.22s', left: '49%', top: '32%' },
-  { cx: '42px', cy: '-92px', cr: '-220deg', color: '#60A5FA', delay: '0.07s', dur: '1.36s', left: '51%', top: '32%' },
-  { cx: '-104px', cy: '-66px', cr: '175deg', color: '#34D399', delay: '0.09s', dur: '1.29s', left: '47%', top: '30%' },
-  { cx: '108px', cy: '-60px', cr: '-210deg', color: '#F59E0B', delay: '0.1s', dur: '1.33s', left: '53%', top: '30%' },
+  { cx: '-104px', cy: '82px', cr: '210deg', color: '#FACC15', delay: '0.02s', dur: '1.3s', left: '46%', top: '34%', w: '8px', h: '12px' },
+  { cx: '98px', cy: '88px', cr: '-190deg', color: '#E2A43B', delay: '0.04s', dur: '1.36s', left: '54%', top: '34%', w: '9px', h: '6px' },
+  { cx: '-134px', cy: '40px', cr: '150deg', color: '#FDE68A', delay: '0.07s', dur: '1.42s', left: '44%', top: '30%', w: '7px', h: '11px' },
+  { cx: '136px', cy: '36px', cr: '-240deg', color: '#38BDF8', delay: '0.05s', dur: '1.32s', left: '56%', top: '30%', w: '8px', h: '8px' },
+  { cx: '-74px', cy: '122px', cr: '300deg', color: '#34D399', delay: '0.09s', dur: '1.48s', left: '48%', top: '32%', w: '10px', h: '6px' },
+  { cx: '72px', cy: '124px', cr: '-280deg', color: '#FBBF24', delay: '0.03s', dur: '1.4s', left: '52%', top: '32%', w: '7px', h: '12px' },
+  { cx: '-150px', cy: '-28px', cr: '190deg', color: '#E2A43B', delay: '0.11s', dur: '1.34s', left: '45%', top: '36%', w: '8px', h: '8px' },
+  { cx: '148px', cy: '-30px', cr: '-160deg', color: '#FDE68A', delay: '0.1s', dur: '1.38s', left: '55%', top: '36%', w: '9px', h: '6px' },
+  { cx: '-44px', cy: '-94px', cr: '240deg', color: '#FACC15', delay: '0.03s', dur: '1.26s', left: '49%', top: '32%', w: '7px', h: '11px' },
+  { cx: '46px', cy: '-100px', cr: '-220deg', color: '#60A5FA', delay: '0.06s', dur: '1.4s', left: '51%', top: '32%', w: '8px', h: '8px' },
+  { cx: '-112px', cy: '-72px', cr: '175deg', color: '#34D399', delay: '0.08s', dur: '1.32s', left: '47%', top: '30%', w: '10px', h: '6px' },
+  { cx: '116px', cy: '-66px', cr: '-210deg', color: '#F59E0B', delay: '0.09s', dur: '1.36s', left: '53%', top: '30%', w: '7px', h: '12px' },
+  { cx: '-18px', cy: '-112px', cr: '260deg', color: '#F472B6', delay: '0.05s', dur: '1.38s', left: '50%', top: '28%', w: '6px', h: '10px' },
+  { cx: '20px', cy: '128px', cr: '-310deg', color: '#FDE047', delay: '0.07s', dur: '1.44s', left: '50%', top: '34%', w: '9px', h: '7px' },
+  { cx: '-156px', cy: '8px', cr: '225deg', color: '#38BDF8', delay: '0.12s', dur: '1.35s', left: '43%', top: '33%', w: '7px', h: '10px' },
+  { cx: '158px', cy: '12px', cr: '-235deg', color: '#F472B6', delay: '0.11s', dur: '1.35s', left: '57%', top: '33%', w: '8px', h: '7px' },
 ];
 
 const BURST_RAYS = Array.from({ length: 12 }, (_, idx) => ({
@@ -249,6 +255,26 @@ export const RewardCelebrationModal: React.FC<RewardCelebrationModalProps> = ({
     }, 520);
   };
 
+  const spinTarget =
+    event.mode === 'spin' && typeof event.amount === 'number' && event.amount > 0
+      ? event.amount
+      : 0;
+  const animatedSpinCount = useAnimatedCounter(
+    spinTarget,
+    event.mode === 'spin' && spinTarget > 0,
+    reducedMotion,
+    850
+  );
+
+  const giftCoinTarget =
+    event.mode === 'linkcoin_gift' ? event.amount : 0;
+  const animatedGiftCoinCount = useAnimatedCounter(
+    giftCoinTarget,
+    event.mode === 'linkcoin_gift',
+    reducedMotion,
+    920
+  );
+
   const purchaseTarget =
     event.mode === 'linkcoin_purchase' ? event.amount : 0;
   const animatedPurchaseCount = useAnimatedCounter(
@@ -286,14 +312,14 @@ export const RewardCelebrationModal: React.FC<RewardCelebrationModalProps> = ({
 
   const hasMoreQueued = queueTotal > 1;
 
-  return (
+  const modalContent = (
     <div
       key={eventKey}
       role="dialog"
       aria-modal="true"
       aria-live="polite"
       onClick={handleBackdropClick}
-      className="celeb-backdrop fixed inset-0 z-[120] bg-black/82 backdrop-blur-sm flex items-center justify-center p-4"
+      className="celeb-backdrop fixed inset-0 z-[9999] bg-black/82 backdrop-blur-sm flex items-center justify-center p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -312,15 +338,38 @@ export const RewardCelebrationModal: React.FC<RewardCelebrationModalProps> = ({
         {/* ===================== MODO 1: RULETA GRATIS (spin) ===================== */}
         {event.mode === 'spin' && (
           <div className="relative space-y-4">
-            {/* Resplandor radial dorado */}
+            {/* Resplandor radial dorado + halo sunburst rotatorio */}
             <div
               aria-hidden="true"
-              className="celeb-radial-glow pointer-events-none absolute left-1/2 top-14 w-56 h-56 rounded-full"
+              className="celeb-radial-glow pointer-events-none absolute left-1/2 top-24 w-64 h-64 rounded-full"
               style={{
                 background:
-                  'radial-gradient(circle, rgba(250,204,21,0.34) 0%, rgba(226,164,59,0.14) 42%, transparent 72%)',
+                  'radial-gradient(circle, rgba(250,204,21,0.38) 0%, rgba(226,164,59,0.16) 44%, transparent 74%)',
               }}
             />
+            {!reducedMotion && (
+              <svg
+                viewBox="0 0 220 220"
+                aria-hidden="true"
+                className="celeb-sunburst-spin pointer-events-none absolute left-1/2 top-24 w-64 h-64 opacity-30"
+              >
+                <defs>
+                  <linearGradient id="codlinkSpinRayGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#FACC15" stopOpacity="0" />
+                    <stop offset="50%" stopColor="#FDE68A" stopOpacity="0.9" />
+                    <stop offset="100%" stopColor="#FACC15" stopOpacity="0" />
+                  </linearGradient>
+                </defs>
+                {Array.from({ length: 12 }, (_, idx) => (
+                  <polygon
+                    key={idx}
+                    points="110,110 100,4 120,4"
+                    fill="url(#codlinkSpinRayGrad)"
+                    transform={`rotate(${idx * 30} 110 110)`}
+                  />
+                ))}
+              </svg>
+            )}
 
             {/* Confeti / chispas ligeras */}
             {!reducedMotion && (
@@ -331,11 +380,13 @@ export const RewardCelebrationModal: React.FC<RewardCelebrationModalProps> = ({
                 {CONFETTI_PIECES.map((piece, idx) => (
                   <span
                     key={idx}
-                    className="celeb-confetti-dot absolute w-2 h-2 rounded-[2px]"
+                    className="celeb-confetti-dot absolute rounded-[2px]"
                     style={
                       {
                         left: piece.left,
                         top: piece.top,
+                        width: piece.w,
+                        height: piece.h,
                         backgroundColor: piece.color,
                         '--cx': piece.cx,
                         '--cy': piece.cy,
@@ -358,7 +409,7 @@ export const RewardCelebrationModal: React.FC<RewardCelebrationModalProps> = ({
               </span>
             </div>
 
-            <div className="relative z-10 mx-auto w-24 h-24 rounded-2xl bg-gradient-to-br from-[#2B2210] to-[#12161E] border border-[#FACC15]/60 flex items-center justify-center shadow-[0_0_28px_rgba(250,204,21,0.32)]">
+            <div className="relative z-10 mx-auto w-24 h-24 rounded-2xl bg-gradient-to-br from-[#2B2210] to-[#12161E] border-2 border-[#FACC15]/75 flex items-center justify-center shadow-[0_0_34px_rgba(250,204,21,0.42)]">
               {event.gift ? (
                 <GiftArtwork gift={event.gift} size="xl" hideVipBadge />
               ) : event.prizeType === 'lc' ? (
@@ -369,12 +420,12 @@ export const RewardCelebrationModal: React.FC<RewardCelebrationModalProps> = ({
             </div>
 
             <div className="relative z-10 space-y-1.5">
-              <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-[#F9FAFB] leading-tight">
+              <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-[#F9FAFB] leading-tight uppercase tracking-tight">
                 ¡Ganaste {event.prizeLabel}!
               </h2>
               {typeof event.amount === 'number' && event.amount > 0 && (
-                <p className="font-mono-tabular text-sm font-bold text-[#FACC15]">
-                  +{event.amount.toLocaleString('es-ES')}{' '}
+                <p className="font-mono-tabular text-lg font-extrabold text-[#FACC15]">
+                  +{animatedSpinCount.toLocaleString('es-ES')}{' '}
                   {event.prizeType === 'lc' ? 'Link Coins' : 'XP'}
                 </p>
               )}
@@ -502,35 +553,45 @@ export const RewardCelebrationModal: React.FC<RewardCelebrationModalProps> = ({
             ) : (
               <>
                 <div className="relative z-10 mx-auto w-28 h-28 flex items-center justify-center">
-                  {/* Explosión radial de destellos al abrir */}
-                  {!reducedMotion &&
-                    BURST_RAYS.map((ray, idx) => (
+                  {/* Anillo de onda expansiva + explosión radial de destellos al abrir */}
+                  {!reducedMotion && (
+                    <>
                       <span
-                        key={idx}
                         aria-hidden="true"
-                        className="celeb-spark-ray pointer-events-none absolute left-1/2 top-1/2 w-1.5 h-5 rounded-full"
-                        style={
-                          {
-                            background: isVipGift
-                              ? idx % 2 === 0
-                                ? '#FACC15'
-                                : '#F472B6'
-                              : idx % 2 === 0
-                              ? '#38BDF8'
-                              : '#34D399',
-                            '--angle': `${ray.angle}deg`,
-                            '--dist': `${ray.dist}px`,
-                            '--delay': ray.delay,
-                          } as React.CSSProperties
-                        }
+                        className="celeb-medal-ring pointer-events-none absolute left-1/2 top-1/2 w-20 h-20 rounded-full border-2"
+                        style={{
+                          borderColor: isVipGift ? '#FACC15' : '#38BDF8',
+                        }}
                       />
-                    ))}
+                      {BURST_RAYS.map((ray, idx) => (
+                        <span
+                          key={idx}
+                          aria-hidden="true"
+                          className="celeb-spark-ray pointer-events-none absolute left-1/2 top-1/2 w-1.5 h-6 rounded-full"
+                          style={
+                            {
+                              background: isVipGift
+                                ? idx % 2 === 0
+                                  ? '#FACC15'
+                                  : '#F472B6'
+                                : idx % 2 === 0
+                                ? '#38BDF8'
+                                : '#34D399',
+                              '--angle': `${ray.angle}deg`,
+                              '--dist': `${ray.dist}px`,
+                              '--delay': ray.delay,
+                            } as React.CSSProperties
+                          }
+                        />
+                      ))}
+                    </>
+                  )}
 
                   <div
-                    className={`celeb-card-pop relative z-10 p-2 rounded-2xl border bg-[#0E1117] ${
+                    className={`celeb-card-pop relative z-10 p-2 rounded-2xl border-2 bg-[#0E1117] ${
                       isVipGift
-                        ? 'border-[#FACC15]/75 shadow-[0_0_28px_rgba(250,204,21,0.35)]'
-                        : 'border-[#38BDF8]/70 shadow-[0_0_26px_rgba(56,189,248,0.3)]'
+                        ? 'border-[#FACC15]/85 shadow-[0_0_32px_rgba(250,204,21,0.42)]'
+                        : 'border-[#38BDF8]/80 shadow-[0_0_30px_rgba(56,189,248,0.36)]'
                     }`}
                   >
                     {event.gift ? (
@@ -546,7 +607,11 @@ export const RewardCelebrationModal: React.FC<RewardCelebrationModalProps> = ({
                   </div>
                 </div>
 
-                <div className="relative z-10 space-y-1.5">
+                <div className="relative z-10 space-y-2">
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#19202C] border border-[#2F394D] text-[11px] font-semibold text-[#E5E7EB]">
+                    <span className="text-[#9CA3AF]">De:</span>
+                    <span className="text-[#FDE68A] font-bold">{event.senderName}</span>
+                  </div>
                   <h2 className="font-display text-2xl font-extrabold text-[#F9FAFB] leading-snug break-words">
                     {event.customHeadline ||
                       `¡${event.senderName} te regaló ${formatGiftDisplayName(
@@ -618,18 +683,35 @@ export const RewardCelebrationModal: React.FC<RewardCelebrationModalProps> = ({
                 </>
               )}
 
-              <div className="celeb-medal-forge relative rounded-full overflow-hidden">
-                <TacticalMedalArtwork medal={event.medal} size="xl" />
-                {/* Barrido diagonal de luz metálica */}
-                {!reducedMotion && (
-                  <span
-                    aria-hidden="true"
-                    className="celeb-medal-sweep pointer-events-none absolute inset-y-0 -left-1/2 w-1/2"
-                    style={{
-                      background:
-                        'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.68) 50%, transparent 100%)',
-                    }}
-                  />
+              <div className="relative">
+                <div className="celeb-medal-forge relative rounded-full overflow-hidden">
+                  <TacticalMedalArtwork medal={event.medal} size="xl" />
+                  {/* Doble barrido diagonal de luz metálica */}
+                  {!reducedMotion && (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="celeb-medal-sweep pointer-events-none absolute inset-y-0 -left-1/2 w-1/2"
+                        style={{
+                          background:
+                            'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.72) 50%, transparent 100%)',
+                        }}
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="celeb-medal-sweep-2 pointer-events-none absolute inset-y-0 -left-1/2 w-2/5"
+                        style={{
+                          background:
+                            'linear-gradient(90deg, transparent 0%, rgba(250,204,21,0.58) 50%, transparent 100%)',
+                        }}
+                      />
+                    </>
+                  )}
+                </div>
+                {typeof event.multiplier === 'number' && event.multiplier >= 1 && (
+                  <span className="absolute -bottom-1 -right-1 z-20 inline-flex items-center justify-center min-w-[36px] h-7 px-2 rounded-full bg-gradient-to-r from-[#E2A43B] via-[#FACC15] to-[#D97706] border-2 border-[#0B0D11] text-[12px] font-black font-mono-tabular text-[#0B0D10] shadow-[0_4px_14px_rgba(250,204,21,0.5)]">
+                    x{Math.max(1, event.multiplier)}
+                  </span>
                 )}
               </div>
             </div>
@@ -750,9 +832,9 @@ export const RewardCelebrationModal: React.FC<RewardCelebrationModalProps> = ({
                       'es-ES'
                     )} Link Coins a ${event.counterpartyName}`}
               </h2>
-              <p className="font-mono-tabular text-base font-extrabold text-[#FACC15]">
+              <p className="font-mono-tabular text-2xl font-extrabold text-[#FACC15]">
                 {event.direction === 'received' ? '+' : ''}
-                {event.amount.toLocaleString('es-ES')} LC
+                {animatedGiftCoinCount.toLocaleString('es-ES')} LC
               </p>
               {event.note && (
                 <p className="text-xs text-[#CBD5E1] italic break-words">
@@ -863,4 +945,9 @@ export const RewardCelebrationModal: React.FC<RewardCelebrationModalProps> = ({
       </div>
     </div>
   );
+
+  if (typeof document === 'undefined') {
+    return modalContent;
+  }
+  return createPortal(modalContent, document.body);
 };
