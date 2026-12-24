@@ -126,14 +126,18 @@ export async function upsertProfileRowInSupabase(
     equipped_rank_id: profile.equippedRankId,
     xp: Math.max(0, Math.floor(profile.xp ?? 0)),
     rank_level: Math.max(1, Math.min(12, Math.floor(profile.rankLevel ?? 1))),
-    is_vip: isOfficialFounder ? true : Boolean(profile.isVip),
-    vip_expires_at: isOfficialFounder ? null : profile.vipExpiresAt ?? null,
-    is_founder: isOfficialFounder,
+    ...(isOfficialFounder
+      ? {
+          is_vip: true,
+          vip_expires_at: null,
+          is_founder: true,
+          link_coins: profile.linkCoins,
+        }
+      : {}),
     profile_completed:
       typeof profile.profileCompleted === 'boolean'
         ? profile.profileCompleted
         : true,
-    link_coins: profile.linkCoins,
     contact_visibility: toSupabaseVisibility(profile.privacy.contactMode),
     privacy_gifts: profile.privacy.gifts,
     privacy_settings: profile.privacy as unknown as Record<string, unknown>,
@@ -188,9 +192,13 @@ export async function upsertProfileRowInSupabase(
       equipped_rank_id: profile.equippedRankId,
       xp: Math.max(0, Math.floor(profile.xp ?? 0)),
       rank_level: Math.max(1, Math.min(12, Math.floor(profile.rankLevel ?? 1))),
-      is_vip: isOfficialFounder ? true : Boolean(profile.isVip),
-      is_founder: isOfficialFounder,
-      link_coins: profile.linkCoins,
+      ...(isOfficialFounder
+        ? {
+            is_vip: true,
+            is_founder: true,
+            link_coins: profile.linkCoins,
+          }
+        : {}),
       contact_visibility: toSupabaseVisibility(profile.privacy.contactMode),
       recovery_phone: profile.phone ?? null,
       recovery_email: profile.recoveryEmail ?? null,
@@ -211,7 +219,6 @@ export async function upsertProfileRowInSupabase(
       role: profile.role,
       xp: Math.max(0, Math.floor(profile.xp ?? 0)),
       rank_level: Math.max(1, Math.min(12, Math.floor(profile.rankLevel ?? 1))),
-      link_coins: profile.linkCoins,
       contact_visibility: toSupabaseVisibility(profile.privacy.contactMode),
       recovery_phone: profile.phone ?? null,
       recovery_email: profile.recoveryEmail ?? null,

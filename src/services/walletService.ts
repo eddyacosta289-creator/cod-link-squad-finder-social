@@ -102,15 +102,8 @@ export async function sendLcOrGiftViaRpc(input: {
     }
 
     const sessionEmail = (session?.user?.email ?? '').toLowerCase().trim();
-    const meta = (session?.user?.user_metadata ?? {}) as Record<string, unknown>;
-    const metaUsername = String(meta.username ?? '').toLowerCase().trim();
-    const metaGamerTag = String(meta.gamer_tag ?? '').toLowerCase().trim();
-    const targetTag = FOUNDER_GAMER_TAG.toLowerCase();
     let effectiveFounder =
-      Boolean(input.isFounder) &&
-      (sessionEmail === FOUNDER_EMAIL ||
-        metaUsername === targetTag ||
-        metaGamerTag === targetTag);
+      Boolean(input.isFounder) && sessionEmail === FOUNDER_EMAIL;
     if (Boolean(input.isFounder) && !effectiveFounder) {
       const check = await verifyCurrentSessionIsStrictFounder();
       effectiveFounder = check.ok;
@@ -368,9 +361,14 @@ export async function sendLcOrGiftViaRpc(input: {
           }
 
           const nowIso = new Date().toISOString();
+          const senderMeta = (session?.user?.user_metadata ?? {}) as Record<
+            string,
+            unknown
+          >;
           const senderLabel =
-            String(meta.gamer_tag ?? meta.username ?? 'Operador').trim() ||
-            'Operador';
+            String(
+              senderMeta.gamer_tag ?? senderMeta.username ?? 'Operador'
+            ).trim() || 'Operador';
           await supabase
             .from('wallet_transactions')
             .insert([
@@ -642,7 +640,7 @@ async function invokeFounderVipRpc(
 }
 
 export async function verifyCurrentSessionIsStrictFounder(
-  fallbackIdentity?: {
+  _fallbackIdentity?: {
     email?: string | null;
     gamerTag?: string | null;
     username?: string | null;
@@ -663,50 +661,42 @@ export async function verifyCurrentSessionIsStrictFounder(
     };
   }
 
-  const targetTag = FOUNDER_GAMER_TAG.toLowerCase();
+  // Verificar identidad autoritativa: correo autenticado del JWT (nunca user_metadata ni fallback cliente)
   const cleanEmail = (user.email ?? '').toLowerCase().trim();
-  const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
-  const metaUsername = String(meta.username ?? '').toLowerCase().trim();
-  const metaGamerTag = String(meta.gamer_tag ?? '').toLowerCase().trim();
-  const fallbackEmail = (fallbackIdentity?.email ?? '').toLowerCase().trim();
-  const fallbackUsername = (fallbackIdentity?.username ?? '')
-    .toLowerCase()
-    .trim();
-  const fallbackGamerTag = (fallbackIdentity?.gamerTag ?? '')
-    .toLowerCase()
-    .trim();
-
-  if (
-    cleanEmail === FOUNDER_EMAIL ||
-    metaUsername === targetTag ||
-    metaGamerTag === targetTag ||
-    fallbackEmail === FOUNDER_EMAIL ||
-    fallbackUsername === targetTag ||
-    fallbackGamerTag === targetTag
-  ) {
+  if (cleanEmail === FOUNDER_EMAIL) {
     return { ok: true, userId: user.id };
+  }
+
+  // Verificación autoritativa en backend vía RPC SECURITY DEFINER (public.is_founder_user)
+  try {
+    const { data: rpcIsFounder, error: rpcErr } = await supabase.rpc('is_founder_user');
+    if (!rpcErr) {
+      if (rpcIsFounder === true) {
+        return { ok: true, userId: user.id };
+      }
+      return {
+        ok: false,
+        errorMessage:
+          'Acción exclusiva para el Director Fundador (Eddyboom28 / eddy.acosta289@gmail.com).',
+      };
+    }
+  } catch {
+    // Continuar al respaldo estricto en profiles si el RPC no está disponible
   }
 
   const { data: profileRow } = await supabase
     .from('profiles')
-    .select('username, gamer_tag, email')
+    .select('email, is_founder')
     .eq('id', user.id)
     .maybeSingle();
 
   const rowObj = profileRow as {
-    username?: string | null;
-    gamer_tag?: string | null;
     email?: string | null;
+    is_founder?: boolean | null;
   } | null;
-  const dbUsername = String(rowObj?.username ?? '').toLowerCase().trim();
-  const dbGamerTag = String(rowObj?.gamer_tag ?? '').toLowerCase().trim();
   const dbEmail = String(rowObj?.email ?? '').toLowerCase().trim();
 
-  if (
-    dbEmail === FOUNDER_EMAIL ||
-    dbUsername === targetTag ||
-    dbGamerTag === targetTag
-  ) {
+  if (dbEmail === FOUNDER_EMAIL && rowObj?.is_founder === true) {
     return { ok: true, userId: user.id };
   }
 

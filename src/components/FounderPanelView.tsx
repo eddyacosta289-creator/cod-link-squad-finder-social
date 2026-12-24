@@ -52,6 +52,7 @@ import {
   updateCreatorEventStatusAsFounder,
 } from '../services/creatorService';
 import { fetchFounderPanelMetrics } from '../services/founderPanelService';
+import { PrivateReceiptImage } from './PrivateReceiptImage';
 import {
   formatGiftDisplayName,
   getCompleteStorageGiftsCatalog,
@@ -1631,9 +1632,9 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                                 >
                                   <div className="flex items-center gap-2.5 min-w-0">
                                     {req.receiptUrl ? (
-                                      <img
+                                      <PrivateReceiptImage
                                         src={req.receiptUrl}
-                                        alt=""
+                                        alt={`Comprobante de ${req.gamerTag}`}
                                         className="w-10 h-10 rounded-lg object-cover border border-[#2D3543] shrink-0"
                                       />
                                     ) : (
@@ -1714,7 +1715,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                                           title="Ampliar captura del comprobante"
                                           className="w-full sm:w-36 h-36 sm:h-28 rounded-xl overflow-hidden border border-[#2D3543] hover:border-[#E2A43B] bg-[#0B0D10] shrink-0 cursor-pointer transition-colors"
                                         >
-                                          <img
+                                          <PrivateReceiptImage
                                             src={req.receiptUrl}
                                             alt={`Comprobante de ${req.gamerTag}`}
                                             className="w-full h-full object-cover"

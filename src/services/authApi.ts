@@ -772,7 +772,6 @@ export async function registerWithEmailPassword(input: {
         gender: normalizedGender,
         avatar_url: input.avatarUrl,
         contact_visibility: 'public',
-        is_founder: isFounder,
         profile_completed: true,
         has_seen_onboarding: false,
       },

@@ -46,6 +46,7 @@ import {
   sanitizeCreatorPlatformUrl,
   sanitizeSocialProfileUrl,
 } from './sessionService';
+import { verifyCurrentSessionIsStrictFounder } from './walletService';
 
 const VALID_ROLES: PlayerRole[] = [
   'Rusher',
@@ -415,11 +416,13 @@ export async function fetchAllProfilesForFounderCreatorManager(
   users: FounderCreatorAccountRecord[];
   errorMessage?: string;
 }> {
-  if (!isStrictFounderAccount(currentUser)) {
+  const founderCheck = await verifyCurrentSessionIsStrictFounder();
+  if (!founderCheck.ok) {
     return {
       ok: false,
       users: [],
       errorMessage:
+        founderCheck.errorMessage ||
         'Solo el Director Fundador (Eddyboom28) puede gestionar Creadores Verificados.',
     };
   }
@@ -963,11 +966,13 @@ export async function fetchPendingCreatorRequestsForFounder(
   requests: FounderCreatorAccountRecord[];
   errorMessage?: string;
 }> {
-  if (!isStrictFounderAccount(currentUser)) {
+  const founderCheck = await verifyCurrentSessionIsStrictFounder();
+  if (!founderCheck.ok) {
     return {
       ok: false,
       requests: [],
       errorMessage:
+        founderCheck.errorMessage ||
         'Solo el Director Fundador (Eddyboom28) puede revisar solicitudes de creador.',
     };
   }
@@ -1044,11 +1049,13 @@ export async function fetchAllCreatorRequestsForFounder(
   requests: FounderCreatorAccountRecord[];
   errorMessage?: string;
 }> {
-  if (!isStrictFounderAccount(currentUser)) {
+  const founderCheck = await verifyCurrentSessionIsStrictFounder();
+  if (!founderCheck.ok) {
     return {
       ok: false,
       requests: [],
       errorMessage:
+        founderCheck.errorMessage ||
         'Solo el Director Fundador (Eddyboom28) puede consultar solicitudes de creador.',
     };
   }
@@ -1132,11 +1139,13 @@ export async function searchProfilesForCreatorBadgeAsFounder(params: {
   users: FounderCreatorAccountRecord[];
   errorMessage?: string;
 }> {
-  if (!isStrictFounderAccount(params.currentUser)) {
+  const founderCheck = await verifyCurrentSessionIsStrictFounder();
+  if (!founderCheck.ok) {
     return {
       ok: false,
       users: [],
       errorMessage:
+        founderCheck.errorMessage ||
         'Solo el Director Fundador (Eddyboom28) puede buscar usuarios para asignar insignias.',
     };
   }
@@ -1226,10 +1235,12 @@ export async function reviewCreatorRequestAsFounder(params: {
   currentUser: UserProfile | null;
   activationOrigin?: CreatorActivationOrigin;
 }): Promise<{ ok: boolean; message: string; originLabel?: string }> {
-  if (!isStrictFounderAccount(params.currentUser)) {
+  const founderCheck = await verifyCurrentSessionIsStrictFounder();
+  if (!founderCheck.ok) {
     return {
       ok: false,
       message:
+        founderCheck.errorMessage ||
         'Acción exclusiva para el Director Fundador (Eddyboom28 / eddy.acosta289@gmail.com).',
     };
   }
@@ -1240,6 +1251,52 @@ export async function reviewCreatorRequestAsFounder(params: {
   const origin: CreatorActivationOrigin =
     params.activationOrigin ?? 'verified_payment';
   const originLabel = CREATOR_ACTIVATION_ORIGIN_LABELS[origin];
+
+  // Preferir RPC SECURITY DEFINER en backend cuando esté desplegado
+  try {
+    const { data: rpcData, error: rpcErr } = await supabase.rpc(
+      'founder_review_creator_request',
+      {
+        p_target_user_id: params.targetUserId,
+        p_decision: params.decision,
+        p_fee_paid: origin === 'verified_payment',
+      }
+    );
+    if (!rpcErr) {
+      const obj = (rpcData ?? {}) as { ok?: boolean; error?: string; message?: string };
+      if (obj.ok === false) {
+        return {
+          ok: false,
+          message: obj.error || obj.message || 'No autorizado para ejecutar esta acción.',
+        };
+      }
+      return {
+        ok: true,
+        originLabel: params.decision === 'approved' ? originLabel : undefined,
+        message:
+          params.decision === 'approved'
+            ? `¡Creador activado! Origen registrado: ${originLabel}. Ya tiene acceso completo en Zona Creadores.`
+            : params.decision === 'pending'
+            ? 'Solicitud devuelta a estado Pendiente.'
+            : params.decision === 'in_review'
+            ? 'Solicitud marcada En revisión.'
+            : 'Solicitud rechazada.',
+      };
+    }
+    const isMissingRpc =
+      rpcErr.code === 'PGRST202' ||
+      rpcErr.code === '42883' ||
+      /could not find the function|function .* does not exist/i.test(rpcErr.message ?? '');
+    if (!isMissingRpc) {
+      return {
+        ok: false,
+        message: rpcErr.message || 'No se pudo actualizar la solicitud en Supabase.',
+      };
+    }
+  } catch {
+    // Continuar con actualización protegida por RLS
+  }
+
   const nowIso = new Date().toISOString();
   const dynamicPayload: Record<string, unknown> =
     params.decision === 'approved'
@@ -1339,15 +1396,49 @@ export async function clearCreatorRequestAsFounder(params: {
   targetUserId: string;
   currentUser: UserProfile | null;
 }): Promise<{ ok: boolean; message: string }> {
-  if (!isStrictFounderAccount(params.currentUser)) {
+  const founderCheck = await verifyCurrentSessionIsStrictFounder();
+  if (!founderCheck.ok) {
     return {
       ok: false,
       message:
+        founderCheck.errorMessage ||
         'Acción exclusiva para el Director Fundador (Eddyboom28 / eddy.acosta289@gmail.com).',
     };
   }
   if (!isSupabaseUuid(params.targetUserId)) {
     return { ok: false, message: 'ID de usuario inválido.' };
+  }
+
+  try {
+    const { data: rpcData, error: rpcErr } = await supabase.rpc(
+      'founder_clear_creator_request',
+      { p_target_user_id: params.targetUserId }
+    );
+    if (!rpcErr) {
+      const obj = (rpcData ?? {}) as { ok?: boolean; error?: string; message?: string };
+      if (obj.ok === false) {
+        return {
+          ok: false,
+          message: obj.error || obj.message || 'No autorizado para eliminar la solicitud.',
+        };
+      }
+      return {
+        ok: true,
+        message: 'Solicitud de creador eliminada del panel.',
+      };
+    }
+    const isMissingRpc =
+      rpcErr.code === 'PGRST202' ||
+      rpcErr.code === '42883' ||
+      /could not find the function|function .* does not exist/i.test(rpcErr.message ?? '');
+    if (!isMissingRpc) {
+      return {
+        ok: false,
+        message: rpcErr.message || 'No se pudo eliminar la solicitud en Supabase.',
+      };
+    }
+  } catch {
+    // Continuar con actualización protegida por RLS
   }
 
   const nowIso = new Date().toISOString();
@@ -1420,10 +1511,12 @@ export async function setUserVerifiedCreatorStatusAsFounder(params: {
   currentUser: UserProfile | null;
   activationOrigin?: CreatorActivationOrigin;
 }): Promise<{ ok: boolean; message: string; originLabel?: string }> {
-  if (!isStrictFounderAccount(params.currentUser)) {
+  const founderCheck = await verifyCurrentSessionIsStrictFounder();
+  if (!founderCheck.ok) {
     return {
       ok: false,
       message:
+        founderCheck.errorMessage ||
         'Acción exclusiva para el Director Fundador (Eddyboom28 / eddy.acosta289@gmail.com).',
     };
   }

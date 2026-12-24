@@ -12,7 +12,7 @@ import {
   FounderWheelSummary,
   UserProfile,
 } from '../types/codlink';
-import { isStrictFounderAccount } from './sessionService';
+import { verifyCurrentSessionIsStrictFounder } from './walletService';
 
 function toFiniteNumber(raw: unknown): number {
   const num = Number(raw ?? 0);
@@ -66,10 +66,12 @@ export async function fetchFounderPanelMetrics(
   metrics?: FounderPanelMetrics;
   errorMessage?: string;
 }> {
-  if (!isStrictFounderAccount(currentUser)) {
+  const founderCheck = await verifyCurrentSessionIsStrictFounder();
+  if (!founderCheck.ok) {
     return {
       ok: false,
       errorMessage:
+        founderCheck.errorMessage ||
         'Acceso denegado. El Panel Fundador es exclusivo para Eddyboom28 (eddy.acosta289@gmail.com).',
     };
   }

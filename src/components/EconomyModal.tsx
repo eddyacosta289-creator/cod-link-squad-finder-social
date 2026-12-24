@@ -50,6 +50,7 @@ import {
   validatePaymentReceiptFile,
 } from '../services/mediaStorageService';
 import { searchPlayersInSupabase } from '../services/presenceService';
+import { PrivateReceiptImage } from './PrivateReceiptImage';
 import { getGiftFinalPrice } from '../services/progressionService';
 import {
   FOUNDER_ACTIVATION_SCHEDULE_NOTICE,
@@ -1416,7 +1417,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                               className="w-10 h-10 rounded-lg overflow-hidden border border-[#2D3542] shrink-0 cursor-pointer"
                               title="Ver captura del comprobante"
                             >
-                              <img
+                              <PrivateReceiptImage
                                 src={req.receiptUrl}
                                 alt={`Comprobante ${req.packageName}`}
                                 referrerPolicy="no-referrer"
@@ -1855,7 +1856,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                               className="w-10 h-10 rounded-lg overflow-hidden border border-[#2D3542] shrink-0 cursor-pointer"
                               title="Ampliar captura"
                             >
-                              <img
+                              <PrivateReceiptImage
                                 src={req.receiptUrl}
                                 alt={`Comprobante ${req.packageName}`}
                                 referrerPolicy="no-referrer"
@@ -1917,7 +1918,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <img
+            <PrivateReceiptImage
               src={receiptPreviewZoom}
               alt="Comprobante de pago ampliado"
               referrerPolicy="no-referrer"

@@ -612,24 +612,143 @@ export async function uploadChatImageMedia(file: File): Promise<string> {
   });
 }
 
+export const PAYMENT_RECEIPTS_BUCKET = 'payment-receipts';
+export const PRIVATE_RECEIPT_PREFIX = 'private-storage://payment-receipts/';
+const SIGNED_RECEIPT_TTL_SECONDS = 3600; // 1 hora
+const SIGNED_RECEIPT_CACHE_TTL_MS = 50 * 60 * 1000; // 50 minutos
+const SIGNED_URL_CACHE = new Map<string, { url: string; expiresAt: number }>();
+
+const PRIVATE_BUCKET_URL_MARKERS = [
+  `/storage/v1/object/public/${PAYMENT_RECEIPTS_BUCKET}/`,
+  `/storage/v1/object/authenticated/${PAYMENT_RECEIPTS_BUCKET}/`,
+  `/storage/v1/object/sign/${PAYMENT_RECEIPTS_BUCKET}/`,
+];
+
+const BARE_RECEIPT_PATH_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[a-zA-Z0-9._-]+$/i;
+
+function isSafeStorageObjectPath(objectPath: string): boolean {
+  const clean = objectPath.trim();
+  if (!clean || clean.startsWith('/') || clean.includes('..') || clean.includes('\\')) {
+    return false;
+  }
+  return /^[a-zA-Z0-9._/-]+$/.test(clean);
+}
+
+function extractPrivateReceiptPath(raw: string | null | undefined): string | null {
+  const clean = (raw ?? '').trim();
+  if (!clean) return null;
+
+  if (clean.startsWith(PRIVATE_RECEIPT_PREFIX)) {
+    const tail = clean.slice(PRIVATE_RECEIPT_PREFIX.length);
+    return isSafeStorageObjectPath(tail) ? tail : null;
+  }
+
+  for (const marker of PRIVATE_BUCKET_URL_MARKERS) {
+    const idx = clean.indexOf(marker);
+    if (idx === -1) continue;
+    const tail = clean.slice(idx + marker.length).split('?')[0].split('#')[0];
+    try {
+      const decoded = decodeURIComponent(tail);
+      return isSafeStorageObjectPath(decoded) ? decoded : null;
+    } catch {
+      return null;
+    }
+  }
+
+  if (BARE_RECEIPT_PATH_REGEX.test(clean) && isSafeStorageObjectPath(clean)) {
+    return clean;
+  }
+
+  return null;
+}
+
+export function isPrivateReceiptUrlRef(raw: string | null | undefined): boolean {
+  return extractPrivateReceiptPath(raw) !== null;
+}
+
+export async function resolvePaymentReceiptDisplayUrl(
+  rawUrl: string | null | undefined
+): Promise<string> {
+  const clean = (rawUrl ?? '').trim();
+  if (!clean) return '';
+
+  // 1. Comprobantes en el bucket privado "payment-receipts" -> Signed URL temporal (3600s)
+  const privateObjectPath = extractPrivateReceiptPath(clean);
+  if (privateObjectPath) {
+    const cacheKey = `${PAYMENT_RECEIPTS_BUCKET}:${privateObjectPath}`;
+    const cached = SIGNED_URL_CACHE.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.url;
+    }
+
+    try {
+      const { data, error } = await supabase.storage
+        .from(PAYMENT_RECEIPTS_BUCKET)
+        .createSignedUrl(privateObjectPath, SIGNED_RECEIPT_TTL_SECONDS);
+      if (!error && data?.signedUrl) {
+        SIGNED_URL_CACHE.set(cacheKey, {
+          url: data.signedUrl,
+          expiresAt: Date.now() + SIGNED_RECEIPT_CACHE_TTL_MS,
+        });
+        return data.signedUrl;
+      }
+    } catch {
+      return '';
+    }
+    return '';
+  }
+
+  // 2. Compatibilidad de lectura para comprobantes antiguos con URL pública HTTPS/HTTP guardada
+  if (clean.startsWith('https://') || clean.startsWith('http://')) {
+    return clean;
+  }
+  return '';
+}
+
 export function validatePaymentReceiptFile(file: File): void {
   validateImageFile(file);
+}
+
+function mapPrivateReceiptUploadError(rawMessage?: string | null): string {
+  const msg = (rawMessage ?? '').trim();
+  const lower = msg.toLowerCase();
+  if (!msg) {
+    return 'No se pudo subir el comprobante al bucket privado payment-receipts.';
+  }
+  if (lower.includes('bucket not found') || lower.includes('not found')) {
+    return 'El bucket privado "payment-receipts" no existe o no está accesible en Supabase Storage.';
+  }
+  if (
+    lower.includes('row-level security') ||
+    lower.includes('unauthorized') ||
+    lower.includes('not authorized') ||
+    lower.includes('permission') ||
+    lower.includes('403')
+  ) {
+    return 'Permisos insuficientes (RLS) para subir tu comprobante al bucket privado payment-receipts.';
+  }
+  return mapStorageUploadError(msg);
 }
 
 export async function uploadPaymentReceiptMedia(file: File): Promise<string> {
   const authUid = await requireAuthenticatedUserId();
   const { mime, ext } = validateImageFile(file);
-  const path = `payment-receipts/${authUid}/${Date.now()}-${randomSuffix()}.${ext}`;
-  const url = await uploadToCodlinkBucket({
-    path,
-    file,
-    contentType: mime,
-    upsert: false,
-  });
-  if (!url.startsWith('https://') && !url.startsWith('http://')) {
-    throw new Error('URL de comprobante inválida.');
+  const objectName = `${authUid}/${Date.now()}-${randomSuffix()}.${ext}`;
+
+  const { error } = await supabase.storage
+    .from(PAYMENT_RECEIPTS_BUCKET)
+    .upload(objectName, file, {
+      contentType: mime,
+      upsert: false,
+      cacheControl: '3600',
+    });
+
+  if (error) {
+    throw new Error(mapPrivateReceiptUploadError(error.message));
   }
-  return url;
+
+  return `${PRIVATE_RECEIPT_PREFIX}${objectName}`;
 }
 
 export async function uploadVoiceNoteMedia(blob: Blob): Promise<string> {
@@ -687,6 +806,12 @@ function extractStorageBucketAndPath(
 ): { bucket: string; path: string } | null {
   const raw = (publicUrl ?? '').trim();
   if (!raw) return null;
+
+  const privatePath = extractPrivateReceiptPath(raw);
+  if (privatePath) {
+    return { bucket: PAYMENT_RECEIPTS_BUCKET, path: privatePath };
+  }
+
   for (const bucket of [EVENTS_MEDIA_BUCKET, CODLINK_MEDIA_BUCKET]) {
     const marker = `/storage/v1/object/public/${bucket}/`;
     const idx = raw.indexOf(marker);

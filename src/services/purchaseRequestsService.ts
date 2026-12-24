@@ -16,8 +16,8 @@ import {
   FOUNDER_EMAIL,
   FOUNDER_GAMER_TAG,
   isFounderGamerTag,
-  isStrictFounderAccount,
 } from './sessionService';
+import { PRIVATE_RECEIPT_PREFIX } from './mediaStorageService';
 import { sendNotificationToRecipientsInSupabase } from './tacticalSquadService';
 import {
   activatePaidVipViaRpc,
@@ -45,12 +45,38 @@ export function extractPurchaseRequestFromMessageText(text: string): {
   };
 }
 
+const BARE_RECEIPT_PATH_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[a-zA-Z0-9._-]+$/i;
+
 function sanitizeSafeUrl(raw: string | null | undefined): string {
   const clean = (raw ?? '').trim();
+  if (clean.startsWith(PRIVATE_RECEIPT_PREFIX)) {
+    const tail = clean.slice(PRIVATE_RECEIPT_PREFIX.length);
+    if (tail && !tail.includes('..') && !tail.includes('\\') && /^[a-zA-Z0-9._/-]+$/.test(tail)) {
+      return clean;
+    }
+    return '';
+  }
+  if (
+    BARE_RECEIPT_PATH_REGEX.test(clean) &&
+    !clean.includes('..') &&
+    !clean.includes('\\')
+  ) {
+    return `${PRIVATE_RECEIPT_PREFIX}${clean}`;
+  }
   if (clean.startsWith('https://') || clean.startsWith('http://')) {
     return clean;
   }
   return '';
+}
+
+function isRpcMissingError(err: { code?: string; message?: string } | null): boolean {
+  if (!err) return false;
+  return (
+    err.code === 'PGRST202' ||
+    err.code === '42883' ||
+    /could not find the function|function .* does not exist/i.test(err.message ?? '')
+  );
 }
 
 function normalizePurchaseStatus(
@@ -296,8 +322,8 @@ export interface FounderPurchaseRequestsSnapshot {
 export async function fetchFounderPurchaseRequestsSnapshot(
   currentUser: UserProfile | null
 ): Promise<FounderPurchaseRequestsSnapshot> {
-  const check = await verifyCurrentSessionIsStrictFounder(currentUser);
-  if (!check.ok && !isStrictFounderAccount(currentUser)) {
+  const check = await verifyCurrentSessionIsStrictFounder();
+  if (!check.ok) {
     return {
       requests: [],
       pendingCount: 0,
@@ -575,6 +601,42 @@ export async function approvePurchaseRequestAsFounder(
     };
   }
 
+  // Preferir RPC atómico SECURITY DEFINER en Supabase cuando esté desplegado
+  try {
+    const { data: rpcData, error: rpcErr } = await supabase.rpc(
+      'founder_approve_purchase_request',
+      { p_request_id: request.id }
+    );
+    if (!rpcErr) {
+      const obj = (rpcData ?? {}) as { ok?: boolean; error?: string; message?: string };
+      if (obj.ok === false) {
+        return {
+          ok: false,
+          message: obj.error || obj.message || 'No se pudo aprobar la solicitud.',
+        };
+      }
+      return {
+        ok: true,
+        message:
+          obj.message ||
+          (request.requestType === 'vip'
+            ? `Compra VIP aprobada para ${request.gamerTag}. Membresía activa por 30 días.`
+            : `Pago aprobado: se acreditaron +${Math.max(
+                0,
+                Math.floor(request.coinsAmount)
+              ).toLocaleString('es-ES')} LC a ${request.gamerTag}.`),
+      };
+    }
+    if (!isRpcMissingError(rpcErr)) {
+      return {
+        ok: false,
+        message: rpcErr.message || 'No se pudo aprobar la solicitud en Supabase.',
+      };
+    }
+  } catch {
+    // Respaldo a flujo RLS-protected si el RPC aún no está desplegado
+  }
+
   const updateRes = await updatePurchaseStatusRow(request.id, 'aprobado', true);
   if (!updateRes.ok) {
     return {
@@ -683,6 +745,34 @@ export async function markPurchaseRequestPendingAsFounder(
     };
   }
 
+  try {
+    const { data: rpcData, error: rpcErr } = await supabase.rpc(
+      'founder_set_purchase_status',
+      { p_request_id: request.id, p_status: 'pendiente' }
+    );
+    if (!rpcErr) {
+      const obj = (rpcData ?? {}) as { ok?: boolean; error?: string; message?: string };
+      if (obj.ok === false) {
+        return {
+          ok: false,
+          message: obj.error || obj.message || 'No se pudo marcar como pendiente.',
+        };
+      }
+      return {
+        ok: true,
+        message: `Solicitud de ${request.gamerTag} marcada en estado Pendiente (en revisión).`,
+      };
+    }
+    if (!isRpcMissingError(rpcErr)) {
+      return {
+        ok: false,
+        message: rpcErr.message || 'No se pudo marcar la solicitud como pendiente.',
+      };
+    }
+  } catch {
+    // Respaldo a actualización RLS-protected
+  }
+
   const res = await updatePurchaseStatusRow(request.id, 'pendiente', false);
   if (!res.ok) {
     return {
@@ -717,6 +807,34 @@ export async function cancelPurchaseRequestAsFounder(
       ok: false,
       message: 'No se puede cancelar una solicitud que ya fue aprobada y acreditada.',
     };
+  }
+
+  try {
+    const { data: rpcData, error: rpcErr } = await supabase.rpc(
+      'founder_set_purchase_status',
+      { p_request_id: request.id, p_status: 'cancelado' }
+    );
+    if (!rpcErr) {
+      const obj = (rpcData ?? {}) as { ok?: boolean; error?: string; message?: string };
+      if (obj.ok === false) {
+        return {
+          ok: false,
+          message: obj.error || obj.message || 'No se pudo cancelar la solicitud.',
+        };
+      }
+      return {
+        ok: true,
+        message: `Solicitud de ${request.gamerTag} cancelada sin acreditar monedas ni VIP.`,
+      };
+    }
+    if (!isRpcMissingError(rpcErr)) {
+      return {
+        ok: false,
+        message: rpcErr.message || 'No se pudo cancelar la solicitud.',
+      };
+    }
+  } catch {
+    // Respaldo a actualización RLS-protected
   }
 
   const res = await updatePurchaseStatusRow(request.id, 'cancelado', false);
@@ -755,6 +873,36 @@ export async function deletePurchaseRequestAsFounder(
         founderCheck.errorMessage ||
         'Acción disponible exclusivamente para el Director Fundador.',
     };
+  }
+
+  try {
+    const { data: rpcData, error: rpcErr } = await supabase.rpc(
+      'founder_delete_purchase_request',
+      { p_request_id: request.id }
+    );
+    if (!rpcErr) {
+      const obj = (rpcData ?? {}) as { ok?: boolean; error?: string; message?: string };
+      if (obj.ok === false) {
+        return {
+          ok: false,
+          message: obj.error || obj.message || 'No se pudo eliminar la solicitud.',
+        };
+      }
+      return {
+        ok: true,
+        message: `Registro de solicitud de ${request.gamerTag} eliminado.`,
+      };
+    }
+    if (!isRpcMissingError(rpcErr)) {
+      return {
+        ok: false,
+        message:
+          rpcErr.message ||
+          'No se pudo eliminar el registro de solicitud en Supabase.',
+      };
+    }
+  } catch {
+    // Respaldo a borrado RLS-protected
   }
 
   const res = await supabase

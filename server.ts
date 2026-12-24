@@ -200,7 +200,11 @@ function parseCookies(cookieHeader: string | undefined): Record<string, string> 
     const key = part.slice(0, idx).trim();
     const val = part.slice(idx + 1).trim();
     if (key) {
-      out[key] = decodeURIComponent(val);
+      try {
+        out[key] = decodeURIComponent(val);
+      } catch {
+        out[key] = val;
+      }
     }
   }
   return out;
@@ -610,8 +614,16 @@ async function startServer() {
     const store = readAccountsStore();
     const tagLower = gamerTag.toLowerCase();
     const isFounderIdentity = isFounderEmail(email) || isFounderTag(gamerTag);
+    if (isFounderIdentity) {
+      res.status(403).json({
+        error:
+          'Este correo o usuario está reservado exclusivamente para el Director Fundador.',
+      });
+      return;
+    }
+
     const existingByEmailIdx = store.accounts.findIndex((a) => a.email === email);
-    if (existingByEmailIdx >= 0 && !isFounderIdentity) {
+    if (existingByEmailIdx >= 0) {
       res.status(409).json({
         error:
           'Este correo ya está registrado. Cambia a "Entrar" para iniciar sesión.',
@@ -622,7 +634,7 @@ async function startServer() {
     const existingByTagIdx = store.accounts.findIndex(
       (a) => a.gamerTagLower === tagLower
     );
-    if (existingByTagIdx >= 0 && !isFounderIdentity) {
+    if (existingByTagIdx >= 0) {
       res.status(409).json({
         error: 'Ese nombre de jugador ya está en uso. Elige otro o inicia sesión.',
       });
@@ -631,30 +643,6 @@ async function startServer() {
 
     const salt = crypto.randomBytes(16).toString('hex');
     const hash = hashPassword(password, salt);
-
-    const founderMatchIdx =
-      existingByTagIdx >= 0 ? existingByTagIdx : existingByEmailIdx;
-    if (isFounderIdentity && founderMatchIdx >= 0) {
-      const existing = store.accounts[founderMatchIdx];
-      existing.email = email;
-      existing.gamerTagLower = FOUNDER_GAMER_TAG.toLowerCase();
-      existing.authProvider = 'password';
-      existing.passwordSalt = salt;
-      existing.passwordHash = hash;
-      existing.profile = {
-        ...existing.profile,
-        email,
-        gamerTag: FOUNDER_GAMER_TAG,
-        isFounder: true,
-        isVip: true,
-        linkCoins: Math.max(existing.profile.linkCoins, 50000),
-      };
-      writeAccountsStore(store);
-      const token = signSessionToken(existing.id);
-      setSessionCookie(req, res, token);
-      res.status(200).json({ profile: existing.profile, token });
-      return;
-    }
 
     const id = `usr-${crypto.randomUUID()}`;
     const profile = buildInitialProfile({
@@ -709,41 +697,9 @@ async function startServer() {
     }
 
     const store = readAccountsStore();
-    let account = store.accounts.find(
+    const account = store.accounts.find(
       (a) => a.email === identifier || a.gamerTagLower === identifier
     );
-
-    if (
-      !account &&
-      (isFounderEmail(identifier) || isFounderTag(identifier)) &&
-      password.length >= 8
-    ) {
-      const id = `usr-${crypto.randomUUID()}`;
-      const salt = crypto.randomBytes(16).toString('hex');
-      const hash = hashPassword(password, salt);
-      const founderEmail = FOUNDER_EMAIL;
-      const profile = buildInitialProfile({
-        id,
-        email: founderEmail,
-        authProvider: 'password',
-        gamerTag: FOUNDER_GAMER_TAG,
-        codUid: '7001-0028-2026',
-        role: 'IGL',
-        avatarUrl:
-          '/src/assets/images/operator_avatar_valkyrie_1795576668685.jpg',
-      });
-      account = {
-        id,
-        email: founderEmail,
-        gamerTagLower: FOUNDER_GAMER_TAG.toLowerCase(),
-        authProvider: 'password',
-        passwordSalt: salt,
-        passwordHash: hash,
-        profile,
-      };
-      store.accounts.push(account);
-      writeAccountsStore(store);
-    }
 
     if (
       !account ||
@@ -877,13 +833,13 @@ async function startServer() {
         expiresAt: Date.now() + expiresInSeconds * 1000,
       });
 
-      res.json({
+      res.status(503).json({
+        error:
+          'El envío automático de códigos de recuperación desde el servidor local no está configurado. Usa la recuperación segura por correo de Supabase.',
         challengeId,
         channel,
         maskedDestination,
         expiresInSeconds,
-        deliveryMode: 'preview',
-        previewOtp: otp,
       });
     }
   );
@@ -1276,38 +1232,11 @@ async function startServer() {
             .filter((x): x is string => typeof x === 'string')
             .slice(0, 200)
         : current.pendingFriendIds,
-      sentGifts: Array.isArray(incoming.sentGifts)
-        ? incoming.sentGifts
-            .slice(0, 200)
-            .filter(
-              (item): item is UserGiftRecord =>
-                Boolean(item) &&
-                typeof item.giftId === 'string' &&
-                typeof item.count === 'number' &&
-                Number.isFinite(item.count) &&
-                item.count > 0 &&
-                typeof item.fromOrToTag === 'string'
-            )
-            .map((item) => ({
-              giftId: item.giftId.slice(0, 40),
-              count: Math.floor(item.count),
-              direction: 'sent' as const,
-              fromOrToTag: item.fromOrToTag.slice(0, 32),
-              lastDateLabel:
-                typeof item.lastDateLabel === 'string'
-                  ? item.lastDateLabel.slice(0, 24)
-                  : 'Ahora',
-            }))
-        : current.sentGifts,
-      linkCoins:
-        typeof incoming.linkCoins === 'number' &&
-        Number.isFinite(incoming.linkCoins) &&
-        incoming.linkCoins >= 0
-          ? Math.floor(incoming.linkCoins)
-          : current.linkCoins,
-      isVip: current.isFounder ? true : Boolean(incoming.isVip ?? current.isVip),
-      // El estado de Fundador nunca es editable desde el cliente
-      isFounder: Boolean(current.isFounder && isFounderTag(current.gamerTag)),
+      // Saldo, regalos, estado VIP y rol de Fundador nunca son editables desde el cliente
+      sentGifts: current.sentGifts,
+      linkCoins: current.linkCoins,
+      isVip: current.isFounder ? true : Boolean(current.isVip),
+      isFounder: Boolean(current.isFounder && isFounderEmail(current.email ?? '')),
       gamerTag: current.gamerTag,
     };
 

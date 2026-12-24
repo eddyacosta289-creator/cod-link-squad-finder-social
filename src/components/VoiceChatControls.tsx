@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { uploadChatImageMedia } from '../services/mediaStorageService';
 import { VoiceNoteMeta } from '../types/codlink';
+import { PrivateReceiptImage } from './PrivateReceiptImage';
 import { TacticalEmojiInputPicker } from './TacticalEmojiInputPicker';
 
 interface SpeechRecognitionAlternativeLike {
@@ -184,11 +185,10 @@ export const ChatImageBubble: React.FC<ChatImageBubbleProps> = ({
       }`}
       aria-label="Ampliar imagen adjunta"
     >
-      <img
+      <PrivateReceiptImage
         src={imageUrl}
         alt="Captura compartida en el chat"
         className="max-h-56 w-auto max-w-full object-cover rounded-xl transition-transform duration-200 group-hover:scale-[1.02]"
-        loading="lazy"
       />
       <span className="absolute bottom-2 right-2 px-2 py-1 rounded-lg bg-black/65 text-[#F1F3F5] text-[10px] font-semibold inline-flex items-center gap-1 backdrop-blur-sm">
         <Maximize2 className="w-3 h-3" aria-hidden="true" />
@@ -234,12 +234,13 @@ export const ChatImageLightbox: React.FC<ChatImageLightboxProps> = ({
       >
         <X className="w-5 h-5" />
       </button>
-      <img
-        src={imageUrl}
-        alt="Vista ampliada"
-        onClick={(e) => e.stopPropagation()}
-        className="max-h-[88dvh] max-w-[94vw] object-contain rounded-2xl border border-[#2A303D] shadow-2xl"
-      />
+      <div onClick={(e) => e.stopPropagation()}>
+        <PrivateReceiptImage
+          src={imageUrl}
+          alt="Vista ampliada"
+          className="max-h-[88dvh] max-w-[94vw] object-contain rounded-2xl border border-[#2A303D] shadow-2xl"
+        />
+      </div>
     </div>
   );
 };

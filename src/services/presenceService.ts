@@ -135,10 +135,7 @@ export async function fetchPublicProfilesByIds(
     return colRes.data as unknown as SupabaseProfileRow[];
   }
 
-  const fallbackRes = await supabase.from('profiles').select('*').in('id', ids);
-  return !fallbackRes.error && Array.isArray(fallbackRes.data)
-    ? (fallbackRes.data as SupabaseProfileRow[])
-    : [];
+  return [];
 }
 
 async function fetchPublicProfileDirectoryRows(): Promise<{
@@ -171,15 +168,9 @@ async function fetchPublicProfileDirectoryRows(): Promise<{
     };
   }
 
-  const fallback = await supabase
-    .from('profiles')
-    .select('*')
-    .order('last_seen', { ascending: false, nullsFirst: false })
-    .limit(300);
-
   return {
-    data: (fallback.data as SupabaseProfileRow[] | null) ?? null,
-    error: fallback.error,
+    data: null,
+    error: colRes.error ?? viewRes.error,
   };
 }
 
