@@ -10,6 +10,7 @@ import {
   Gift,
   Lock,
   MessageCircle,
+  MoreVertical,
   Phone,
   Share2,
   ShieldAlert,
@@ -163,6 +164,8 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
   const [copiedShareMsgId, setCopiedShareMsgId] = useState<string | null>(null);
   const [blockPanelOpen, setBlockPanelOpen] = useState(false);
   const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement | null>(null);
   const [blockReason, setBlockReason] = useState(BLOCK_REASONS[0]);
   const [blockingUser, setBlockingUser] = useState(false);
   const [purchaseActionBusyId, setPurchaseActionBusyId] = useState<string | null>(
@@ -171,6 +174,27 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
   const [purchaseFeedbackById, setPurchaseFeedbackById] = useState<
     Record<string, { ok: boolean; message: string }>
   >({});
+
+  useEffect(() => {
+    if (!moreMenuOpen) return;
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (
+        moreMenuRef.current &&
+        !moreMenuRef.current.contains(e.target as Node)
+      ) {
+        setMoreMenuOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoreMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [moreMenuOpen]);
 
   // Estado de Llamada de Voz y Videollamada WebRTC 1 a 1
   const [callStatus, setCallStatus] = useState<PrivateCallStatus>('idle');
@@ -1022,10 +1046,10 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
         aria-labelledby="private-chat-title"
         className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4 max-w-full overflow-x-hidden"
       >
-        <div className="w-full max-w-full sm:max-w-lg bg-[#14171C] border-t sm:border border-[#282E3A] rounded-t-3xl sm:rounded-2xl h-[85dvh] sm:h-[560px] flex flex-col overflow-hidden">
-          {/* Cabecera del chat privado 1 a 1 */}
-          <div className="px-3.5 sm:px-5 py-3 sm:py-3.5 border-b border-[#222731] flex flex-col gap-2.5 bg-[#101318] min-w-0">
-            <div className="flex items-start gap-2.5 sm:gap-3 min-w-0 w-full">
+        <div className="w-full max-w-full sm:max-w-lg bg-[#14171C] border-t sm:border border-[#282E3A] rounded-t-3xl sm:rounded-2xl h-[92dvh] sm:h-[580px] flex flex-col overflow-hidden">
+          {/* Cabecera compacta del chat privado 1 a 1 (todas las cuentas) */}
+          <div className="px-3 sm:px-4 py-2 sm:py-2.5 border-b border-[#222731] flex flex-col gap-2 bg-[#101318] min-w-0 shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0 w-full">
               <button
                 type="button"
                 onClick={() =>
@@ -1051,48 +1075,46 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                   gender={targetPlayer.gender}
                   isFounder={Boolean(targetPlayer.isFounder)}
                   founderFrameStyle={targetPlayer.founderFrameStyle}
-                  size="md"
+                  size="sm"
                 />
               </button>
               <button
                 type="button"
                 onClick={onVisitProfile}
-                className="flex-1 min-w-0 text-left cursor-pointer group space-y-1"
+                className="flex-1 min-w-0 text-left cursor-pointer group"
               >
-                <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                <div className="flex items-center gap-1.5 min-w-0">
                   <h2
                     id="private-chat-title"
-                    className="text-sm sm:text-[15px] font-semibold text-[#F1F3F5] group-hover:text-[#E2A43B] transition-colors break-words leading-snug"
+                    className="text-sm font-semibold text-[#F1F3F5] group-hover:text-[#E2A43B] transition-colors truncate leading-tight"
                   >
                     {targetPlayer.gamerTag}
                   </h2>
                   <RankEmblem rank={targetRank} size="xs" />
+                  {targetPlayer.isVerifiedCreator && (
+                    <VerifiedCreatorBadge size="xs" />
+                  )}
                 </div>
-                {(targetPlayer.isFounder || targetPlayer.isVerifiedCreator) && (
-                  <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                    {targetPlayer.isFounder && (
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24] leading-tight">
-                        <Award className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
-                        <span>{FOUNDER_BADGE_LABEL}</span>
-                      </span>
-                    )}
-                    {targetPlayer.isVerifiedCreator && (
-                      <VerifiedCreatorBadge size="xs" />
-                    )}
-                  </div>
-                )}
-                <p className="text-[11px] text-[#9CA3AF] flex items-center gap-1 min-w-0 leading-snug">
-                  <Lock className="w-3 h-3 text-[#E2A43B] shrink-0" aria-hidden="true" />
-                  <span className="break-words">
-                    Privado 1 a 1 ·{' '}
-                    {friendshipStatus === 'friends' ? 'Amigos' : targetPlayer.role}
-                  </span>
-                </p>
+                <div className="mt-0.5 flex items-center gap-1.5 flex-wrap min-w-0">
+                  {targetPlayer.isFounder && (
+                    <span className="inline-flex items-center gap-1 px-1.5 py-[1px] rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[9px] font-bold text-[#FBBF24] leading-tight">
+                      <Award className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                      <span>{FOUNDER_BADGE_LABEL}</span>
+                    </span>
+                  )}
+                  <p className="text-[11px] text-[#9CA3AF] flex items-center gap-1 min-w-0 leading-tight truncate">
+                    <Lock className="w-2.5 h-2.5 text-[#E2A43B] shrink-0" aria-hidden="true" />
+                    <span className="truncate">
+                      Privado · {friendshipStatus === 'friends' ? 'Amigos' : targetPlayer.role}
+                    </span>
+                  </p>
+                </div>
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-[#1C212B] w-full min-w-0">
-              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+            {/* Fila única compacta de acciones principales + menú ⋮ para secundarias */}
+            <div className="flex flex-nowrap items-center justify-between gap-1.5 pt-1.5 border-t border-[#1C212B] w-full min-w-0">
+              <div className="flex flex-nowrap items-center gap-1.5 min-w-0">
                 {!isPeerBlocked && (
                   <>
                     <button
@@ -1100,7 +1122,7 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                       onClick={() => handleStartPrivateCall('voice')}
                       aria-label={`Llamada de voz con ${targetPlayer.gamerTag}`}
                       title="Llamada de voz"
-                      className={`min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl border cursor-pointer transition-colors ${
+                      className={`min-w-[36px] min-h-[34px] w-9 h-[34px] sm:w-[38px] sm:h-9 flex items-center justify-center rounded-xl border cursor-pointer transition-colors shrink-0 ${
                         callStatus !== 'idle' && callMode === 'voice'
                           ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
                           : 'bg-[#141A22] border-[#26303E] text-emerald-400 hover:bg-[#1B2430]'
@@ -1113,7 +1135,7 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                       onClick={() => handleStartPrivateCall('video')}
                       aria-label={`Videollamada con ${targetPlayer.gamerTag}`}
                       title="Videollamada"
-                      className={`min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl border cursor-pointer transition-colors ${
+                      className={`min-w-[36px] min-h-[34px] w-9 h-[34px] sm:w-[38px] sm:h-9 flex items-center justify-center rounded-xl border cursor-pointer transition-colors shrink-0 ${
                         callStatus !== 'idle' && callMode === 'video'
                           ? 'bg-sky-500/20 border-sky-400/60 text-sky-300'
                           : 'bg-[#141A22] border-[#26303E] text-sky-400 hover:bg-[#1B2430]'
@@ -1123,61 +1145,95 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                     </button>
                   </>
                 )}
-                {!targetIsFounder && onBlockAndReport && (
-                  <button
-                    type="button"
-                    onClick={() => setBlockPanelOpen((v) => !v)}
-                    aria-label={`Bloquear y reportar a ${targetPlayer.gamerTag}`}
-                    title="Bloquear / Reportar"
-                    className={`min-w-[38px] min-h-[38px] px-2.5 py-1.5 flex items-center justify-center gap-1 rounded-xl border text-[11px] font-semibold cursor-pointer transition-colors ${
-                      blockPanelOpen
-                        ? 'bg-[#3A161B] border-[#7F2932] text-[#FCA5A5]'
-                        : 'bg-[#1A1316] border-[#3B2024] text-[#FCA5A5] hover:bg-[#2A181C]'
-                    }`}
-                  >
-                    <ShieldAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span className="hidden sm:inline">Bloquear / Reportar</span>
-                  </button>
-                )}
-                {!targetIsFounder && currentUser.id !== targetPlayer.id && (
-                  <button
-                    type="button"
-                    onClick={() => setReportModalOpen(true)}
-                    aria-label={`Reportar usuario ${targetPlayer.gamerTag}`}
-                    title="Reportar usuario"
-                    className="min-w-[38px] min-h-[38px] px-2.5 py-1.5 flex items-center justify-center gap-1 rounded-xl border bg-[#241315] hover:bg-[#341A1D] border-[#EF4444]/55 text-[#FCA5A5] text-[11px] font-semibold cursor-pointer transition-colors"
-                  >
-                    <Flag className="w-3.5 h-3.5 shrink-0 text-[#F87171]" aria-hidden="true" />
-                    <span className="hidden sm:inline">Reportar usuario</span>
-                  </button>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5 shrink-0 ml-auto">
-                <button
-                  type="button"
-                  onClick={onVisitProfile}
-                  aria-label={`Visitar perfil de ${targetPlayer.gamerTag}`}
-                  title="Visitar perfil"
-                  className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl border border-[#222936] bg-[#141820] text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#1E232C] cursor-pointer transition-colors"
-                >
-                  <User className="w-4 h-4" />
-                </button>
                 <button
                   type="button"
                   onClick={onOpenSendGift}
                   aria-label={`Enviar regalo a ${targetPlayer.gamerTag}`}
                   title="Enviar regalo"
-                  className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl border border-[#E2A43B]/35 bg-[#1B1710] text-[#E2A43B] hover:bg-[#262015] cursor-pointer transition-colors"
+                  className="min-w-[36px] min-h-[34px] w-9 h-[34px] sm:w-[38px] sm:h-9 flex items-center justify-center rounded-xl border border-[#E2A43B]/35 bg-[#1B1710] text-[#E2A43B] hover:bg-[#262015] cursor-pointer transition-colors shrink-0"
                 >
                   <Gift className="w-4 h-4" />
                 </button>
+              </div>
+
+              <div className="flex flex-nowrap items-center gap-1.5 shrink-0 ml-auto">
+                <div ref={moreMenuRef} className="relative shrink-0">
+                  <button
+                    type="button"
+                    aria-label="Más opciones del chat"
+                    aria-expanded={moreMenuOpen}
+                    aria-haspopup="menu"
+                    title="Más opciones"
+                    onClick={() => setMoreMenuOpen((v) => !v)}
+                    className={`min-w-[36px] min-h-[34px] w-9 h-[34px] sm:w-[38px] sm:h-9 flex items-center justify-center rounded-xl border cursor-pointer transition-colors ${
+                      moreMenuOpen
+                        ? 'bg-[#232A36] border-[#E2A43B]/55 text-[#FBBF24]'
+                        : 'border-[#222936] bg-[#141820] text-[#CBD5E1] hover:text-[#F1F3F5] hover:bg-[#1E232C]'
+                    }`}
+                  >
+                    <MoreVertical className="w-4 h-4" aria-hidden="true" />
+                  </button>
+
+                  {moreMenuOpen && (
+                    <div
+                      role="menu"
+                      aria-label="Acciones secundarias del chat"
+                      className="absolute right-0 top-full mt-1.5 z-50 w-52 rounded-xl bg-[#161A22] border border-[#2D3545] shadow-2xl py-1 overflow-hidden"
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          onVisitProfile();
+                        }}
+                        className="w-full px-3 py-2 text-left text-xs font-medium text-[#E5E7EB] hover:bg-[#222936] flex items-center gap-2 cursor-pointer transition-colors"
+                      >
+                        <User className="w-3.5 h-3.5 text-[#E2A43B] shrink-0" aria-hidden="true" />
+                        <span>Ver perfil</span>
+                      </button>
+
+                      {!targetIsFounder && onBlockAndReport && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setMoreMenuOpen(false);
+                            setBlockPanelOpen((v) => !v);
+                          }}
+                          className="w-full px-3 py-2 text-left text-xs font-medium text-[#FCA5A5] hover:bg-[#2A181C] flex items-center gap-2 cursor-pointer transition-colors"
+                        >
+                          <ShieldAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>
+                            {blockPanelOpen ? 'Ocultar bloqueo' : 'Bloquear / Moderar'}
+                          </span>
+                        </button>
+                      )}
+
+                      {!targetIsFounder && currentUser.id !== targetPlayer.id && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setMoreMenuOpen(false);
+                            setReportModalOpen(true);
+                          }}
+                          className="w-full px-3 py-2 text-left text-xs font-medium text-[#FCA5A5] hover:bg-[#2A181C] flex items-center gap-2 cursor-pointer transition-colors"
+                        >
+                          <Flag className="w-3.5 h-3.5 text-[#F87171] shrink-0" aria-hidden="true" />
+                          <span>Reportar usuario</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
                 <button
                   type="button"
                   onClick={onClose}
                   aria-label="Cerrar chat privado"
                   title="Cerrar chat"
-                  className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl border border-[#222936] bg-[#141820] text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#1E232C] cursor-pointer transition-colors"
+                  className="min-w-[36px] min-h-[34px] w-9 h-[34px] sm:w-[38px] sm:h-9 flex items-center justify-center rounded-xl border border-[#222936] bg-[#141820] text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#1E232C] cursor-pointer transition-colors shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1731,22 +1787,22 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
             <div ref={bottomRef} />
           </div>
 
-          {/* Respuestas rápidas tácticas */}
-          <div className="px-3 sm:px-4 pt-2.5 pb-1 bg-[#14171C] border-t border-[#222731] flex flex-wrap items-center gap-1.5">
+          {/* Respuestas rápidas tácticas en una sola fila compacta deslizable */}
+          <div className="px-2.5 sm:px-4 pt-1.5 pb-1 bg-[#14171C] border-t border-[#222731] flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
             {QUICK_REPLIES.map((reply) => (
               <button
                 key={reply}
                 type="button"
                 onClick={() => onSendMessage(reply)}
-                className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#0E1116] hover:bg-[#1C212A] border border-[#262C37] text-[11px] font-medium text-[#D1D5DB] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                className="min-h-[28px] px-2.5 py-0.5 rounded-lg bg-[#0E1116] hover:bg-[#1C212A] border border-[#262C37] text-[11px] font-medium text-[#D1D5DB] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
               >
                 {reply}
               </button>
             ))}
           </div>
 
-          {/* Input de envío, adjuntar foto y chat de voz */}
-          <div className="p-3 sm:p-4 pt-2 bg-[#14171C] min-w-0 w-full">
+          {/* Input de envío, adjuntar foto, emojis y chat de voz en una sola línea */}
+          <div className="px-2.5 sm:px-4 pt-1.5 pb-2.5 sm:pb-3 bg-[#14171C] min-w-0 w-full shrink-0">
             <VoiceChatBar
               draft={draft}
               onDraftChange={setDraft}
@@ -1755,7 +1811,7 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
               onSendImageMessage={(imageUrl, caption) =>
                 onSendMessage(caption, undefined, imageUrl)
               }
-              placeholder={`Mensaje privado a ${targetPlayer.gamerTag}...`}
+              placeholder="Mensaje privado..."
               submitAriaLabel="Enviar mensaje privado"
               compact
             />

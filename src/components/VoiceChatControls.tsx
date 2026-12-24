@@ -806,7 +806,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
       ) : (
         <form
           onSubmit={handleFormSubmit}
-          className="flex flex-wrap min-[420px]:flex-nowrap items-center gap-1.5 sm:gap-2 min-w-0 w-full max-w-full"
+          className="flex flex-nowrap items-center gap-1.5 min-w-0 w-full max-w-full"
         >
           {onSendImageMessage && (
             <>
@@ -823,8 +823,10 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
                 onClick={() => fileInputRef.current?.click()}
                 aria-label="Adjuntar foto o captura de pantalla"
                 title="Adjuntar foto o captura"
-                className={`order-3 min-[420px]:order-1 ${
-                  compact ? 'min-w-[40px] min-h-[40px]' : 'min-w-[42px] min-h-[42px]'
+                className={`${
+                  compact
+                    ? 'min-w-[34px] min-h-[34px] w-[34px] h-[34px] sm:min-w-[38px] sm:min-h-[38px] sm:w-[38px] sm:h-[38px]'
+                    : 'min-w-[40px] min-h-[40px] w-10 h-10'
                 } rounded-xl bg-[#1A2029] hover:bg-[#232B37] border ${
                   stagedImageFile ? 'border-[#E2A43B]' : 'border-[#2E3644]'
                 } hover:border-[#E2A43B]/60 text-[#D1D5DB] hover:text-[#E2A43B] flex items-center justify-center transition-colors cursor-pointer shrink-0`}
@@ -854,13 +856,13 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
               };
             }}
             placeholder={
-              stagedImageFile ? 'Agregar comentario a la foto (opcional)...' : placeholder
+              stagedImageFile ? 'Comentario (opcional)...' : placeholder
             }
-            className={`order-1 min-[420px]:order-2 flex-1 min-w-0 basis-[calc(100%-52px)] min-[420px]:basis-auto w-full ${
-              compact ? 'min-h-[40px]' : 'min-h-[42px]'
-            } px-3 py-2 rounded-xl bg-[#0B0D10] border border-[#252B35] text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]`}
+            className={`min-w-0 flex-1 w-full ${
+              compact ? 'min-h-[34px] h-[34px] sm:min-h-[38px] sm:h-[38px]' : 'min-h-[40px] h-10'
+            } px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#0B0D10] border border-[#252B35] text-sm text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]`}
           />
-          <div className="order-4 min-[420px]:order-3 shrink-0 flex items-center">
+          <div className="shrink-0 flex items-center">
             <TacticalEmojiInputPicker
               inputRef={textInputRef}
               selectionRef={textSelectionRef}
@@ -878,8 +880,10 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
             onClick={startVoiceCapture}
             aria-label="Grabar nota de voz o dictar por micrófono"
             title="Chat de voz · Grabar nota de voz"
-            className={`order-5 min-[420px]:order-4 ${
-              compact ? 'min-w-[40px] min-h-[40px]' : 'min-w-[44px] min-h-[44px]'
+            className={`${
+              compact
+                ? 'min-w-[34px] min-h-[34px] w-[34px] h-[34px] sm:min-w-[38px] sm:min-h-[38px] sm:w-[38px] sm:h-[38px]'
+                : 'min-w-[40px] min-h-[40px] w-10 h-10'
             } rounded-xl bg-[#1A2029] hover:bg-[#232B37] border border-[#2E3644] hover:border-[#E2A43B]/60 text-[#E2A43B] flex items-center justify-center transition-colors cursor-pointer shrink-0`}
           >
             <Mic className="w-4 h-4" aria-hidden="true" />
@@ -888,8 +892,10 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
             type="submit"
             disabled={!canSubmit || uploadingImage}
             aria-label={submitAriaLabel}
-            className={`order-2 min-[420px]:order-5 ${
-              compact ? 'min-w-[42px] min-h-[40px]' : 'min-w-[44px] min-h-[44px]'
+            className={`${
+              compact
+                ? 'min-w-[36px] min-h-[34px] w-9 h-[34px] sm:min-w-[40px] sm:min-h-[38px] sm:w-10 sm:h-[38px]'
+                : 'min-w-[42px] min-h-[40px] w-[42px] h-10'
             } rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-40 text-[#0B0D10] flex items-center justify-center transition-colors cursor-pointer shrink-0`}
           >
             {uploadingImage ? (

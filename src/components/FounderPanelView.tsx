@@ -5,6 +5,8 @@ import {
   BarChart3,
   CalendarClock,
   Check,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Coins,
   Crown,
@@ -31,9 +33,10 @@ import { ALL_GIFTS_CATALOG } from '../data/gifts';
 import {
   CREATOR_ACTIVATION_ORIGIN_LABELS,
   CreatorActivationOrigin,
+  clearCreatorRequestAsFounder,
   deleteCreatorEventAsFounder,
+  fetchAllCreatorRequestsForFounder,
   fetchCreatorEventsFromSupabase,
-  fetchPendingCreatorRequestsForFounder,
   getCreatorEventStatusLabel,
   isCreatorEventActive,
   isCreatorEventApproved,
@@ -179,17 +182,27 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [metrics, setMetrics] = useState<FounderPanelMetrics | null>(null);
-  const [purchaseFilter, setPurchaseFilter] = useState<'pendientes' | 'todas'>(
-    'pendientes'
-  );
+  const [requestCategoryTab, setRequestCategoryTab] = useState<
+    'link_coins' | 'vip' | 'creator'
+  >('link_coins');
+  const [purchaseFilter, setPurchaseFilter] = useState<
+    'pendientes' | 'aprobadas' | 'canceladas' | 'todas'
+  >('pendientes');
+  const [expandedRequestIds, setExpandedRequestIds] = useState<
+    Record<string, boolean>
+  >({});
   const [expandedReceiptUrl, setExpandedReceiptUrl] = useState<string | null>(
     null
   );
   const [purchaseBusyId, setPurchaseBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmDeleteCreatorId, setConfirmDeleteCreatorId] = useState<
+    string | null
+  >(null);
   const [purchaseActionMsgById, setPurchaseActionMsgById] = useState<
     Record<string, { ok: boolean; message: string }>
   >({});
+  const requestsCenterRef = useRef<HTMLDivElement | null>(null);
   const [directRequests, setDirectRequests] = useState<PurchaseRequestRecord[]>(
     purchaseRequests
   );
@@ -382,7 +395,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
       }
       setCreatorRequestsErrorMsg('');
       try {
-        const res = await fetchPendingCreatorRequestsForFounder(
+        const res = await fetchAllCreatorRequestsForFounder(
           profileRef.current
         );
         if (!isMountedRef.current) return;
@@ -642,7 +655,24 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
         ...prev,
         [req.id]: res,
       }));
-      await refreshPurchaseRequestsDirect(false);
+      if (res.ok) {
+        const nextStatus =
+          action === 'approve'
+            ? ('aprobado' as const)
+            : action === 'pending'
+            ? ('pendiente' as const)
+            : ('cancelado' as const);
+        setDirectRequests((prev) => {
+          const next = prev.map((item) =>
+            item.id === req.id ? { ...item, status: nextStatus } : item
+          );
+          setDirectPendingCount(
+            next.filter((item) => item.status === 'pendiente').length
+          );
+          return next;
+        });
+      }
+      await refreshPurchaseRequestsDirect(true);
     } finally {
       setPurchaseBusyId(null);
     }
@@ -655,6 +685,11 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
       const res = await onDeletePurchaseRequest(req);
       if (res.ok) {
         setConfirmDeleteId(null);
+        setExpandedRequestIds((prev) => {
+          const next = { ...prev };
+          delete next[req.id];
+          return next;
+        });
         setHasDirectSnapshot(true);
         setDirectRequests((prev) => {
           const next = prev.filter((item) => item.id !== req.id);
@@ -663,7 +698,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
           );
           return next;
         });
-        await refreshPurchaseRequestsDirect(false);
+        await refreshPurchaseRequestsDirect(true);
       } else {
         setPurchaseActionMsgById((prev) => ({
           ...prev,
@@ -677,7 +712,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
 
   const handleReviewCreatorRequest = async (
     account: FounderCreatorAccountRecord,
-    decision: 'approved' | 'in_review' | 'rejected',
+    decision: 'approved' | 'pending' | 'in_review' | 'rejected',
     activationOrigin?: CreatorActivationOrigin
   ) => {
     if (!isStrictFounder || creatorRequestBusyId) return false;
@@ -698,19 +733,18 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
         [account.id]: res,
       }));
       if (res.ok) {
-        if (decision === 'in_review') {
-          setCreatorRequests((prev) =>
-            prev.map((item) =>
-              item.id === account.id
-                ? { ...item, creatorStatus: 'in_review' }
-                : item
-            )
-          );
-        } else {
-          setCreatorRequests((prev) =>
-            prev.filter((item) => item.id !== account.id)
-          );
-        }
+        setCreatorRequests((prev) =>
+          prev.map((item) =>
+            item.id === account.id
+              ? {
+                  ...item,
+                  creatorStatus: decision,
+                  isCreator: decision === 'approved',
+                  isVerifiedCreator: decision === 'approved',
+                }
+              : item
+          )
+        );
         if (
           account.id !== profile.id &&
           (decision === 'approved' || decision === 'rejected')
@@ -738,6 +772,40 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
         setCreatorActivationError(res.message);
       }
       return false;
+    } finally {
+      setCreatorRequestBusyId(null);
+    }
+  };
+
+  const handleDeleteCreatorRequest = async (
+    account: FounderCreatorAccountRecord
+  ) => {
+    if (!isStrictFounder || creatorRequestBusyId) return;
+    setCreatorRequestBusyId(`${account.id}-delete`);
+    try {
+      const res = await clearCreatorRequestAsFounder({
+        targetUserId: account.id,
+        currentUser: profile,
+      });
+      if (res.ok) {
+        setConfirmDeleteCreatorId(null);
+        setExpandedRequestIds((prev) => {
+          const next = { ...prev };
+          delete next[`creator-${account.id}`];
+          return next;
+        });
+        setCreatorRequests((prev) =>
+          prev.filter((item) => item.id !== account.id)
+        );
+        if (onCreatorVerificationChanged) {
+          await onCreatorVerificationChanged();
+        }
+      } else {
+        setCreatorRequestFeedbackById((prev) => ({
+          ...prev,
+          [account.id]: res,
+        }));
+      }
     } finally {
       setCreatorRequestBusyId(null);
     }
@@ -1186,47 +1254,1012 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
               </button>
             </div>
 
-            {/* Totales de recargas y solicitudes */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="p-3.5 rounded-xl bg-[#0E1116] border border-[#F59E0B]/35 space-y-1">
-                <div className="flex items-center justify-between text-xs text-[#FCD34D]">
-                  <span className="font-semibold">Solicitudes pendientes</span>
-                  <Clock className="w-4 h-4" aria-hidden="true" />
-                </div>
-                <p className="font-display text-2xl font-bold font-mono-tabular text-[#FDE68A]">
-                  {pendingReqs.length.toLocaleString('es-ES')}
-                </p>
-                <p className="text-[11px] font-mono-tabular text-[#9CA3AF]">
-                  ${pendingUsd.toFixed(2)} USD en espera
-                </p>
-              </div>
+            {/* Tarjetas de resumen interactivas (filtran y enfocan la bandeja unificada) */}
+            {(() => {
+              const lcRequests = allFinanceRequests.filter(
+                (r) => r.requestType === 'link_coins'
+              );
+              const vipRequests = allFinanceRequests.filter(
+                (r) => r.requestType === 'vip'
+              );
+              const lcPendingCount = lcRequests.filter(
+                (r) => r.status === 'pendiente'
+              ).length;
+              const vipPendingCount = vipRequests.filter(
+                (r) => r.status === 'pendiente'
+              ).length;
+              const creatorPendingCount = creatorRequests.filter(
+                (u) =>
+                  u.creatorStatus === 'pending' ||
+                  u.creatorStatus === 'in_review'
+              ).length;
 
-              <div className="p-3.5 rounded-xl bg-[#0E1116] border border-emerald-500/35 space-y-1">
-                <div className="flex items-center justify-between text-xs text-[#6EE7B7]">
-                  <span className="font-semibold">Recargas aprobadas</span>
-                  <Check className="w-4 h-4" aria-hidden="true" />
-                </div>
-                <p className="font-display text-2xl font-bold font-mono-tabular text-[#6EE7B7]">
-                  {approvedReqs.length.toLocaleString('es-ES')}
-                </p>
-                <p className="text-[11px] font-mono-tabular text-[#9CA3AF]">
-                  ${approvedUsd.toFixed(2)} USD confirmados
-                </p>
-              </div>
+              const matchesPurchaseStatus = (r: PurchaseRequestRecord) => {
+                if (purchaseFilter === 'pendientes')
+                  return r.status === 'pendiente';
+                if (purchaseFilter === 'aprobadas')
+                  return r.status === 'aprobado';
+                if (purchaseFilter === 'canceladas')
+                  return r.status === 'cancelado';
+                return true;
+              };
 
-              <div className="p-3.5 rounded-xl bg-[#0E1116] border border-[#2C3340] space-y-1">
-                <div className="flex items-center justify-between text-xs text-[#CBD5E1]">
-                  <span className="font-semibold">Total registradas</span>
-                  <Receipt className="w-4 h-4 text-[#94A3B8]" aria-hidden="true" />
-                </div>
-                <p className="font-display text-2xl font-bold font-mono-tabular text-[#F1F3F5]">
-                  {allFinanceRequests.length.toLocaleString('es-ES')}
-                </p>
-                <p className="text-[11px] font-mono-tabular text-[#9CA3AF]">
-                  {cancelledReqs.length.toLocaleString('es-ES')} canceladas
-                </p>
-              </div>
-            </div>
+              const matchesCreatorStatus = (u: FounderCreatorAccountRecord) => {
+                if (purchaseFilter === 'pendientes') {
+                  return (
+                    u.creatorStatus === 'pending' ||
+                    u.creatorStatus === 'in_review'
+                  );
+                }
+                if (purchaseFilter === 'aprobadas')
+                  return u.creatorStatus === 'approved';
+                if (purchaseFilter === 'canceladas')
+                  return u.creatorStatus === 'rejected';
+                return true;
+              };
+
+              const jumpToFilter = (
+                nextFilter: 'pendientes' | 'aprobadas' | 'todas'
+              ) => {
+                setPurchaseFilter(nextFilter);
+                if (requestCategoryTab === 'creator') {
+                  const hasLc =
+                    nextFilter === 'todas'
+                      ? lcRequests.length > 0
+                      : lcRequests.some((r) =>
+                          nextFilter === 'pendientes'
+                            ? r.status === 'pendiente'
+                            : r.status === 'aprobado'
+                        );
+                  const hasVip =
+                    nextFilter === 'todas'
+                      ? vipRequests.length > 0
+                      : vipRequests.some((r) =>
+                          nextFilter === 'pendientes'
+                            ? r.status === 'pendiente'
+                            : r.status === 'aprobado'
+                        );
+                  if (!hasLc && hasVip) {
+                    setRequestCategoryTab('vip');
+                  } else {
+                    setRequestCategoryTab('link_coins');
+                  }
+                }
+                window.requestAnimationFrame(() => {
+                  requestsCenterRef.current?.scrollIntoView({
+                    behavior: 'smooth',
+                    block: 'nearest',
+                  });
+                });
+              };
+
+              const activePurchaseItems = (
+                requestCategoryTab === 'vip' ? vipRequests : lcRequests
+              ).filter(matchesPurchaseStatus);
+              const activeCreatorItems = creatorRequests.filter(
+                matchesCreatorStatus
+              );
+
+              return (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <button
+                      type="button"
+                      aria-pressed={purchaseFilter === 'pendientes'}
+                      onClick={() => jumpToFilter('pendientes')}
+                      className={`text-left p-3.5 rounded-xl bg-[#0E1116] border space-y-1 cursor-pointer transition-all hover:bg-[#15181F] ${
+                        purchaseFilter === 'pendientes'
+                          ? 'border-[#F59E0B] ring-1 ring-[#F59E0B]/45'
+                          : 'border-[#F59E0B]/35'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-xs text-[#FCD34D]">
+                        <span className="font-semibold">
+                          Solicitudes pendientes
+                        </span>
+                        <Clock className="w-4 h-4" aria-hidden="true" />
+                      </div>
+                      <p className="font-display text-2xl font-bold font-mono-tabular text-[#FDE68A]">
+                        {pendingReqs.length.toLocaleString('es-ES')}
+                      </p>
+                      <p className="text-[11px] font-mono-tabular text-[#9CA3AF] flex items-center justify-between gap-2">
+                        <span>${pendingUsd.toFixed(2)} USD en espera</span>
+                        <span className="text-[#FCD34D] font-sans font-semibold">
+                          Ver →
+                        </span>
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-pressed={purchaseFilter === 'aprobadas'}
+                      onClick={() => jumpToFilter('aprobadas')}
+                      className={`text-left p-3.5 rounded-xl bg-[#0E1116] border space-y-1 cursor-pointer transition-all hover:bg-[#131B18] ${
+                        purchaseFilter === 'aprobadas'
+                          ? 'border-emerald-400 ring-1 ring-emerald-400/45'
+                          : 'border-emerald-500/35'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-xs text-[#6EE7B7]">
+                        <span className="font-semibold">Recargas aprobadas</span>
+                        <Check className="w-4 h-4" aria-hidden="true" />
+                      </div>
+                      <p className="font-display text-2xl font-bold font-mono-tabular text-[#6EE7B7]">
+                        {approvedReqs.length.toLocaleString('es-ES')}
+                      </p>
+                      <p className="text-[11px] font-mono-tabular text-[#9CA3AF] flex items-center justify-between gap-2">
+                        <span>${approvedUsd.toFixed(2)} USD confirmados</span>
+                        <span className="text-[#6EE7B7] font-sans font-semibold">
+                          Ver →
+                        </span>
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-pressed={purchaseFilter === 'todas'}
+                      onClick={() => jumpToFilter('todas')}
+                      className={`text-left p-3.5 rounded-xl bg-[#0E1116] border space-y-1 cursor-pointer transition-all hover:bg-[#151921] ${
+                        purchaseFilter === 'todas'
+                          ? 'border-[#E2A43B] ring-1 ring-[#E2A43B]/45'
+                          : 'border-[#2C3340]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-xs text-[#CBD5E1]">
+                        <span className="font-semibold">Total registradas</span>
+                        <Receipt
+                          className="w-4 h-4 text-[#94A3B8]"
+                          aria-hidden="true"
+                        />
+                      </div>
+                      <p className="font-display text-2xl font-bold font-mono-tabular text-[#F1F3F5]">
+                        {allFinanceRequests.length.toLocaleString('es-ES')}
+                      </p>
+                      <p className="text-[11px] font-mono-tabular text-[#9CA3AF] flex items-center justify-between gap-2">
+                        <span>
+                          {cancelledReqs.length.toLocaleString('es-ES')}{' '}
+                          canceladas
+                        </span>
+                        <span className="text-[#E2A43B] font-sans font-semibold">
+                          Ver →
+                        </span>
+                      </p>
+                    </button>
+                  </div>
+
+                  {/* Centro Unificado de Solicitudes y Notificaciones */}
+                  <div
+                    ref={requestsCenterRef}
+                    className="p-4 rounded-2xl bg-[#0D1015] border border-[#26303E] space-y-4 scroll-mt-20"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2.5">
+                      <div>
+                        <h3 className="text-sm sm:text-base font-bold text-[#F1F3F5]">
+                          Gestión unificada de solicitudes
+                        </h3>
+                        <p className="text-[11px] text-[#9CA3AF]">
+                          Toca cualquier tarjeta para ver el detalle completo, comprobar pagos y actuar sin abrir el chat privado.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={refreshingPurchases || loadingCreatorRequests}
+                        onClick={() => {
+                          refreshPurchaseRequestsDirect(true, true);
+                          refreshCreatorRequests(true);
+                        }}
+                        className="min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border border-[#E2A43B]/45 bg-[#1D232D] hover:bg-[#262E3B] text-[#FDE68A] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55 transition-colors shrink-0"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 text-[#FACC15] ${
+                            refreshingPurchases || loadingCreatorRequests
+                              ? 'animate-spin'
+                              : ''
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <span>Actualizar</span>
+                      </button>
+                    </div>
+
+                    {/* Pestañas de categoría */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setRequestCategoryTab('link_coins')}
+                        className={`min-h-[40px] px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                          requestCategoryTab === 'link_coins'
+                            ? 'bg-[#2B2212] border-[#FACC15]/70 text-[#FDE68A]'
+                            : 'bg-[#12161E] border-[#252B36] text-[#9CA3AF] hover:text-[#F1F3F5]'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1.5 min-w-0">
+                          <Coins
+                            className="w-3.5 h-3.5 shrink-0 text-[#FACC15]"
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">Compra de Link Coins</span>
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-tabular font-bold shrink-0 ${
+                            lcPendingCount > 0
+                              ? 'bg-[#EF4444] text-white'
+                              : 'bg-[#1B222E] text-[#9CA3AF]'
+                          }`}
+                        >
+                          {lcPendingCount}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setRequestCategoryTab('vip')}
+                        className={`min-h-[40px] px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                          requestCategoryTab === 'vip'
+                            ? 'bg-[#2A1F11] border-[#E2A43B]/75 text-[#FBBF24]'
+                            : 'bg-[#12161E] border-[#252B36] text-[#9CA3AF] hover:text-[#F1F3F5]'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1.5 min-w-0">
+                          <Crown
+                            className="w-3.5 h-3.5 shrink-0 text-[#FBBF24]"
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">Suscripciones VIP</span>
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-tabular font-bold shrink-0 ${
+                            vipPendingCount > 0
+                              ? 'bg-[#EF4444] text-white'
+                              : 'bg-[#1B222E] text-[#9CA3AF]'
+                          }`}
+                        >
+                          {vipPendingCount}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setRequestCategoryTab('creator')}
+                        className={`min-h-[40px] px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                          requestCategoryTab === 'creator'
+                            ? 'bg-[#0F233A] border-[#38BDF8]/70 text-[#BAE6FD]'
+                            : 'bg-[#12161E] border-[#252B36] text-[#9CA3AF] hover:text-[#F1F3F5]'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1.5 min-w-0">
+                          <Video
+                            className="w-3.5 h-3.5 shrink-0 text-[#38BDF8]"
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">Solicitudes Creadores</span>
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-tabular font-bold shrink-0 ${
+                            creatorPendingCount > 0
+                              ? 'bg-[#EF4444] text-white'
+                              : 'bg-[#1B222E] text-[#9CA3AF]'
+                          }`}
+                        >
+                          {creatorPendingCount}
+                        </span>
+                      </button>
+                    </div>
+
+                    {/* Filtros rápidos de estado */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          { id: 'pendientes', label: 'Pendientes' },
+                          { id: 'aprobadas', label: 'Aprobadas' },
+                          { id: 'canceladas', label: 'Canceladas' },
+                          { id: 'todas', label: 'Todas' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setPurchaseFilter(opt.id)}
+                          className={`min-h-[30px] px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors ${
+                            purchaseFilter === opt.id
+                              ? 'bg-[#1F252F] border-[#E2A43B]/65 text-[#FDE68A]'
+                              : 'bg-[#12161E] border-[#252B36] text-[#9CA3AF] hover:text-[#F1F3F5]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {(purchasesErrorMsg && requestCategoryTab !== 'creator') && (
+                      <div
+                        role="alert"
+                        className="p-3 rounded-xl bg-[#2C1618] border border-[#5B2228] text-xs text-[#FCA5A5]"
+                      >
+                        {purchasesErrorMsg}
+                      </div>
+                    )}
+                    {(creatorRequestsErrorMsg &&
+                      requestCategoryTab === 'creator') && (
+                      <div
+                        role="alert"
+                        className="p-3 rounded-xl bg-[#2C1618] border border-[#5B2228] text-xs text-[#FCA5A5]"
+                      >
+                        {creatorRequestsErrorMsg}
+                      </div>
+                    )}
+
+                    {/* Listado de Link Coins o Suscripciones VIP */}
+                    {requestCategoryTab !== 'creator' ? (
+                      activePurchaseItems.length === 0 ? (
+                        <div className="p-4 rounded-xl bg-[#12161E] border border-[#222731] text-xs text-[#9CA3AF]">
+                          {refreshingPurchases
+                            ? 'Consultando solicitudes en purchase_requests...'
+                            : `No hay solicitudes de ${
+                                requestCategoryTab === 'vip'
+                                  ? 'Suscripciones VIP'
+                                  : 'Compra de Link Coins'
+                              } en este filtro.`}
+                        </div>
+                      ) : (
+                        <div className="space-y-2.5">
+                          {activePurchaseItems.map((req) => {
+                            const buyerProfile = extraPlayersById[req.userId];
+                            const feedback = purchaseActionMsgById[req.id];
+                            const isExpanded = Boolean(
+                              expandedRequestIds[req.id]
+                            );
+                            return (
+                              <article
+                                key={req.id}
+                                className={`rounded-xl bg-[#12161E] border transition-colors overflow-hidden ${
+                                  isExpanded
+                                    ? 'border-[#E2A43B]/55'
+                                    : 'border-[#252B36] hover:border-[#343E4E]'
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  aria-expanded={isExpanded}
+                                  onClick={() =>
+                                    setExpandedRequestIds((prev) => ({
+                                      ...prev,
+                                      [req.id]: !prev[req.id],
+                                    }))
+                                  }
+                                  className="w-full p-3 flex items-center justify-between gap-2.5 text-left cursor-pointer"
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    {req.receiptUrl ? (
+                                      <img
+                                        src={req.receiptUrl}
+                                        alt=""
+                                        className="w-10 h-10 rounded-lg object-cover border border-[#2D3543] shrink-0"
+                                      />
+                                    ) : (
+                                      <span className="w-10 h-10 rounded-lg bg-[#1A2029] border border-[#2D3543] flex items-center justify-center shrink-0">
+                                        {req.requestType === 'vip' ? (
+                                          <Crown
+                                            className="w-4 h-4 text-[#FBBF24]"
+                                            aria-hidden="true"
+                                          />
+                                        ) : (
+                                          <Coins
+                                            className="w-4 h-4 text-[#FACC15]"
+                                            aria-hidden="true"
+                                          />
+                                        )}
+                                      </span>
+                                    )}
+                                    <div className="min-w-0">
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        <span className="text-sm font-bold text-[#F1F3F5] truncate">
+                                          {req.gamerTag}
+                                        </span>
+                                        <span className="text-[11px] font-semibold text-[#FBBF24]">
+                                          · {req.packageName}
+                                        </span>
+                                      </div>
+                                      <p className="text-[11px] font-mono-tabular text-[#9CA3AF] truncate">
+                                        {req.requestType === 'vip'
+                                          ? 'VIP 30 días'
+                                          : `+${req.coinsAmount.toLocaleString(
+                                              'es-ES'
+                                            )} LC`}{' '}
+                                        · ${req.usdAmount.toFixed(2)} USD ·{' '}
+                                        {req.createdAtLabel}
+                                      </p>
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <span
+                                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                        req.status === 'aprobado'
+                                          ? 'bg-[#15291E] border-emerald-500/45 text-[#6EE7B7]'
+                                          : req.status === 'cancelado'
+                                          ? 'bg-[#2B1618] border-[#7F2932] text-[#FCA5A5]'
+                                          : 'bg-[#2B2212] border-amber-500/45 text-[#FDE68A]'
+                                      }`}
+                                    >
+                                      {req.status === 'aprobado'
+                                        ? 'Aprobado'
+                                        : req.status === 'cancelado'
+                                        ? 'Cancelado'
+                                        : 'Pendiente'}
+                                    </span>
+                                    {isExpanded ? (
+                                      <ChevronUp
+                                        className="w-4 h-4 text-[#9CA3AF]"
+                                        aria-hidden="true"
+                                      />
+                                    ) : (
+                                      <ChevronDown
+                                        className="w-4 h-4 text-[#9CA3AF]"
+                                        aria-hidden="true"
+                                      />
+                                    )}
+                                  </div>
+                                </button>
+
+                                {isExpanded && (
+                                  <div className="px-3.5 pb-3.5 pt-2 border-t border-[#202632] space-y-3 bg-[#0E1116]">
+                                    <div className="flex flex-col sm:flex-row gap-3">
+                                      {req.receiptUrl && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setExpandedReceiptUrl(req.receiptUrl)
+                                          }
+                                          title="Ampliar captura del comprobante"
+                                          className="w-full sm:w-36 h-36 sm:h-28 rounded-xl overflow-hidden border border-[#2D3543] hover:border-[#E2A43B] bg-[#0B0D10] shrink-0 cursor-pointer transition-colors"
+                                        >
+                                          <img
+                                            src={req.receiptUrl}
+                                            alt={`Comprobante de ${req.gamerTag}`}
+                                            className="w-full h-full object-cover"
+                                          />
+                                        </button>
+                                      )}
+
+                                      <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
+                                        <p className="text-[#9CA3AF]">
+                                          Jugador:{' '}
+                                          {buyerProfile && onVisitPlayer ? (
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                onVisitPlayer(buyerProfile)
+                                              }
+                                              className="font-bold text-[#F1F3F5] hover:text-[#E2A43B] cursor-pointer"
+                                            >
+                                              {req.gamerTag}
+                                            </button>
+                                          ) : (
+                                            <strong className="text-[#F1F3F5]">
+                                              {req.gamerTag}
+                                            </strong>
+                                          )}
+                                        </p>
+                                        <p className="text-[#9CA3AF] font-mono-tabular">
+                                          ID:{' '}
+                                          <strong className="text-[#E5E7EB]">
+                                            {req.gameId || 'Sin ID'}
+                                          </strong>
+                                        </p>
+                                        <p className="text-[#9CA3AF]">
+                                          Paquete:{' '}
+                                          <strong className="text-[#FBBF24]">
+                                            {req.packageName}
+                                          </strong>
+                                        </p>
+                                        <p className="text-[#9CA3AF] font-mono-tabular">
+                                          Beneficio:{' '}
+                                          <strong className="text-[#4ADE80]">
+                                            {req.requestType === 'vip'
+                                              ? 'VIP 30 días'
+                                              : `+${req.coinsAmount.toLocaleString(
+                                                  'es-ES'
+                                                )} LC`}
+                                          </strong>
+                                        </p>
+                                        <p className="text-[#9CA3AF] font-mono-tabular">
+                                          Monto:{' '}
+                                          <strong className="text-[#F1F3F5]">
+                                            ${req.usdAmount.toFixed(2)} USD
+                                          </strong>{' '}
+                                          ·{' '}
+                                          {req.paymentMethod === 'binance_pay'
+                                            ? 'Binance Pay'
+                                            : 'PayPal'}
+                                        </p>
+                                        <p className="text-[#9CA3AF]">
+                                          Fecha:{' '}
+                                          <strong className="text-[#E5E7EB]">
+                                            {req.createdAtLabel}
+                                          </strong>
+                                        </p>
+                                      </div>
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <button
+                                        type="button"
+                                        disabled={
+                                          Boolean(purchaseBusyId) ||
+                                          req.status === 'aprobado'
+                                        }
+                                        onClick={() =>
+                                          handlePurchaseAction(req, 'approve')
+                                        }
+                                        className="min-h-[34px] px-3 py-1 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-45 text-[#05120A] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                                      >
+                                        <Check
+                                          className="w-3.5 h-3.5"
+                                          aria-hidden="true"
+                                        />
+                                        <span>
+                                          {purchaseBusyId ===
+                                          `${req.id}-approve`
+                                            ? 'Aprobando...'
+                                            : 'Aprobar'}
+                                        </span>
+                                      </button>
+
+                                      <button
+                                        type="button"
+                                        disabled={
+                                          Boolean(purchaseBusyId) ||
+                                          req.status === 'aprobado'
+                                        }
+                                        onClick={() =>
+                                          handlePurchaseAction(req, 'pending')
+                                        }
+                                        className="min-h-[34px] px-3 py-1 rounded-lg bg-[#2B2212] hover:bg-[#3A2D16] disabled:opacity-45 border border-[#FACC15]/45 text-[#FDE68A] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                                      >
+                                        <Clock
+                                          className="w-3.5 h-3.5"
+                                          aria-hidden="true"
+                                        />
+                                        <span>Pendiente</span>
+                                      </button>
+
+                                      <button
+                                        type="button"
+                                        disabled={
+                                          Boolean(purchaseBusyId) ||
+                                          req.status === 'aprobado'
+                                        }
+                                        onClick={() =>
+                                          handlePurchaseAction(req, 'cancel')
+                                        }
+                                        className="min-h-[34px] px-3 py-1 rounded-lg bg-[#2C1618] hover:bg-[#3D1D20] disabled:opacity-45 border border-[#EF4444]/45 text-[#FCA5A5] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                                      >
+                                        <XCircle
+                                          className="w-3.5 h-3.5"
+                                          aria-hidden="true"
+                                        />
+                                        <span>Cancelar</span>
+                                      </button>
+
+                                      {buyerProfile && onOpenPrivateChat && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            onOpenPrivateChat(buyerProfile)
+                                          }
+                                          className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#161D28] hover:bg-[#202A3A] border border-[#2C3748] text-[#CBD5E1] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                                        >
+                                          <MessageCircle
+                                            className="w-3.5 h-3.5 text-[#E2A43B]"
+                                            aria-hidden="true"
+                                          />
+                                          <span>Chat</span>
+                                        </button>
+                                      )}
+
+                                      {onDeletePurchaseRequest &&
+                                        (confirmDeleteId === req.id ? (
+                                          <div className="inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#231214] border border-[#EF4444]/50">
+                                            <span className="text-[11px] font-medium text-[#FECACA]">
+                                              ¿Borrar solicitud?
+                                            </span>
+                                            <button
+                                              type="button"
+                                              disabled={Boolean(purchaseBusyId)}
+                                              onClick={() =>
+                                                handleDeleteRequest(req)
+                                              }
+                                              className="min-h-[26px] px-2.5 py-0.5 rounded-md bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer"
+                                            >
+                                              {purchaseBusyId ===
+                                              `${req.id}-delete`
+                                                ? 'Borrando...'
+                                                : 'Confirmar'}
+                                            </button>
+                                            <button
+                                              type="button"
+                                              disabled={Boolean(purchaseBusyId)}
+                                              onClick={() =>
+                                                setConfirmDeleteId(null)
+                                              }
+                                              className="min-h-[26px] px-2 py-0.5 rounded-md bg-[#181C23] border border-[#2E3542] text-[#D1D5DB] text-[11px] cursor-pointer"
+                                            >
+                                              No
+                                            </button>
+                                          </div>
+                                        ) : (
+                                          <button
+                                            type="button"
+                                            disabled={Boolean(purchaseBusyId)}
+                                            onClick={() =>
+                                              setConfirmDeleteId(req.id)
+                                            }
+                                            className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#1A1113] hover:bg-[#2C1618] disabled:opacity-45 border border-[#EF4444]/35 text-[#F87171] hover:text-[#FCA5A5] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                                          >
+                                            <Trash2
+                                              className="w-3.5 h-3.5"
+                                              aria-hidden="true"
+                                            />
+                                            <span>Borrar</span>
+                                          </button>
+                                        ))}
+                                    </div>
+
+                                    {feedback && (
+                                      <p
+                                        role="status"
+                                        className={`text-xs px-2.5 py-1.5 rounded-lg border ${
+                                          feedback.ok
+                                            ? 'bg-[#15291E] border-emerald-500/40 text-[#6EE7B7]'
+                                            : 'bg-[#2B1618] border-[#5B2228] text-[#FCA5A5]'
+                                        }`}
+                                      >
+                                        {feedback.message}
+                                      </p>
+                                    )}
+                                  </div>
+                                )}
+                              </article>
+                            );
+                          })}
+                        </div>
+                      )
+                    ) : loadingCreatorRequests &&
+                      creatorRequests.length === 0 ? (
+                      <div className="py-5 text-center text-xs text-[#9CA3AF]">
+                        Consultando solicitudes de creadores en Supabase...
+                      </div>
+                    ) : activeCreatorItems.length === 0 ? (
+                      <div className="p-4 rounded-xl bg-[#12161E] border border-[#222731] text-xs text-[#9CA3AF]">
+                        No hay solicitudes de creadores en este filtro.
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {activeCreatorItems.map((reqUser) => {
+                          const cachedPlayer = extraPlayersById[reqUser.id];
+                          const feedback =
+                            creatorRequestFeedbackById[reqUser.id];
+                          const expandKey = `creator-${reqUser.id}`;
+                          const isExpanded = Boolean(
+                            expandedRequestIds[expandKey]
+                          );
+                          const requestedAtLabel = reqUser.creatorRequestedAt
+                            ? new Date(
+                                reqUser.creatorRequestedAt
+                              ).toLocaleString('es-ES', {
+                                day: '2-digit',
+                                month: 'short',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })
+                            : 'Reciente';
+                          return (
+                            <article
+                              key={reqUser.id}
+                              className={`rounded-xl bg-[#12161E] border transition-colors overflow-hidden ${
+                                isExpanded
+                                  ? 'border-[#38BDF8]/65'
+                                  : 'border-[#252B36] hover:border-[#344055]'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                aria-expanded={isExpanded}
+                                onClick={() =>
+                                  setExpandedRequestIds((prev) => ({
+                                    ...prev,
+                                    [expandKey]: !prev[expandKey],
+                                  }))
+                                }
+                                className="w-full p-3 flex items-center justify-between gap-2.5 text-left cursor-pointer"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <OperatorAvatar
+                                    src={
+                                      cachedPlayer?.avatarUrl ||
+                                      reqUser.avatarUrl
+                                    }
+                                    alt={reqUser.gamerTag}
+                                    isVip={reqUser.isVip}
+                                    vipExpiresAt={reqUser.vipExpiresAt}
+                                    isFounder={reqUser.isFounder}
+                                    founderFrameStyle={
+                                      reqUser.founderFrameStyle
+                                    }
+                                    gender={reqUser.gender}
+                                    size="xs"
+                                  />
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <span className="text-sm font-bold text-[#F1F3F5] truncate">
+                                        {reqUser.gamerTag}
+                                      </span>
+                                      <span className="text-[11px] font-semibold text-[#7DD3FC]">
+                                        ·{' '}
+                                        {reqUser.creatorPlatform ||
+                                          'Creador de Contenido'}
+                                      </span>
+                                    </div>
+                                    <p className="text-[11px] text-[#9CA3AF] truncate">
+                                      {reqUser.codUid
+                                        ? `ID: ${reqUser.codUid} · `
+                                        : ''}
+                                      {requestedAtLabel}
+                                      {reqUser.creatorPaymentRef
+                                        ? ` · Ref: ${reqUser.creatorPaymentRef}`
+                                        : ''}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                      reqUser.creatorStatus === 'approved'
+                                        ? 'bg-[#15291E] border-emerald-500/45 text-[#6EE7B7]'
+                                        : reqUser.creatorStatus === 'rejected'
+                                        ? 'bg-[#2B1618] border-[#7F2932] text-[#FCA5A5]'
+                                        : reqUser.creatorStatus === 'in_review'
+                                        ? 'bg-[#0F233A] border-[#38BDF8]/55 text-[#BAE6FD]'
+                                        : 'bg-[#2B2212] border-amber-500/45 text-[#FDE68A]'
+                                    }`}
+                                  >
+                                    {reqUser.creatorStatus === 'approved'
+                                      ? 'Aprobado'
+                                      : reqUser.creatorStatus === 'rejected'
+                                      ? 'Cancelado'
+                                      : reqUser.creatorStatus === 'in_review'
+                                      ? 'En revisión'
+                                      : 'Pendiente'}
+                                  </span>
+                                  {isExpanded ? (
+                                    <ChevronUp
+                                      className="w-4 h-4 text-[#9CA3AF]"
+                                      aria-hidden="true"
+                                    />
+                                  ) : (
+                                    <ChevronDown
+                                      className="w-4 h-4 text-[#9CA3AF]"
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                </div>
+                              </button>
+
+                              {isExpanded && (
+                                <div className="px-3.5 pb-3.5 pt-2.5 border-t border-[#202632] space-y-3 bg-[#0E1116]">
+                                  <div className="p-3 rounded-lg bg-[#12161E] border border-[#222A38] space-y-2 text-xs text-[#E5E7EB]">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <span className="font-semibold text-[#7DD3FC]">
+                                        Plataforma:{' '}
+                                        <strong className="text-[#F1F3F5]">
+                                          {reqUser.creatorPlatform ||
+                                            'Por definir'}
+                                        </strong>
+                                        {reqUser.creatorDisplayName
+                                          ? ` · ${reqUser.creatorDisplayName}`
+                                          : ''}
+                                      </span>
+                                      {reqUser.creatorPaymentRef && (
+                                        <span className="px-2 py-0.5 rounded bg-[#15291E] border border-emerald-500/40 text-[11px] font-mono-tabular font-semibold text-[#6EE7B7]">
+                                          Ref: {reqUser.creatorPaymentRef}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p>
+                                      <span className="font-semibold text-[#9CA3AF]">
+                                        Jugador / ID:{' '}
+                                      </span>
+                                      {reqUser.gamerTag} ·{' '}
+                                      {reqUser.codUid || 'Sin ID'}
+                                    </p>
+                                    <p>
+                                      <span className="font-semibold text-[#9CA3AF]">
+                                        Propuesta / Nota:{' '}
+                                      </span>
+                                      {reqUser.creatorBio ||
+                                        'Sin descripción adicional.'}
+                                    </p>
+                                    {(reqUser.whatsappUrl ||
+                                      reqUser.tiktokUrl ||
+                                      reqUser.facebookUrl) && (
+                                      <SocialShortcutChips
+                                        whatsappUrl={reqUser.whatsappUrl}
+                                        tiktokUrl={reqUser.tiktokUrl}
+                                        facebookUrl={reqUser.facebookUrl}
+                                        compact
+                                      />
+                                    )}
+                                    {reqUser.creatorPayoutInfo && (
+                                      <p>
+                                        <span className="font-semibold text-[#9CA3AF]">
+                                          Cobro propio declarado:{' '}
+                                        </span>
+                                        <span className="text-[#BAE6FD]">
+                                          {reqUser.creatorPaymentMethod
+                                            ? `${reqUser.creatorPaymentMethod} · `
+                                            : ''}
+                                          {reqUser.creatorPayoutInfo}
+                                        </span>
+                                      </p>
+                                    )}
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <button
+                                      type="button"
+                                      disabled={
+                                        Boolean(creatorRequestBusyId) ||
+                                        reqUser.creatorStatus === 'approved'
+                                      }
+                                      onClick={() => {
+                                        setCreatorActivationError('');
+                                        setPendingCreatorActivation({
+                                          kind: 'request',
+                                          account: reqUser,
+                                        });
+                                      }}
+                                      className="min-h-[34px] px-3 py-1 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-45 text-[#05120A] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                                    >
+                                      <Check
+                                        className="w-3.5 h-3.5"
+                                        aria-hidden="true"
+                                      />
+                                      <span>
+                                        {creatorRequestBusyId ===
+                                        `${reqUser.id}-approved`
+                                          ? 'Activando...'
+                                          : 'Aprobar'}
+                                      </span>
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      disabled={Boolean(creatorRequestBusyId)}
+                                      onClick={() =>
+                                        handleReviewCreatorRequest(
+                                          reqUser,
+                                          'pending'
+                                        )
+                                      }
+                                      className="min-h-[34px] px-3 py-1 rounded-lg bg-[#2B2212] hover:bg-[#3A2D16] disabled:opacity-45 border border-[#FACC15]/45 text-[#FDE68A] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                                    >
+                                      <Clock
+                                        className="w-3.5 h-3.5"
+                                        aria-hidden="true"
+                                      />
+                                      <span>Pendiente</span>
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      disabled={Boolean(creatorRequestBusyId)}
+                                      onClick={() =>
+                                        handleReviewCreatorRequest(
+                                          reqUser,
+                                          'rejected'
+                                        )
+                                      }
+                                      className="min-h-[34px] px-3 py-1 rounded-lg bg-[#2C1618] hover:bg-[#3D1D20] disabled:opacity-45 border border-[#EF4444]/45 text-[#FCA5A5] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                                    >
+                                      <XCircle
+                                        className="w-3.5 h-3.5"
+                                        aria-hidden="true"
+                                      />
+                                      <span>Cancelar</span>
+                                    </button>
+
+                                    {cachedPlayer && onOpenPrivateChat && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onOpenPrivateChat(cachedPlayer)
+                                        }
+                                        className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#161D28] hover:bg-[#202A3A] border border-[#2C3748] text-[#CBD5E1] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                                      >
+                                        <MessageCircle
+                                          className="w-3.5 h-3.5 text-[#E2A43B]"
+                                          aria-hidden="true"
+                                        />
+                                        <span>Chat</span>
+                                      </button>
+                                    )}
+
+                                    {confirmDeleteCreatorId === reqUser.id ? (
+                                      <div className="inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#231214] border border-[#EF4444]/50">
+                                        <span className="text-[11px] font-medium text-[#FECACA]">
+                                          ¿Borrar solicitud?
+                                        </span>
+                                        <button
+                                          type="button"
+                                          disabled={Boolean(
+                                            creatorRequestBusyId
+                                          )}
+                                          onClick={() =>
+                                            handleDeleteCreatorRequest(reqUser)
+                                          }
+                                          className="min-h-[26px] px-2.5 py-0.5 rounded-md bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer"
+                                        >
+                                          {creatorRequestBusyId ===
+                                          `${reqUser.id}-delete`
+                                            ? 'Borrando...'
+                                            : 'Confirmar'}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={Boolean(
+                                            creatorRequestBusyId
+                                          )}
+                                          onClick={() =>
+                                            setConfirmDeleteCreatorId(null)
+                                          }
+                                          className="min-h-[26px] px-2 py-0.5 rounded-md bg-[#181C23] border border-[#2E3542] text-[#D1D5DB] text-[11px] cursor-pointer"
+                                        >
+                                          No
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        disabled={Boolean(creatorRequestBusyId)}
+                                        onClick={() =>
+                                          setConfirmDeleteCreatorId(reqUser.id)
+                                        }
+                                        className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#1A1113] hover:bg-[#2C1618] disabled:opacity-45 border border-[#EF4444]/35 text-[#F87171] hover:text-[#FCA5A5] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                                      >
+                                        <Trash2
+                                          className="w-3.5 h-3.5"
+                                          aria-hidden="true"
+                                        />
+                                        <span>Borrar</span>
+                                      </button>
+                                    )}
+                                  </div>
+
+                                  {feedback && (
+                                    <p
+                                      role="status"
+                                      className={`text-xs px-2.5 py-1.5 rounded-lg border ${
+                                        feedback.ok
+                                          ? 'bg-[#15291E] border-emerald-500/40 text-[#6EE7B7]'
+                                          : 'bg-[#2B1618] border-[#5B2228] text-[#FCA5A5]'
+                                      }`}
+                                    >
+                                      {feedback.message}
+                                    </p>
+                                  )}
+                                </div>
+                              )}
+                            </article>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
 
             {/* Grid: Paquetes LC más vendidos + Regalos más enviados */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -1449,554 +2482,10 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
         );
       })()}
 
-      {/* Solicitudes de Compra con Comprobante (Solo Director Fundador) */}
-      <section className="bg-[#14171C] border border-[#E2A43B]/35 rounded-2xl p-5 sm:p-6 space-y-4">
-        {(() => {
-          const activeList = hasDirectSnapshot
-            ? directRequests
-            : directRequests.length > 0
-            ? directRequests
-            : purchaseRequests;
-          const pendingList = activeList.filter(
-            (r) => r.status === 'pendiente'
-          );
-          const pendingRequestsCount = hasDirectSnapshot
-            ? pendingList.length
-            : Math.max(directPendingCount, pendingList.length);
-          const visibleRequests =
-            purchaseFilter === 'pendientes' ? pendingList : activeList;
-
-          return (
-            <>
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h2 className="font-display text-xl font-bold text-[#F1F3F5] flex items-center gap-2 flex-wrap">
-                    <Receipt className="w-5 h-5 text-[#FACC15]" aria-hidden="true" />
-                    <span>Solicitudes de Compra con Comprobante</span>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-xs font-mono-tabular font-bold ${
-                        pendingRequestsCount > 0
-                          ? 'bg-[#EF4444] text-white'
-                          : 'bg-[#1D232D] border border-[#2C3442] text-[#9CA3AF]'
-                      }`}
-                    >
-                      {pendingRequestsCount}
-                    </span>
-                  </h2>
-                  <p className="mt-0.5 text-xs text-[#9CA3AF]">
-                    Consulta directa en tiempo real a{' '}
-                    <span className="text-[#E5E7EB]">purchase_requests</span>{' '}
-                    para revisar comprobantes y acreditar Link Coins o VIP al instante.
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={refreshingPurchases}
-                    onClick={() => refreshPurchaseRequestsDirect(true, true)}
-                    className="min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border border-[#E2A43B]/45 bg-[#1D232D] hover:bg-[#262E3B] text-[#FDE68A] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55 transition-colors"
-                  >
-                    <RefreshCw
-                      className={`w-3.5 h-3.5 text-[#FACC15] ${
-                        refreshingPurchases ? 'animate-spin' : ''
-                      }`}
-                      aria-hidden="true"
-                    />
-                    <span>
-                      {refreshingPurchases ? 'Actualizando...' : 'Actualizar'}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPurchaseFilter('pendientes')}
-                    className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
-                      purchaseFilter === 'pendientes'
-                        ? 'bg-[#2B2212] border-[#FACC15]/60 text-[#FDE68A]'
-                        : 'bg-[#0E1116] border-[#252B36] text-[#9CA3AF] hover:text-[#F1F3F5]'
-                    }`}
-                  >
-                    Pendientes ({pendingRequestsCount})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPurchaseFilter('todas')}
-                    className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
-                      purchaseFilter === 'todas'
-                        ? 'bg-[#1F252F] border-[#3B82F6]/60 text-[#F1F3F5]'
-                        : 'bg-[#0E1116] border-[#252B36] text-[#9CA3AF] hover:text-[#F1F3F5]'
-                    }`}
-                  >
-                    Todas ({activeList.length})
-                  </button>
-                </div>
-              </div>
-
-              {purchasesErrorMsg && (
-                <div
-                  role="alert"
-                  className="p-3 rounded-xl bg-[#2C1618] border border-[#5B2228] text-xs text-[#FCA5A5]"
-                >
-                  {purchasesErrorMsg}
-                </div>
-              )}
-
-              {visibleRequests.length === 0 ? (
-                <div className="p-4 rounded-xl bg-[#0E1116] border border-[#222731] text-xs text-[#9CA3AF]">
-                  {refreshingPurchases
-                    ? 'Consultando solicitudes en purchase_requests...'
-                    : purchaseFilter === 'pendientes'
-                    ? 'No hay solicitudes pendientes por aprobar en este momento.'
-                    : 'Todavía no hay solicitudes registradas en purchase_requests.'}
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {visibleRequests.map((req) => {
-                    const buyerProfile = extraPlayersById[req.userId];
-                    const feedback = purchaseActionMsgById[req.id];
-                    return (
-                      <div
-                        key={req.id}
-                        className="p-3.5 sm:p-4 rounded-xl bg-[#0E1116] border border-[#252B36] flex flex-col sm:flex-row gap-3.5"
-                      >
-                        {req.receiptUrl && (
-                          <button
-                            type="button"
-                            onClick={() => setExpandedReceiptUrl(req.receiptUrl)}
-                            title="Ampliar captura del comprobante"
-                            className="w-full sm:w-32 h-36 sm:h-28 rounded-xl overflow-hidden border border-[#2D3543] hover:border-[#E2A43B] bg-[#0B0D10] shrink-0 cursor-pointer transition-colors"
-                          >
-                            <img
-                              src={req.receiptUrl}
-                              alt={`Comprobante de ${req.gamerTag}`}
-                              className="w-full h-full object-cover"
-                            />
-                          </button>
-                        )}
-
-                        <div className="flex-1 min-w-0 space-y-2">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                              {buyerProfile && onVisitPlayer ? (
-                                <button
-                                  type="button"
-                                  onClick={() => onVisitPlayer(buyerProfile)}
-                                  className="text-sm font-bold text-[#F1F3F5] hover:text-[#E2A43B] cursor-pointer"
-                                >
-                                  {req.gamerTag}
-                                </button>
-                              ) : (
-                                <span className="text-sm font-bold text-[#F1F3F5]">
-                                  {req.gamerTag}
-                                </span>
-                              )}
-                              <span className="text-[11px] font-mono-tabular text-[#8B93A1]">
-                                ID: {req.gameId || 'Sin ID'}
-                              </span>
-                              <span className="text-[11px] text-[#6B7280]">
-                                · {req.createdAtLabel}
-                              </span>
-                            </div>
-
-                            <span
-                              className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold border ${
-                                req.status === 'aprobado'
-                                  ? 'bg-[#15291E] border-emerald-500/45 text-[#6EE7B7]'
-                                  : req.status === 'cancelado'
-                                  ? 'bg-[#2B1618] border-[#7F2932] text-[#FCA5A5]'
-                                  : 'bg-[#2B2212] border-amber-500/45 text-[#FDE68A]'
-                              }`}
-                            >
-                              {req.status === 'aprobado'
-                                ? 'Aprobado'
-                                : req.status === 'cancelado'
-                                ? 'Cancelado'
-                                : 'Pendiente'}
-                            </span>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-                            <span className="inline-flex items-center gap-1 font-semibold text-[#FBBF24]">
-                              {req.requestType === 'vip' ? (
-                                <Crown className="w-3.5 h-3.5" aria-hidden="true" />
-                              ) : (
-                                <Coins className="w-3.5 h-3.5" aria-hidden="true" />
-                              )}
-                              <span>{req.packageName}</span>
-                            </span>
-                            <span className="text-[#4ADE80] font-mono-tabular font-bold">
-                              {req.requestType === 'vip'
-                                ? 'VIP 30 días'
-                                : `+${req.coinsAmount.toLocaleString('es-ES')} LC`}
-                            </span>
-                            <span className="text-[#9CA3AF] font-mono-tabular">
-                              ${req.usdAmount.toFixed(2)} USD ·{' '}
-                              {req.paymentMethod === 'binance_pay'
-                                ? 'Binance Pay'
-                                : 'PayPal'}
-                            </span>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                            <button
-                              type="button"
-                              disabled={
-                                Boolean(purchaseBusyId) ||
-                                req.status === 'aprobado'
-                              }
-                              onClick={() => handlePurchaseAction(req, 'approve')}
-                              className="min-h-[34px] px-3 py-1 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-45 text-[#05120A] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                            >
-                              <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                              <span>
-                                {purchaseBusyId === `${req.id}-approve`
-                                  ? 'Aprobando...'
-                                  : 'Aprobar'}
-                              </span>
-                            </button>
-
-                            <button
-                              type="button"
-                              disabled={
-                                Boolean(purchaseBusyId) ||
-                                req.status === 'aprobado'
-                              }
-                              onClick={() => handlePurchaseAction(req, 'pending')}
-                              className="min-h-[34px] px-3 py-1 rounded-lg bg-[#2B2212] hover:bg-[#3A2D16] disabled:opacity-45 border border-[#FACC15]/45 text-[#FDE68A] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                            >
-                              <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-                              <span>Pendiente</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              disabled={
-                                Boolean(purchaseBusyId) ||
-                                req.status === 'aprobado'
-                              }
-                              onClick={() => handlePurchaseAction(req, 'cancel')}
-                              className="min-h-[34px] px-3 py-1 rounded-lg bg-[#2C1618] hover:bg-[#3D1D20] disabled:opacity-45 border border-[#EF4444]/45 text-[#FCA5A5] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                            >
-                              <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                              <span>Cancelar</span>
-                            </button>
-
-                            {isStrictFounder &&
-                              onDeletePurchaseRequest &&
-                              (confirmDeleteId === req.id ? (
-                                <div className="inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#231214] border border-[#EF4444]/50">
-                                  <span className="text-[11px] font-medium text-[#FECACA]">
-                                    ¿Eliminar este registro de solicitud?
-                                  </span>
-                                  <button
-                                    type="button"
-                                    disabled={Boolean(purchaseBusyId)}
-                                    onClick={() => handleDeleteRequest(req)}
-                                    className="min-h-[28px] px-2.5 py-0.5 rounded-md bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer transition-colors"
-                                  >
-                                    {purchaseBusyId === `${req.id}-delete`
-                                      ? 'Eliminando...'
-                                      : 'Confirmar'}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={Boolean(purchaseBusyId)}
-                                    onClick={() => setConfirmDeleteId(null)}
-                                    className="min-h-[28px] px-2 py-0.5 rounded-md bg-[#181C23] hover:bg-[#232934] border border-[#2E3542] text-[#D1D5DB] text-[11px] font-medium cursor-pointer transition-colors"
-                                  >
-                                    No
-                                  </button>
-                                </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  disabled={Boolean(purchaseBusyId)}
-                                  onClick={() => setConfirmDeleteId(req.id)}
-                                  className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#1A1113] hover:bg-[#2C1618] disabled:opacity-45 border border-[#EF4444]/35 text-[#F87171] hover:text-[#FCA5A5] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                  <span>Eliminar</span>
-                                </button>
-                              ))}
-                          </div>
-
-                          {feedback && (
-                            <p
-                              role="status"
-                              className={`text-xs px-2.5 py-1.5 rounded-lg border ${
-                                feedback.ok
-                                  ? 'bg-[#15291E] border-emerald-500/40 text-[#6EE7B7]'
-                                  : 'bg-[#2B1618] border-[#5B2228] text-[#FCA5A5]'
-                              }`}
-                            >
-                              {feedback.message}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </>
-          );
-        })()}
-      </section>
-
       <ChatImageLightbox
         imageUrl={expandedReceiptUrl}
         onClose={() => setExpandedReceiptUrl(null)}
       />
-
-      {/* Solicitudes Activas de Creadores de Contenido (Solo Director Fundador Eddyboom28) */}
-      {isStrictFounder && (
-        <section className="bg-[#14171C] border border-[#38BDF8]/40 rounded-2xl p-5 sm:p-6 space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 className="font-display text-xl font-bold text-[#F1F3F5] flex items-center gap-2 flex-wrap">
-                <Video className="w-5 h-5 text-[#38BDF8]" aria-hidden="true" />
-                <span>Solicitudes de Creador de Contenido</span>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-xs font-mono-tabular font-bold ${
-                    creatorRequests.length > 0
-                      ? 'bg-[#EF4444] text-white'
-                      : 'bg-[#0F233A] border border-[#38BDF8]/50 text-[#7DD3FC]'
-                  }`}
-                >
-                  {creatorRequests.length}
-                </span>
-              </h2>
-              <p className="mt-0.5 text-xs text-[#9CA3AF]">
-                Muestra únicamente las solicitudes activas (<span className="text-[#E5E7EB]">pending</span> o <span className="text-[#E5E7EB]">in_review</span>) enviadas por jugadores para obtener su insignia de Creador Verificado.
-              </p>
-            </div>
-
-            <button
-              type="button"
-              disabled={loadingCreatorRequests}
-              onClick={() => refreshCreatorRequests(true)}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold border border-[#38BDF8]/45 bg-[#121D2A] hover:bg-[#182738] text-[#BAE6FD] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55 transition-colors"
-            >
-              <RefreshCw
-                className={`w-3.5 h-3.5 text-[#38BDF8] ${
-                  loadingCreatorRequests ? 'animate-spin' : ''
-                }`}
-                aria-hidden="true"
-              />
-              <span>
-                {loadingCreatorRequests ? 'Actualizando...' : 'Actualizar solicitudes'}
-              </span>
-            </button>
-          </div>
-
-          {creatorRequestsErrorMsg && (
-            <div
-              role="alert"
-              className="p-3 rounded-xl bg-[#2C1618] border border-[#5B2228] text-xs text-[#FCA5A5]"
-            >
-              {creatorRequestsErrorMsg}
-            </div>
-          )}
-
-          {loadingCreatorRequests && creatorRequests.length === 0 ? (
-            <div className="py-6 text-center text-xs text-[#9CA3AF]">
-              Consultando solicitudes activas en Supabase...
-            </div>
-          ) : creatorRequests.length === 0 ? (
-            <div className="p-4 rounded-xl bg-[#0E1116] border border-[#222731] text-xs text-[#9CA3AF]">
-              No hay solicitudes de creador pendientes ni en revisión en este momento.
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {creatorRequests.map((reqUser) => {
-                const cachedPlayer = extraPlayersById[reqUser.id];
-                const feedback = creatorRequestFeedbackById[reqUser.id];
-                const requestedAtLabel = reqUser.creatorRequestedAt
-                  ? new Date(reqUser.creatorRequestedAt).toLocaleString('es-ES', {
-                      day: '2-digit',
-                      month: 'short',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })
-                  : 'Reciente';
-                return (
-                  <article
-                    key={reqUser.id}
-                    className="p-4 rounded-xl bg-[#0E1116] border border-[#263142] space-y-3"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <OperatorAvatar
-                          src={cachedPlayer?.avatarUrl || reqUser.avatarUrl}
-                          alt={reqUser.gamerTag}
-                          isVip={reqUser.isVip}
-                          vipExpiresAt={reqUser.vipExpiresAt}
-                          isFounder={reqUser.isFounder}
-                          founderFrameStyle={reqUser.founderFrameStyle}
-                          gender={reqUser.gender}
-                          size="sm"
-                        />
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            {cachedPlayer && onVisitPlayer ? (
-                              <button
-                                type="button"
-                                onClick={() => onVisitPlayer(cachedPlayer)}
-                                className="text-sm font-bold text-[#F1F3F5] hover:text-[#E2A43B] cursor-pointer text-left"
-                              >
-                                {reqUser.gamerTag}
-                              </button>
-                            ) : (
-                              <span className="text-sm font-bold text-[#F1F3F5]">
-                                {reqUser.gamerTag}
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[11px] text-[#8B93A1] truncate">
-                            {reqUser.role}
-                            {reqUser.codUid ? ` · ID: ${reqUser.codUid}` : ''}
-                            {` · Solicitado: ${requestedAtLabel}`}
-                          </p>
-                        </div>
-                      </div>
-
-                      <span
-                        className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold border ${
-                          reqUser.creatorStatus === 'in_review'
-                            ? 'bg-[#0F233A] border-[#38BDF8]/55 text-[#BAE6FD]'
-                            : 'bg-[#2B2212] border-amber-500/45 text-[#FDE68A]'
-                        }`}
-                      >
-                        {reqUser.creatorStatus === 'in_review'
-                          ? 'En revisión'
-                          : 'Pendiente'}
-                      </span>
-                    </div>
-
-                    <div className="p-3 rounded-lg bg-[#12161E] border border-[#222A38] space-y-2 text-xs text-[#E5E7EB]">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-semibold text-[#7DD3FC]">
-                          Plataforma:{' '}
-                          <strong className="text-[#F1F3F5]">
-                            {reqUser.creatorPlatform || 'Por definir'}
-                          </strong>
-                          {reqUser.creatorDisplayName
-                            ? ` · ${reqUser.creatorDisplayName}`
-                            : ''}
-                        </span>
-                        {reqUser.creatorPaymentRef && (
-                          <span className="px-2 py-0.5 rounded bg-[#15291E] border border-emerald-500/40 text-[11px] font-mono-tabular font-semibold text-[#6EE7B7]">
-                            Ref: {reqUser.creatorPaymentRef}
-                          </span>
-                        )}
-                      </div>
-                      <p>
-                        <span className="font-semibold text-[#9CA3AF]">
-                          Propuesta / Nota:{' '}
-                        </span>
-                        {reqUser.creatorBio || 'Sin descripción adicional.'}
-                      </p>
-                      {(reqUser.whatsappUrl ||
-                        reqUser.tiktokUrl ||
-                        reqUser.facebookUrl) && (
-                        <SocialShortcutChips
-                          whatsappUrl={reqUser.whatsappUrl}
-                          tiktokUrl={reqUser.tiktokUrl}
-                          facebookUrl={reqUser.facebookUrl}
-                          compact
-                        />
-                      )}
-                      {reqUser.creatorPayoutInfo && (
-                        <p>
-                          <span className="font-semibold text-[#9CA3AF]">
-                            Cobro propio declarado:{' '}
-                          </span>
-                          <span className="text-[#BAE6FD]">
-                            {reqUser.creatorPaymentMethod
-                              ? `${reqUser.creatorPaymentMethod} · `
-                              : ''}
-                            {reqUser.creatorPayoutInfo}
-                          </span>
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={Boolean(creatorRequestBusyId)}
-                        onClick={() => {
-                          setCreatorActivationError('');
-                          setPendingCreatorActivation({
-                            kind: 'request',
-                            account: reqUser,
-                          });
-                        }}
-                        className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-45 text-[#05120A] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                      >
-                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>
-                          {creatorRequestBusyId === `${reqUser.id}-approved`
-                            ? 'Activando...'
-                            : 'Revisar y activar Creador'}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={
-                          Boolean(creatorRequestBusyId) ||
-                          reqUser.creatorStatus === 'in_review'
-                        }
-                        onClick={() =>
-                          handleReviewCreatorRequest(reqUser, 'in_review')
-                        }
-                        className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#12253A] hover:bg-[#18324E] disabled:opacity-45 border border-[#38BDF8]/50 text-[#BAE6FD] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                      >
-                        <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>
-                          {creatorRequestBusyId === `${reqUser.id}-in_review`
-                            ? 'Guardando...'
-                            : 'En revisión'}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={Boolean(creatorRequestBusyId)}
-                        onClick={() =>
-                          handleReviewCreatorRequest(reqUser, 'rejected')
-                        }
-                        className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#2C1618] hover:bg-[#3D1D20] disabled:opacity-45 border border-[#EF4444]/45 text-[#FCA5A5] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                      >
-                        <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>
-                          {creatorRequestBusyId === `${reqUser.id}-rejected`
-                            ? 'Rechazando...'
-                            : 'Rechazar'}
-                        </span>
-                      </button>
-                    </div>
-
-                    {feedback && (
-                      <p
-                        role="status"
-                        className={`text-xs px-2.5 py-1.5 rounded-lg border ${
-                          feedback.ok
-                            ? 'bg-[#15291E] border-emerald-500/40 text-[#6EE7B7]'
-                            : 'bg-[#2B1618] border-[#5B2228] text-[#FCA5A5]'
-                        }`}
-                      >
-                        {feedback.message}
-                      </p>
-                    )}
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      )}
 
       {/* Buscador por Nombre de Usuario: Asignación Manual de Creador Verificado */}
       {isStrictFounder && (

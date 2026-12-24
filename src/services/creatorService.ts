@@ -1037,6 +1037,93 @@ export async function fetchPendingCreatorRequestsForFounder(
   }
 }
 
+export async function fetchAllCreatorRequestsForFounder(
+  currentUser: UserProfile | null
+): Promise<{
+  ok: boolean;
+  requests: FounderCreatorAccountRecord[];
+  errorMessage?: string;
+}> {
+  if (!isStrictFounderAccount(currentUser)) {
+    return {
+      ok: false,
+      requests: [],
+      errorMessage:
+        'Solo el Director Fundador (Eddyboom28) puede consultar solicitudes de creador.',
+    };
+  }
+
+  try {
+    const res = await supabase
+      .from('profiles')
+      .select(
+        'id, email, username, gamer_tag, cod_uid, role, avatar_url, is_vip, vip_expires_at, is_founder, is_creator, is_verified_creator, creator_status, creator_platform, creator_display_name, creator_channel_url, creator_bio, creator_requested_at, creator_activated_at, creator_payment_ref, creator_fee_paid, creator_payout_info, creator_payment_method, whatsapp_url, tiktok_url, facebook_url, founder_frame_style, gender, is_online, created_at'
+      )
+      .in('creator_status', ['pending', 'in_review', 'approved', 'rejected'])
+      .order('creator_requested_at', { ascending: false })
+      .limit(120);
+
+    if (!res.error) {
+      const mapped = mapFounderCreatorAccountRows(
+        (res.data as SupabaseProfileRow[]) ?? []
+      ).filter(
+        (u) =>
+          !u.isFounder &&
+          (u.creatorStatus === 'pending' ||
+            u.creatorStatus === 'in_review' ||
+            u.creatorStatus === 'rejected' ||
+            (u.creatorStatus === 'approved' && Boolean(u.creatorRequestedAt)))
+      );
+      return { ok: true, requests: mapped };
+    }
+
+    if (isSchemaQueryError(res.error)) {
+      const fallback = await supabase
+        .from('profiles')
+        .select('*')
+        .in('creator_status', ['pending', 'in_review', 'approved', 'rejected'])
+        .limit(120);
+      if (fallback.error) {
+        return {
+          ok: false,
+          requests: [],
+          errorMessage:
+            fallback.error.message ||
+            'No se pudieron consultar las solicitudes de creador.',
+        };
+      }
+      const mapped = mapFounderCreatorAccountRows(
+        (fallback.data as SupabaseProfileRow[]) ?? []
+      ).filter(
+        (u) =>
+          !u.isFounder &&
+          (u.creatorStatus === 'pending' ||
+            u.creatorStatus === 'in_review' ||
+            u.creatorStatus === 'rejected' ||
+            (u.creatorStatus === 'approved' && Boolean(u.creatorRequestedAt)))
+      );
+      return { ok: true, requests: mapped };
+    }
+
+    return {
+      ok: false,
+      requests: [],
+      errorMessage:
+        res.error.message ||
+        'No se pudieron consultar las solicitudes de creador.',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      requests: [],
+      errorMessage:
+        err instanceof Error
+          ? err.message
+          : 'Error de red al consultar solicitudes.',
+    };
+  }
+}
+
 export async function searchProfilesForCreatorBadgeAsFounder(params: {
   query: string;
   currentUser: UserProfile | null;
@@ -1135,7 +1222,7 @@ export const CREATOR_ACTIVATION_ORIGIN_LABELS: Record<
 
 export async function reviewCreatorRequestAsFounder(params: {
   targetUserId: string;
-  decision: 'approved' | 'in_review' | 'rejected';
+  decision: 'approved' | 'pending' | 'in_review' | 'rejected';
   currentUser: UserProfile | null;
   activationOrigin?: CreatorActivationOrigin;
 }): Promise<{ ok: boolean; message: string; originLabel?: string }> {
@@ -1162,6 +1249,13 @@ export async function reviewCreatorRequestAsFounder(params: {
           is_verified_creator: true,
           creator_activated_at: nowIso,
           creator_fee_paid: origin === 'verified_payment',
+          updated_at: nowIso,
+        }
+      : params.decision === 'pending'
+      ? {
+          creator_status: 'pending',
+          is_creator: false,
+          is_verified_creator: false,
           updated_at: nowIso,
         }
       : params.decision === 'in_review'
@@ -1224,6 +1318,8 @@ export async function reviewCreatorRequestAsFounder(params: {
       message:
         params.decision === 'approved'
           ? `¡Creador activado! Origen registrado: ${originLabel}. Ya tiene acceso completo en Zona Creadores.`
+          : params.decision === 'pending'
+          ? 'Solicitud devuelta a estado Pendiente.'
           : params.decision === 'in_review'
           ? 'Solicitud marcada En revisión.'
           : 'Solicitud rechazada.',
@@ -1235,6 +1331,85 @@ export async function reviewCreatorRequestAsFounder(params: {
         err instanceof Error
           ? err.message
           : 'Error inesperado al revisar solicitud.',
+    };
+  }
+}
+
+export async function clearCreatorRequestAsFounder(params: {
+  targetUserId: string;
+  currentUser: UserProfile | null;
+}): Promise<{ ok: boolean; message: string }> {
+  if (!isStrictFounderAccount(params.currentUser)) {
+    return {
+      ok: false,
+      message:
+        'Acción exclusiva para el Director Fundador (Eddyboom28 / eddy.acosta289@gmail.com).',
+    };
+  }
+  if (!isSupabaseUuid(params.targetUserId)) {
+    return { ok: false, message: 'ID de usuario inválido.' };
+  }
+
+  const nowIso = new Date().toISOString();
+  const dynamicPayload: Record<string, unknown> = {
+    creator_status: 'none',
+    creator_requested_at: null,
+    creator_fee_paid: false,
+    updated_at: nowIso,
+  };
+
+  try {
+    let finalData: unknown = null;
+    let finalError: { code?: string; message?: string } | null = null;
+
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const res = await supabase
+        .from('profiles')
+        .update(dynamicPayload)
+        .eq('id', params.targetUserId)
+        .select('id')
+        .maybeSingle();
+
+      finalData = res.data;
+      finalError = res.error;
+      if (!res.error) break;
+
+      const missingCol = extractMissingColumnFromCreatorError(res.error);
+      if (missingCol && missingCol in dynamicPayload) {
+        delete dynamicPayload[missingCol];
+        continue;
+      }
+      if (!isSchemaQueryError(res.error)) break;
+      break;
+    }
+
+    if (finalError) {
+      return {
+        ok: false,
+        message:
+          finalError.message ||
+          'No se pudo eliminar la solicitud de creador en Supabase.',
+      };
+    }
+    if (!finalData) {
+      return {
+        ok: false,
+        message:
+          'No se encontró el usuario o las políticas RLS bloquearon la eliminación.',
+      };
+    }
+
+    return {
+      ok: true,
+      message: 'Solicitud de creador eliminada del panel.',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message:
+        err instanceof Error
+          ? err.message
+          : 'Error inesperado al eliminar solicitud.',
     };
   }
 }

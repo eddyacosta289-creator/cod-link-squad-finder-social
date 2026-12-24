@@ -6241,6 +6241,15 @@ export default function App() {
   ): Promise<{ ok: boolean; message: string }> => {
     const res = await approvePurchaseRequestAsFounder(req, profile);
     if (res.ok) {
+      setPurchaseRequests((prev) => {
+        const next = prev.map((item) =>
+          item.id === req.id ? { ...item, status: 'aprobado' as const } : item
+        );
+        setFounderPendingPurchaseCount(
+          next.filter((r) => r.status === 'pendiente').length
+        );
+        return next;
+      });
       await refreshPurchaseRequestsNow();
       refreshSupabaseSocialNow().catch(() => {});
       if (profile) {
@@ -6276,6 +6285,15 @@ export default function App() {
   ): Promise<{ ok: boolean; message: string }> => {
     const res = await markPurchaseRequestPendingAsFounder(req, profile);
     if (res.ok) {
+      setPurchaseRequests((prev) => {
+        const next = prev.map((item) =>
+          item.id === req.id ? { ...item, status: 'pendiente' as const } : item
+        );
+        setFounderPendingPurchaseCount(
+          next.filter((r) => r.status === 'pendiente').length
+        );
+        return next;
+      });
       await refreshPurchaseRequestsNow();
       showXpFeedback(res.message);
     } else {
@@ -6289,6 +6307,15 @@ export default function App() {
   ): Promise<{ ok: boolean; message: string }> => {
     const res = await cancelPurchaseRequestAsFounder(req, profile);
     if (res.ok) {
+      setPurchaseRequests((prev) => {
+        const next = prev.map((item) =>
+          item.id === req.id ? { ...item, status: 'cancelado' as const } : item
+        );
+        setFounderPendingPurchaseCount(
+          next.filter((r) => r.status === 'pendiente').length
+        );
+        return next;
+      });
       await refreshPurchaseRequestsNow();
       showXpFeedback(res.message);
     } else {

@@ -100,7 +100,7 @@ export const TacticalEmojiInputPicker: React.FC<
         title="Insertar ícono táctico o de guerra"
         className={`${
           compact
-            ? 'min-w-[38px] min-h-[38px] w-[38px] h-[38px]'
+            ? 'min-w-[34px] min-h-[34px] w-[34px] h-[34px] sm:min-w-[38px] sm:min-h-[38px] sm:w-[38px] sm:h-[38px]'
             : 'min-w-[40px] min-h-[40px] w-10 h-10'
         } rounded-xl border flex items-center justify-center transition-colors shrink-0 cursor-pointer disabled:opacity-45 ${
           menuOpen
