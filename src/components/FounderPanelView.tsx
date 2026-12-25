@@ -89,6 +89,7 @@ import {
 import {
   CreatorEventRecord,
   FounderCreatorAccountRecord,
+  FounderFrameStyle,
   FounderPanelMetrics,
   OtherPlayerProfile,
   PurchaseRequestRecord,
@@ -100,6 +101,11 @@ import {
   FounderBanConfirmModal,
   FounderBanTarget,
 } from './FounderBanConfirmModal';
+import {
+  FounderDirectoryModal,
+  FounderDirectoryMode,
+} from './FounderDirectoryModal';
+import { FounderMedalsTabPanel } from './FounderMedalsTabPanel';
 import {
   FounderVipControlModal,
   FounderVipControlMode,
@@ -153,7 +159,10 @@ interface FounderPanelViewProps {
   ) => void;
   onModerationFeedChanged?: () => Promise<void> | void;
   onOpenPrivateChat?: (player: OtherPlayerProfile) => void;
+  onOpenSendGift?: (player: OtherPlayerProfile) => void;
   onVisitPlayer?: (player: OtherPlayerProfile) => void;
+  onUpdateProfile?: (next: UserProfile) => void;
+  onOwnLinkCoinsChanged?: (newBalance: number) => void;
   onBackToFeed?: () => void;
 }
 
@@ -176,10 +185,23 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
   onFounderBanUpdated,
   onModerationFeedChanged,
   onOpenPrivateChat,
+  onOpenSendGift,
   onVisitPlayer,
+  onUpdateProfile,
+  onOwnLinkCoinsChanged,
   onBackToFeed,
 }) => {
   const isStrictFounder = isStrictFounderAccount(profile);
+  const [founderSectionTab, setFounderSectionTab] = useState<
+    'finanzas' | 'vip' | 'medallas'
+  >('finanzas');
+  const [directoryModalMode, setDirectoryModalMode] =
+    useState<FounderDirectoryMode | null>(null);
+  const [vipListFilter, setVipListFilter] = useState<
+    'todos' | 'activos' | 'regalados' | 'expirados'
+  >('todos');
+  const [frameSavedHint, setFrameSavedHint] = useState(false);
+  const topGiftsSectionRef = useRef<HTMLElement | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [metrics, setMetrics] = useState<FounderPanelMetrics | null>(null);
@@ -1099,72 +1121,169 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
           </div>
         )}
 
-        {/* KPI Cards */}
-        <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="p-4 rounded-xl bg-[#0E1116]/90 border border-[#232832] space-y-1">
-            <div className="flex items-center justify-between text-xs text-[#9CA3AF]">
-              <span>Usuarios registrados</span>
-              <Users className="w-4 h-4 text-[#60A5FA]" aria-hidden="true" />
+        {/* KPI Cards Interactivas (sin tarjetas estáticas) */}
+        <div className="mt-5 grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+          <button
+            type="button"
+            onClick={() => setDirectoryModalMode('all_users')}
+            className="text-left p-3.5 sm:p-4 rounded-xl bg-[#0E1116]/90 hover:bg-[#141A24] border border-[#232832] hover:border-[#60A5FA]/60 space-y-1 cursor-pointer transition-colors"
+          >
+            <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-[#9CA3AF]">
+              <span className="truncate">Usuarios registrados</span>
+              <Users className="w-4 h-4 text-[#60A5FA] shrink-0" aria-hidden="true" />
             </div>
-            <p className="font-display text-2xl font-bold font-mono-tabular text-[#F1F3F5]">
+            <p className="font-display text-xl sm:text-2xl font-bold font-mono-tabular text-[#F1F3F5]">
               {loading && !metrics
                 ? '—'
                 : (metrics?.totalRegisteredUsers ?? 0).toLocaleString('es-ES')}
             </p>
-            <p className="text-[11px] text-[#8B93A1]">
-              Cuentas activas en la plataforma
+            <p className="text-[10px] sm:text-[11px] text-[#60A5FA] font-semibold flex items-center justify-between gap-1">
+              <span className="truncate text-[#8B93A1] font-normal">Cuentas activas</span>
+              <span className="shrink-0">Ver →</span>
             </p>
-          </div>
+          </button>
 
-          <div className="p-4 rounded-xl bg-[#0E1116]/90 border border-[#2B372E] space-y-1">
-            <div className="flex items-center justify-between text-xs text-[#9CA3AF]">
-              <span>VIP activos</span>
-              <Crown className="w-4 h-4 text-[#FBBF24]" aria-hidden="true" />
+          <button
+            type="button"
+            onClick={() => setDirectoryModalMode('vip_active')}
+            className="text-left p-3.5 sm:p-4 rounded-xl bg-[#0E1116]/90 hover:bg-[#121D18] border border-[#2B372E] hover:border-emerald-400/60 space-y-1 cursor-pointer transition-colors"
+          >
+            <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-[#9CA3AF]">
+              <span className="truncate">VIP activos</span>
+              <Crown className="w-4 h-4 text-[#FBBF24] shrink-0" aria-hidden="true" />
             </div>
-            <p className="font-display text-2xl font-bold font-mono-tabular text-[#6EE7B7]">
+            <p className="font-display text-xl sm:text-2xl font-bold font-mono-tabular text-[#6EE7B7]">
               {loading && !metrics
                 ? '—'
                 : (metrics?.activeVipCount ?? 0).toLocaleString('es-ES')}
             </p>
-            <p className="text-[11px] text-[#8B93A1]">
-              En vip_subscriptions vigentes
+            <p className="text-[10px] sm:text-[11px] text-[#6EE7B7] font-semibold flex items-center justify-between gap-1">
+              <span className="truncate text-[#8B93A1] font-normal">Vigentes</span>
+              <span className="shrink-0">Ver →</span>
             </p>
-          </div>
+          </button>
 
-          <div className="p-4 rounded-xl bg-[#0E1116]/90 border border-[#3B2E17] space-y-1">
-            <div className="flex items-center justify-between text-xs text-[#9CA3AF]">
-              <span>VIP regalados</span>
-              <Sparkles className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+          <button
+            type="button"
+            onClick={() => setDirectoryModalMode('vip_gifted')}
+            className="text-left p-3.5 sm:p-4 rounded-xl bg-[#0E1116]/90 hover:bg-[#1C170F] border border-[#3B2E17] hover:border-[#E2A43B]/70 space-y-1 cursor-pointer transition-colors"
+          >
+            <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-[#9CA3AF]">
+              <span className="truncate">VIP regalados</span>
+              <Sparkles className="w-4 h-4 text-[#E2A43B] shrink-0" aria-hidden="true" />
             </div>
-            <p className="font-display text-2xl font-bold font-mono-tabular text-[#FBBF24]">
+            <p className="font-display text-xl sm:text-2xl font-bold font-mono-tabular text-[#FBBF24]">
               {loading && !metrics
                 ? '—'
                 : (metrics?.giftedByFounderCount ?? 0).toLocaleString('es-ES')}
             </p>
-            <p className="text-[11px] text-[#8B93A1]">
-              Con gifted_by_founder = true
+            <p className="text-[10px] sm:text-[11px] text-[#FBBF24] font-semibold flex items-center justify-between gap-1">
+              <span className="truncate text-[#8B93A1] font-normal">Por fundador</span>
+              <span className="shrink-0">Ver →</span>
             </p>
-          </div>
+          </button>
 
-          <div className="p-4 rounded-xl bg-[#0E1116]/90 border border-[#232832] space-y-1">
-            <div className="flex items-center justify-between text-xs text-[#9CA3AF]">
-              <span>Regalos enviados</span>
-              <Gift className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+          <button
+            type="button"
+            onClick={() => {
+              setFounderSectionTab('finanzas');
+              window.requestAnimationFrame(() => {
+                topGiftsSectionRef.current?.scrollIntoView({
+                  behavior: 'smooth',
+                  block: 'start',
+                });
+              });
+            }}
+            className="text-left p-3.5 sm:p-4 rounded-xl bg-[#0E1116]/90 hover:bg-[#171B22] border border-[#232832] hover:border-[#E2A43B]/60 space-y-1 cursor-pointer transition-colors"
+          >
+            <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-[#9CA3AF]">
+              <span className="truncate">Regalos enviados</span>
+              <Gift className="w-4 h-4 text-[#E2A43B] shrink-0" aria-hidden="true" />
             </div>
-            <p className="font-display text-2xl font-bold font-mono-tabular text-[#F1F3F5]">
+            <p className="font-display text-xl sm:text-2xl font-bold font-mono-tabular text-[#F1F3F5]">
               {loading && !metrics
                 ? '—'
                 : totalGiftsInRanking.toLocaleString('es-ES')}
             </p>
-            <p className="text-[11px] text-[#8B93A1] font-mono-tabular">
-              {totalCoinsInRanking.toLocaleString('es-ES')} LC movidos
+            <p className="text-[10px] sm:text-[11px] text-[#E2A43B] font-semibold flex items-center justify-between gap-1">
+              <span className="truncate text-[#8B93A1] font-mono-tabular font-normal">
+                {totalCoinsInRanking.toLocaleString('es-ES')} LC
+              </span>
+              <span className="shrink-0">Ranking →</span>
             </p>
-          </div>
+          </button>
         </div>
       </section>
 
+      {/* 3 Pestañas limpias de una sola fila para móvil (< 420px) */}
+      <div
+        role="tablist"
+        aria-label="Secciones del Panel Fundador"
+        className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-[#101318] border border-[#252B36]"
+      >
+        {(
+          [
+            {
+              id: 'finanzas' as const,
+              label: 'Finanzas',
+              icon: Wallet,
+              badge: (hasDirectSnapshot ? directPendingCount : purchaseRequests.filter((r) => r.status === 'pendiente').length),
+            },
+            {
+              id: 'vip' as const,
+              label: 'VIP',
+              icon: Crown,
+              badge: (hasDirectSnapshot ? directRequests : purchaseRequests).filter(
+                (r) => r.requestType === 'vip' && r.status === 'pendiente'
+              ).length,
+            },
+            {
+              id: 'medallas' as const,
+              label: 'Medallas',
+              icon: Award,
+              badge: (hasDirectSnapshot ? directRequests : purchaseRequests).filter(
+                (r) =>
+                  (r.packageId ?? '').toLowerCase().startsWith('medal:') &&
+                  r.status === 'pendiente'
+              ).length,
+            },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const active = founderSectionTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setFounderSectionTab(tab.id)}
+              className={`min-h-[42px] px-1.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                active
+                  ? 'bg-[#E2A43B] text-[#0B0D10] shadow-[0_0_16px_rgba(226,164,59,0.22)]'
+                  : 'text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#171B22]'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">{tab.label}</span>
+              {tab.badge > 0 && (
+                <span
+                  className={`min-w-[16px] h-4 px-1 rounded-full text-[9px] font-mono-tabular font-bold inline-flex items-center justify-center shrink-0 ${
+                    active
+                      ? 'bg-[#0B0D10] text-[#FBBF24]'
+                      : 'bg-[#EF4444] text-white'
+                  }`}
+                >
+                  {tab.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
       {/* Panel de Control Financiero (Exclusivo Director Fundador) */}
-      {isStrictFounder && (() => {
+      {isStrictFounder && founderSectionTab === 'finanzas' && (() => {
         const allFinanceRequests = hasDirectSnapshot
           ? directRequests
           : directRequests.length > 0
@@ -2489,7 +2608,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
       />
 
       {/* Buscador por Nombre de Usuario: Asignación Manual de Creador Verificado */}
-      {isStrictFounder && (
+      {isStrictFounder && founderSectionTab === 'vip' && (
         <section className="bg-[#14171C] border border-[#2B3444] rounded-2xl p-5 sm:p-6 space-y-4">
           <div>
             <h2 className="font-display text-xl font-bold text-[#F1F3F5] flex items-center gap-2">
@@ -2870,7 +2989,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
       )}
 
       {/* Moderación de Eventos y Sorteos de la Comunidad (Solo Director Fundador Eddyboom28) */}
-      {isStrictFounder && (
+      {isStrictFounder && founderSectionTab === 'finanzas' && (
         <section className="bg-[#14171C] border border-[#E2A43B]/40 rounded-2xl p-5 sm:p-6 space-y-4">
           {(() => {
             const activeEvents = hasDirectEventsSnapshot
@@ -3255,7 +3374,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
       )}
 
       {/* Bandeja de Reportes de Usuarios (public.user_reports) */}
-      {isStrictFounder && (() => {
+      {isStrictFounder && founderSectionTab === 'finanzas' && (() => {
         const pendingCount = userReports.filter((r) => r.status === 'pending').length;
         const visibleReports =
           reportFilter === 'pending'
@@ -3536,7 +3655,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
       })()}
 
       {/* Sección compacta: Auditoría de Moderación (moderation_audit_log) */}
-      {isStrictFounder && (
+      {isStrictFounder && founderSectionTab === 'finanzas' && (
         <section className="bg-[#14171C] border border-[#E2A43B]/35 rounded-2xl p-5 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -3654,7 +3773,11 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
       )}
 
       {/* Ranking de regalos más enviados (vista founder_top_gifts) */}
-      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6 space-y-4">
+      {founderSectionTab === 'finanzas' && (
+      <section
+        ref={topGiftsSectionRef}
+        className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6 space-y-4 scroll-mt-20"
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-display text-xl font-bold text-[#F1F3F5] flex items-center gap-2">
@@ -3743,132 +3866,409 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
           </div>
         )}
       </section>
+      )}
 
-      {/* Detalle de Suscripciones VIP (vip_subscriptions) */}
-      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="font-display text-xl font-bold text-[#F1F3F5] flex items-center gap-2">
-              <Crown className="w-5 h-5 text-[#FBBF24]" aria-hidden="true" />
-              <span>Suscripciones VIP Registradas</span>
-            </h2>
-            <p className="mt-0.5 text-xs text-[#9CA3AF]">
-              Resumen de <span className="text-[#E5E7EB]">vip_subscriptions</span> · Activos:{' '}
-              <strong className="text-[#6EE7B7]">
-                {metrics?.activeVipCount ?? 0}
-              </strong>{' '}
-              · Regalados por Fundador:{' '}
-              <strong className="text-[#FBBF24]">
-                {metrics?.giftedByFounderCount ?? 0}
-              </strong>
-            </p>
-          </div>
-          <span className="px-2.5 py-1 rounded-lg bg-[#0E1116] border border-[#232832] text-[11px] font-mono-tabular text-[#D1D5DB]">
-            {metrics?.totalVipRecordsCount ?? 0} registros
-          </span>
-        </div>
+      {/* PESTAÑA VIP: Resumen interactivo, solicitudes VIP, suscriptores filtrables y marcos */}
+      {founderSectionTab === 'vip' && (() => {
+        const allReqsForVip = hasDirectSnapshot
+          ? directRequests
+          : directRequests.length > 0
+          ? directRequests
+          : purchaseRequests;
+        const vipPurchaseReqs = allReqsForVip.filter(
+          (r) => r.requestType === 'vip'
+        );
+        const vipPendingReqs = vipPurchaseReqs.filter(
+          (r) => r.status === 'pendiente'
+        );
+        const filteredSubs = (metrics?.vipSubscriptions ?? []).filter((sub) => {
+          if (vipListFilter === 'activos') return sub.isVip;
+          if (vipListFilter === 'regalados') return sub.giftedByFounder;
+          if (vipListFilter === 'expirados') return !sub.isVip;
+          return true;
+        });
+        const currentFrame: FounderFrameStyle =
+          profile.founderFrameStyle ?? 'founder_png';
 
-        {!metrics || metrics.vipSubscriptions.length === 0 ? (
-          <div className="p-4 rounded-xl bg-[#0E1116] border border-[#222731] text-xs text-[#9CA3AF]">
-            No hay suscripciones registradas aún en <span className="text-[#E5E7EB]">vip_subscriptions</span>.
-          </div>
-        ) : (
-          <div className="space-y-2">
-            {metrics.vipSubscriptions.slice(0, 30).map((sub) => {
-              const cachedPlayer = extraPlayersById[sub.userId];
-              const displayName =
-                sub.gamerTag || cachedPlayer?.gamerTag || sub.userId.slice(0, 8);
-              const displayAvatar =
-                sub.avatarUrl || cachedPlayer?.avatarUrl || '';
-              const expiryLabel = sub.expiresAt
-                ? new Date(sub.expiresAt).toLocaleDateString('es-ES', {
-                    day: '2-digit',
-                    month: 'short',
-                    year: 'numeric',
-                  })
-                : 'Sin vencimiento';
-
-              return (
-                <div
-                  key={sub.id}
-                  className="p-3 rounded-xl bg-[#0E1116] border border-[#222731] flex flex-wrap items-center justify-between gap-2.5"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <OperatorAvatar
-                      src={displayAvatar}
-                      alt={displayName}
-                      isVip={sub.isVip}
-                      vipExpiresAt={sub.expiresAt}
-                      gender={cachedPlayer?.gender}
-                      size="xs"
-                    />
-                    <div className="min-w-0">
-                      {cachedPlayer && onVisitPlayer ? (
-                        <button
-                          type="button"
-                          onClick={() => onVisitPlayer(cachedPlayer)}
-                          className="text-xs font-semibold text-[#F1F3F5] hover:text-[#E2A43B] truncate cursor-pointer text-left"
-                        >
-                          {displayName}
-                        </button>
-                      ) : (
-                        <p className="text-xs font-semibold text-[#F1F3F5] truncate">
-                          {displayName}
-                        </p>
-                      )}
-                      <p className="text-[11px] text-[#8B93A1] truncate">
-                        Expira: {expiryLabel}
-                        {sub.grantedByEmail ? ` · Por ${sub.grantedByEmail}` : ''}
-                      </p>
-                    </div>
+        return (
+          <div className="space-y-5">
+            {/* Selector de Marco VIP y de Fundador */}
+            {onUpdateProfile && (
+              <section className="bg-[#14171C] border border-[#E2A43B]/40 rounded-2xl p-4 sm:p-6 space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-display text-lg sm:text-xl font-bold text-[#F1F3F5] flex items-center gap-2">
+                      <Sparkles className="w-5 h-5 text-[#FBBF24]" aria-hidden="true" />
+                      <span>Marcos VIP y de Fundador</span>
+                    </h2>
+                    <p className="mt-0.5 text-xs text-[#9CA3AF]">
+                      Elige el marco visible en tu avatar en todo COD LINK.
+                    </p>
                   </div>
+                  {frameSavedHint && (
+                    <span className="text-[11px] font-bold text-[#6EE7B7]">
+                      Marco guardado
+                    </span>
+                  )}
+                </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5 ml-auto">
-                    {sub.giftedByFounder ? (
-                      <span className="px-2 py-0.5 rounded-md bg-[#E2A43B]/15 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
-                        Regalado por Fundador
-                      </span>
-                    ) : (
-                      <span className="px-2 py-0.5 rounded-md bg-[#1B222D] border border-[#2E3848] text-[10px] font-semibold text-[#CBD5E1]">
-                        VIP Suscripción
-                      </span>
-                    )}
-                    <span
-                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                        sub.isVip
-                          ? 'bg-[#172820] border border-emerald-500/40 text-[#6EE7B7]'
-                          : 'bg-[#251A1C] border border-[#4B272B] text-[#FCA5A5]'
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {(
+                    [
+                      {
+                        id: 'founder_png',
+                        title: 'Marco Fundador',
+                        desc: 'Marco dorado oficial de Director Fundador.',
+                      },
+                      {
+                        id: 'original_glow',
+                        title: 'Resplandor VIP',
+                        desc: 'Halo dorado animado clásico sin marco PNG.',
+                      },
+                      {
+                        id: 'none',
+                        title: 'Sin marco',
+                        desc: 'Avatar limpio con borde táctico discreto.',
+                      },
+                    ] as { id: FounderFrameStyle; title: string; desc: string }[]
+                  ).map((option) => {
+                    const active = currentFrame === option.id;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        onClick={() => {
+                          onUpdateProfile({
+                            ...profile,
+                            founderFrameStyle: option.id,
+                          });
+                          setFrameSavedHint(true);
+                          window.setTimeout(() => setFrameSavedHint(false), 2000);
+                        }}
+                        className={`p-3 rounded-xl border text-left flex items-center gap-3 cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-[#211B10] border-[#E2A43B] ring-1 ring-[#E2A43B]/35'
+                            : 'bg-[#0F1216] border-[#252B36] hover:border-[#394252]'
+                        }`}
+                      >
+                        <OperatorAvatar
+                          src={profile.avatarUrl}
+                          alt={option.title}
+                          isVip
+                          isFounder
+                          founderFrameStyle={option.id}
+                          gender={profile.gender}
+                          size="md"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-semibold text-[#F1F3F5] leading-tight">
+                            {option.title}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-[#9CA3AF] leading-snug">
+                            {option.desc}
+                          </p>
+                        </div>
+                        {active && (
+                          <Check className="w-4 h-4 text-[#FBBF24] shrink-0" aria-hidden="true" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {/* Solicitudes de suscripción VIP */}
+            <section className="bg-[#14171C] border border-[#E2A43B]/35 rounded-2xl p-4 sm:p-6 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-lg sm:text-xl font-bold text-[#F1F3F5] flex items-center gap-2">
+                    <Receipt className="w-5 h-5 text-[#FBBF24]" aria-hidden="true" />
+                    <span>Solicitudes de suscripción VIP</span>
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[#9CA3AF]">
+                    Comprobantes privados protegidos en <strong className="text-[#FDE68A]">payment-receipts</strong>.
+                  </p>
+                </div>
+                <span className="px-2.5 py-1 rounded-lg bg-[#2B2212] border border-[#E2A43B]/45 text-[11px] font-mono-tabular font-bold text-[#FDE68A]">
+                  {vipPendingReqs.length} pendientes
+                </span>
+              </div>
+
+              {vipPurchaseReqs.length === 0 ? (
+                <div className="p-4 rounded-xl bg-[#0E1116] border border-[#222731] text-xs text-[#9CA3AF]">
+                  No hay solicitudes de suscripción VIP registradas aún.
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {vipPurchaseReqs.slice(0, 20).map((req) => (
+                    <div
+                      key={req.id}
+                      className="p-3 rounded-xl bg-[#0E1116] border border-[#222731] flex flex-wrap items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {req.receiptUrl ? (
+                          <button
+                            type="button"
+                            onClick={() => setExpandedReceiptUrl(req.receiptUrl)}
+                            className="w-11 h-11 rounded-lg overflow-hidden border border-[#2D3543] hover:border-[#E2A43B] shrink-0 cursor-pointer"
+                            title="Ampliar comprobante privado"
+                          >
+                            <PrivateReceiptImage
+                              src={req.receiptUrl}
+                              alt={`Comprobante VIP de ${req.gamerTag}`}
+                              className="w-full h-full object-cover"
+                            />
+                          </button>
+                        ) : (
+                          <div className="w-11 h-11 rounded-lg bg-[#1A2029] border border-[#2D3543] flex items-center justify-center shrink-0">
+                            <Crown className="w-4 h-4 text-[#FBBF24]" aria-hidden="true" />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <p className="text-xs sm:text-sm font-bold text-[#F1F3F5] truncate">
+                            {req.gamerTag}
+                          </p>
+                          <p className="text-[11px] font-mono-tabular text-[#9CA3AF] truncate">
+                            ${req.usdAmount.toFixed(2)} USD · {req.createdAtLabel}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 ml-auto">
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                            req.status === 'aprobado'
+                              ? 'bg-[#15291E] border-emerald-500/45 text-[#6EE7B7]'
+                              : req.status === 'cancelado'
+                              ? 'bg-[#2B1618] border-[#7F2932] text-[#FCA5A5]'
+                              : 'bg-[#2B2212] border-amber-500/45 text-[#FDE68A]'
+                          }`}
+                        >
+                          {req.status === 'aprobado'
+                            ? 'Aprobado'
+                            : req.status === 'cancelado'
+                            ? 'Cancelado'
+                            : 'Pendiente'}
+                        </span>
+                        {req.status === 'pendiente' && onApprovePurchaseRequest && (
+                          <button
+                            type="button"
+                            disabled={Boolean(purchaseBusyId)}
+                            onClick={() => handlePurchaseAction(req, 'approve')}
+                            className="h-7 px-2.5 rounded-lg bg-[#15291E] hover:bg-[#1D3A2A] border border-emerald-500/50 text-[10px] font-bold text-[#6EE7B7] cursor-pointer disabled:opacity-50"
+                          >
+                            {purchaseBusyId === `${req.id}-approve`
+                              ? 'Aprobando...'
+                              : 'Aprobar'}
+                          </button>
+                        )}
+                        {req.status === 'pendiente' && onCancelPurchaseRequest && (
+                          <button
+                            type="button"
+                            disabled={Boolean(purchaseBusyId)}
+                            onClick={() => handlePurchaseAction(req, 'cancel')}
+                            className="h-7 px-2.5 rounded-lg bg-[#2B1618] hover:bg-[#3A1D20] border border-[#7F2932] text-[10px] font-bold text-[#FCA5A5] cursor-pointer disabled:opacity-50"
+                          >
+                            Cancelar
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* Detalle de Suscripciones VIP (vip_subscriptions) */}
+            <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-4 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-lg sm:text-xl font-bold text-[#F1F3F5] flex items-center gap-2">
+                    <Crown className="w-5 h-5 text-[#FBBF24]" aria-hidden="true" />
+                    <span>Suscripciones VIP Registradas</span>
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[#9CA3AF]">
+                    Activos:{' '}
+                    <strong className="text-[#6EE7B7]">
+                      {metrics?.activeVipCount ?? 0}
+                    </strong>{' '}
+                    · Regalados por Fundador:{' '}
+                    <strong className="text-[#FBBF24]">
+                      {metrics?.giftedByFounderCount ?? 0}
+                    </strong>
+                  </p>
+                </div>
+                <div className="grid grid-cols-4 gap-1 p-0.5 rounded-xl bg-[#0D1015] border border-[#222731]">
+                  {(
+                    [
+                      { id: 'todos', label: 'Todos' },
+                      { id: 'activos', label: 'Activos' },
+                      { id: 'regalados', label: 'Regalados' },
+                      { id: 'expirados', label: 'Expirados' },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setVipListFilter(f.id)}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-bold cursor-pointer transition-colors ${
+                        vipListFilter === f.id
+                          ? 'bg-[#E2A43B] text-[#0B0D10]'
+                          : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
                       }`}
                     >
-                      {sub.isVip ? 'Activo' : 'Expirado'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setVipControlError('');
-                        setVipControlState({
-                          target: {
-                            id: sub.userId,
-                            gamerTag: displayName,
-                            avatarUrl: displayAvatar,
-                            isVip: sub.isVip,
-                            vipExpiresAt: sub.expiresAt,
-                            gender: cachedPlayer?.gender,
-                          },
-                          initialMode: sub.isVip ? 'revoke' : 'promo_1m',
-                        });
-                      }}
-                      className="h-7 px-2.5 rounded-lg bg-[#1A2029] hover:bg-[#242C38] border border-[#E2A43B]/45 text-[10px] font-bold text-[#FDE68A] cursor-pointer transition-colors"
-                    >
-                      {sub.isVip ? 'Gestionar / Revocar' : 'Reactivar VIP'}
+                      {f.label}
                     </button>
-                  </div>
+                  ))}
                 </div>
-              );
-            })}
+              </div>
+
+              {filteredSubs.length === 0 ? (
+                <div className="p-4 rounded-xl bg-[#0E1116] border border-[#222731] text-xs text-[#9CA3AF]">
+                  No hay suscripciones en este filtro.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {filteredSubs.slice(0, 40).map((sub) => {
+                    const cachedPlayer = extraPlayersById[sub.userId];
+                    const displayName =
+                      sub.gamerTag || cachedPlayer?.gamerTag || sub.userId.slice(0, 8);
+                    const displayAvatar =
+                      sub.avatarUrl || cachedPlayer?.avatarUrl || '';
+                    const expiryLabel = sub.expiresAt
+                      ? new Date(sub.expiresAt).toLocaleDateString('es-ES', {
+                          day: '2-digit',
+                          month: 'short',
+                          year: 'numeric',
+                        })
+                      : 'Sin vencimiento';
+
+                    return (
+                      <div
+                        key={sub.id}
+                        className="p-3 rounded-xl bg-[#0E1116] border border-[#222731] flex flex-wrap items-center justify-between gap-2.5"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <OperatorAvatar
+                            src={displayAvatar}
+                            alt={displayName}
+                            isVip={sub.isVip}
+                            vipExpiresAt={sub.expiresAt}
+                            gender={cachedPlayer?.gender}
+                            size="xs"
+                          />
+                          <div className="min-w-0">
+                            {cachedPlayer && onVisitPlayer ? (
+                              <button
+                                type="button"
+                                onClick={() => onVisitPlayer(cachedPlayer)}
+                                className="text-xs font-semibold text-[#F1F3F5] hover:text-[#E2A43B] truncate cursor-pointer text-left"
+                              >
+                                {displayName}
+                              </button>
+                            ) : (
+                              <p className="text-xs font-semibold text-[#F1F3F5] truncate">
+                                {displayName}
+                              </p>
+                            )}
+                            <p className="text-[11px] text-[#8B93A1] truncate">
+                              Expira: {expiryLabel}
+                              {sub.grantedByEmail ? ` · Por ${sub.grantedByEmail}` : ''}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 ml-auto">
+                          {sub.giftedByFounder ? (
+                            <span className="px-2 py-0.5 rounded-md bg-[#E2A43B]/15 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
+                              Regalado
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-md bg-[#1B222D] border border-[#2E3848] text-[10px] font-semibold text-[#CBD5E1]">
+                              Pagado
+                            </span>
+                          )}
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                              sub.isVip
+                                ? 'bg-[#172820] border border-emerald-500/40 text-[#6EE7B7]'
+                                : 'bg-[#251A1C] border border-[#4B272B] text-[#FCA5A5]'
+                            }`}
+                          >
+                            {sub.isVip ? 'Activo' : 'Expirado'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setVipControlError('');
+                              setVipControlState({
+                                target: {
+                                  id: sub.userId,
+                                  gamerTag: displayName,
+                                  avatarUrl: displayAvatar,
+                                  isVip: sub.isVip,
+                                  vipExpiresAt: sub.expiresAt,
+                                  gender: cachedPlayer?.gender,
+                                },
+                                initialMode: sub.isVip ? 'revoke' : 'promo_1m',
+                              });
+                            }}
+                            className="h-7 px-2.5 rounded-lg bg-[#1A2029] hover:bg-[#242C38] border border-[#E2A43B]/45 text-[10px] font-bold text-[#FDE68A] cursor-pointer transition-colors"
+                          >
+                            {sub.isVip ? 'Gestionar / Revocar' : 'Reactivar VIP'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
           </div>
-        )}
-      </section>
+        );
+      })()}
+
+      {/* PESTAÑA MEDALLAS: Vitrina, progreso real y Comprar/Solicitar medalla con comprobante privado */}
+      {founderSectionTab === 'medallas' && (
+        <FounderMedalsTabPanel
+          profile={profile}
+          extraPlayersById={extraPlayersById}
+          purchaseRequests={
+            hasDirectSnapshot
+              ? directRequests
+              : directRequests.length > 0
+              ? directRequests
+              : purchaseRequests
+          }
+          onRefreshPurchaseRequests={async () => {
+            await refreshPurchaseRequestsDirect(true, true);
+            await onRefreshPurchaseRequests?.();
+          }}
+          onOwnLinkCoinsChanged={onOwnLinkCoinsChanged}
+          onExpandReceipt={(url) => setExpandedReceiptUrl(url)}
+        />
+      )}
+
+      <FounderDirectoryModal
+        open={directoryModalMode !== null}
+        mode={directoryModalMode ?? 'all_users'}
+        profile={profile}
+        vipSubscriptions={metrics?.vipSubscriptions ?? []}
+        extraPlayersById={extraPlayersById}
+        onVisitPlayer={onVisitPlayer}
+        onOpenPrivateChat={onOpenPrivateChat}
+        onOpenSendGift={onOpenSendGift}
+        onManageVip={(target) => {
+          setVipControlError('');
+          setVipControlState({
+            target,
+            initialMode: target.isVip ? 'revoke' : 'promo_1m',
+          });
+        }}
+        onSwitchMode={(nextMode) => setDirectoryModalMode(nextMode)}
+        onClose={() => setDirectoryModalMode(null)}
+      />
 
       {pendingCreatorActivation && (
         <CreatorActivationConfirmModal

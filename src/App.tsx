@@ -9274,7 +9274,16 @@ export default function App() {
                     onFounderBanUpdated={applyFounderBanUpdatedState}
                     onModerationFeedChanged={refreshModerationFeedNow}
                     onOpenPrivateChat={safeOpenPrivateChat}
+                    onOpenSendGift={(player) =>
+                      setSendGiftModalState({ recipient: player })
+                    }
                     onVisitPlayer={safeVisitPlayer}
+                    onUpdateProfile={handleUpdateProfile}
+                    onOwnLinkCoinsChanged={(newBalance) => {
+                      setProfile((prev) =>
+                        prev ? { ...prev, linkCoins: newBalance } : prev
+                      );
+                    }}
                     onBackToFeed={() => handleNavigate('feed')}
                   />
                 )}
@@ -9610,6 +9619,7 @@ export default function App() {
           unreadMessagesCount={unreadPrivateMessagesCount}
           pendingRequestsCount={pendingFriendRequestsCount}
           receivedGifts={profile.receivedGifts}
+          receivedGiftUnits={profile.receivedGiftUnits}
           systemNotificationPermission={notifPermission}
           onRequestSystemNotifications={() => {
             handleRequestSystemNotifications().catch(() => {});

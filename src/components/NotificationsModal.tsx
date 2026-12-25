@@ -40,9 +40,15 @@ import {
 import {
   NotificationItem,
   UserGiftRecord,
+  UserGiftUnitRecord,
 } from '../types/codlink';
 import { ActionConfirmModal } from './ActionConfirmModal';
+import { GiftArtwork } from './GiftArtwork';
 import { OperatorAvatar } from './OperatorAvatar';
+import {
+  ReceivedGiftDetailModal,
+  resolveCatalogGift,
+} from './ReceivedGiftDetailModal';
 import { NotificationsListSkeleton } from './TacticalSkeletons';
 
 interface NotificationsModalProps {
@@ -51,6 +57,7 @@ interface NotificationsModalProps {
   unreadMessagesCount?: number;
   pendingRequestsCount?: number;
   receivedGifts?: UserGiftRecord[];
+  receivedGiftUnits?: UserGiftUnitRecord[];
   systemNotificationPermission?: SystemNotificationPermission;
   onRequestSystemNotifications?: () => void;
   onMarkAllRead: () => void;
@@ -140,6 +147,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   unreadMessagesCount = 0,
   pendingRequestsCount = 0,
   receivedGifts = [],
+  receivedGiftUnits = [],
   systemNotificationPermission,
   onRequestSystemNotifications,
   onMarkAllRead,
@@ -168,6 +176,12 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   const [audioHint, setAudioHint] = useState('');
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [clearingAll, setClearingAll] = useState(false);
+  const [selectedGiftDetail, setSelectedGiftDetail] = useState<{
+    gift: import('../types/codlink').GiftItem;
+    count: number;
+    senderName?: string;
+    dateLabel?: string;
+  } | null>(null);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [lastFailedNotif, setLastFailedNotif] =
@@ -615,7 +629,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
           )}
 
           {activeTab === 'todas' && totalReceivedGifts > 0 && (
-            <div className="p-3 rounded-2xl bg-[#161B23] border border-[#E2A43B]/35 max-w-full overflow-hidden">
+            <div className="p-3 rounded-2xl bg-[#161B23] border border-[#E2A43B]/35 max-w-full overflow-hidden space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-bold text-[#FBBF24]">
                   <Gift className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -625,27 +639,50 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                   {totalReceivedGifts} {totalReceivedGifts === 1 ? 'regalo' : 'regalos'}
                 </span>
               </div>
-              <div className="mt-2 flex flex-wrap gap-1.5">
+              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
                 {receivedGifts.map((rec, idx) => {
-                  const giftInfo = getGiftById(rec.giftId);
-                  const giftLabel = giftInfo?.name || rec.giftId;
+                  const giftInfo = resolveCatalogGift(rec.giftId);
+                  if (!giftInfo) return null;
+                  const giftLabel = formatGiftDisplayName(giftInfo.name);
+                  const isVipGift =
+                    Boolean(giftInfo.isVipExclusive) || giftInfo.tier === 'vip';
+                  const matchingUnit = receivedGiftUnits.find(
+                    (u) => u.giftId.toLowerCase() === giftInfo.id.toLowerCase()
+                  );
+                  const senderCandidate = String(
+                    matchingUnit?.senderTag || rec.fromOrToTag || ''
+                  ).trim();
+                  const dateCandidate = String(
+                    matchingUnit?.createdAtLabel || rec.lastDateLabel || ''
+                  ).trim();
                   return (
-                    <span
-                      key={`${rec.giftId}-${rec.fromOrToTag}-${idx}`}
-                      className="inline-flex flex-wrap items-center gap-1 px-2.5 py-1 rounded-xl bg-[#0F1319] border border-[#2A313E] text-[11px] text-[#E5E7EB] max-w-full"
+                    <button
+                      key={`${giftInfo.id}-${idx}`}
+                      type="button"
+                      onClick={() =>
+                        setSelectedGiftDetail({
+                          gift: giftInfo,
+                          count: Math.max(1, rec.count || 1),
+                          senderName: senderCandidate || undefined,
+                          dateLabel: dateCandidate || undefined,
+                        })
+                      }
+                      className={`relative p-2 rounded-xl border flex flex-col items-center text-center cursor-pointer transition-colors min-w-0 ${
+                        isVipGift
+                          ? 'bg-[#19140D] border-[#E2A43B]/45 hover:border-[#FACC15]'
+                          : 'bg-[#0F1319] border-[#2A313E] hover:border-[#E2A43B]/55'
+                      }`}
                     >
-                      <span className="font-bold text-[#FBBF24] break-words">
-                        {giftLabel}
-                      </span>
                       {rec.count > 1 && (
-                        <span className="px-1.5 py-0.2 rounded-full bg-[#EF4444] text-white text-[10px] font-bold font-mono-tabular">
+                        <span className="absolute top-1 right-1 z-10 px-1.5 py-0.5 rounded-full bg-[#12261C] border border-[#22C55E]/55 text-[#4ADE80] text-[9px] font-bold font-mono-tabular leading-none">
                           x{rec.count}
                         </span>
                       )}
-                      <span className="text-[#9CA3AF] break-words">
-                        · de <strong className="text-[#F1F3F5]">{rec.fromOrToTag}</strong>
+                      <GiftArtwork gift={giftInfo} size="sm" hideVipBadge />
+                      <span className="mt-1.5 w-full text-[10px] font-semibold text-[#F1F3F5] leading-tight line-clamp-2 break-words">
+                        {giftLabel}
                       </span>
-                    </span>
+                    </button>
                   );
                 })}
               </div>
@@ -1119,6 +1156,16 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
               setClearConfirmOpen(false);
             }
           }}
+        />
+      )}
+      {selectedGiftDetail && (
+        <ReceivedGiftDetailModal
+          gift={selectedGiftDetail.gift}
+          count={selectedGiftDetail.count}
+          senderName={selectedGiftDetail.senderName}
+          dateLabel={selectedGiftDetail.dateLabel}
+          units={receivedGiftUnits}
+          onClose={() => setSelectedGiftDetail(null)}
         />
       )}
     </div>

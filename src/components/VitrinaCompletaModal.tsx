@@ -31,14 +31,16 @@ import {
 } from '../types/codlink';
 import { GiftArtwork } from './GiftArtwork';
 import { OperatorAvatar } from './OperatorAvatar';
+import {
+  getGiftDescription,
+  resolveCatalogGift,
+} from './ReceivedGiftDetailModal';
 
 const COMPLETE_GIFTS_CATALOG: GiftItem[] =
   getCompleteStorageGiftsCatalog(ALL_GIFTS_CATALOG);
 
 function resolveGiftForDisplay(giftId: string): GiftItem | undefined {
-  return (
-    COMPLETE_GIFTS_CATALOG.find((g) => g.id === giftId) ?? getGiftById(giftId)
-  );
+  return resolveCatalogGift(giftId) ?? getGiftById(giftId);
 }
 
 export type VitrinaTab = 'vitrina' | 'enviados' | 'tacticos' | 'vip';
@@ -157,6 +159,9 @@ export const GiftUnitsDetailModal: React.FC<GiftUnitsDetailModalProps> = ({
         </div>
 
         <div className="p-4 sm:p-5 overflow-y-auto space-y-2.5 flex-1">
+          <p className="text-xs text-[#D1D5DB] leading-relaxed p-3 rounded-xl bg-[#0F1216] border border-[#222731]">
+            {getGiftDescription(gift)}
+          </p>
           {matchingUnits.length === 0 ? (
             <div className="p-3.5 rounded-xl bg-[#0F1216] border border-[#222731] text-xs text-[#9CA3AF]">
               Tienes <strong className="text-[#F1F3F5]">x{totalCount}</strong>{' '}

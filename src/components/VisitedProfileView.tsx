@@ -61,6 +61,10 @@ import { FounderVipControlModal } from './FounderVipControlModal';
 import { GiftArtwork } from './GiftArtwork';
 import { OperatorAvatar } from './OperatorAvatar';
 import {
+  ReceivedGiftDetailModal,
+  resolveCatalogGift,
+} from './ReceivedGiftDetailModal';
+import {
   PostInteractionsBar,
   PostShareContext,
 } from './PostInteractionsBar';
@@ -223,6 +227,10 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
   const [founderVipFeedback, setFounderVipFeedback] = useState<{
     ok: boolean;
     message: string;
+  } | null>(null);
+  const [selectedGiftDetail, setSelectedGiftDetail] = useState<{
+    gift: import('../types/codlink').GiftItem;
+    count: number;
   } | null>(null);
   const { t } = useLanguage();
   const strictCurrentUserIsFounder = isStrictFounderAccount(currentUser);
@@ -1075,19 +1083,19 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             {mergedReceivedGifts.map((rec) => {
-              const completeGifts =
-                getCompleteStorageGiftsCatalog(ALL_GIFTS_CATALOG);
-              const gift =
-                completeGifts.find((g) => g.id === rec.giftId) ??
-                getGiftById(rec.giftId);
+              const gift = resolveCatalogGift(rec.giftId) ?? getGiftById(rec.giftId);
               if (!gift) return null;
               return (
-                <div
+                <button
                   key={rec.giftId}
-                  className={`relative p-3.5 rounded-xl flex flex-col items-center text-center border ${
+                  type="button"
+                  onClick={() =>
+                    setSelectedGiftDetail({ gift, count: rec.count })
+                  }
+                  className={`relative p-3.5 rounded-xl flex flex-col items-center text-center border cursor-pointer transition-colors ${
                     gift.isVipExclusive
-                      ? 'bg-[#14130F] border-[#E2A43B]/35'
-                      : 'bg-[#0F1216] border-[#222731]'
+                      ? 'bg-[#14130F] border-[#E2A43B]/35 hover:border-[#FACC15]'
+                      : 'bg-[#0F1216] border-[#222731] hover:border-[#E2A43B]/55'
                   }`}
                 >
                   <span className="absolute top-2 right-2 px-2 py-0.5 rounded-lg bg-[#12261C] border border-[#22C55E]/50 text-xs font-mono-tabular font-bold text-[#4ADE80]">
@@ -1097,7 +1105,7 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
                   <p className="mt-2.5 w-full text-xs sm:text-sm font-semibold text-[#F1F3F5] leading-snug break-words">
                     {formatGiftDisplayName(gift.name)}
                   </p>
-                </div>
+                </button>
               );
             })}
           </div>
@@ -1515,6 +1523,14 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
             gender: player.gender,
           }}
           onClose={() => setReportModalOpen(false)}
+        />
+      )}
+      {selectedGiftDetail && (
+        <ReceivedGiftDetailModal
+          gift={selectedGiftDetail.gift}
+          count={selectedGiftDetail.count}
+          hideSenderInfo
+          onClose={() => setSelectedGiftDetail(null)}
         />
       )}
     </div>
