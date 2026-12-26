@@ -238,60 +238,6 @@ export const TopBar: React.FC<TopBarProps> = ({
                 <span>{t('officialAnnouncements')}</span>
               </button>
 
-              {onOpenWheel && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onOpenWheel();
-                  }}
-                  className="w-full min-h-[40px] px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 text-[#FDE68A] hover:bg-[#231C0F] cursor-pointer"
-                >
-                  <span className="inline-flex items-center gap-2.5">
-                    <Sparkles className="w-4 h-4 text-[#FACC15] shrink-0" aria-hidden="true" />
-                    <span>{t('freeWheelMenu')}</span>
-                  </span>
-                  <span className="px-1.5 py-0.5 rounded bg-[#FACC15]/20 text-[#FACC15] font-mono-tabular font-bold text-[10px]">
-                    {totalWheelTickets}
-                  </span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onOpenEconomy('wallet');
-                }}
-                className="w-full min-h-[40px] px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 text-[#6EE7B7] hover:bg-[#112319] cursor-pointer"
-              >
-                <span className="inline-flex items-center gap-2.5">
-                  <Coins className="w-4 h-4 text-[#4ADE80] shrink-0" aria-hidden="true" />
-                  <span>{t('myWallet')}</span>
-                </span>
-                <span className="font-mono-tabular font-bold text-[11px]">
-                  {isFounderAccount
-                    ? '∞'
-                    : `${profile.linkCoins.toLocaleString(
-                        lang === 'en' ? 'en-US' : 'es-ES'
-                      )} LC`}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onOpenEconomy('vip');
-                }}
-                className="w-full min-h-[40px] px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-[#FDE68A] hover:bg-[#1F1A10] cursor-pointer"
-              >
-                <Crown className="w-4 h-4 text-[#FACC15] shrink-0" aria-hidden="true" />
-                <span>
-                  {isVipActive ? t('vipBenefitsActive') : t('vipPlanPrice')}
-                </span>
-              </button>
-
               {onOpenTutorial && (
                 <button
                   type="button"
@@ -303,26 +249,6 @@ export const TopBar: React.FC<TopBarProps> = ({
                 >
                   <BookOpen className="w-4 h-4 text-[#60A5FA] shrink-0" aria-hidden="true" />
                   <span>{t('guideTutorial')}</span>
-                </button>
-              )}
-
-              {onUpdateApp && (
-                <button
-                  type="button"
-                  disabled={isUpdatingApp}
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onUpdateApp();
-                  }}
-                  className="w-full min-h-[40px] px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-[#CBD5E1] hover:bg-[#1A2029] cursor-pointer disabled:opacity-50"
-                >
-                  <RefreshCw
-                    className={`w-4 h-4 shrink-0 ${isUpdatingApp ? 'animate-spin' : ''}`}
-                    aria-hidden="true"
-                  />
-                  <span>
-                    {hasAppUpdate ? t('updateNewVersion') : t('updateApp')}
-                  </span>
                 </button>
               )}
 
@@ -434,24 +360,21 @@ export const TopBar: React.FC<TopBarProps> = ({
           })}
         </nav>
 
-        {/* Zone 3 (Right): Ruleta + Conectados + Lupa + PWA + Actualizar + LC + VIP + Campana + Avatar */}
-        <div className="flex items-center gap-1 sm:gap-2 shrink-0 min-w-0">
+        {/* Zone 3 (Right): Móvil (< 640px) limpio: Lupa, Campana y Avatar; Escritorio conserva accesos rápidos */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0">
           {onOpenWheel && (
             <button
               type="button"
               onClick={onOpenWheel}
               title={`${t('wheelShort')} · ${totalWheelTickets} ticket(s) · 19:00`}
               aria-label={`${t('wheelShort')} (${totalWheelTickets})`}
-              className="relative min-h-[32px] sm:min-h-[36px] px-2 sm:px-2.5 py-1 rounded-full bg-gradient-to-r from-[#2B1F09] via-[#3A280A] to-[#2B1F09] hover:brightness-110 border border-[#FACC15]/70 text-[#FDE68A] text-[10px] sm:text-xs font-bold inline-flex items-center gap-1 transition-all whitespace-nowrap shrink-0 cursor-pointer shadow-[0_0_12px_rgba(250,204,21,0.18)]"
+              className="hidden lg:inline-flex relative min-h-[34px] px-2.5 py-1 rounded-full bg-gradient-to-r from-[#2B1F09] via-[#3A280A] to-[#2B1F09] hover:brightness-110 border border-[#FACC15]/70 text-[#FDE68A] text-xs font-bold items-center gap-1 transition-all whitespace-nowrap shrink-0 cursor-pointer shadow-[0_0_12px_rgba(250,204,21,0.18)]"
             >
               <Sparkles
                 className="w-3.5 h-3.5 text-[#FACC15] shrink-0"
                 aria-hidden="true"
               />
-              <span className="hidden min-[380px]:inline">
-                {t('wheelShort')}
-              </span>
-              <span className="hidden md:inline">{t('wheelFree')}</span>
+              <span>{t('wheelShort')}</span>
               {totalWheelTickets > 0 && (
                 <span className="px-1 py-0.5 rounded-full bg-[#FACC15] text-[#0B0D10] font-mono-tabular font-extrabold text-[9px] leading-none">
                   {totalWheelTickets}
@@ -460,16 +383,16 @@ export const TopBar: React.FC<TopBarProps> = ({
             </button>
           )}
 
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={onOpenConnectedPlayers}
               title={t('connectedTitle')}
-              className="min-h-[32px] sm:min-h-[36px] px-1.5 sm:px-2.5 py-1 rounded-full bg-[#16231C] hover:bg-[#1C2D24] border border-emerald-500/45 text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="hidden sm:inline-flex min-h-[34px] px-2.5 py-1 rounded-full bg-[#16231C] hover:bg-[#1C2D24] border border-emerald-500/45 text-xs font-semibold text-[#F1F3F5] items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.85)]" />
               <span className="hidden xl:inline">{t('connectedLabel')}</span>
-              <span className="px-1 py-0.5 rounded-md bg-emerald-500/20 text-[#6EE7B7] font-mono-tabular font-bold text-[10px] sm:text-[11px] leading-none">
+              <span className="px-1 py-0.5 rounded-md bg-emerald-500/20 text-[#6EE7B7] font-mono-tabular font-bold text-[11px] leading-none">
                 {onlinePlayersCount}
               </span>
             </button>
@@ -519,7 +442,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={() => onOpenEconomy('wallet')}
-            className="hidden min-[430px]:flex min-h-[32px] sm:min-h-[36px] px-2 sm:px-3 py-1 rounded-full bg-gradient-to-r from-[#0F2418] via-[#153322] to-[#0F2418] hover:from-[#153322] hover:to-[#1B422C] border border-[#22C55E]/70 shadow-[0_0_12px_rgba(34,197,94,0.2)] items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="hidden md:flex min-h-[34px] px-2.5 sm:px-3 py-1 rounded-full bg-gradient-to-r from-[#0F2418] via-[#153322] to-[#0F2418] hover:from-[#153322] hover:to-[#1B422C] border border-[#22C55E]/70 shadow-[0_0_12px_rgba(34,197,94,0.2)] items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             title={t('myWallet')}
           >
             <Coins

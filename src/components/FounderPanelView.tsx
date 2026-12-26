@@ -1186,7 +1186,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
           <button
             type="button"
             onClick={() => {
-              setFounderSectionTab('finanzas');
+              setFounderSectionTab('medallas');
               window.requestAnimationFrame(() => {
                 topGiftsSectionRef.current?.scrollIntoView({
                   behavior: 'smooth',
@@ -1219,19 +1219,21 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
       <div
         role="tablist"
         aria-label="Secciones del Panel Fundador"
-        className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-[#101318] border border-[#252B36]"
+        className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-[#101318] border border-[#252B36]"
       >
         {(
           [
             {
               id: 'finanzas' as const,
               label: 'Finanzas',
+              shortLabel: 'Finanzas',
               icon: Wallet,
               badge: (hasDirectSnapshot ? directPendingCount : purchaseRequests.filter((r) => r.status === 'pendiente').length),
             },
             {
               id: 'vip' as const,
-              label: 'VIP',
+              label: 'VIP & Usuarios',
+              shortLabel: 'VIP & Usr.',
               icon: Crown,
               badge: (hasDirectSnapshot ? directRequests : purchaseRequests).filter(
                 (r) => r.requestType === 'vip' && r.status === 'pendiente'
@@ -1239,7 +1241,8 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
             },
             {
               id: 'medallas' as const,
-              label: 'Medallas',
+              label: 'Medallas & Regalos',
+              shortLabel: 'Med. & Reg.',
               icon: Award,
               badge: (hasDirectSnapshot ? directRequests : purchaseRequests).filter(
                 (r) =>
@@ -1258,14 +1261,15 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
               role="tab"
               aria-selected={active}
               onClick={() => setFounderSectionTab(tab.id)}
-              className={`min-h-[42px] px-1.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+              className={`min-h-[42px] px-1 sm:px-3 py-1.5 rounded-xl text-[10.5px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap min-w-0 cursor-pointer transition-colors ${
                 active
                   ? 'bg-[#E2A43B] text-[#0B0D10] shadow-[0_0_16px_rgba(226,164,59,0.22)]'
                   : 'text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#171B22]'
               }`}
             >
               <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">{tab.label}</span>
+              <span className="truncate sm:hidden">{tab.shortLabel}</span>
+              <span className="truncate hidden sm:inline">{tab.label}</span>
               {tab.badge > 0 && (
                 <span
                   className={`min-w-[16px] h-4 px-1 rounded-full text-[9px] font-mono-tabular font-bold inline-flex items-center justify-center shrink-0 ${
@@ -1338,8 +1342,6 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
           )
           .slice(0, 6);
 
-        const completeGiftsCatalog = getCompleteStorageGiftsCatalog(ALL_GIFTS_CATALOG);
-        const topFinanceGifts = (metrics?.topGifts ?? []).slice(0, 5);
         const wheelSummary = metrics?.wheelSummary;
         const wheelRecent = wheelSummary?.recentActivity ?? [];
 
@@ -1419,26 +1421,18 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
               };
 
               const jumpToFilter = (
-                nextFilter: 'pendientes' | 'aprobadas' | 'todas'
+                nextFilter: 'pendientes' | 'aprobadas' | 'canceladas' | 'todas'
               ) => {
                 setPurchaseFilter(nextFilter);
                 if (requestCategoryTab === 'creator') {
-                  const hasLc =
-                    nextFilter === 'todas'
-                      ? lcRequests.length > 0
-                      : lcRequests.some((r) =>
-                          nextFilter === 'pendientes'
-                            ? r.status === 'pendiente'
-                            : r.status === 'aprobado'
-                        );
-                  const hasVip =
-                    nextFilter === 'todas'
-                      ? vipRequests.length > 0
-                      : vipRequests.some((r) =>
-                          nextFilter === 'pendientes'
-                            ? r.status === 'pendiente'
-                            : r.status === 'aprobado'
-                        );
+                  const statusMatch = (r: PurchaseRequestRecord) => {
+                    if (nextFilter === 'pendientes') return r.status === 'pendiente';
+                    if (nextFilter === 'aprobadas') return r.status === 'aprobado';
+                    if (nextFilter === 'canceladas') return r.status === 'cancelado';
+                    return true;
+                  };
+                  const hasLc = lcRequests.some(statusMatch);
+                  const hasVip = vipRequests.some(statusMatch);
                   if (!hasLc && hasVip) {
                     setRequestCategoryTab('vip');
                   } else {
@@ -1517,30 +1511,27 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
 
                     <button
                       type="button"
-                      aria-pressed={purchaseFilter === 'todas'}
-                      onClick={() => jumpToFilter('todas')}
-                      className={`text-left p-3.5 rounded-xl bg-[#0E1116] border space-y-1 cursor-pointer transition-all hover:bg-[#151921] ${
-                        purchaseFilter === 'todas'
-                          ? 'border-[#E2A43B] ring-1 ring-[#E2A43B]/45'
-                          : 'border-[#2C3340]'
+                      aria-pressed={purchaseFilter === 'canceladas'}
+                      onClick={() => jumpToFilter('canceladas')}
+                      className={`text-left p-3.5 rounded-xl bg-[#0E1116] border space-y-1 cursor-pointer transition-all hover:bg-[#1D1315] ${
+                        purchaseFilter === 'canceladas'
+                          ? 'border-[#F87171] ring-1 ring-[#F87171]/45'
+                          : 'border-[#7F2932]/60'
                       }`}
                     >
-                      <div className="flex items-center justify-between text-xs text-[#CBD5E1]">
-                        <span className="font-semibold">Total registradas</span>
-                        <Receipt
-                          className="w-4 h-4 text-[#94A3B8]"
-                          aria-hidden="true"
-                        />
+                      <div className="flex items-center justify-between text-xs text-[#FCA5A5]">
+                        <span className="font-semibold">Canceladas</span>
+                        <XCircle className="w-4 h-4" aria-hidden="true" />
                       </div>
-                      <p className="font-display text-2xl font-bold font-mono-tabular text-[#F1F3F5]">
-                        {allFinanceRequests.length.toLocaleString('es-ES')}
+                      <p className="font-display text-2xl font-bold font-mono-tabular text-[#FCA5A5]">
+                        {cancelledReqs.length.toLocaleString('es-ES')}
                       </p>
                       <p className="text-[11px] font-mono-tabular text-[#9CA3AF] flex items-center justify-between gap-2">
                         <span>
-                          {cancelledReqs.length.toLocaleString('es-ES')}{' '}
-                          canceladas
+                          {allFinanceRequests.length.toLocaleString('es-ES')}{' '}
+                          en total
                         </span>
-                        <span className="text-[#E2A43B] font-sans font-semibold">
+                        <span className="text-[#FCA5A5] font-sans font-semibold">
                           Ver →
                         </span>
                       </p>
@@ -2381,121 +2372,54 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
               );
             })()}
 
-            {/* Grid: Paquetes LC más vendidos + Regalos más enviados */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {/* Paquetes LC más vendidos */}
-              <div className="p-4 rounded-xl bg-[#0E1116] border border-[#232832] space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-bold text-[#F1F3F5] flex items-center gap-1.5">
-                    <TrendingUp className="w-4 h-4 text-[#FACC15]" aria-hidden="true" />
-                    <span>Paquetes LC más vendidos</span>
-                  </h3>
-                  <span className="text-[11px] font-mono-tabular text-[#8B93A1]">
-                    {topLcPackages.length} paquetes
-                  </span>
-                </div>
+            {/* Paquetes LC más vendidos */}
+            <div className="p-4 rounded-xl bg-[#0E1116] border border-[#232832] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-[#F1F3F5] flex items-center gap-1.5">
+                  <TrendingUp className="w-4 h-4 text-[#FACC15]" aria-hidden="true" />
+                  <span>Paquetes LC más vendidos</span>
+                </h3>
+                <span className="text-[11px] font-mono-tabular text-[#8B93A1]">
+                  {topLcPackages.length} paquetes
+                </span>
+              </div>
 
-                {topLcPackages.length === 0 ? (
-                  <p className="text-xs text-[#8B93A1]">
-                    Aún no hay solicitudes de paquetes Link Coins registradas.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {topLcPackages.map((pkg, idx) => (
-                      <div
-                        key={pkg.packageName}
-                        className="p-2.5 rounded-lg bg-[#14171C] border border-[#222731] flex items-center justify-between gap-2.5"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="w-6 h-6 rounded-md bg-[#E2A43B]/20 text-[#FBBF24] text-[11px] font-mono-tabular font-bold flex items-center justify-center shrink-0">
-                            #{idx + 1}
-                          </span>
-                          <div className="min-w-0">
-                            <p className="text-xs font-semibold text-[#F1F3F5] truncate">
-                              {pkg.packageName}
-                            </p>
-                            <p className="text-[10px] text-[#8B93A1] font-mono-tabular">
-                              {pkg.approvedCount} aprobadas / {pkg.totalRequests} solic.
-                            </p>
-                          </div>
-                        </div>
-                        <div className="text-right shrink-0">
-                          <p className="text-xs font-bold font-mono-tabular text-[#6EE7B7]">
-                            ${pkg.approvedUsd.toFixed(2)}
+              {topLcPackages.length === 0 ? (
+                <p className="text-xs text-[#8B93A1]">
+                  Aún no hay solicitudes de paquetes Link Coins registradas.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {topLcPackages.map((pkg, idx) => (
+                    <div
+                      key={pkg.packageName}
+                      className="p-2.5 rounded-lg bg-[#14171C] border border-[#222731] flex items-center justify-between gap-2.5"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-6 h-6 rounded-md bg-[#E2A43B]/20 text-[#FBBF24] text-[11px] font-mono-tabular font-bold flex items-center justify-center shrink-0">
+                          #{idx + 1}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-[#F1F3F5] truncate">
+                            {pkg.packageName}
                           </p>
-                          <p className="text-[10px] font-mono-tabular text-[#FBBF24]">
-                            {pkg.totalCoinsDelivered.toLocaleString('es-ES')} LC
+                          <p className="text-[10px] text-[#8B93A1] font-mono-tabular">
+                            {pkg.approvedCount} aprobadas / {pkg.totalRequests} solic.
                           </p>
                         </div>
                       </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Regalos más enviados (Resumen financiero) */}
-              <div className="p-4 rounded-xl bg-[#0E1116] border border-[#232832] space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-bold text-[#F1F3F5] flex items-center gap-1.5">
-                    <Gift className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
-                    <span>Regalos más enviados (Top 5)</span>
-                  </h3>
-                  <span className="text-[11px] font-mono-tabular text-[#8B93A1]">
-                    {totalCoinsInRanking.toLocaleString('es-ES')} LC
-                  </span>
+                      <div className="text-right shrink-0">
+                        <p className="text-xs font-bold font-mono-tabular text-[#6EE7B7]">
+                          ${pkg.approvedUsd.toFixed(2)}
+                        </p>
+                        <p className="text-[10px] font-mono-tabular text-[#FBBF24]">
+                          {pkg.totalCoinsDelivered.toLocaleString('es-ES')} LC
+                        </p>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-
-                {topFinanceGifts.length === 0 ? (
-                  <p className="text-xs text-[#8B93A1]">
-                    Aún no hay envíos de regalos registrados en gift_transactions.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {topFinanceGifts.map((item) => {
-                      const matchedGift = completeGiftsCatalog.find(
-                        (g) =>
-                          g.name.toLowerCase() === item.giftName.toLowerCase() ||
-                          formatGiftDisplayName(g.name).toLowerCase() ===
-                            item.giftName.toLowerCase()
-                      );
-                      return (
-                        <div
-                          key={item.giftName.trim().toLowerCase()}
-                          className="p-2.5 rounded-lg bg-[#14171C] border border-[#222731] flex items-center justify-between gap-2.5"
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            {matchedGift ? (
-                              <GiftArtwork
-                                gift={matchedGift}
-                                size="sm"
-                                hideVipBadge
-                              />
-                            ) : (
-                              <div className="w-8 h-8 rounded-md bg-[#1A1F27] border border-[#2A313E] flex items-center justify-center shrink-0">
-                                <Gift
-                                  className="w-3.5 h-3.5 text-[#E2A43B]"
-                                  aria-hidden="true"
-                                />
-                              </div>
-                            )}
-                            <div className="min-w-0">
-                              <p className="text-xs font-semibold text-[#F1F3F5] truncate">
-                                {formatGiftDisplayName(item.giftName)}
-                              </p>
-                              <p className="text-[10px] text-[#8B93A1] font-mono-tabular">
-                                {item.totalCoinsMoved.toLocaleString('es-ES')} LC movidos
-                              </p>
-                            </div>
-                          </div>
-                          <span className="text-xs font-bold font-mono-tabular text-[#F1F3F5] shrink-0">
-                            {item.totalSent.toLocaleString('es-ES')} envíos
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
+              )}
             </div>
 
             {/* Registro de actividad de Ruleta Táctica y Tickets */}
@@ -3772,8 +3696,8 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
         </section>
       )}
 
-      {/* Ranking de regalos más enviados (vista founder_top_gifts) */}
-      {founderSectionTab === 'finanzas' && (
+      {/* Ranking de regalos más enviados (ubicado en Medallas & Regalos) */}
+      {founderSectionTab === 'medallas' && (
       <section
         ref={topGiftsSectionRef}
         className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6 space-y-4 scroll-mt-20"
@@ -3804,8 +3728,13 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
         ) : (
           <div className="space-y-2.5">
             {metrics.topGifts.map((item, idx) => {
-              const matchedGift = ALL_GIFTS_CATALOG.find(
-                (g) => g.name.toLowerCase() === item.giftName.toLowerCase()
+              const completeCatalog =
+                getCompleteStorageGiftsCatalog(ALL_GIFTS_CATALOG);
+              const matchedGift = completeCatalog.find(
+                (g) =>
+                  g.name.toLowerCase() === item.giftName.toLowerCase() ||
+                  formatGiftDisplayName(g.name).toLowerCase() ===
+                    item.giftName.toLowerCase()
               );
               return (
                 <div
@@ -3837,7 +3766,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
 
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-[#F1F3F5] truncate">
-                        {item.giftName}
+                        {formatGiftDisplayName(item.giftName)}
                       </p>
                       <p className="text-[11px] text-[#9CA3AF] flex flex-wrap items-center gap-x-2 gap-y-0.5">
                         <span className="text-[#6EE7B7]">
