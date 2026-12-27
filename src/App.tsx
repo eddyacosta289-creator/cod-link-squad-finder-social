@@ -7448,6 +7448,7 @@ export default function App() {
       true
     );
     triggerMeritTrack('squad_leader');
+    refreshSquadListsForCurrentUser().catch(() => {});
     return true;
   };
 

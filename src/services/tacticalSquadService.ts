@@ -35,18 +35,14 @@ export const TACTICAL_SQUAD_MODES = [
   'BR',
   'MJ',
   'Buscar y Destruir',
-  'Ranked',
-  'Torneo / Scrim',
+  'Torneo',
 ] as const;
 
 export const TACTICAL_SQUAD_SPECIALTIES = [
-  'Escuadra Ranked',
-  'Escuadra Sniper',
-  'Escuadra Rush',
-  'Escuadra Escopetas',
-  'Escuadra Battle Royale',
-  'Escuadra Buscar y Destruir',
-  'Escuadra Torneo / Scrim',
+  'Rusher',
+  'Francotirador',
+  'Soporte',
+  'Táctico',
 ] as const;
 
 export const MAX_SQUAD_MEMBERS = 5;
@@ -503,7 +499,69 @@ export async function createTacticalSquadInSupabase(input: {
     }
   }
 
-  const payloadCandidates: Record<string, unknown>[] = [
+  // Detectar columnas reales de public.squads si ya existen registros para enviar solo campos válidos
+  let detectedColumns: Set<string> | null = null;
+  try {
+    const sampleRes = await supabase.from('squads').select('*').limit(1);
+    if (
+      !sampleRes.error &&
+      Array.isArray(sampleRes.data) &&
+      sampleRes.data.length > 0 &&
+      sampleRes.data[0] &&
+      typeof sampleRes.data[0] === 'object'
+    ) {
+      detectedColumns = new Set(Object.keys(sampleRes.data[0] as Record<string, unknown>));
+    }
+  } catch {
+    // Si falla el sondeo, usar candidatos seguros basados en leader_id (sin created_by)
+  }
+
+  const buildSchemaFilteredPayload = (
+    cols: Set<string>
+  ): Record<string, unknown> => {
+    const payload: Record<string, unknown> = { name: cleanName };
+    if (cols.has('mode')) payload.mode = cleanMode;
+    else if (cols.has('game_mode')) payload.game_mode = cleanMode;
+
+    if (cols.has('specialty')) {
+      payload.specialty =
+        cols.has('mode') || cols.has('game_mode')
+          ? cleanSpecialty
+          : specialtyWithMode;
+    } else if (cols.has('tactical_role')) {
+      payload.tactical_role =
+        cols.has('mode') || cols.has('game_mode')
+          ? cleanSpecialty
+          : specialtyWithMode;
+    } else if (cols.has('role')) {
+      payload.role =
+        cols.has('mode') || cols.has('game_mode')
+          ? cleanSpecialty
+          : specialtyWithMode;
+    }
+
+    if (cols.has('description')) {
+      payload.description = cleanDescription ?? null;
+    }
+    if (cleanCover) {
+      if (cols.has('cover_image_url')) payload.cover_image_url = cleanCover;
+      else if (cols.has('image_url')) payload.image_url = cleanCover;
+    }
+    if (cols.has('join_mode')) payload.join_mode = resolvedJoinMode;
+    if (cols.has('max_members')) payload.max_members = resolvedMaxMembers;
+
+    // Asignar líder / creador únicamente en las columnas reales existentes
+    if (cols.has('leader_id')) payload.leader_id = authUid;
+    if (cols.has('leader_user_id')) payload.leader_user_id = authUid;
+    if (!cols.has('leader_id') && !cols.has('leader_user_id')) {
+      if (cols.has('creator_id')) payload.creator_id = authUid;
+      else if (cols.has('created_by')) payload.created_by = authUid;
+    }
+    return payload;
+  };
+
+  // Candidatos seguros basados en leader_id (jamás se envía created_by a ciegas)
+  const fallbackCandidates: Record<string, unknown>[] = [
     ...(cleanCover
       ? [
           {
@@ -513,7 +571,6 @@ export async function createTacticalSquadInSupabase(input: {
             description: cleanDescription ?? null,
             cover_image_url: cleanCover,
             leader_id: authUid,
-            leader_user_id: authUid,
             join_mode: resolvedJoinMode,
             max_members: resolvedMaxMembers,
           },
@@ -529,16 +586,6 @@ export async function createTacticalSquadInSupabase(input: {
           },
         ]
       : []),
-    {
-      name: cleanName,
-      mode: cleanMode,
-      specialty: cleanSpecialty,
-      description: cleanDescription ?? null,
-      leader_id: authUid,
-      leader_user_id: authUid,
-      join_mode: resolvedJoinMode,
-      max_members: resolvedMaxMembers,
-    },
     {
       name: cleanName,
       mode: cleanMode,
@@ -611,10 +658,13 @@ export async function createTacticalSquadInSupabase(input: {
     },
     {
       name: cleanName,
-      specialty: specialtyWithMode,
-      created_by: authUid,
+      leader_id: authUid,
     },
   ];
+
+  const payloadCandidates: Record<string, unknown>[] = detectedColumns
+    ? [buildSchemaFilteredPayload(detectedColumns), ...fallbackCandidates]
+    : fallbackCandidates;
 
   let createdSquadRow: SupabaseSquadRow | null = null;
   let lastError: { code?: string; message?: string } | null = null;
@@ -637,11 +687,22 @@ export async function createTacticalSquadInSupabase(input: {
   }
 
   if (!createdSquadRow) {
+    let friendlyError = 'No se pudo guardar la escuadra en Supabase. Intenta nuevamente.';
+    if (isMissingTableOrRlsError(lastError)) {
+      friendlyError = 'La tabla squads no está disponible en Supabase todavía.';
+    } else if (lastError?.code === '42501') {
+      friendlyError = 'No tienes permisos para crear escuadras. Verifica tu sesión e intenta de nuevo.';
+    } else if (lastError?.code === '23505') {
+      friendlyError = 'Ya existe una escuadra con ese nombre. Elige otro nombre distinto.';
+    } else if (isMissingColumnError(lastError)) {
+      friendlyError =
+        'No se pudo guardar la escuadra porque el esquema de la tabla squads en Supabase no coincide con los campos enviados.';
+    } else if (lastError?.message) {
+      friendlyError = `No se pudo guardar la escuadra: ${lastError.message}`;
+    }
     return {
       ok: false,
-      errorMessage: isMissingTableOrRlsError(lastError)
-        ? 'La tabla squads no está disponible en Supabase todavía.'
-        : lastError?.message || 'No se pudo crear la escuadra en Supabase.',
+      errorMessage: friendlyError,
     };
   }
 
