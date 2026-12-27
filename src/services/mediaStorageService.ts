@@ -646,28 +646,52 @@ export async function uploadArmoryImageMedia(file: File): Promise<string> {
   });
 }
 
-async function cloneFileToMemoryBlob(
-  file: File,
-  fallbackMime: string
-): Promise<Blob> {
-  try {
-    const buffer = await file.arrayBuffer();
-    if (buffer.byteLength <= 0) {
-      throw new Error('El archivo de imagen está vacío.');
+function extractReadableStorageError(err: unknown): string {
+  if (err && typeof err === 'object') {
+    const obj = err as {
+      message?: unknown;
+      error_description?: unknown;
+      error?: unknown;
+    };
+    if (typeof obj.message === 'string' && obj.message.trim()) {
+      return obj.message.trim();
     }
-    return new Blob([buffer], { type: fallbackMime });
-  } catch (err) {
-    if (err instanceof Error && err.message.includes('vacío')) {
-      throw err;
+    if (
+      typeof obj.error_description === 'string' &&
+      obj.error_description.trim()
+    ) {
+      return obj.error_description.trim();
     }
-    return file;
+    if (typeof obj.error === 'string' && obj.error.trim()) {
+      return obj.error.trim();
+    }
   }
+  if (typeof err === 'string' && err.trim()) {
+    return err.trim();
+  }
+  return formatSupabaseError(err);
+}
+
+function sanitizeStorageFileName(rawName: string | undefined, fallbackExt: string): string {
+  const base = (rawName ?? '').trim();
+  if (!base) {
+    return `imagen.${fallbackExt}`;
+  }
+  const cleaned = base
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9._-]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  if (!cleaned) {
+    return `imagen.${fallbackExt}`;
+  }
+  return cleaned;
 }
 
 async function prepareChatImageForUpload(file: File): Promise<{
-  blob: Blob;
-  mime: string;
-  ext: string;
+  payload: File | Blob;
+  contentType: string;
+  fileName: string;
 }> {
   if (!file || file.size <= 0) {
     throw new Error('La imagen seleccionada está vacía.');
@@ -678,30 +702,47 @@ async function prepareChatImageForUpload(file: File): Promise<{
     );
   }
 
-  const rawMime = normalizeMime(file.type);
+  const rawFileType = (file.type ?? '').trim();
+  const normalizedMime = normalizeMime(rawFileType);
   const fileExt = file.name.split('.').pop()?.trim().toLowerCase() ?? '';
   const fromExt = IMAGE_EXT_MIME[fileExt];
-  const resolvedMime = IMAGE_MIME_EXT[rawMime]
-    ? rawMime
-    : fromExt?.mime || (rawMime.startsWith('image/') ? rawMime : '');
-  const resolvedExt = IMAGE_MIME_EXT[rawMime] || fromExt?.ext || '';
+  const fallbackExt = IMAGE_MIME_EXT[normalizedMime] || fromExt?.ext || 'jpg';
+  const inferredMime = IMAGE_MIME_EXT[normalizedMime]
+    ? rawFileType || normalizedMime
+    : fromExt?.mime || (normalizedMime.startsWith('image/') ? rawFileType : '');
 
-  if (!resolvedExt && !rawMime.startsWith('image/')) {
+  if (!inferredMime && !fromExt) {
     throw new Error(
       'Formato de imagen no permitido. Usa JPG, PNG, WEBP o GIF.'
     );
   }
 
-  const isGif = rawMime === 'image/gif' || fileExt === 'gif';
+  const safeFileName = sanitizeStorageFileName(file.name, fallbackExt);
+
+  // Para fotos normales (<= 5 MB y formato estándar), subir el File original con contentType: file.type
+  const isStandardChatImage = Boolean(IMAGE_MIME_EXT[normalizedMime]);
+  if (isStandardChatImage && file.size <= MAX_MEDIA_BYTES) {
+    return {
+      payload: file,
+      contentType: rawFileType || inferredMime,
+      fileName: safeFileName,
+    };
+  }
+
+  // GIFs animados: validar límite sin recodificar
+  const isGif = normalizedMime === 'image/gif' || fileExt === 'gif';
   if (isGif) {
     if (file.size > MAX_MEDIA_BYTES) {
       throw new Error('El GIF debe pesar máximo 5 MB.');
     }
-    const blob = await cloneFileToMemoryBlob(file, 'image/gif');
-    return { blob, mime: 'image/gif', ext: 'gif' };
+    return {
+      payload: file,
+      contentType: rawFileType || 'image/gif',
+      fileName: safeFileName,
+    };
   }
 
-  // Optimizar fotos grandes o con MIME no estándar y evitar referencias stale en móviles
+  // Solo comprimir/convertir si supera 5 MB o tiene formato móvil no estándar (ej. HEIC)
   if (typeof document !== 'undefined' && typeof Image !== 'undefined') {
     const objectUrl = URL.createObjectURL(file);
     try {
@@ -709,13 +750,7 @@ async function prepareChatImageForUpload(file: File): Promise<{
       const srcW = img.naturalWidth || img.width;
       const srcH = img.naturalHeight || img.height;
       const maxDim = 1600;
-      const shouldOptimize =
-        file.size > 1.2 * 1024 * 1024 ||
-        srcW > maxDim ||
-        srcH > maxDim ||
-        !IMAGE_MIME_EXT[rawMime];
-
-      if (shouldOptimize && srcW > 0 && srcH > 0) {
+      if (srcW > 0 && srcH > 0) {
         const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
         const targetW = Math.max(1, Math.round(srcW * scale));
         const targetH = Math.max(1, Math.round(srcH * scale));
@@ -733,59 +768,82 @@ async function prepareChatImageForUpload(file: File): Promise<{
               compressed.size > 0 &&
               compressed.size <= MAX_MEDIA_BYTES
             ) {
-              return { blob: compressed, mime: 'image/jpeg', ext: 'jpg' };
+              const baseNoExt = safeFileName.replace(/\.[^.]+$/, '') || 'imagen';
+              return {
+                payload: compressed,
+                contentType: 'image/jpeg',
+                fileName: `${baseNoExt}.jpg`,
+              };
             }
           }
         }
       }
     } catch {
-      // Continuar con copia directa en memoria si el navegador no decodifica en canvas
+      // Continuar con el archivo original si no se pudo decodificar en canvas
     } finally {
       URL.revokeObjectURL(objectUrl);
     }
   }
 
-  const finalMime = IMAGE_MIME_EXT[resolvedMime] ? resolvedMime : '';
-  const finalExt = IMAGE_MIME_EXT[finalMime];
-  if (!finalMime || !finalExt) {
-    throw new Error(
-      'Formato de imagen no compatible con el chat. Selecciona JPG, PNG, WEBP o GIF.'
-    );
-  }
   if (file.size > MAX_MEDIA_BYTES) {
     throw new Error('La imagen debe pesar máximo 5 MB.');
   }
 
-  const blob = await cloneFileToMemoryBlob(file, finalMime);
-  return { blob, mime: finalMime, ext: finalExt };
+  return {
+    payload: file,
+    contentType: rawFileType || inferredMime || 'image/jpeg',
+    fileName: safeFileName,
+  };
 }
 
 export async function uploadChatImageMedia(file: File): Promise<string> {
-  const authUid = await requireAuthenticatedUserId();
-  const { blob, mime, ext } = await prepareChatImageForUpload(file);
-  // Ruta estrictamente separada en bucket público codlink-media (no mezclar con payment-receipts)
-  const path = `chat-images/${authUid}/${Date.now()}-${randomSuffix()}.${ext}`;
+  const { userId, errorMessage } = await ensureActiveSupabaseSession();
+  if (!userId) {
+    const authErr = new Error(
+      errorMessage || 'Inicia sesión para subir imágenes al chat.'
+    );
+    console.error('[chat-images] Usuario no autenticado al subir foto:', authErr);
+    throw authErr;
+  }
+
+  const { payload, contentType, fileName } = await prepareChatImageForUpload(file);
+  // Ruta estrictamente en bucket público codlink-media (sin tocar payment-receipts)
+  const path = `chat-images/${userId}/${Date.now()}_${fileName}`;
 
   try {
-    return await uploadToCodlinkBucket({
-      path,
-      file: blob,
-      contentType: mime,
-      upsert: false,
-    });
-  } catch (firstErr) {
-    if (!isNetworkFetchError(firstErr)) {
-      throw firstErr;
+    const { error } = await supabase.storage
+      .from(CODLINK_MEDIA_BUCKET)
+      .upload(path, payload, {
+        upsert: false,
+        contentType,
+      });
+
+    if (error) {
+      throw error;
     }
-    // Reintento único tras refrescar sesión ante fallos transitorios de red ("Failed to fetch")
-    await new Promise((resolve) => window.setTimeout(resolve, 450));
-    await ensureActiveSupabaseSession().catch(() => null);
-    return uploadToCodlinkBucket({
-      path: `chat-images/${authUid}/${Date.now()}-${randomSuffix()}.${ext}`,
-      file: blob,
-      contentType: mime,
-      upsert: false,
+
+    const { data } = supabase.storage
+      .from(CODLINK_MEDIA_BUCKET)
+      .getPublicUrl(path);
+
+    const publicUrl = (data?.publicUrl ?? '').trim();
+    if (!publicUrl) {
+      throw new Error('No se pudo obtener la URL pública de la imagen.');
+    }
+
+    return publicUrl;
+  } catch (err) {
+    console.error('[chat-images] Error completo al subir imagen a codlink-media:', {
+      bucket: CODLINK_MEDIA_BUCKET,
+      path,
+      contentType,
+      fileName: file.name,
+      fileType: file.type,
+      fileSize: payload.size,
+      error: err,
     });
+    const detail = extractReadableStorageError(err);
+    throw new Error(detail);
   }
 }
 

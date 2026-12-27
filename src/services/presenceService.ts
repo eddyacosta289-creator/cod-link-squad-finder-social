@@ -180,7 +180,7 @@ export async function fetchPublicProfileById(
   if (!cleanId) return null;
 
   try {
-    // 1. Intentar consulta directa a profiles por id con select('*') para soportar
+    // 1. Consulta directa a profiles por id con select('*') para soportar
     //    full_name / display_name / username / handle / gamer_tag sin errores de columna
     const directFullRes = await supabase
       .from('profiles')
@@ -197,7 +197,35 @@ export async function fetchPublicProfileById(
       }
     }
 
-    // 2. Respaldo con vista public_profiles (si RLS limita lectura directa en profiles)
+    // 2. Respaldo directo con columnas de nombre públicas (si RLS restringe select('*'))
+    if (directFullRes.error) {
+      const nameOnlyColumns = [
+        'id, full_name, display_name, username, handle, gamer_tag, avatar_url, role, cod_uid, xp, rank_level, equipped_rank_id, is_vip, vip_expires_at, is_founder, is_creator, is_verified_creator, creator_display_name, is_online, last_seen',
+        'id, full_name, display_name, username, handle, avatar_url, role',
+        'id, username, gamer_tag, creator_display_name, avatar_url, role',
+      ];
+      for (const cols of nameOnlyColumns) {
+        const res = await supabase
+          .from('profiles')
+          .select(cols)
+          .eq('id', cleanId)
+          .maybeSingle();
+        if (!res.error && res.data) {
+          const mapped = mapSupabaseRowToOtherPlayer(
+            res.data as unknown as SupabaseProfileRow
+          );
+          if (mapped && !isPlaceholderOperatorName(mapped.gamerTag)) {
+            return mapped;
+          }
+          break;
+        }
+        if (res.error && !isMissingColumnErr(res.error)) {
+          break;
+        }
+      }
+    }
+
+    // 3. Respaldo con vista public_profiles (si RLS limita lectura directa en profiles)
     const publicViewRes = await supabase
       .from('public_profiles')
       .select('*')
@@ -213,7 +241,7 @@ export async function fetchPublicProfileById(
       }
     }
 
-    // 3. Respaldo con columnas públicas seguras explícitas
+    // 4. Respaldo con columnas públicas seguras explícitas
     const safeRes = await supabase
       .from('profiles')
       .select(PUBLIC_PROFILE_SAFE_COLUMNS)
@@ -236,7 +264,8 @@ export async function fetchPublicProfileById(
         publicViewRes.data as SupabaseProfileRow
       );
     }
-  } catch {
+  } catch (err) {
+    console.warn('[presenceService] Error al cargar perfil por id:', cleanId, err);
     return null;
   }
 

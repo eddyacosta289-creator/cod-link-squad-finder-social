@@ -405,12 +405,19 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
       onDraftChange('');
       clearStagedImage();
     } catch (err) {
+      console.error('[VoiceChatBar] Error al subir imagen del chat:', err);
+      const errObj = err as {
+        message?: unknown;
+        error_description?: unknown;
+      } | null;
+      const detail =
+        (typeof errObj?.message === 'string' && errObj.message.trim()) ||
+        (typeof errObj?.error_description === 'string' &&
+          errObj.error_description.trim()) ||
+        (typeof err === 'string' && err.trim()) ||
+        'No se pudo subir la imagen al chat.';
       setErrorSource('image');
-      setMicError(
-        err instanceof Error && err.message.trim()
-          ? err.message
-          : 'No se pudo subir la imagen al chat (codlink-media / chat-images).'
-      );
+      setMicError(detail);
     } finally {
       setUploadingImage(false);
     }

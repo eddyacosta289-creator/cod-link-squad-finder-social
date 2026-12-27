@@ -41,6 +41,7 @@ export function formatSupabaseError(err: unknown): string {
   if (typeof err === 'object') {
     const obj = err as {
       message?: unknown;
+      error_description?: unknown;
       error?: unknown;
       status?: unknown;
       statusCode?: unknown;
@@ -49,6 +50,9 @@ export function formatSupabaseError(err: unknown): string {
     const msg =
       typeof obj.message === 'string' && obj.message.trim()
         ? obj.message.trim()
+        : typeof obj.error_description === 'string' &&
+          obj.error_description.trim()
+        ? obj.error_description.trim()
         : typeof obj.error === 'string' && obj.error.trim()
         ? obj.error.trim()
         : err instanceof Error && err.message

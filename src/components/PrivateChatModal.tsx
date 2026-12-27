@@ -169,32 +169,38 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
         : null
   );
 
-  // Resolver perfil real del interlocutor desde profiles por id sin perder el nombre en re-renders
+  // Resolver perfil real del interlocutor desde profiles por id sin sobrescribir con "Operador"
   useEffect(() => {
     const cached = resolvedPeerByIdRef.current[peerId];
     const propHasRealName = !isPlaceholderOperatorName(targetPlayerProp.gamerTag);
+    const cachedHasRealName =
+      Boolean(cached) && !isPlaceholderOperatorName(cached?.gamerTag);
 
     if (propHasRealName) {
-      resolvedPeerByIdRef.current[peerId] = cached
+      const mergedProp: OtherPlayerProfile = cached
         ? { ...cached, ...targetPlayerProp, gamerTag: targetPlayerProp.gamerTag }
         : targetPlayerProp;
+      resolvedPeerByIdRef.current[peerId] = mergedProp;
       setResolvedPeer((prev) =>
         prev?.id === peerId &&
         !isPlaceholderOperatorName(prev.gamerTag) &&
-        prev.gamerTag === targetPlayerProp.gamerTag
+        prev.gamerTag === mergedProp.gamerTag
           ? prev
-          : resolvedPeerByIdRef.current[peerId]
+          : mergedProp
       );
-    } else if (cached && !isPlaceholderOperatorName(cached.gamerTag)) {
-      setResolvedPeer(cached);
+    } else if (cachedHasRealName && cached) {
+      setResolvedPeer((prev) =>
+        prev?.id === peerId && prev.gamerTag === cached.gamerTag ? prev : cached
+      );
     } else {
-      setResolvedPeer(null);
+      setResolvedPeer((prev) =>
+        prev?.id === peerId && !isPlaceholderOperatorName(prev.gamerTag)
+          ? prev
+          : null
+      );
     }
 
-    const needsFetch =
-      !propHasRealName &&
-      (!cached || isPlaceholderOperatorName(cached.gamerTag));
-
+    const needsFetch = !propHasRealName && !cachedHasRealName;
     if (!needsFetch || !peerId) return;
 
     let active = true;
@@ -203,17 +209,18 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
         if (!active || !fetched) return;
         const currentCached = resolvedPeerByIdRef.current[peerId];
         const fetchedHasRealName = !isPlaceholderOperatorName(fetched.gamerTag);
+        const safeName = fetchedHasRealName
+          ? fetched.gamerTag
+          : !isPlaceholderOperatorName(currentCached?.gamerTag)
+          ? currentCached!.gamerTag
+          : !isPlaceholderOperatorName(targetPlayerProp.gamerTag)
+          ? targetPlayerProp.gamerTag
+          : 'Operador';
         const merged: OtherPlayerProfile = {
           ...targetPlayerProp,
           ...(currentCached?.id === peerId ? currentCached : {}),
           ...fetched,
-          gamerTag: fetchedHasRealName
-            ? fetched.gamerTag
-            : !isPlaceholderOperatorName(currentCached?.gamerTag)
-            ? currentCached!.gamerTag
-            : !isPlaceholderOperatorName(targetPlayerProp.gamerTag)
-            ? targetPlayerProp.gamerTag
-            : 'Operador',
+          gamerTag: safeName,
         };
         resolvedPeerByIdRef.current[peerId] = merged;
         setResolvedPeer(merged);

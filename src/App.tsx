@@ -2304,7 +2304,7 @@ export default function App() {
         prevIncomingPendingIdsRef.current = new Set(snap.incomingPendingIds);
       }
 
-      setSocialSnapshot(snap);
+      setSocialSnapshot((prev) => mergeSocialSnapshotPreservingNames(prev, snap));
       setNotifications((prev) => mergeIncomingFriendNotifications(snap, prev));
 
       if (snap.acceptedFriendIds.length > 0) {
@@ -4883,6 +4883,32 @@ export default function App() {
     });
   };
 
+  const mergeSocialSnapshotPreservingNames = (
+    prev: SocialRealtimeSnapshot,
+    next: SocialRealtimeSnapshot
+  ): SocialRealtimeSnapshot => {
+    const mergedPlayersById: Record<string, OtherPlayerProfile> = {
+      ...next.playersById,
+    };
+    for (const [id, prevPlayer] of Object.entries(prev.playersById)) {
+      if (!prevPlayer || isPlaceholderOperatorName(prevPlayer.gamerTag)) continue;
+      const incoming = mergedPlayersById[id];
+      if (!incoming) {
+        mergedPlayersById[id] = prevPlayer;
+      } else if (isPlaceholderOperatorName(incoming.gamerTag)) {
+        mergedPlayersById[id] = {
+          ...incoming,
+          gamerTag: prevPlayer.gamerTag,
+          avatarUrl: incoming.avatarUrl || prevPlayer.avatarUrl,
+        };
+      }
+    }
+    return {
+      ...next,
+      playersById: mergedPlayersById,
+    };
+  };
+
   const handleResolvedPeerProfile = (resolved: OtherPlayerProfile) => {
     if (!resolved?.id || isPlaceholderOperatorName(resolved.gamerTag)) return;
     playersByIdRef.current = {
@@ -5035,7 +5061,7 @@ export default function App() {
     } = await supabase.auth.getSession();
     if (session?.user?.id) {
       const snap = await fetchSocialRealtimeSnapshot(session.user.id);
-      setSocialSnapshot(snap);
+      setSocialSnapshot((prev) => mergeSocialSnapshotPreservingNames(prev, snap));
       setNotifications((prev) => mergeIncomingFriendNotifications(snap, prev));
     }
   };
@@ -8654,7 +8680,7 @@ export default function App() {
                         },
                       };
                     setAutoAcceptPrivateCall(incomingPrivateCall);
-                    setPrivateChatTarget(caller);
+                    safeOpenPrivateChat(caller);
                     setIncomingPrivateCall(null);
                   }}
                   className="min-h-[34px] px-3 py-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#051B0E] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
