@@ -143,7 +143,10 @@ export type SupabaseFriendshipStatus = 'pending' | 'accepted' | 'blocked';
 export interface SupabaseProfileRow {
   id: string;
   email?: string | null;
+  full_name?: string | null;
+  display_name?: string | null;
   username?: string | null;
+  handle?: string | null;
   gamer_tag?: string | null;
   cod_uid?: string | null;
   role?: string | null;

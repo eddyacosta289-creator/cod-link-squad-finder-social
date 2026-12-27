@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   Check,
@@ -23,6 +23,10 @@ import {
 import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
 import { getRankById } from '../data/ranks';
 import { supabase } from '../lib/supabase';
+import {
+  fetchPublicProfileById,
+  isPlaceholderOperatorName,
+} from '../services/presenceService';
 import { extractPurchaseRequestFromMessageText } from '../services/purchaseRequestsService';
 import {
   FOUNDER_BADGE_LABEL,
@@ -112,6 +116,7 @@ interface PrivateChatModalProps {
   onVisitProfile: () => void;
   onOpenSendGift: () => void;
   onMarkMessagesAsRead?: (peerId: string) => void;
+  onResolvedPeerProfile?: (player: OtherPlayerProfile) => void;
   onClose: () => void;
 }
 
@@ -128,7 +133,7 @@ const BLOCK_REASONS = [
 ];
 
 export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
-  targetPlayer,
+  targetPlayer: targetPlayerProp,
   currentUser,
   friendshipStatus,
   messages,
@@ -149,9 +154,110 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
   onVisitProfile,
   onOpenSendGift,
   onMarkMessagesAsRead,
+  onResolvedPeerProfile,
   onClose,
 }) => {
   const { openPhotoViewer } = useProfilePhotoViewer();
+  const peerId = targetPlayerProp.id;
+  const resolvedPeerByIdRef = useRef<Record<string, OtherPlayerProfile>>({});
+  const onResolvedPeerProfileRef = useRef(onResolvedPeerProfile);
+  onResolvedPeerProfileRef.current = onResolvedPeerProfile;
+  const [resolvedPeer, setResolvedPeer] = useState<OtherPlayerProfile | null>(
+    () =>
+      !isPlaceholderOperatorName(targetPlayerProp.gamerTag)
+        ? targetPlayerProp
+        : null
+  );
+
+  // Resolver perfil real del interlocutor desde profiles por id sin perder el nombre en re-renders
+  useEffect(() => {
+    const cached = resolvedPeerByIdRef.current[peerId];
+    const propHasRealName = !isPlaceholderOperatorName(targetPlayerProp.gamerTag);
+
+    if (propHasRealName) {
+      resolvedPeerByIdRef.current[peerId] = cached
+        ? { ...cached, ...targetPlayerProp, gamerTag: targetPlayerProp.gamerTag }
+        : targetPlayerProp;
+      setResolvedPeer((prev) =>
+        prev?.id === peerId &&
+        !isPlaceholderOperatorName(prev.gamerTag) &&
+        prev.gamerTag === targetPlayerProp.gamerTag
+          ? prev
+          : resolvedPeerByIdRef.current[peerId]
+      );
+    } else if (cached && !isPlaceholderOperatorName(cached.gamerTag)) {
+      setResolvedPeer(cached);
+    } else {
+      setResolvedPeer(null);
+    }
+
+    const needsFetch =
+      !propHasRealName &&
+      (!cached || isPlaceholderOperatorName(cached.gamerTag));
+
+    if (!needsFetch || !peerId) return;
+
+    let active = true;
+    fetchPublicProfileById(peerId)
+      .then((fetched) => {
+        if (!active || !fetched) return;
+        const currentCached = resolvedPeerByIdRef.current[peerId];
+        const fetchedHasRealName = !isPlaceholderOperatorName(fetched.gamerTag);
+        const merged: OtherPlayerProfile = {
+          ...targetPlayerProp,
+          ...(currentCached?.id === peerId ? currentCached : {}),
+          ...fetched,
+          gamerTag: fetchedHasRealName
+            ? fetched.gamerTag
+            : !isPlaceholderOperatorName(currentCached?.gamerTag)
+            ? currentCached!.gamerTag
+            : !isPlaceholderOperatorName(targetPlayerProp.gamerTag)
+            ? targetPlayerProp.gamerTag
+            : 'Operador',
+        };
+        resolvedPeerByIdRef.current[peerId] = merged;
+        setResolvedPeer(merged);
+        if (fetchedHasRealName) {
+          onResolvedPeerProfileRef.current?.(merged);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [peerId, targetPlayerProp.gamerTag]);
+
+  const targetPlayer = useMemo<OtherPlayerProfile>(() => {
+    const cached =
+      resolvedPeer?.id === peerId
+        ? resolvedPeer
+        : resolvedPeerByIdRef.current[peerId];
+    const incomingRealName = messages.find(
+      (m) => m.senderId === peerId && !isPlaceholderOperatorName(m.senderName)
+    )?.senderName;
+
+    const resolvedName = !isPlaceholderOperatorName(cached?.gamerTag)
+      ? cached!.gamerTag
+      : !isPlaceholderOperatorName(targetPlayerProp.gamerTag)
+      ? targetPlayerProp.gamerTag
+      : incomingRealName || 'Operador';
+
+    if (cached) {
+      return {
+        ...targetPlayerProp,
+        ...cached,
+        gamerTag: resolvedName,
+        avatarUrl: cached.avatarUrl || targetPlayerProp.avatarUrl,
+      };
+    }
+
+    return {
+      ...targetPlayerProp,
+      gamerTag: resolvedName,
+    };
+  }, [peerId, resolvedPeer, targetPlayerProp, messages]);
+
   const [draft, setDraft] = useState(initialDraft);
   const [expandedImageUrl, setExpandedImageUrl] = useState<string | null>(null);
   const [openReactionMsgId, setOpenReactionMsgId] = useState<string | null>(

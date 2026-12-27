@@ -162,8 +162,10 @@ import {
   acceptFriendRequestInSupabase,
   blockUserInSupabase,
   fetchAcceptedFriendsForPlayer,
+  fetchPublicProfileById,
   fetchPublicProfilesByIds,
   fetchSocialRealtimeSnapshot,
+  isPlaceholderOperatorName,
   mapSupabaseRowToOtherPlayer,
   removeFriendshipInSupabase,
   sendFriendRequestInSupabase,
@@ -4881,10 +4883,67 @@ export default function App() {
     });
   };
 
+  const handleResolvedPeerProfile = (resolved: OtherPlayerProfile) => {
+    if (!resolved?.id || isPlaceholderOperatorName(resolved.gamerTag)) return;
+    playersByIdRef.current = {
+      ...playersByIdRef.current,
+      [resolved.id]: {
+        ...(playersByIdRef.current[resolved.id] ?? {}),
+        ...resolved,
+      },
+    };
+    setSocialSnapshot((prev) => ({
+      ...prev,
+      playersById: {
+        ...prev.playersById,
+        [resolved.id]: {
+          ...(prev.playersById[resolved.id] ?? {}),
+          ...resolved,
+        },
+      },
+    }));
+    setPrivateChatTarget((prev) => {
+      if (!prev || prev.id !== resolved.id) return prev;
+      if (
+        prev.gamerTag === resolved.gamerTag &&
+        !isPlaceholderOperatorName(prev.gamerTag)
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        ...resolved,
+        gamerTag: resolved.gamerTag,
+      };
+    });
+  };
+
   const safeOpenPrivateChat = (player: OtherPlayerProfile) => {
     if (mutuallyBlockedIds.includes(player.id)) return;
-    setPrivateChatTarget(player);
-    handleMarkDirectMessagesAsRead(player.id).catch(() => {});
+    const cached =
+      socialSnapshot.playersById[player.id] ??
+      playersByIdRef.current[player.id];
+    const initialTarget =
+      isPlaceholderOperatorName(player.gamerTag) &&
+      cached &&
+      !isPlaceholderOperatorName(cached.gamerTag)
+        ? { ...player, ...cached, gamerTag: cached.gamerTag }
+        : player;
+    setPrivateChatTarget(initialTarget);
+    handleMarkDirectMessagesAsRead(initialTarget.id).catch(() => {});
+
+    if (
+      isPlaceholderOperatorName(initialTarget.gamerTag) &&
+      isSupabaseUuid(initialTarget.id)
+    ) {
+      fetchPublicProfileById(initialTarget.id)
+        .then((fetched) => {
+          if (fetched && !isPlaceholderOperatorName(fetched.gamerTag)) {
+            handleResolvedPeerProfile(fetched);
+          }
+        })
+        .catch(() => {});
+    }
   };
 
   const handleOpenFounderDirectChat = async () => {
@@ -9592,6 +9651,7 @@ export default function App() {
           onMarkMessagesAsRead={(peerId) => {
             handleMarkDirectMessagesAsRead(peerId).catch(() => {});
           }}
+          onResolvedPeerProfile={handleResolvedPeerProfile}
           onClose={() => {
             setPrivateChatInitialDraft('');
             setAutoAcceptPrivateCall(null);

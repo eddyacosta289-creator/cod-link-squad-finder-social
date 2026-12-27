@@ -276,6 +276,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   );
   const [liveTranscript, setLiveTranscript] = useState('');
   const [micError, setMicError] = useState<string | null>(null);
+  const [errorSource, setErrorSource] = useState<'mic' | 'image' | null>(null);
   const [finalizing, setFinalizing] = useState(false);
 
   // Staged photo attachment
@@ -304,6 +305,10 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
     }
     setStagedImageFile(null);
     setStagedImagePreview(null);
+    if (errorSource === 'image') {
+      setMicError(null);
+      setErrorSource(null);
+    }
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
@@ -362,12 +367,23 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     setMicError(null);
-    if (!file.type.startsWith('image/')) {
-      setMicError('Selecciona una imagen o captura válida (JPG, PNG, WEBP o GIF).');
+    setErrorSource(null);
+    const hasImageMime = file.type.startsWith('image/');
+    const hasImageExt = /\.(?:jpe?g|png|webp|gif|heic|heif|bmp|avif)$/i.test(
+      file.name || ''
+    );
+    if (!hasImageMime && !hasImageExt) {
+      setErrorSource('image');
+      setMicError(
+        'Selecciona una imagen o captura válida (JPG, PNG, WEBP o GIF).'
+      );
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      setMicError('La imagen adjunta debe pesar máximo 5 MB.');
+    if (file.size > 20 * 1024 * 1024) {
+      setErrorSource('image');
+      setMicError(
+        'La imagen adjunta supera los 20 MB permitidos antes de comprimir.'
+      );
       return;
     }
     if (stagedImagePreview) {
@@ -377,26 +393,33 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
     setStagedImagePreview(URL.createObjectURL(file));
   };
 
+  const uploadAndSendStagedImage = async () => {
+    if (!stagedImageFile || !onSendImageMessage || uploadingImage) return;
+    setUploadingImage(true);
+    setMicError(null);
+    setErrorSource(null);
+    try {
+      const publicUrl = await uploadChatImageMedia(stagedImageFile);
+      const caption = draft.trim();
+      onSendImageMessage(publicUrl, caption);
+      onDraftChange('');
+      clearStagedImage();
+    } catch (err) {
+      setErrorSource('image');
+      setMicError(
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : 'No se pudo subir la imagen al chat (codlink-media / chat-images).'
+      );
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (stagedImageFile && onSendImageMessage) {
-      setUploadingImage(true);
-      setMicError(null);
-      try {
-        const publicUrl = await uploadChatImageMedia(stagedImageFile);
-        const caption = draft.trim();
-        onSendImageMessage(publicUrl, caption);
-        onDraftChange('');
-        clearStagedImage();
-      } catch (err) {
-        setMicError(
-          err instanceof Error
-            ? err.message
-            : 'No se pudo subir la imagen al chat.'
-        );
-      } finally {
-        setUploadingImage(false);
-      }
+      await uploadAndSendStagedImage();
       return;
     }
     onSubmitText(e);
@@ -404,6 +427,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
 
   const startVoiceCapture = async () => {
     setMicError(null);
+    setErrorSource('mic');
     setLiveTranscript('');
     transcriptRef.current = '';
     samplesRef.current = [];
@@ -670,21 +694,37 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
           role="status"
           className="px-3 py-2 rounded-xl bg-[#2C1618] border border-[#5B2228] text-xs text-[#FCA5A5] flex items-center justify-between gap-2"
         >
-          <span className="flex items-center gap-2 min-w-0">
-            <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>{micError}</span>
+          <span className="flex items-start gap-2 min-w-0">
+            <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+            <span className="break-words">{micError}</span>
           </span>
           <div className="flex items-center gap-1.5 shrink-0">
+            {errorSource === 'image' && stagedImageFile ? (
+              <button
+                type="button"
+                disabled={uploadingImage}
+                onClick={() => {
+                  void uploadAndSendStagedImage();
+                }}
+                className="px-2 py-1 rounded-lg bg-[#3F1F23] hover:bg-[#52282D] disabled:opacity-50 text-[11px] font-semibold text-[#FECACA] cursor-pointer"
+              >
+                {uploadingImage ? 'Subiendo...' : 'Reintentar'}
+              </button>
+            ) : errorSource !== 'image' ? (
+              <button
+                type="button"
+                onClick={startVoiceCapture}
+                className="px-2 py-1 rounded-lg bg-[#3F1F23] hover:bg-[#52282D] text-[11px] font-semibold text-[#FECACA] cursor-pointer"
+              >
+                Reintentar
+              </button>
+            ) : null}
             <button
               type="button"
-              onClick={startVoiceCapture}
-              className="px-2 py-1 rounded-lg bg-[#3F1F23] hover:bg-[#52282D] text-[11px] font-semibold text-[#FECACA] cursor-pointer"
-            >
-              Reintentar
-            </button>
-            <button
-              type="button"
-              onClick={() => setMicError(null)}
+              onClick={() => {
+                setMicError(null);
+                setErrorSource(null);
+              }}
               aria-label="Cerrar aviso"
               className="p-1 text-[#FCA5A5]/80 hover:text-white cursor-pointer"
             >

@@ -114,6 +114,41 @@ export const PUBLIC_PROFILE_SAFE_COLUMNS = [
   'privacy_settings',
 ].join(', ');
 
+export function isPlaceholderOperatorName(raw?: string | null): boolean {
+  const clean = (raw ?? '').trim().toLowerCase();
+  return (
+    !clean ||
+    clean === 'operador' ||
+    clean === 'operador en cod link' ||
+    clean === 'operador de cod link' ||
+    clean === 'usuario'
+  );
+}
+
+export function pickProfileDisplayName(
+  row?: Partial<SupabaseProfileRow> | null
+): string {
+  if (!row) return 'Operador';
+  const candidates = [
+    row.full_name,
+    row.display_name,
+    row.username,
+    row.handle,
+    row.gamer_tag,
+    row.creator_display_name,
+    row.email ? row.email.split('@')[0] : null,
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string') {
+      const clean = candidate.trim();
+      if (clean && !isPlaceholderOperatorName(clean)) {
+        return clean;
+      }
+    }
+  }
+  return 'Operador';
+}
+
 export async function fetchPublicProfilesByIds(
   ids: string[]
 ): Promise<SupabaseProfileRow[]> {
@@ -136,6 +171,76 @@ export async function fetchPublicProfilesByIds(
   }
 
   return [];
+}
+
+export async function fetchPublicProfileById(
+  userId: string
+): Promise<OtherPlayerProfile | null> {
+  const cleanId = (userId ?? '').trim();
+  if (!cleanId) return null;
+
+  try {
+    // 1. Intentar consulta directa a profiles por id con select('*') para soportar
+    //    full_name / display_name / username / handle / gamer_tag sin errores de columna
+    const directFullRes = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', cleanId)
+      .maybeSingle();
+
+    if (!directFullRes.error && directFullRes.data) {
+      const mapped = mapSupabaseRowToOtherPlayer(
+        directFullRes.data as SupabaseProfileRow
+      );
+      if (mapped && !isPlaceholderOperatorName(mapped.gamerTag)) {
+        return mapped;
+      }
+    }
+
+    // 2. Respaldo con vista public_profiles (si RLS limita lectura directa en profiles)
+    const publicViewRes = await supabase
+      .from('public_profiles')
+      .select('*')
+      .eq('id', cleanId)
+      .maybeSingle();
+
+    if (!publicViewRes.error && publicViewRes.data) {
+      const mapped = mapSupabaseRowToOtherPlayer(
+        publicViewRes.data as SupabaseProfileRow
+      );
+      if (mapped && !isPlaceholderOperatorName(mapped.gamerTag)) {
+        return mapped;
+      }
+    }
+
+    // 3. Respaldo con columnas públicas seguras explícitas
+    const safeRes = await supabase
+      .from('profiles')
+      .select(PUBLIC_PROFILE_SAFE_COLUMNS)
+      .eq('id', cleanId)
+      .maybeSingle();
+
+    if (!safeRes.error && safeRes.data) {
+      return mapSupabaseRowToOtherPlayer(
+        safeRes.data as unknown as SupabaseProfileRow
+      );
+    }
+
+    if (!directFullRes.error && directFullRes.data) {
+      return mapSupabaseRowToOtherPlayer(
+        directFullRes.data as SupabaseProfileRow
+      );
+    }
+    if (!publicViewRes.error && publicViewRes.data) {
+      return mapSupabaseRowToOtherPlayer(
+        publicViewRes.data as SupabaseProfileRow
+      );
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
 }
 
 async function fetchPublicProfileDirectoryRows(): Promise<{
@@ -179,9 +284,7 @@ export function mapSupabaseRowToOtherPlayer(
 ): OtherPlayerProfile | null {
   const id = (row.id ?? '').trim();
   if (!id) return null;
-  const rawTag = String(
-    row.username || row.gamer_tag || row.email?.split('@')[0] || 'Operador'
-  ).trim();
+  const rawTag = pickProfileDisplayName(row);
   const isFounder = row.email
     ? isFounderEmail(row.email)
     : Boolean(row.is_founder) || isFounderGamerTag(rawTag);
