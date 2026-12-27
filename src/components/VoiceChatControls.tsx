@@ -11,7 +11,10 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import { uploadChatImageMedia } from '../services/mediaStorageService';
+import {
+  materializeImageFileInMemory,
+  uploadChatImageMedia,
+} from '../services/mediaStorageService';
 import { VoiceNoteMeta } from '../types/codlink';
 import { PrivateReceiptImage } from './PrivateReceiptImage';
 import { TacticalEmojiInputPicker } from './TacticalEmojiInputPicker';
@@ -276,11 +279,14 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   );
   const [liveTranscript, setLiveTranscript] = useState('');
   const [micError, setMicError] = useState<string | null>(null);
-  const [errorSource, setErrorSource] = useState<'mic' | 'image' | null>(null);
+  const [errorSource, setErrorSource] = useState<
+    'mic' | 'image' | 'validation' | null
+  >(null);
   const [finalizing, setFinalizing] = useState(false);
 
-  // Staged photo attachment
+  // Staged photo attachment (mantener copia en memoria y ref viva para reintentos en Android)
   const [stagedImageFile, setStagedImageFile] = useState<File | null>(null);
+  const stagedImageFileRef = useRef<File | null>(null);
   const [stagedImagePreview, setStagedImagePreview] = useState<string | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -303,9 +309,10 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
     if (stagedImagePreview) {
       URL.revokeObjectURL(stagedImagePreview);
     }
+    stagedImageFileRef.current = null;
     setStagedImageFile(null);
     setStagedImagePreview(null);
-    if (errorSource === 'image') {
+    if (errorSource === 'image' || errorSource === 'validation') {
       setMicError(null);
       setErrorSource(null);
     }
@@ -313,6 +320,14 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
       fileInputRef.current.value = '';
     }
   };
+
+  // Si ya no hay archivo pendiente, ocultar el banner de error de adjuntos
+  useEffect(() => {
+    if (errorSource === 'image' && !stagedImageFile) {
+      setMicError(null);
+      setErrorSource(null);
+    }
+  }, [errorSource, stagedImageFile]);
 
   useEffect(() => {
     return () => {
@@ -363,7 +378,9 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
     };
   }, []);
 
-  const handleSelectImageFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleSelectImageFile = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setMicError(null);
@@ -373,33 +390,63 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
       file.name || ''
     );
     if (!hasImageMime && !hasImageExt) {
-      setErrorSource('image');
+      setErrorSource('validation');
       setMicError(
         'Selecciona una imagen o captura válida (JPG, PNG, WEBP o GIF).'
       );
+      if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
     if (file.size > 20 * 1024 * 1024) {
-      setErrorSource('image');
+      setErrorSource('validation');
       setMicError(
         'La imagen adjunta supera los 20 MB permitidos antes de comprimir.'
       );
+      if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
-    if (stagedImagePreview) {
-      URL.revokeObjectURL(stagedImagePreview);
+
+    try {
+      // Materializar en memoria de inmediato para evitar content:// expirados en Android
+      const inMemoryFile = await materializeImageFileInMemory(file);
+      if (stagedImagePreview) {
+        URL.revokeObjectURL(stagedImagePreview);
+      }
+      stagedImageFileRef.current = inMemoryFile;
+      setStagedImageFile(inMemoryFile);
+      setStagedImagePreview(URL.createObjectURL(inMemoryFile));
+    } catch (readErr) {
+      console.error('[VoiceChatBar] Error al leer la imagen seleccionada:', readErr);
+      stagedImageFileRef.current = null;
+      setStagedImageFile(null);
+      if (stagedImagePreview) {
+        URL.revokeObjectURL(stagedImagePreview);
+        setStagedImagePreview(null);
+      }
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      setErrorSource('validation');
+      setMicError(
+        readErr instanceof Error && readErr.message.trim()
+          ? readErr.message
+          : 'No se pudo leer la imagen desde el dispositivo. Vuelve a seleccionarla.'
+      );
     }
-    setStagedImageFile(file);
-    setStagedImagePreview(URL.createObjectURL(file));
   };
 
-  const uploadAndSendStagedImage = async () => {
-    if (!stagedImageFile || !onSendImageMessage || uploadingImage) return;
+  const uploadAndSendStagedImage = async (fileOverride?: File) => {
+    const fileToUpload = fileOverride ?? stagedImageFileRef.current ?? stagedImageFile;
+    if (!fileToUpload || !onSendImageMessage || uploadingImage) {
+      if (!fileToUpload) {
+        setMicError(null);
+        setErrorSource(null);
+      }
+      return;
+    }
     setUploadingImage(true);
     setMicError(null);
     setErrorSource(null);
     try {
-      const publicUrl = await uploadChatImageMedia(stagedImageFile);
+      const publicUrl = await uploadChatImageMedia(fileToUpload);
       const caption = draft.trim();
       onSendImageMessage(publicUrl, caption);
       onDraftChange('');
@@ -407,15 +454,36 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
     } catch (err) {
       console.error('[VoiceChatBar] Error al subir imagen del chat:', err);
       const errObj = err as {
+        name?: unknown;
+        status?: unknown;
+        statusCode?: unknown;
         message?: unknown;
         error_description?: unknown;
       } | null;
-      const detail =
+      const status = errObj?.status ?? errObj?.statusCode;
+      const name =
+        typeof errObj?.name === 'string' &&
+        errObj.name.trim() &&
+        errObj.name !== 'Error'
+          ? errObj.name.trim()
+          : '';
+      const rawMessage =
         (typeof errObj?.message === 'string' && errObj.message.trim()) ||
         (typeof errObj?.error_description === 'string' &&
           errObj.error_description.trim()) ||
         (typeof err === 'string' && err.trim()) ||
         'No se pudo subir la imagen al chat.';
+      const prefixParts: string[] = [];
+      if (status !== undefined && status !== null && String(status).trim() && !rawMessage.includes(String(status))) {
+        prefixParts.push(`status: ${String(status)}`);
+      }
+      if (name && !rawMessage.includes(name)) {
+        prefixParts.push(name);
+      }
+      const detail =
+        prefixParts.length > 0
+          ? `[${prefixParts.join(' · ')}] ${rawMessage}`
+          : rawMessage;
       setErrorSource('image');
       setMicError(detail);
     } finally {
@@ -423,10 +491,23 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
     }
   };
 
+  const retryUploadAttachment = (e?: React.MouseEvent<HTMLButtonElement>) => {
+    e?.preventDefault();
+    e?.stopPropagation();
+    const pendingFile = stagedImageFileRef.current ?? stagedImageFile;
+    if (!pendingFile) {
+      setMicError(null);
+      setErrorSource(null);
+      return;
+    }
+    void uploadAndSendStagedImage(pendingFile);
+  };
+
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (stagedImageFile && onSendImageMessage) {
-      await uploadAndSendStagedImage();
+    const pendingFile = stagedImageFileRef.current ?? stagedImageFile;
+    if (pendingFile && onSendImageMessage) {
+      await uploadAndSendStagedImage(pendingFile);
       return;
     }
     onSubmitText(e);
@@ -696,10 +777,10 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
 
   return (
     <div className="space-y-2 min-w-0 w-full">
-      {micError && (
+      {micError && (errorSource !== 'image' || Boolean(stagedImageFile)) && (
         <div
-          role="status"
-          className="px-3 py-2 rounded-xl bg-[#2C1618] border border-[#5B2228] text-xs text-[#FCA5A5] flex items-center justify-between gap-2"
+          role="alert"
+          className="relative z-10 px-3 py-2 rounded-xl bg-[#2C1618] border border-[#5B2228] text-xs text-[#FCA5A5] flex items-center justify-between gap-2"
         >
           <span className="flex items-start gap-2 min-w-0">
             <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
@@ -710,25 +791,29 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
               <button
                 type="button"
                 disabled={uploadingImage}
-                onClick={() => {
-                  void uploadAndSendStagedImage();
-                }}
-                className="px-2 py-1 rounded-lg bg-[#3F1F23] hover:bg-[#52282D] disabled:opacity-50 text-[11px] font-semibold text-[#FECACA] cursor-pointer"
+                onClick={retryUploadAttachment}
+                className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#3F1F23] hover:bg-[#52282D] disabled:opacity-50 text-[11px] font-semibold text-[#FECACA] cursor-pointer whitespace-nowrap"
               >
                 {uploadingImage ? 'Subiendo...' : 'Reintentar'}
               </button>
-            ) : errorSource !== 'image' ? (
+            ) : errorSource === 'mic' ? (
               <button
                 type="button"
-                onClick={startVoiceCapture}
-                className="px-2 py-1 rounded-lg bg-[#3F1F23] hover:bg-[#52282D] text-[11px] font-semibold text-[#FECACA] cursor-pointer"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  void startVoiceCapture();
+                }}
+                className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#3F1F23] hover:bg-[#52282D] text-[11px] font-semibold text-[#FECACA] cursor-pointer whitespace-nowrap"
               >
                 Reintentar
               </button>
             ) : null}
             <button
               type="button"
-              onClick={() => {
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
                 setMicError(null);
                 setErrorSource(null);
               }}

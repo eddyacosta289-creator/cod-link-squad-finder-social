@@ -647,29 +647,73 @@ export async function uploadArmoryImageMedia(file: File): Promise<string> {
 }
 
 function extractReadableStorageError(err: unknown): string {
+  const parts: string[] = [];
+  let message = '';
+  let name = '';
+  let status = '';
+  let code = '';
+
   if (err && typeof err === 'object') {
     const obj = err as {
+      name?: unknown;
       message?: unknown;
       error_description?: unknown;
       error?: unknown;
+      status?: unknown;
+      statusCode?: unknown;
+      code?: unknown;
     };
-    if (typeof obj.message === 'string' && obj.message.trim()) {
-      return obj.message.trim();
+    if (typeof obj.name === 'string' && obj.name.trim()) {
+      name = obj.name.trim();
     }
-    if (
+    const rawStatus = obj.status ?? obj.statusCode;
+    if (rawStatus !== undefined && rawStatus !== null && String(rawStatus).trim()) {
+      status = String(rawStatus).trim();
+    }
+    if (typeof obj.code === 'string' && obj.code.trim()) {
+      code = obj.code.trim();
+    }
+    if (typeof obj.message === 'string' && obj.message.trim()) {
+      message = obj.message.trim();
+    } else if (
       typeof obj.error_description === 'string' &&
       obj.error_description.trim()
     ) {
-      return obj.error_description.trim();
+      message = obj.error_description.trim();
+    } else if (typeof obj.error === 'string' && obj.error.trim()) {
+      message = obj.error.trim();
     }
-    if (typeof obj.error === 'string' && obj.error.trim()) {
-      return obj.error.trim();
-    }
+  } else if (typeof err === 'string' && err.trim()) {
+    message = err.trim();
   }
-  if (typeof err === 'string' && err.trim()) {
-    return err.trim();
+
+  if (!message) {
+    message = formatSupabaseError(err);
   }
-  return formatSupabaseError(err);
+
+  const metaParts: string[] = [];
+  if (status) metaParts.push(`status: ${status}`);
+  if (code && code !== status) metaParts.push(`code: ${code}`);
+  if (name && name !== 'Error' && !message.includes(name)) {
+    metaParts.push(name);
+  }
+
+  if (metaParts.length > 0) {
+    parts.push(`[${metaParts.join(' · ')}]`);
+  }
+  parts.push(message);
+
+  if (isNetworkFetchError(message)) {
+    const onlineLabel =
+      typeof navigator !== 'undefined'
+        ? navigator.onLine
+          ? 'red activa'
+          : 'sin conexión'
+        : 'estado de red desconocido';
+    parts.push(`(${onlineLabel} · revisa bloqueo de red, VPN o CORS de Storage)`);
+  }
+
+  return parts.join(' ');
 }
 
 function sanitizeStorageFileName(rawName: string | undefined, fallbackExt: string): string {
@@ -688,13 +732,53 @@ function sanitizeStorageFileName(rawName: string | undefined, fallbackExt: strin
   return cleaned;
 }
 
+async function readFileBytesSafely(file: File): Promise<Uint8Array<ArrayBuffer>> {
+  let buffer: ArrayBuffer;
+  try {
+    buffer = await file.arrayBuffer();
+  } catch (readErr) {
+    const errObj = readErr as { name?: string; message?: string } | null;
+    const detail = [errObj?.name, errObj?.message].filter(Boolean).join(': ');
+    throw new Error(
+      `No se pudo leer la imagen desde el dispositivo (posible referencia content:// expirada en Android). Vuelve a seleccionarla.${
+        detail ? ` Detalle: ${detail}` : ''
+      }`
+    );
+  }
+  if (!buffer || buffer.byteLength <= 0) {
+    throw new Error(
+      'El archivo de imagen está vacío o corrupto (0 bytes). Vuelve a elegir otra foto.'
+    );
+  }
+  return new Uint8Array(buffer);
+}
+
+export async function materializeImageFileInMemory(file: File): Promise<File> {
+  if (!file) {
+    throw new Error('No hay ningún archivo de imagen seleccionado.');
+  }
+  const rawFileType = (file.type ?? '').trim();
+  const normalizedMime = normalizeMime(rawFileType);
+  const fileExt = (file.name || '').split('.').pop()?.trim().toLowerCase() ?? '';
+  const fromExt = IMAGE_EXT_MIME[fileExt];
+  const resolvedType =
+    rawFileType || fromExt?.mime || (normalizedMime.startsWith('image/') ? normalizedMime : 'image/jpeg');
+  const bytes = await readFileBytesSafely(file);
+  const safeName = sanitizeStorageFileName(file.name, fromExt?.ext || 'jpg');
+  return new File([bytes], safeName, {
+    type: resolvedType,
+    lastModified: file.lastModified || Date.now(),
+  });
+}
+
 async function prepareChatImageForUpload(file: File): Promise<{
-  payload: File | Blob;
+  bytes: Uint8Array<ArrayBuffer>;
+  blob: Blob;
   contentType: string;
   fileName: string;
 }> {
-  if (!file || file.size <= 0) {
-    throw new Error('La imagen seleccionada está vacía.');
+  if (!file) {
+    throw new Error('No hay ninguna imagen pendiente para subir.');
   }
   if (file.size > 20 * 1024 * 1024) {
     throw new Error(
@@ -704,7 +788,7 @@ async function prepareChatImageForUpload(file: File): Promise<{
 
   const rawFileType = (file.type ?? '').trim();
   const normalizedMime = normalizeMime(rawFileType);
-  const fileExt = file.name.split('.').pop()?.trim().toLowerCase() ?? '';
+  const fileExt = (file.name || '').split('.').pop()?.trim().toLowerCase() ?? '';
   const fromExt = IMAGE_EXT_MIME[fileExt];
   const fallbackExt = IMAGE_MIME_EXT[normalizedMime] || fromExt?.ext || 'jpg';
   const inferredMime = IMAGE_MIME_EXT[normalizedMime]
@@ -718,13 +802,18 @@ async function prepareChatImageForUpload(file: File): Promise<{
   }
 
   const safeFileName = sanitizeStorageFileName(file.name, fallbackExt);
+  // Materializar en memoria primero para evitar rutas content:// sin resolver o archivos vacíos en Android
+  const sourceBytes = await readFileBytesSafely(file);
+  const sourceContentType = rawFileType || inferredMime || 'image/jpeg';
+  const sourceBlob = new Blob([sourceBytes], { type: sourceContentType });
 
-  // Para fotos normales (<= 5 MB y formato estándar), subir el File original con contentType: file.type
+  // Para fotos normales (<= 5 MB y formato estándar), subir Blob válido en memoria
   const isStandardChatImage = Boolean(IMAGE_MIME_EXT[normalizedMime]);
-  if (isStandardChatImage && file.size <= MAX_MEDIA_BYTES) {
+  if (isStandardChatImage && sourceBytes.byteLength <= MAX_MEDIA_BYTES) {
     return {
-      payload: file,
-      contentType: rawFileType || inferredMime,
+      bytes: sourceBytes,
+      blob: sourceBlob,
+      contentType: sourceContentType,
       fileName: safeFileName,
     };
   }
@@ -732,11 +821,12 @@ async function prepareChatImageForUpload(file: File): Promise<{
   // GIFs animados: validar límite sin recodificar
   const isGif = normalizedMime === 'image/gif' || fileExt === 'gif';
   if (isGif) {
-    if (file.size > MAX_MEDIA_BYTES) {
+    if (sourceBytes.byteLength > MAX_MEDIA_BYTES) {
       throw new Error('El GIF debe pesar máximo 5 MB.');
     }
     return {
-      payload: file,
+      bytes: sourceBytes,
+      blob: new Blob([sourceBytes], { type: rawFileType || 'image/gif' }),
       contentType: rawFileType || 'image/gif',
       fileName: safeFileName,
     };
@@ -744,7 +834,7 @@ async function prepareChatImageForUpload(file: File): Promise<{
 
   // Solo comprimir/convertir si supera 5 MB o tiene formato móvil no estándar (ej. HEIC)
   if (typeof document !== 'undefined' && typeof Image !== 'undefined') {
-    const objectUrl = URL.createObjectURL(file);
+    const objectUrl = URL.createObjectURL(sourceBlob);
     try {
       const img = await loadImageElement(objectUrl);
       const srcW = img.naturalWidth || img.width;
@@ -768,9 +858,11 @@ async function prepareChatImageForUpload(file: File): Promise<{
               compressed.size > 0 &&
               compressed.size <= MAX_MEDIA_BYTES
             ) {
+              const compressedBytes = new Uint8Array(await compressed.arrayBuffer());
               const baseNoExt = safeFileName.replace(/\.[^.]+$/, '') || 'imagen';
               return {
-                payload: compressed,
+                bytes: compressedBytes,
+                blob: new Blob([compressedBytes], { type: 'image/jpeg' }),
                 contentType: 'image/jpeg',
                 fileName: `${baseNoExt}.jpg`,
               };
@@ -779,52 +871,74 @@ async function prepareChatImageForUpload(file: File): Promise<{
         }
       }
     } catch {
-      // Continuar con el archivo original si no se pudo decodificar en canvas
+      // Continuar con los bytes originales en memoria si no se pudo decodificar en canvas
     } finally {
       URL.revokeObjectURL(objectUrl);
     }
   }
 
-  if (file.size > MAX_MEDIA_BYTES) {
+  if (sourceBytes.byteLength > MAX_MEDIA_BYTES) {
     throw new Error('La imagen debe pesar máximo 5 MB.');
   }
 
   return {
-    payload: file,
-    contentType: rawFileType || inferredMime || 'image/jpeg',
+    bytes: sourceBytes,
+    blob: sourceBlob,
+    contentType: sourceContentType,
     fileName: safeFileName,
   };
 }
 
 export async function uploadChatImageMedia(file: File): Promise<string> {
-  const { userId, errorMessage } = await ensureActiveSupabaseSession();
-  if (!userId) {
+  // Verificar sesión activa + access_token válido antes de intentar subir
+  const { session, userId, errorMessage } = await ensureActiveSupabaseSession();
+  if (!userId || !session?.access_token) {
     const authErr = new Error(
-      errorMessage || 'Inicia sesión para subir imágenes al chat.'
+      `[status: 401] ${errorMessage || 'Tu sesión no está activa. Vuelve a iniciar sesión para subir imágenes.'}`
     );
-    console.error('[chat-images] Usuario no autenticado al subir foto:', authErr);
+    console.error('[chat-images] Sesión inactiva al intentar subir foto:', {
+      hasSession: Boolean(session),
+      hasAccessToken: Boolean(session?.access_token),
+      userId,
+      errorMessage,
+    });
     throw authErr;
   }
 
-  const { payload, contentType, fileName } = await prepareChatImageForUpload(file);
-  // Ruta estrictamente en bucket público codlink-media (sin tocar payment-receipts)
+  const { bytes, blob, contentType, fileName } = await prepareChatImageForUpload(file);
+  // Ruta estrictamente en bucket público codlink-media (sin tocar payment-receipts ni RLS)
   const path = `chat-images/${userId}/${Date.now()}_${fileName}`;
 
-  try {
+  const tryUpload = async (
+    uploadPath: string,
+    body: Blob | Uint8Array<ArrayBuffer>,
+    mode: 'blob-formdata' | 'raw-bytes'
+  ): Promise<string> => {
     const { error } = await supabase.storage
       .from(CODLINK_MEDIA_BUCKET)
-      .upload(path, payload, {
+      .upload(uploadPath, body, {
         upsert: false,
         contentType,
       });
 
     if (error) {
+      console.error(`[chat-images] Storage upload error (${mode}):`, {
+        bucket: CODLINK_MEDIA_BUCKET,
+        path: uploadPath,
+        contentType,
+        byteLength: bytes.byteLength,
+        name: (error as { name?: string }).name,
+        status: (error as { status?: number; statusCode?: string }).status ??
+          (error as { statusCode?: string }).statusCode,
+        message: error.message,
+        error,
+      });
       throw error;
     }
 
     const { data } = supabase.storage
       .from(CODLINK_MEDIA_BUCKET)
-      .getPublicUrl(path);
+      .getPublicUrl(uploadPath);
 
     const publicUrl = (data?.publicUrl ?? '').trim();
     if (!publicUrl) {
@@ -832,18 +946,46 @@ export async function uploadChatImageMedia(file: File): Promise<string> {
     }
 
     return publicUrl;
-  } catch (err) {
+  };
+
+  try {
+    return await tryUpload(path, blob, 'blob-formdata');
+  } catch (firstErr) {
+    // Reintentar con Uint8Array binario directo si Android/WebView falló con FormData ("Failed to fetch")
+    if (isNetworkFetchError(firstErr)) {
+      console.warn(
+        '[chat-images] Reintentando subida como bytes binarios sin FormData tras error de red:',
+        firstErr
+      );
+      const retryPath = `chat-images/${userId}/${Date.now()}_${fileName}`;
+      try {
+        return await tryUpload(retryPath, bytes, 'raw-bytes');
+      } catch (retryErr) {
+        console.error('[chat-images] Error completo al subir imagen (reintento raw-bytes):', {
+          bucket: CODLINK_MEDIA_BUCKET,
+          path: retryPath,
+          contentType,
+          fileName: file.name,
+          fileType: file.type,
+          byteLength: bytes.byteLength,
+          online: typeof navigator !== 'undefined' ? navigator.onLine : undefined,
+          error: retryErr,
+        });
+        throw new Error(extractReadableStorageError(retryErr));
+      }
+    }
+
     console.error('[chat-images] Error completo al subir imagen a codlink-media:', {
       bucket: CODLINK_MEDIA_BUCKET,
       path,
       contentType,
       fileName: file.name,
       fileType: file.type,
-      fileSize: payload.size,
-      error: err,
+      byteLength: bytes.byteLength,
+      online: typeof navigator !== 'undefined' ? navigator.onLine : undefined,
+      error: firstErr,
     });
-    const detail = extractReadableStorageError(err);
-    throw new Error(detail);
+    throw new Error(extractReadableStorageError(firstErr));
   }
 }
 
