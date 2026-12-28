@@ -8396,7 +8396,7 @@ export default function App() {
 
   if (authRestoring) {
     return (
-      <div className="min-h-dvh bg-[#0B0D10] text-[#F1F3F5] flex flex-col items-center justify-center px-4">
+      <div className="min-h-dvh bg-[#0A0D12] text-[#F1F3F5] flex flex-col items-center justify-center px-4">
         <div className="flex flex-col items-center gap-4">
           <CodLinkLogo size="lg" shape="rounded" />
           <div className="w-7 h-7 rounded-full border-2 border-[#E2A43B] border-t-transparent animate-spin" />
@@ -8588,7 +8588,7 @@ export default function App() {
     : 0;
 
   return (
-    <div className="min-h-dvh w-full max-w-full overflow-x-hidden bg-[#0B0D10] text-[#F1F3F5] flex flex-col">
+    <div className="min-h-dvh w-full max-w-full overflow-x-hidden bg-transparent text-[#F1F3F5] flex flex-col">
       <TopBar
         profile={profile}
         activeNav={activeNav}

@@ -1159,9 +1159,9 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
         aria-labelledby="private-chat-title"
         className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4 max-w-full overflow-x-hidden"
       >
-        <div className="w-full max-w-full sm:max-w-lg bg-[#14171C] border-t sm:border border-[#282E3A] rounded-t-3xl sm:rounded-2xl h-[92dvh] sm:h-[580px] flex flex-col overflow-hidden">
-          {/* Cabecera compacta del chat privado 1 a 1 (todas las cuentas) */}
-          <div className="px-3 sm:px-4 py-2 sm:py-2.5 border-b border-[#222731] flex flex-col gap-2 bg-[#101318] min-w-0 shrink-0">
+        <div className="w-full max-w-full sm:max-w-lg bg-[#0A0D12] border-t sm:border border-[#F5C451]/35 hud-brackets rounded-t-2xl sm:rounded-xl h-[92dvh] sm:h-[580px] flex flex-col overflow-hidden shadow-[0_24px_70px_rgba(0,0,0,0.75)]">
+          {/* Cabecera compacta táctica del chat privado 1 a 1 */}
+          <div className="px-3 sm:px-4 py-2 sm:py-2.5 border-b border-[#253247] flex flex-col gap-2 bg-[#131822]/98 min-w-0 shrink-0">
             <div className="flex items-center gap-2.5 min-w-0 w-full">
               <button
                 type="button"
@@ -1226,7 +1226,7 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
             </div>
 
             {/* Fila única compacta de acciones principales + menú ⋮ para secundarias */}
-            <div className="flex flex-nowrap items-center justify-between gap-1.5 pt-1.5 border-t border-[#1C212B] w-full min-w-0">
+            <div className="flex flex-nowrap items-center justify-between gap-1.5 pt-1.5 border-t border-[#222E42] w-full min-w-0">
               <div className="flex flex-nowrap items-center gap-1.5 min-w-0">
                 {!isPeerBlocked && (
                   <>
@@ -1235,10 +1235,10 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                       onClick={() => handleStartPrivateCall('voice')}
                       aria-label={`Llamada de voz con ${targetPlayer.gamerTag}`}
                       title="Llamada de voz"
-                      className={`min-w-[36px] min-h-[34px] w-9 h-[34px] sm:w-[38px] sm:h-9 flex items-center justify-center rounded-xl border cursor-pointer transition-colors shrink-0 ${
+                      className={`min-w-[36px] min-h-[34px] w-9 h-[34px] sm:w-[38px] sm:h-9 flex items-center justify-center hud-bevel-sm border cursor-pointer transition-colors shrink-0 ${
                         callStatus !== 'idle' && callMode === 'voice'
-                          ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
-                          : 'bg-[#141A22] border-[#26303E] text-emerald-400 hover:bg-[#1B2430]'
+                          ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-300'
+                          : 'bg-[#0D111A] border-[#253247] text-emerald-400 hover:bg-[#162130]'
                       }`}
                     >
                       <Phone className="w-4 h-4" />
@@ -1248,10 +1248,10 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                       onClick={() => handleStartPrivateCall('video')}
                       aria-label={`Videollamada con ${targetPlayer.gamerTag}`}
                       title="Videollamada"
-                      className={`min-w-[36px] min-h-[34px] w-9 h-[34px] sm:w-[38px] sm:h-9 flex items-center justify-center rounded-xl border cursor-pointer transition-colors shrink-0 ${
+                      className={`min-w-[36px] min-h-[34px] w-9 h-[34px] sm:w-[38px] sm:h-9 flex items-center justify-center hud-bevel-sm border cursor-pointer transition-colors shrink-0 ${
                         callStatus !== 'idle' && callMode === 'video'
-                          ? 'bg-sky-500/20 border-sky-400/60 text-sky-300'
-                          : 'bg-[#141A22] border-[#26303E] text-sky-400 hover:bg-[#1B2430]'
+                          ? 'bg-[#00E5FF]/20 border-[#00E5FF]/70 text-[#67E8F9]'
+                          : 'bg-[#0D111A] border-[#253247] text-[#00E5FF] hover:bg-[#162130]'
                       }`}
                     >
                       <Video className="w-4 h-4" />
@@ -1263,7 +1263,7 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                   onClick={onOpenSendGift}
                   aria-label={`Enviar regalo a ${targetPlayer.gamerTag}`}
                   title="Enviar regalo"
-                  className="min-w-[36px] min-h-[34px] w-9 h-[34px] sm:w-[38px] sm:h-9 flex items-center justify-center rounded-xl border border-[#E2A43B]/35 bg-[#1B1710] text-[#E2A43B] hover:bg-[#262015] cursor-pointer transition-colors shrink-0"
+                  className="min-w-[36px] min-h-[34px] w-9 h-[34px] sm:w-[38px] sm:h-9 flex items-center justify-center hud-bevel-sm border border-[#F5C451]/45 bg-[#1D160B] text-[#F5C451] hover:bg-[#291F0F] cursor-pointer transition-colors shrink-0"
                 >
                   <Gift className="w-4 h-4" />
                 </button>
@@ -1278,10 +1278,10 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                     aria-haspopup="menu"
                     title="Más opciones"
                     onClick={() => setMoreMenuOpen((v) => !v)}
-                    className={`min-w-[36px] min-h-[34px] w-9 h-[34px] sm:w-[38px] sm:h-9 flex items-center justify-center rounded-xl border cursor-pointer transition-colors ${
+                    className={`min-w-[36px] min-h-[34px] w-9 h-[34px] sm:w-[38px] sm:h-9 flex items-center justify-center hud-bevel-sm border cursor-pointer transition-colors ${
                       moreMenuOpen
-                        ? 'bg-[#232A36] border-[#E2A43B]/55 text-[#FBBF24]'
-                        : 'border-[#222936] bg-[#141820] text-[#CBD5E1] hover:text-[#F1F3F5] hover:bg-[#1E232C]'
+                        ? 'bg-[#211A0E] border-[#F5C451]/70 text-[#F5C451]'
+                        : 'border-[#253247] bg-[#0D111A] text-[#CBD5E1] hover:text-[#F1F3F5] hover:bg-[#18202E]'
                     }`}
                   >
                     <MoreVertical className="w-4 h-4" aria-hidden="true" />
@@ -1291,7 +1291,7 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                     <div
                       role="menu"
                       aria-label="Acciones secundarias del chat"
-                      className="absolute right-0 top-full mt-1.5 z-50 w-52 rounded-xl bg-[#161A22] border border-[#2D3545] shadow-2xl py-1 overflow-hidden"
+                      className="absolute right-0 top-full mt-1.5 z-50 w-52 rounded-xl bg-[#0D111A] border border-[#F5C451]/35 hud-brackets shadow-2xl py-1 overflow-hidden"
                     >
                       <button
                         type="button"
@@ -1346,7 +1346,7 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                   onClick={onClose}
                   aria-label="Cerrar chat privado"
                   title="Cerrar chat"
-                  className="min-w-[36px] min-h-[34px] w-9 h-[34px] sm:w-[38px] sm:h-9 flex items-center justify-center rounded-xl border border-[#222936] bg-[#141820] text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#1E232C] cursor-pointer transition-colors shrink-0"
+                  className="min-w-[36px] min-h-[34px] w-9 h-[34px] sm:w-[38px] sm:h-9 flex items-center justify-center hud-bevel-sm border border-[#253247] bg-[#0D111A] text-[#9CA3AF] hover:text-[#F5C451] hover:border-[#F5C451]/45 cursor-pointer transition-colors shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1562,12 +1562,12 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
                             prev === msg.id ? null : msg.id
                           );
                         }}
-                        className={`max-w-full rounded-2xl px-3.5 py-2.5 text-sm ${
+                        className={`max-w-full hud-bevel-sm px-3.5 py-2.5 text-sm ${
                           onToggleMessageReaction ? 'cursor-pointer' : ''
                         } ${
                           isMine
-                            ? 'bg-[#E2A43B] text-[#0B0D10] rounded-br-sm'
-                            : 'bg-[#161A21] border border-[#242A35] text-[#F1F3F5] rounded-bl-sm'
+                            ? 'bg-gradient-to-br from-[#F5C451] to-[#E5B83B] text-[#0A0D12] font-medium shadow-[0_4px_14px_rgba(245,196,81,0.18)]'
+                            : 'bg-[#131822] border border-[#00E5FF]/22 text-[#F1F3F5]'
                         }`}
                       >
                         {cleanText && (
@@ -1901,13 +1901,13 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
           </div>
 
           {/* Respuestas rápidas tácticas en una sola fila compacta deslizable */}
-          <div className="px-2.5 sm:px-4 pt-1.5 pb-1 bg-[#14171C] border-t border-[#222731] flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+          <div className="px-2.5 sm:px-4 pt-1.5 pb-1 bg-[#131822] border-t border-[#253247] flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
             {QUICK_REPLIES.map((reply) => (
               <button
                 key={reply}
                 type="button"
                 onClick={() => onSendMessage(reply)}
-                className="min-h-[28px] px-2.5 py-0.5 rounded-lg bg-[#0E1116] hover:bg-[#1C212A] border border-[#262C37] text-[11px] font-medium text-[#D1D5DB] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                className="min-h-[28px] px-2.5 py-0.5 hud-bevel-sm bg-[#0A0D12] hover:bg-[#1B2434] border border-[#253247] hover:border-[#F5C451]/45 text-[11px] font-medium text-[#D1D5DB] hover:text-[#F5C451] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
               >
                 {reply}
               </button>
@@ -1915,7 +1915,7 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
           </div>
 
           {/* Input de envío, adjuntar foto, emojis y chat de voz en una sola línea */}
-          <div className="px-2.5 sm:px-4 pt-1.5 pb-2.5 sm:pb-3 bg-[#14171C] min-w-0 w-full shrink-0">
+          <div className="px-2.5 sm:px-4 pt-1.5 pb-2.5 sm:pb-3 bg-[#131822] min-w-0 w-full shrink-0">
             <VoiceChatBar
               draft={draft}
               onDraftChange={setDraft}

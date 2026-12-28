@@ -54,8 +54,9 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   return (
     <nav
       aria-label={t('mobileNavAria')}
-      className="lg:hidden fixed bottom-0 left-0 right-0 z-40 w-full max-w-full overflow-x-hidden bg-[#0E1116]/95 backdrop-blur-md border-t border-[#222730] pb-safe"
+      className="lg:hidden fixed bottom-0 left-0 right-0 z-40 w-full max-w-full overflow-x-hidden bg-[#0A0D12]/95 backdrop-blur-md border-t border-[#F5C451]/25 pb-safe shadow-[0_-8px_24px_rgba(0,0,0,0.48)]"
     >
+      <div className="h-[1px] w-full hud-gold-hairline opacity-70 pointer-events-none" />
       <div className="grid grid-cols-5 h-[58px] items-center w-full max-w-lg mx-auto px-1">
         {mobileTabs.map((tab) => {
           const Icon = tab.icon;
@@ -72,10 +73,18 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               }
               title={tab.ariaLabel || tab.label}
               onClick={() => onNavigate(tab.id)}
-              className={`min-w-0 w-full min-h-[46px] px-1 flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
-                active ? 'text-[#3B82F6]' : 'text-[#8B93A1] hover:text-[#E5E7EB]'
+              className={`relative min-w-0 w-full min-h-[46px] px-1 flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
+                active
+                  ? 'text-[#F5C451] bg-gradient-to-b from-[#F5C451]/14 to-transparent hud-brackets-gold'
+                  : 'text-[#8B96A9] hover:text-[#F1F3F5]'
               }`}
             >
+              {active && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-[2px] bg-[#F5C451] shadow-[0_0_10px_rgba(245,196,81,0.9)]"
+                />
+              )}
               <span className="relative inline-flex items-center justify-center shrink-0">
                 {tab.id === 'feed' ? (
                   <CodLinkLogo
@@ -83,28 +92,37 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                     shape="circle"
                     className={
                       active
-                        ? 'ring-2 ring-[#3B82F6]/85'
+                        ? 'ring-2 ring-[#F5C451]/90 shadow-[0_0_10px_rgba(245,196,81,0.45)]'
                         : 'opacity-85 hover:opacity-100'
                     }
                   />
                 ) : (
                   Icon && (
-                    <Icon className="w-[20px] h-[20px]" aria-hidden="true" />
+                    <Icon
+                      className={`w-[20px] h-[20px] ${
+                        active ? 'drop-shadow-[0_0_6px_rgba(245,196,81,0.5)]' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
                   )
                 )}
                 {badgeCount > 0 && (
                   <span
-                    className={`absolute -top-1 -right-2 min-w-[16px] h-[16px] px-1 rounded-full text-[9px] font-bold font-mono-tabular flex items-center justify-center leading-none ring-2 ring-[#0E1116] ${
+                    className={`absolute -top-1 -right-2 min-w-[16px] h-[16px] px-1 rounded-full text-[9px] font-bold font-mono-tabular flex items-center justify-center leading-none ring-2 ring-[#0A0D12] ${
                       tab.id === 'refugio'
-                        ? 'bg-[#FACC15] text-[#0B0D10]'
-                        : 'bg-[#EF4444] text-white'
+                        ? 'bg-[#F5C451] text-[#0A0D12]'
+                        : 'bg-[#FF4D4D] text-white'
                     }`}
                   >
                     {badgeCount > 99 ? '99+' : badgeCount}
                   </span>
                 )}
               </span>
-              <span className="block w-full text-center font-semibold text-[10.5px] min-[390px]:text-[11px] leading-tight whitespace-nowrap">
+              <span
+                className={`block w-full text-center font-semibold text-[10.5px] min-[390px]:text-[11px] leading-tight whitespace-nowrap tracking-wide ${
+                  active ? 'font-bold' : ''
+                }`}
+              >
                 {tab.label}
               </span>
             </button>

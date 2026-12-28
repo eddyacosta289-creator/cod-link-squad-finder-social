@@ -688,14 +688,14 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
 
   return (
     <div className="space-y-3 max-w-full overflow-x-hidden">
-      {/* Cabecera unificada de Escuadras: un único CTA principal + 3 subpestañas */}
-      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-3.5 sm:p-4 space-y-3">
+      {/* Cabecera unificada de Escuadras — Tactical HUD & Obsidian Gold */}
+      <section className="hud-panel hud-grid-bg hud-brackets rounded-xl p-3.5 sm:p-4 space-y-3">
         <div className="flex items-start justify-between gap-2.5">
           <div className="min-w-0">
-            <h1 className="font-display text-xl sm:text-2xl font-bold text-[#F1F3F5] leading-tight">
+            <h1 className="font-display text-xl sm:text-2xl font-bold uppercase tracking-wide text-[#F1F3F5] leading-tight">
               Escuadras
             </h1>
-            <p className="mt-0.5 text-[11px] sm:text-xs text-[#9CA3AF]">
+            <p className="mt-0.5 text-[11px] sm:text-xs text-[#8B96A9]">
               Equipos competitivos de hasta 5 operadores y salas globales.
             </p>
           </div>
@@ -706,15 +706,15 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
               onClick={() => setShowBlockedPanel((v) => !v)}
               aria-label="Usuarios bloqueados"
               title="Usuarios bloqueados"
-              className={`min-h-[38px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+              className={`min-h-[38px] px-2.5 py-1.5 hud-bevel-btn border text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
                 showBlockedPanel
-                  ? 'bg-[#281518] border-[#EF4444]/50 text-[#FCA5A5]'
-                  : 'bg-[#0F1216] border-[#252B36] text-[#9CA3AF] hover:text-[#F1F3F5]'
+                  ? 'bg-[#281518] border-[#FF4D4D]/60 text-[#FCA5A5]'
+                  : 'bg-[#0D111A] border-[#2B374C] text-[#8B96A9] hover:text-[#F1F3F5]'
               }`}
             >
               <ShieldAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
               {myBlockedIds.length > 0 && (
-                <span className="min-w-[16px] h-[16px] px-1 rounded-full bg-[#EF4444] text-white text-[10px] font-bold font-mono-tabular inline-flex items-center justify-center leading-none">
+                <span className="min-w-[16px] h-[16px] px-1 rounded-full bg-[#FF4D4D] text-white text-[10px] font-bold font-mono-tabular inline-flex items-center justify-center leading-none">
                   {myBlockedIds.length}
                 </span>
               )}
@@ -724,7 +724,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenCreateSquad}
-                className="min-h-[38px] px-3 sm:px-3.5 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors shadow-[0_0_16px_rgba(226,164,59,0.22)]"
+                className="min-h-[38px] px-3 sm:px-4 py-1.5 hud-bevel-btn bg-[#F5C451] hover:bg-[#E5B83B] text-[#0A0D12] text-xs font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors shadow-[0_0_18px_rgba(245,196,81,0.28)]"
               >
                 <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>Crear Escuadra</span>
@@ -733,11 +733,11 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
           </div>
         </div>
 
-        {/* 3 subpestañas limpias en una sola fila en móvil */}
+        {/* 3 subpestañas tácticas biseladas en una sola fila */}
         <div
           role="tablist"
           aria-label="Secciones de Escuadras"
-          className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#0D1014] border border-[#222731]"
+          className="grid grid-cols-3 gap-1 p-1 hud-bevel-sm bg-[#0A0D12] border border-[#253247]"
         >
           <button
             type="button"
@@ -747,10 +747,10 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
               setShowBlockedPanel(false);
               setSpaceTab('activas');
             }}
-            className={`min-h-[38px] px-1.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer min-w-0 ${
+            className={`min-h-[38px] px-1.5 sm:px-3 py-1.5 hud-bevel-sm text-[11px] sm:text-xs font-bold uppercase tracking-wide inline-flex items-center justify-center gap-1 transition-all cursor-pointer min-w-0 ${
               !showBlockedPanel && spaceTab === 'activas'
-                ? 'bg-[#1F252F] text-[#E2A43B] ring-1 ring-[#E2A43B]/45'
-                : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
+                ? 'bg-[#211A0E] text-[#F5C451] border border-[#F5C451]/75 hud-brackets-gold'
+                : 'border border-transparent text-[#8B96A9] hover:text-[#F1F3F5]'
             }`}
           >
             <Users className="w-3.5 h-3.5 shrink-0 hidden min-[380px]:inline" aria-hidden="true" />
@@ -768,10 +768,10 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
               setShowBlockedPanel(false);
               setSpaceTab('mi_escuadra');
             }}
-            className={`min-h-[38px] px-1.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer min-w-0 ${
+            className={`min-h-[38px] px-1.5 sm:px-3 py-1.5 hud-bevel-sm text-[11px] sm:text-xs font-bold uppercase tracking-wide inline-flex items-center justify-center gap-1 transition-all cursor-pointer min-w-0 ${
               !showBlockedPanel && spaceTab === 'mi_escuadra'
-                ? 'bg-[#1F252F] text-[#E2A43B] ring-1 ring-[#E2A43B]/45'
-                : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
+                ? 'bg-[#211A0E] text-[#F5C451] border border-[#F5C451]/75 hud-brackets-gold'
+                : 'border border-transparent text-[#8B96A9] hover:text-[#F1F3F5]'
             }`}
           >
             <Shield className="w-3.5 h-3.5 shrink-0 hidden min-[380px]:inline" aria-hidden="true" />
@@ -789,10 +789,10 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
               setShowBlockedPanel(false);
               setSpaceTab('salas');
             }}
-            className={`min-h-[38px] px-1.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer min-w-0 ${
+            className={`min-h-[38px] px-1.5 sm:px-3 py-1.5 hud-bevel-sm text-[11px] sm:text-xs font-bold uppercase tracking-wide inline-flex items-center justify-center gap-1 transition-all cursor-pointer min-w-0 ${
               !showBlockedPanel && spaceTab === 'salas'
-                ? 'bg-[#1F252F] text-[#E2A43B] ring-1 ring-[#E2A43B]/45'
-                : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
+                ? 'bg-[#211A0E] text-[#F5C451] border border-[#F5C451]/75 hud-brackets-gold'
+                : 'border border-transparent text-[#8B96A9] hover:text-[#F1F3F5]'
             }`}
           >
             <span className="truncate">Salas Globales</span>
@@ -904,11 +904,11 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
           )}
 
           {/* Buscar Escuadras: explorar, ver integrantes y unirse o pedir solicitud */}
-          <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-4 space-y-3">
+          <section className="hud-panel rounded-xl p-4 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div className="flex items-center gap-2">
-                <Users className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
-                <h2 className="text-sm font-bold text-[#F1F3F5]">
+                <Users className="w-4 h-4 text-[#F5C451]" aria-hidden="true" />
+                <h2 className="text-sm font-bold uppercase tracking-wide text-[#F1F3F5]">
                   Escuadras Activas ({filteredAvailableSquads.length})
                 </h2>
               </div>
@@ -916,7 +916,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
               <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
                 <div className="relative flex-1 sm:flex-none">
                   <Search
-                    className="w-3.5 h-3.5 text-[#6B7280] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    className="w-3.5 h-3.5 text-[#00E5FF]/70 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
                     aria-hidden="true"
                   />
                   <input
@@ -924,11 +924,11 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                     value={squadSearchQuery}
                     onChange={(e) => setSquadSearchQuery(e.target.value)}
                     placeholder="Buscar escuadra..."
-                    className="min-h-[34px] w-full sm:w-48 pl-8 pr-2.5 py-1 rounded-xl bg-[#0D1014] border border-[#222731] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+                    className="min-h-[34px] w-full sm:w-48 pl-8 pr-2.5 py-1 hud-bevel-sm bg-[#0A0D12] border border-[#253247] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#00E5FF]/70"
                   />
                 </div>
 
-                <div className="flex items-center gap-1 p-1 rounded-xl bg-[#0D1014] border border-[#222731] overflow-x-auto no-scrollbar">
+                <div className="flex items-center gap-1 p-1 hud-bevel-sm bg-[#0A0D12] border border-[#253247] overflow-x-auto no-scrollbar">
                   {(
                     [
                       { id: 'all', label: 'Todas' },
@@ -943,10 +943,10 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                       key={f.id}
                       type="button"
                       onClick={() => setAvailableFilter(f.id)}
-                      className={`min-h-[28px] px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                      className={`min-h-[28px] px-2.5 py-1 hud-bevel-sm text-[11px] font-bold cursor-pointer whitespace-nowrap transition-colors ${
                         availableFilter === f.id
-                          ? 'bg-[#1F252F] text-[#E2A43B]'
-                          : 'text-[#8B93A1] hover:text-[#F1F3F5]'
+                          ? 'bg-[#211A0E] text-[#F5C451] border border-[#F5C451]/60'
+                          : 'border border-transparent text-[#8B96A9] hover:text-[#F1F3F5]'
                       }`}
                     >
                       {f.label}
@@ -1024,14 +1024,14 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                   return (
                     <article
                       key={`avail-${squad.id}`}
-                      className={`rounded-xl bg-[#0F1216] border overflow-hidden ${
+                      className={`hud-bevel-sm bg-[#0D111A] border overflow-hidden transition-colors ${
                         isMember || canManageCard
-                          ? 'border-[#E2A43B]/45'
+                          ? 'border-[#F5C451]/60 hud-brackets-gold'
                           : isFull
-                          ? 'border-[#2D2124] opacity-90'
+                          ? 'border-[#3B2125] opacity-90'
                           : isApprovalMode
-                          ? 'border-[#E2A43B]/35'
-                          : 'border-emerald-500/35'
+                          ? 'border-[#F5C451]/35'
+                          : 'border-[#00E5FF]/35 hover:border-[#00E5FF]/65'
                       }`}
                     >
                       {/* Portada configurada de la escuadra */}
@@ -1477,13 +1477,13 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
       {!showBlockedPanel &&
         spaceTab === 'mi_escuadra' &&
         tacticalSquads.length === 0 && (
-          <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-6 text-center space-y-3">
-            <Shield className="w-9 h-9 text-[#E2A43B]/70 mx-auto" aria-hidden="true" />
+          <section className="hud-panel hud-brackets rounded-xl p-6 text-center space-y-3">
+            <Shield className="w-9 h-9 text-[#F5C451]/80 mx-auto" aria-hidden="true" />
             <div className="space-y-1">
-              <h2 className="font-display text-lg font-bold text-[#F1F3F5]">
+              <h2 className="font-display text-lg font-bold uppercase tracking-wide text-[#F1F3F5]">
                 Aún no tienes escuadra
               </h2>
-              <p className="text-xs text-[#9CA3AF] max-w-sm mx-auto">
+              <p className="text-xs text-[#8B96A9] max-w-sm mx-auto">
                 Crea tu propia escuadra competitiva como Líder o únete a una escuadra disponible en la pestaña Activas.
               </p>
             </div>
@@ -1492,7 +1492,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                 <button
                   type="button"
                   onClick={onOpenCreateSquad}
-                  className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[38px] px-4 py-1.5 hud-bevel-btn bg-[#F5C451] hover:bg-[#E5B83B] text-[#0A0D12] text-xs font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Plus className="w-4 h-4" aria-hidden="true" />
                   <span>Crear Escuadra</span>
@@ -1501,7 +1501,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
               <button
                 type="button"
                 onClick={() => setSpaceTab('activas')}
-                className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#1C212A] hover:bg-[#262D3A] border border-[#2F394A] text-xs font-semibold text-[#E5E7EB] cursor-pointer"
+                className="min-h-[38px] px-4 py-1.5 hud-bevel-btn bg-[#131822] hover:bg-[#1D2636] border border-[#00E5FF]/40 text-xs font-bold text-[#67E8F9] cursor-pointer"
               >
                 Explorar Activas
               </button>
@@ -1513,15 +1513,15 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
       {canShowChatSection && (
         <div className="space-y-3">
           {spaceTab === 'mi_escuadra' && tacticalSquads.length > 0 && (
-            <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-3 space-y-2.5">
+            <section className="hud-panel rounded-xl p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2">
-                  <Shield className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
-                  <h2 className="text-xs sm:text-sm font-bold text-[#F1F3F5]">
+                  <Shield className="w-4 h-4 text-[#F5C451]" aria-hidden="true" />
+                  <h2 className="text-xs sm:text-sm font-bold uppercase tracking-wide text-[#F1F3F5]">
                     Mis Escuadras ({tacticalSquads.length})
                   </h2>
                 </div>
-                <span className="px-2 py-0.5 rounded-md bg-[#1A202B] border border-[#2C3546] text-[10px] font-semibold text-[#CBD5E1]">
+                <span className="px-2 py-0.5 hud-bevel-sm bg-[#0D111A] border border-[#00E5FF]/35 text-[10px] font-semibold text-[#67E8F9]">
                   {isFounderUser
                     ? `Administradas: ${ownedSquadsCount} · Sin límite (Fundador)`
                     : `Administradas: ${ownedSquadsCount}/${MAX_OWNED_SQUADS_PER_USER}`}
@@ -1537,10 +1537,10 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                       key={squad.id}
                       type="button"
                       onClick={() => setActiveSquadChannel(squad.id)}
-                      className={`min-w-[155px] px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer shrink-0 ${
+                      className={`min-w-[155px] px-3 py-2 hud-bevel-sm border text-left transition-colors cursor-pointer shrink-0 ${
                         isActive
-                          ? 'bg-[#1F252F] border-[#E2A43B] ring-1 ring-[#E2A43B]/35'
-                          : 'bg-[#0F1216] border-[#232832] hover:border-[#394252]'
+                          ? 'bg-[#211A0E] border-[#F5C451] text-[#F5C451]'
+                          : 'bg-[#0D111A] border-[#253247] hover:border-[#00E5FF]/50'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1.5">
@@ -1560,7 +1560,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                           {squad.mode || 'BR'}
                         </span>
                         {isLeader && (
-                          <span className="text-[#FBBF24] font-semibold inline-flex items-center gap-0.5">
+                          <span className="text-[#F5C451] font-semibold inline-flex items-center gap-0.5">
                             <Crown className="w-2.5 h-2.5" aria-hidden="true" />
                             Líder
                           </span>
@@ -1573,11 +1573,11 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
             </section>
           )}
 
-          <section className="bg-[#14171C] border border-[#232832] rounded-2xl overflow-hidden flex flex-col">
+          <section className="hud-panel rounded-xl overflow-hidden flex flex-col">
             {/* Selector limpio de Salas Globales fijas (solo en pestaña Salas Globales) */}
             {spaceTab === 'salas' && (
-              <div className="p-3 border-b border-[#222731] bg-[#101318] space-y-2">
-                <p className="text-[11px] font-semibold text-[#9CA3AF]">
+              <div className="p-3 border-b border-[#253247] bg-[#0D111A] space-y-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#67E8F9]">
                   Salas comunitarias fijas
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -1588,14 +1588,14 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                         key={ch.id}
                         type="button"
                         onClick={() => setActiveGlobalChannel(ch.id)}
-                        className={`min-h-[42px] px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
+                        className={`min-h-[42px] px-3 py-2 hud-bevel-sm border text-left transition-colors cursor-pointer ${
                           active
-                            ? 'bg-[#1F252F] border-[#E2A43B] text-[#F1F3F5] ring-1 ring-[#E2A43B]/35'
-                            : 'bg-[#14171C] border-[#232832] text-[#9CA3AF] hover:text-[#F1F3F5]'
+                            ? 'bg-[#211A0E] border-[#F5C451] text-[#F1F3F5]'
+                            : 'bg-[#131822] border-[#253247] text-[#8B96A9] hover:text-[#F1F3F5]'
                         }`}
                       >
                         <p className="text-xs font-bold truncate">{ch.name}</p>
-                        <p className="text-[10px] text-[#E2A43B] truncate">
+                        <p className="text-[10px] text-[#F5C451] truncate">
                           {ch.modeLabel}
                         </p>
                       </button>

@@ -796,11 +796,11 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
 
   return (
     <div className="space-y-4 sm:space-y-5 max-w-full overflow-x-hidden">
-      {/* Cabecera de identidad del Refugio */}
-      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-4 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-3 pb-2.5 border-b border-[#20252E]">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#152236] border border-[#3B82F6]/50 text-[11px] font-bold text-[#93C5FD]">
-            <Shield className="w-3.5 h-3.5 text-[#60A5FA]" aria-hidden="true" />
+      {/* Cabecera de identidad del Refugio — Tactical HUD & Obsidian Gold */}
+      <section className="hud-panel hud-grid-bg hud-brackets rounded-xl p-4 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5 pb-2.5 border-b border-[#253247]">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 hud-bevel-sm bg-[#0E1E2B] border border-[#00E5FF]/45 text-[11px] font-bold uppercase tracking-wider text-[#67E8F9]">
+            <Shield className="w-3.5 h-3.5 text-[#00E5FF]" aria-hidden="true" />
             <span>{t('whereAmI')}</span>
           </span>
 
@@ -808,9 +808,9 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
             type="button"
             onClick={() => onOpenEconomy('wallet')}
             title={t('walletTitle')}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0F2418] hover:bg-[#153322] border border-[#22C55E]/55 text-[11px] font-bold font-mono-tabular text-[#4ADE80] cursor-pointer transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1 hud-bevel-sm bg-[#1A160B] hover:bg-[#262010] border border-[#F5C451]/55 text-[11px] font-bold font-mono-tabular text-[#F5C451] cursor-pointer transition-colors"
           >
-            <Coins className="w-3.5 h-3.5 text-[#FACC15]" aria-hidden="true" />
+            <Coins className="w-3.5 h-3.5 text-[#F5C451]" aria-hidden="true" />
             <span>
               {isFounder
                 ? t('unlimitedFounder')
@@ -822,7 +822,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
         </div>
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
           <div className="flex items-start gap-4 min-w-0">
-            <div className="relative shrink-0">
+            <div className="relative shrink-0 hud-hex-shield">
               <button
                 type="button"
                 onClick={() =>
@@ -839,7 +839,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                 }
                 aria-label="Ver foto de perfil en tamaño completo"
                 title="Ver foto de perfil"
-                className="block rounded-2xl cursor-zoom-in hover:opacity-95 transition-opacity focus:outline-none focus:ring-2 focus:ring-[#E2A43B]/60"
+                className="relative z-10 block rounded-xl cursor-zoom-in hover:opacity-95 transition-opacity focus:outline-none focus:ring-2 focus:ring-[#F5C451]/70"
               >
                 <OperatorAvatar
                   src={profile.avatarUrl}
@@ -864,7 +864,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                 }}
                 aria-label="Cambiar foto de perfil"
                 title="Cambiar foto de perfil"
-                className="absolute -top-2 -right-2 z-20 w-8 h-8 rounded-xl bg-[#1C222C] hover:bg-[#262E3B] border border-[#323A48] text-[#E2A43B] flex items-center justify-center shadow-md cursor-pointer transition-colors"
+                className="absolute -top-2 -right-2 z-20 w-8 h-8 hud-bevel-sm bg-[#131822] hover:bg-[#1E2738] border border-[#F5C451]/55 text-[#F5C451] flex items-center justify-center shadow-lg cursor-pointer transition-colors"
               >
                 <Camera className="w-4 h-4" />
               </button>
@@ -946,7 +946,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                   </span>
                 )}
                 {isFounder && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/50 text-xs font-semibold text-[#FBBF24]">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 hud-bevel-sm bg-[#F5C451]/18 border border-[#F5C451]/65 text-[11px] font-bold uppercase tracking-wider text-[#F5C451]">
                     <Award className="w-3.5 h-3.5" aria-hidden="true" />
                     {FOUNDER_BADGE_LABEL}
                   </span>
@@ -955,8 +955,8 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                   <VerifiedCreatorBadge size="sm" />
                 )}
                 {effectiveVip && (
-                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#FBBF24]">
-                    <Crown className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 hud-bevel-sm bg-[#F5C451]/12 border border-[#F5C451]/45 text-[11px] font-bold tracking-wider text-[#F5C451]">
+                    <Crown className="w-3 h-3" aria-hidden="true" />
                     VIP
                   </span>
                 )}
@@ -1172,25 +1172,25 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           </div>
         </div>
 
-        {/* Acciones principales del Refugio */}
+        {/* Acciones principales del Refugio — Botones biselados HUD */}
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => handleOpenPhotoPicker(true)}
-            className="h-9 px-3 py-1.5 rounded-lg bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="h-9 px-3 py-1.5 hud-bevel-btn bg-[#131822] hover:bg-[#1D2636] border border-[#2C384E] text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
-            <Camera className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+            <Camera className="w-3.5 h-3.5 text-[#F5C451]" aria-hidden="true" />
             <span>Cambiar foto</span>
           </button>
 
           <button
             type="button"
             onClick={onOpenOnlineFriends}
-            className="h-9 px-3 py-1.5 rounded-lg bg-[#16231C] hover:bg-[#1C2D24] border border-emerald-500/45 text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="h-9 px-3 py-1.5 hud-bevel-btn bg-[#0E1E24] hover:bg-[#132931] border border-[#00E5FF]/45 text-xs font-semibold text-[#E0F9FF] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            <Users className="w-3.5 h-3.5 text-[#00E5FF]" aria-hidden="true" />
             <span>Amigos</span>
-            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-[#6EE7B7] font-mono-tabular font-bold text-[10px]">
+            <span className="px-1.5 py-0.5 rounded-sm bg-[#00E5FF]/20 text-[#67E8F9] font-mono-tabular font-bold text-[10px]">
               {onlineFriendsCount}
             </span>
           </button>
@@ -1199,9 +1199,9 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
             <button
               type="button"
               onClick={onOpenCreateSquad}
-              className="h-9 px-3 py-1.5 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="h-9 px-3.5 py-1.5 hud-bevel-btn bg-[#F5C451] hover:bg-[#E5B83B] text-[#0A0D12] text-xs font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shadow-[0_0_16px_rgba(245,196,81,0.22)]"
             >
-              <Shield className="w-3.5 h-3.5" aria-hidden="true" />
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Crear Escuadra</span>
             </button>
           )}
@@ -1571,17 +1571,71 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
 
         {!isFounder && <FounderScheduleNotice compact className="mt-3" />}
 
+        {/* Bloque de Telemetría Táctica (datos reales de cuenta y progreso) */}
+        <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div className="hud-grid-cyan hud-bevel-sm p-3 flex flex-col justify-between gap-1">
+            <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#67E8F9]">
+              Rango
+            </span>
+            <div className="flex items-center gap-2 min-w-0">
+              <RankEmblem rank={equippedRank} size="xs" />
+              <p className="font-display text-base sm:text-lg font-bold text-[#F1F3F5] truncate leading-tight">
+                {equippedRank.name}
+              </p>
+            </div>
+            <span className="text-[10px] font-mono-tabular text-[#9CA3AF]">
+              Nivel {profile.rankLevel}
+            </span>
+          </div>
+
+          <div className="hud-grid-cyan hud-bevel-sm p-3 flex flex-col justify-between gap-1">
+            <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#67E8F9]">
+              Victorias
+            </span>
+            <p className="font-mono-tabular text-xl sm:text-2xl font-extrabold text-[#F5C451] leading-none">
+              {myVictories.length}
+            </p>
+            <span className="text-[10px] font-mono-tabular text-[#9CA3AF]">
+              {myVictories.filter((v) => Boolean(v.victoryMeta?.isMvp)).length} MVP
+            </span>
+          </div>
+
+          <div className="hud-grid-cyan hud-bevel-sm p-3 flex flex-col justify-between gap-1">
+            <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#67E8F9]">
+              Armamento
+            </span>
+            <p className="font-mono-tabular text-xl sm:text-2xl font-extrabold text-[#F1F3F5] leading-none">
+              {myLoadouts.length}
+            </p>
+            <span className="text-[10px] text-[#9CA3AF]">
+              {myLoadouts.length === 1 ? 'Clase activa' : 'Clases activas'}
+            </span>
+          </div>
+
+          <div className="hud-grid-cyan hud-bevel-sm p-3 flex flex-col justify-between gap-1">
+            <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#67E8F9]">
+              Experiencia
+            </span>
+            <p className="font-mono-tabular text-lg sm:text-xl font-extrabold text-[#00E5FF] leading-none truncate">
+              {profile.xp.toLocaleString(lang === 'en' ? 'en-US' : 'es-ES')}
+            </p>
+            <span className="text-[10px] font-mono-tabular text-[#9CA3AF]">
+              {acceptedFriendsCount} {acceptedFriendsCount === 1 ? 'amigo' : 'amigos'}
+            </span>
+          </div>
+        </div>
+
         {/* Accesos rápidos propios del Refugio (sin repetir barra inferior ni menú ≡) */}
-        <div className="mt-4 pt-3.5 border-t border-[#20252E] grid grid-cols-2 gap-2">
+        <div className="mt-3 pt-3 border-t border-[#253247] grid grid-cols-2 gap-2">
           {onOpenWheel && (
             <button
               type="button"
               onClick={onOpenWheel}
-              className="min-h-[44px] px-3 py-2 rounded-xl bg-gradient-to-r from-[#2A1E0A] to-[#1A150C] hover:brightness-110 border border-[#FACC15]/55 text-left flex items-center gap-2 cursor-pointer transition-all"
+              className="min-h-[44px] px-3 py-2 hud-bevel-sm bg-gradient-to-r from-[#2A1E0A] to-[#131822] hover:brightness-110 border border-[#F5C451]/55 text-left flex items-center gap-2 cursor-pointer transition-all"
             >
-              <Sparkles className="w-4 h-4 text-[#FACC15] shrink-0" aria-hidden="true" />
+              <Sparkles className="w-4 h-4 text-[#F5C451] shrink-0" aria-hidden="true" />
               <div className="min-w-0">
-                <p className="text-[11px] font-bold text-[#FDE68A] truncate">
+                <p className="text-[11px] font-bold text-[#F5C451] truncate">
                   Ruleta Gratis
                 </p>
                 <p className="text-[9.5px] text-[#E5C67A] font-mono-tabular truncate">
@@ -1602,9 +1656,9 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                 });
               });
             }}
-            className="min-h-[44px] px-3 py-2 rounded-xl bg-[#0F1216] hover:bg-[#19202B] border border-[#242B37] text-left flex items-center gap-2 cursor-pointer transition-colors"
+            className="min-h-[44px] px-3 py-2 hud-bevel-sm bg-[#0D111A] hover:bg-[#161F2E] border border-[#253247] text-left flex items-center gap-2 cursor-pointer transition-colors"
           >
-            <Trophy className="w-4 h-4 text-[#FBBF24] shrink-0" aria-hidden="true" />
+            <Trophy className="w-4 h-4 text-[#F5C451] shrink-0" aria-hidden="true" />
             <div className="min-w-0">
               <p className="text-[11px] font-semibold text-[#F1F3F5] truncate">
                 Victorias y Armas
@@ -1617,12 +1671,12 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
         </div>
       </section>
 
-      {/* 3 pestañas limpias en una sola fila móvil */}
+      {/* 3 pestañas limpias en una sola fila móvil — Selector HUD biselado */}
       <nav
         aria-label="Secciones del Refugio"
-        className="sticky top-[54px] z-20 -mx-1 px-1 py-1.5 bg-[#0B0D10]/95 backdrop-blur-md"
+        className="sticky top-[54px] z-20 -mx-1 px-1 py-1.5 bg-[#0A0D12]/95 backdrop-blur-md"
       >
-        <div className="bg-[#14171C] border border-[#232832] rounded-2xl p-1 grid grid-cols-3 gap-1">
+        <div className="hud-panel hud-bevel-sm p-1 grid grid-cols-3 gap-1">
           {(
             [
               {
@@ -1639,7 +1693,9 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
               },
               {
                 id: 'regalos',
-                label: t('tabGifts'),
+                label: `${t('tabGifts')}${
+                  totalReceivedCount > 0 ? ` (${totalReceivedCount})` : ''
+                }`,
                 icon: Gift,
                 badge: 0,
               },
@@ -1657,16 +1713,16 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => switchSectionTab(tab.id)}
-                className={`min-h-[40px] px-2 py-1.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap min-w-0 transition-colors cursor-pointer ${
+                className={`min-h-[42px] px-2 py-1.5 hud-bevel-sm text-xs font-bold uppercase tracking-wide inline-flex items-center justify-center gap-1.5 whitespace-nowrap min-w-0 transition-all cursor-pointer ${
                   active
-                    ? 'bg-[#211B10] border border-[#E2A43B]/65 text-[#FBBF24]'
-                    : 'bg-transparent border border-transparent text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#191E26]'
+                    ? 'bg-[#211A0E] border border-[#F5C451] text-[#F5C451] hud-brackets-gold shadow-[0_0_14px_rgba(245,196,81,0.18)]'
+                    : 'bg-transparent border border-transparent text-[#8B96A9] hover:text-[#F1F3F5] hover:bg-[#18202E]'
                 }`}
               >
                 <TabIcon className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">{tab.label}</span>
                 {tab.badge > 0 && (
-                  <span className="min-w-[17px] h-[17px] px-1 rounded-full bg-[#FACC15] text-[#0B0D10] text-[10px] font-bold font-mono-tabular inline-flex items-center justify-center leading-none shrink-0">
+                  <span className="min-w-[17px] h-[17px] px-1 rounded-full bg-[#F5C451] text-[#0A0D12] text-[10px] font-bold font-mono-tabular inline-flex items-center justify-center leading-none shrink-0">
                     {tab.badge}
                   </span>
                 )}
@@ -2168,15 +2224,15 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
       {sectionTab === 'resumen' && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
-      {/* Mis Escuadras Tácticas */}
-      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6">
+      {/* Mis Escuadras Tácticas — Tactical HUD */}
+      <section className="hud-panel hud-brackets-gold rounded-xl p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div className="flex items-center gap-2">
-            <Shield className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+            <Shield className="w-4 h-4 text-[#F5C451]" aria-hidden="true" />
             <h2 className="font-display text-xl font-bold tracking-wide text-[#F1F3F5]">
-              Mis Escuadras
+              Mi Escuadra Táctica
             </h2>
-            <span className="px-2 py-0.5 rounded-lg bg-[#1A2029] border border-[#2C3442] text-xs font-mono-tabular font-semibold text-[#E2A43B]">
+            <span className="px-2 py-0.5 hud-bevel-sm bg-[#0D111A] border border-[#00E5FF]/40 text-xs font-mono-tabular font-semibold text-[#67E8F9]">
               {tacticalSquads.length}
             </span>
           </div>
@@ -2185,7 +2241,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
             <button
               type="button"
               onClick={onOpenCreateSquad}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="min-h-[38px] px-3.5 py-1.5 hud-bevel-btn bg-[#F5C451] hover:bg-[#E5B83B] text-[#0A0D12] text-xs font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer transition-colors"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Crear Escuadra</span>
@@ -2194,7 +2250,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
         </div>
 
         {tacticalSquads.length === 0 ? (
-          <div className="p-4 rounded-xl bg-[#0F1216] border border-[#222731] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="p-4 hud-bevel-sm bg-[#0D111A] border border-[#253247] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <p className="text-xs text-[#9CA3AF]">
               Aún no formas parte de ninguna escuadra táctica. Crea tu primera escuadra e invita hasta 4 amigos para coordinar en tiempo real.
             </p>
@@ -2202,7 +2258,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
               <button
                 type="button"
                 onClick={onOpenCreateSquad}
-                className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#1A2029] hover:bg-[#232B37] border border-[#E2A43B]/45 text-xs font-semibold text-[#FBBF24] whitespace-nowrap cursor-pointer"
+                className="min-h-[38px] px-3.5 py-1.5 hud-bevel-btn bg-[#18202E] hover:bg-[#222D40] border border-[#F5C451]/55 text-xs font-bold text-[#F5C451] whitespace-nowrap cursor-pointer"
               >
                 + Crear Escuadra
               </button>
@@ -2222,125 +2278,143 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                   'Líder';
               const maxSlots = squad.maxMembers || 5;
               return (
-                <div
-                  key={squad.id}
-                  className="p-4 rounded-xl bg-[#0F1216] border border-[#232832] hover:border-[#E2A43B]/45 transition-colors flex flex-col justify-between gap-3"
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <h3 className="text-sm font-bold text-[#F1F3F5] truncate">
-                            {squad.name}
-                          </h3>
-                          {isLeader && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FBBF24]">
-                              <Crown className="w-2.5 h-2.5" aria-hidden="true" />
-                              Líder
-                            </span>
-                          )}
+                  <div
+                    key={squad.id}
+                    className="p-4 hud-bevel-sm bg-[#0D111A] border border-[#2B374C] hover:border-[#F5C451]/60 transition-colors flex flex-col justify-between gap-3"
+                  >
+                    <div className="space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <h3 className="font-display text-lg font-bold text-[#F1F3F5] truncate tracking-wide">
+                              {squad.name}
+                            </h3>
+                            {isLeader && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 hud-bevel-sm bg-[#F5C451]/18 border border-[#F5C451]/55 text-[10px] font-bold text-[#F5C451]">
+                                <Crown className="w-2.5 h-2.5" aria-hidden="true" />
+                                Líder
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 text-xs text-[#00E5FF] font-semibold truncate">
+                            {squad.specialty}
+                          </p>
                         </div>
-                        <p className="mt-0.5 text-xs text-[#E2A43B] font-medium truncate">
-                          {squad.specialty}
-                        </p>
+                        <span className="px-2 py-0.5 hud-bevel-sm bg-[#131822] border border-[#2C3A52] text-[11px] font-mono-tabular font-semibold text-[#F1F3F5] shrink-0">
+                          {squad.members.length}/{maxSlots}
+                        </span>
                       </div>
-                      <span className="px-2 py-0.5 rounded-lg bg-[#181D26] border border-[#2A313E] text-[11px] font-mono-tabular font-semibold text-[#D1D5DB] shrink-0">
-                        {squad.members.length} / {maxSlots} operadores
-                      </span>
-                    </div>
 
-                    {!isLeader && (
-                      <p className="text-[11px] text-[#8B93A1] flex items-center gap-1">
-                        <Crown className="w-3 h-3 text-[#FBBF24]" aria-hidden="true" />
-                        <span>Líder: {leaderName}</span>
-                      </p>
-                    )}
+                      {!isLeader && (
+                        <p className="text-[11px] text-[#8B96A9] flex items-center gap-1">
+                          <Crown className="w-3 h-3 text-[#F5C451]" aria-hidden="true" />
+                          <span>Líder: {leaderName}</span>
+                        </p>
+                      )}
 
-                    <div className="flex items-center gap-1.5 pt-1 flex-wrap">
-                      {squad.members.map((member) => {
-                        const isSelf = member.userId === profile.id;
-                        const memberProf = isSelf
-                          ? undefined
-                          : member.profile ?? extraPlayersById[member.userId];
-                        const memberAvatar = isSelf
-                          ? profile.avatarUrl
-                          : memberProf?.avatarUrl ||
-                            CODLINK_ASSETS.monedaCalavera;
-                        const memberName = isSelf
-                          ? profile.gamerTag
-                          : memberProf?.gamerTag || 'Operador';
-                        const memberVip = isSelf
-                          ? effectiveVip
-                          : isVipActive(
-                              memberProf?.isVip,
-                              memberProf?.vipExpiresAt,
-                              memberProf?.isFounder
-                            );
-                        return (
-                          <button
-                            key={member.userId}
-                            type="button"
-                            onClick={() =>
-                              openPhotoViewer({
-                                imageUrl: memberAvatar,
-                                gamerTag: memberName,
-                                role: isSelf ? profile.role : memberProf?.role,
-                                isVip: memberVip,
-                                isFounder: isSelf
-                                  ? isFounder
-                                  : Boolean(memberProf?.isFounder),
-                                isVerifiedCreator: isSelf
-                                  ? Boolean(profile.isVerifiedCreator)
-                                  : Boolean(memberProf?.isVerifiedCreator),
-                                gender: isSelf
-                                  ? profile.gender
-                                  : memberProf?.gender,
-                              })
-                            }
-                            aria-label={`Ver foto de ${memberName}`}
-                            className="rounded-lg cursor-zoom-in"
+                      <div className="flex items-center gap-1.5 pt-1 flex-wrap">
+                        {squad.members.map((member) => {
+                          const isSelf = member.userId === profile.id;
+                          const memberProf = isSelf
+                            ? undefined
+                            : member.profile ?? extraPlayersById[member.userId];
+                          const memberAvatar = isSelf
+                            ? profile.avatarUrl
+                            : memberProf?.avatarUrl ||
+                              CODLINK_ASSETS.monedaCalavera;
+                          const memberName = isSelf
+                            ? profile.gamerTag
+                            : memberProf?.gamerTag || 'Operador';
+                          const memberVip = isSelf
+                            ? effectiveVip
+                            : isVipActive(
+                                memberProf?.isVip,
+                                memberProf?.vipExpiresAt,
+                                memberProf?.isFounder
+                              );
+                          return (
+                            <button
+                              key={member.userId}
+                              type="button"
+                              onClick={() =>
+                                openPhotoViewer({
+                                  imageUrl: memberAvatar,
+                                  gamerTag: memberName,
+                                  role: isSelf ? profile.role : memberProf?.role,
+                                  isVip: memberVip,
+                                  isFounder: isSelf
+                                    ? isFounder
+                                    : Boolean(memberProf?.isFounder),
+                                  isVerifiedCreator: isSelf
+                                    ? Boolean(profile.isVerifiedCreator)
+                                    : Boolean(memberProf?.isVerifiedCreator),
+                                  gender: isSelf
+                                    ? profile.gender
+                                    : memberProf?.gender,
+                                })
+                              }
+                              aria-label={`Ver foto de ${memberName}`}
+                              className="rounded-lg cursor-zoom-in"
+                            >
+                              <OperatorAvatar
+                                src={memberAvatar}
+                                alt={memberName}
+                                isVip={memberVip}
+                                vipExpiresAt={
+                                  isSelf
+                                    ? profile.vipExpiresAt
+                                    : memberProf?.vipExpiresAt
+                                }
+                                isFounder={
+                                  isSelf
+                                    ? isFounder
+                                    : Boolean(memberProf?.isFounder)
+                                }
+                                founderFrameStyle={
+                                  isSelf
+                                    ? profile.founderFrameStyle
+                                    : memberProf?.founderFrameStyle
+                                }
+                                gender={
+                                  isSelf ? profile.gender : memberProf?.gender
+                                }
+                                size="xs"
+                              />
+                            </button>
+                          );
+                        })}
+                        {Array.from({
+                          length: Math.max(0, maxSlots - squad.members.length),
+                        }).map((_, emptyIdx) => (
+                          <span
+                            key={`vacant-${squad.id}-${emptyIdx}`}
+                            title="Buscando operador"
+                            aria-label="Cupo disponible"
+                            className="w-7 h-7 rounded-md border border-dashed border-[#00E5FF]/40 bg-[#0A0D12] text-[#00E5FF]/70 inline-flex items-center justify-center"
                           >
-                            <OperatorAvatar
-                              src={memberAvatar}
-                              alt={memberName}
-                              isVip={memberVip}
-                              vipExpiresAt={
-                                isSelf
-                                  ? profile.vipExpiresAt
-                                  : memberProf?.vipExpiresAt
-                              }
-                              isFounder={
-                                isSelf
-                                  ? isFounder
-                                  : Boolean(memberProf?.isFounder)
-                              }
-                              founderFrameStyle={
-                                isSelf
-                                  ? profile.founderFrameStyle
-                                  : memberProf?.founderFrameStyle
-                              }
-                              gender={
-                                isSelf ? profile.gender : memberProf?.gender
-                              }
-                              size="xs"
-                            />
-                          </button>
-                        );
-                      })}
+                            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                          </span>
+                        ))}
+                      </div>
+                      {squad.members.length < maxSlots && (
+                        <p className="text-[10px] uppercase tracking-wider font-semibold text-[#67E8F9]/80">
+                          Buscando operador ({maxSlots - squad.members.length}{' '}
+                          {maxSlots - squad.members.length === 1 ? 'cupo' : 'cupos'})
+                        </p>
+                      )}
                     </div>
-                  </div>
 
-                  {onOpenTacticalSquad && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenTacticalSquad(squad.id)}
-                      className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-[#1A2029] hover:bg-[#242C38] border border-[#2D3543] text-xs font-semibold text-[#F1F3F5] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                    >
-                      <MessageCircle className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
-                      <span>Abrir Chat Táctico</span>
-                    </button>
-                  )}
-                </div>
+                    {onOpenTacticalSquad && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenTacticalSquad(squad.id)}
+                        className="w-full min-h-[38px] px-3 py-1.5 hud-bevel-btn bg-[#131822] hover:bg-[#1E2738] border border-[#F5C451]/40 text-xs font-bold text-[#F5C451] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Abrir Chat Táctico</span>
+                      </button>
+                    )}
+                  </div>
               );
             })}
           </div>
@@ -3458,14 +3532,14 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
       {/* SUB-PESTAÑA: REGALOS (Vitrina de regalos tácticos y VIP, sin reenvío desde vitrina) */}
       {sectionTab === 'regalos' && (
         <div className="space-y-6">
-      {/* VITRINA 2: 19 REGALOS ESTÁNDAR + 10 REGALOS VIP (CON FONDO ORIGINAL CONSERVADO) */}
-      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6 space-y-4">
+      {/* VITRINA VIP DE REGALOS (CON FONDO ORIGINAL CONSERVADO) */}
+      <section className="hud-panel hud-brackets-gold rounded-xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <Gift className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
+              <Gift className="w-4 h-4 text-[#F5C451]" aria-hidden="true" />
               <h2 className="font-display text-xl font-bold tracking-wide text-[#F1F3F5]">
-                Vitrina de Regalos Virtuales
+                Vitrina VIP de Regalos
               </h2>
             </div>
             <p className="mt-1 text-xs sm:text-sm text-[#9CA3AF]">
@@ -3487,7 +3561,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                 );
                 setVitrinaCompletaOpen(true);
               }}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="min-h-[38px] px-3.5 py-1.5 hud-bevel-btn bg-[#F5C451] hover:bg-[#E5B83B] text-[#0A0D12] text-xs font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Abrir Vitrina Completa</span>
@@ -3495,7 +3569,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
             <button
               type="button"
               onClick={() => onOpenSendGiftFromShowcase(undefined, 'self')}
-              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#16271D] hover:bg-[#1E3528] border border-[#22C55E]/45 text-[#6EE7B7] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="min-h-[38px] px-3 py-1.5 hud-bevel-btn bg-[#13221A] hover:bg-[#1A3024] border border-emerald-500/45 text-[#6EE7B7] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <UserCheck className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Comprar para mí</span>
@@ -3503,7 +3577,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
             <button
               type="button"
               onClick={() => onOpenSendGiftFromShowcase(undefined, 'other')}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="min-h-[38px] px-3.5 py-1.5 hud-bevel-btn bg-[#1D160B] hover:bg-[#281F10] border border-[#F5C451]/60 text-[#F5C451] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" />
               <span>Enviar regalo</span>
@@ -3511,7 +3585,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
             <button
               type="button"
               onClick={() => onOpenEconomy('send')}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="min-h-[38px] px-3.5 py-1.5 hud-bevel-btn bg-[#0E1E2B] hover:bg-[#142A3B] border border-[#00E5FF]/50 text-[#67E8F9] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <Coins className="w-3.5 h-3.5" />
               <span>Regalar Link Coins</span>
@@ -3520,14 +3594,14 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
         </div>
 
         {/* Control directo de privacidad de la Vitrina */}
-        <div className="p-3 rounded-xl bg-[#0E1116] border border-[#20252E] flex flex-wrap items-center justify-between gap-2.5">
+        <div className="p-3 hud-bevel-sm bg-[#0D111A] border border-[#253247] flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2 text-xs text-[#D1D5DB]">
-            <Eye className="w-4 h-4 text-[#E2A43B] shrink-0" aria-hidden="true" />
+            <Eye className="w-4 h-4 text-[#F5C451] shrink-0" aria-hidden="true" />
             <span>
               Privacidad de tu Vitrina (los visitantes nunca ven quién te regaló ni tu saldo LC):
             </span>
           </div>
-          <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#14171C] border border-[#252B36]">
+          <div className="inline-flex items-center gap-1 p-1 hud-bevel-sm bg-[#131822] border border-[#253247]">
             {(
               [
                 { id: 'todos', label: 'Todos' },
@@ -3541,10 +3615,10 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                   key={opt.id}
                   type="button"
                   onClick={() => handleUpdateGiftsPrivacy(opt.id)}
-                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`px-2.5 py-1 hud-bevel-sm text-xs font-semibold transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[#E2A43B] text-[#0B0D10]'
-                      : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
+                      ? 'bg-[#F5C451] text-[#0A0D12] font-bold'
+                      : 'text-[#8B96A9] hover:text-[#F1F3F5]'
                   }`}
                 >
                   {opt.label}
@@ -3554,7 +3628,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 p-1.5 rounded-xl bg-[#0E1116] border border-[#20252E] w-full sm:w-fit max-w-full overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-1.5 p-1.5 hud-bevel-sm bg-[#0D111A] border border-[#253247] w-full sm:w-fit max-w-full overflow-x-auto no-scrollbar">
           {(
             [
               { id: 'recibidos', label: `Mi Vitrina (${totalReceivedCount})` },
@@ -3567,14 +3641,14 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
               key={t.id}
               type="button"
               onClick={() => setGiftTab(t.id)}
-              className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 ${
+              className={`min-h-[38px] px-3.5 py-1.5 hud-bevel-sm text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 ${
                 giftTab === t.id
-                  ? 'bg-[#2563EB] text-white'
-                  : 'text-[#8B93A1] hover:text-[#E5E7EB]'
+                  ? 'bg-[#211A0E] border border-[#F5C451]/75 text-[#F5C451]'
+                  : 'border border-transparent text-[#8B96A9] hover:text-[#E5E7EB]'
               }`}
             >
               {t.id === 'vip' && (
-                <Crown className="w-3.5 h-3.5 text-[#FACC15]" />
+                <Crown className="w-3.5 h-3.5 text-[#F5C451]" />
               )}
               <span>{t.label}</span>
             </button>
@@ -3584,14 +3658,14 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
         {giftTab === 'recibidos' && (
           <>
             {groupedReceivedGifts.length === 0 ? (
-              <div className="p-5 rounded-xl bg-[#0F1216] border border-[#222731] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="p-5 hud-bevel-sm bg-[#0D111A] border border-[#253247] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <p className="text-xs text-[#9CA3AF]">
                   Aún no tienes regalos exhibidos en tu Vitrina. Compra una insignia para ti o intercambia regalos con otros operadores.
                 </p>
                 <button
                   type="button"
                   onClick={() => onOpenSendGiftFromShowcase(undefined, 'self')}
-                  className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-[#E2A43B] text-[#0B0D10] text-xs font-bold whitespace-nowrap cursor-pointer"
+                  className="min-h-[36px] px-3.5 py-1.5 hud-bevel-btn bg-[#F5C451] text-[#0A0D12] text-xs font-extrabold uppercase tracking-wider whitespace-nowrap cursor-pointer"
                 >
                   Comprar para mí
                 </button>
@@ -3603,23 +3677,23 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                     key={gift.id}
                     type="button"
                     onClick={() => setSelectedGiftDetail({ gift, count })}
-                    className={`relative p-3.5 rounded-xl border flex flex-col items-center text-center transition-colors cursor-pointer ${
+                    className={`relative p-3.5 hud-bevel-sm flex flex-col items-center text-center transition-all cursor-pointer ${
                       gift.isVipExclusive
-                        ? 'bg-[#17130D] border-[#E2A43B]/45 hover:border-[#FACC15]'
-                        : 'bg-[#0F1216] border-[#222731] hover:border-[#3B82F6]/60'
+                        ? 'hud-panel-gold hover:border-[#F5C451]'
+                        : 'bg-[#0D111A] border border-[#F5C451]/28 hover:border-[#F5C451]/70'
                     }`}
                   >
-                    <span className="absolute top-2 right-2 px-2 py-0.5 rounded-lg bg-[#12261C] border border-[#22C55E]/55 text-xs font-mono-tabular font-bold text-[#4ADE80]">
+                    <span className="absolute top-2 right-2 px-2 py-0.5 hud-bevel-sm bg-[#1A160B] border border-[#F5C451]/60 text-[11px] font-mono-tabular font-bold text-[#F5C451]">
                       x{count}
                     </span>
                     <GiftArtwork gift={gift} size="lg" />
-                    <p className="mt-2.5 w-full text-xs sm:text-sm font-semibold text-[#F1F3F5] leading-snug break-words">
+                    <p className="mt-2.5 w-full text-xs sm:text-sm font-bold text-[#F1F3F5] leading-snug break-words">
                       {formatGiftDisplayName(gift.name)}
                     </p>
-                    <p className="mt-0.5 text-[10px] font-semibold text-[#9CA3AF]">
-                      Solo exhibición
+                    <p className="mt-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#F5C451]/80">
+                      {gift.isVipExclusive ? 'Vitrina VIP' : 'Solo exhibición'}
                     </p>
-                    <p className="mt-0.5 text-[11px] text-[#9CA3AF]">
+                    <p className="mt-0.5 text-[11px] text-[#8B96A9]">
                       {lastDateLabel} · Ver detalle
                     </p>
                   </button>

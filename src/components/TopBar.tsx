@@ -129,7 +129,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-[90] h-[54px] w-full max-w-full bg-[#0E1116]/95 backdrop-blur-md border-b border-[#222730]">
+    <header className="sticky top-0 z-[90] h-[54px] w-full max-w-full bg-[#0A0D12]/95 backdrop-blur-md border-b border-[#253042] shadow-[0_6px_22px_rgba(0,0,0,0.45)]">
       <div className="w-full max-w-7xl mx-auto h-full px-2 sm:px-6 flex items-center justify-between gap-1.5 sm:gap-3 min-w-0">
         {/* Zone 1 (Left): Logo Oficial COD LINK + Menú Hamburguesa (≡) a la derecha inmediata */}
         <div ref={menuRef} className="relative flex items-center gap-1.5 sm:gap-2 shrink-0">
@@ -139,10 +139,12 @@ export const TopBar: React.FC<TopBarProps> = ({
               setMenuOpen(false);
               onNavigate('feed');
             }}
-            className="inline-flex items-center gap-1.5 sm:gap-2.5 font-display text-base sm:text-xl font-bold tracking-wider text-[#F1F3F5] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2A43B] rounded-xl pr-0.5"
+            className="inline-flex items-center gap-1.5 sm:gap-2.5 font-display text-base sm:text-xl font-bold tracking-wider text-[#F1F3F5] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5C451] rounded-xl pr-0.5"
           >
             <CodLinkLogo size="sm" shape="rounded" />
-            <span className="hidden min-[460px]:inline">COD LINK</span>
+            <span className="hidden min-[460px]:inline text-[#F5C451] drop-shadow-[0_0_10px_rgba(245,196,81,0.22)]">
+              COD <span className="text-[#F1F3F5]">LINK</span>
+            </span>
           </button>
 
           <button
@@ -150,13 +152,13 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={() => setMenuOpen((v) => !v)}
             aria-label={t('openMenuAria')}
             aria-expanded={menuOpen}
-            className={`w-8 h-8 sm:w-[34px] sm:h-[34px] rounded-xl border flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
+            className={`w-8 h-8 sm:w-[34px] sm:h-[34px] hud-bevel-sm border flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
               menuOpen ||
               activeNav === 'creadores' ||
               activeNav === 'anuncios' ||
               activeNav === 'founder'
-                ? 'bg-[#1D2B44] border-[#3B82F6]/70 text-[#93C5FD]'
-                : 'bg-[#181C23] hover:bg-[#1F242E] border-[#2B313C] text-[#E5E7EB]'
+                ? 'bg-[#261F12] border-[#F5C451]/70 text-[#F5C451]'
+                : 'bg-[#131822] hover:bg-[#1B2332] border-[#2B374C] text-[#E5E7EB]'
             }`}
           >
             {menuOpen ? (
@@ -167,7 +169,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
 
           {menuOpen && (
-            <div className="absolute left-0 top-full mt-2 w-64 max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-72px)] overflow-y-auto rounded-2xl bg-[#11151B] border border-[#2C3442] shadow-2xl p-2 z-[110] space-y-1">
+            <div className="absolute left-0 top-full mt-2 w-64 max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-72px)] overflow-y-auto rounded-xl bg-[#0D111A]/98 backdrop-blur-md border border-[#F5C451]/35 hud-brackets shadow-2xl p-2 z-[110] space-y-1">
               <div className="flex items-center justify-between gap-2 px-2.5 pt-1 pb-1.5">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-[#8B93A1]">
                   {t('menuTitle')}
@@ -337,10 +339,10 @@ export const TopBar: React.FC<TopBarProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => onNavigate(item.id)}
-                className={`py-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 ${
+                className={`py-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 tracking-wide ${
                   isActive
-                    ? 'border-[#3B82F6] text-[#F1F3F5] font-semibold'
-                    : 'border-transparent text-[#9CA3AF] hover:text-[#F1F3F5]'
+                    ? 'border-[#F5C451] text-[#F5C451] font-semibold'
+                    : 'border-transparent text-[#8B96A9] hover:text-[#F1F3F5]'
                 }`}
               >
                 <span>{item.label}</span>
@@ -402,7 +404,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               onClick={onOpenPlayerSearch}
               aria-label={t('searchPlayersAria')}
               title={t('searchPlayersTitle')}
-              className="w-8 h-8 sm:w-[34px] sm:h-[34px] rounded-full bg-[#181C23] hover:bg-[#212733] border border-[#2B313C] hover:border-[#E2A43B]/60 flex items-center justify-center text-[#E5E7EB] hover:text-[#E2A43B] transition-colors shrink-0 cursor-pointer"
+              className="w-8 h-8 sm:w-[34px] sm:h-[34px] hud-bevel-sm bg-[#131822] hover:bg-[#1B2332] border border-[#2B374C] hover:border-[#00E5FF]/60 flex items-center justify-center text-[#E5E7EB] hover:text-[#00E5FF] transition-colors shrink-0 cursor-pointer"
             >
               <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4" aria-hidden="true" />
             </button>
@@ -504,13 +506,13 @@ export const TopBar: React.FC<TopBarProps> = ({
                 : t('notificationsLabel')
             }
             title={t('notificationsLabel')}
-            className="relative w-8 h-8 sm:w-[34px] sm:h-[34px] rounded-xl bg-[#181C23] hover:bg-[#1F242E] border border-[#2B313C] flex items-center justify-center text-[#E5E7EB] hover:text-[#FBBF24] transition-colors shrink-0 cursor-pointer"
+            className="relative w-8 h-8 sm:w-[34px] sm:h-[34px] hud-bevel-sm bg-[#131822] hover:bg-[#1B2332] border border-[#2B374C] hover:border-[#F5C451]/60 flex items-center justify-center text-[#E5E7EB] hover:text-[#F5C451] transition-colors shrink-0 cursor-pointer"
           >
             <Bell className="w-3.5 h-3.5 sm:w-4 sm:h-4" aria-hidden="true" />
             {unreadNotificationsCount > 0 && (
               <span
                 aria-label={`${unreadNotificationsCount}`}
-                className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#EF4444] text-[#FFFFFF] text-[9px] font-bold font-mono-tabular flex items-center justify-center shadow-[0_0_8px_rgba(239,68,68,0.85)] ring-2 ring-[#0E1116]"
+                className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#FF4D4D] text-[#FFFFFF] text-[9px] font-bold font-mono-tabular flex items-center justify-center shadow-[0_0_8px_rgba(255,77,77,0.85)] ring-2 ring-[#0A0D12]"
               >
                 {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
               </span>
@@ -536,6 +538,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
         </div>
       </div>
+      <div className="h-[1px] w-full hud-gold-hairline opacity-65 pointer-events-none" />
     </header>
   );
 };
