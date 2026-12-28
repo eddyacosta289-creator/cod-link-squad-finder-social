@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Coins,
   Eye,
+  MessageCircle,
   RefreshCw,
   Search,
   Send,
@@ -73,6 +74,7 @@ interface TacticalMedalsShowcaseProps {
     hasMvpVictory?: boolean;
   };
   onOwnLinkCoinsChanged?: (newBalance: number) => void;
+  onOpenFounderChat?: () => void;
 }
 
 type MedalFilter = 'all' | 'unlocked' | 'roles' | 'special';
@@ -86,6 +88,7 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
   extraPlayersById = {},
   meritContext,
   onOwnLinkCoinsChanged,
+  onOpenFounderChat,
 }) => {
   const { enqueueCelebration } = useRewardCelebration();
   const [catalog, setCatalog] = useState<TacticalMedal[]>(TACTICAL_MEDALS_CATALOG);
@@ -671,6 +674,28 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
           {unlockedCount} / {catalog.length}
         </span>
       </div>
+
+      {!isFounderViewer && onOpenFounderChat && (
+        <div className="p-3 rounded-xl bg-[#19150E] border border-[#E2A43B]/45 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-start gap-2 min-w-0">
+            <MessageCircle
+              className="w-4 h-4 text-[#FBBF24] shrink-0 mt-0.5"
+              aria-hidden="true"
+            />
+            <p className="text-[11px] sm:text-xs text-[#E5E7EB] leading-relaxed">
+              ¿Quieres comprar una medalla, regalo o paquete de Link Coins? Escríbeme al privado para consultar los métodos de pago disponibles.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenFounderChat}
+            className="min-h-[34px] px-3.5 py-1.5 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-[11px] font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors whitespace-nowrap"
+          >
+            <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Escribir al privado</span>
+          </button>
+        </div>
+      )}
 
       {/* Vitrina pública agrupada: Mis medallas de honor / Medallas de honor */}
       <div className="p-3.5 sm:p-4 rounded-2xl bg-[#0D1016] border border-[#E2A43B]/35 space-y-3">

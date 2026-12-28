@@ -304,7 +304,7 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
               )}
             </div>
             <p className="text-[11px] text-[#9CA3AF] mt-0.5">
-              3 tiros gratis diarios · LC, XP, Regalos Tácticos y VIP al azar directo a tu vitrina.
+              3 tiros gratis diarios · LC, XP y Regalos Tácticos al azar directo a tu vitrina.
             </p>
           </div>
 
@@ -391,7 +391,7 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
                       const end = start + sliceAngle;
                       const mid = start + sliceAngle / 2;
                       const labelPos = polarToCartesian(150, 150, 96, mid);
-                      const isVip = prize.type === 'vip_gift';
+                      const isEpicLc = prize.type === 'lc' && prize.value >= 500;
                       const isTactical = prize.type === 'tactical_gift';
 
                       return (
@@ -406,8 +406,8 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
                             d={buildSlicePath(150, 150, 148, start, end)}
                             fill="none"
                             stroke={prize.accentColor}
-                            strokeOpacity={isVip ? '0.95' : isTactical ? '0.75' : '0.45'}
-                            strokeWidth={isVip ? '3.5' : isTactical ? '2.5' : '2'}
+                            strokeOpacity={isEpicLc ? '0.95' : isTactical ? '0.75' : '0.45'}
+                            strokeWidth={isEpicLc ? '3.5' : isTactical ? '2.5' : '2'}
                           />
                           <g
                             transform={`translate(${labelPos.x}, ${labelPos.y}) rotate(${mid})`}
@@ -417,12 +417,12 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
                               y="-5"
                               textAnchor="middle"
                               fill={prize.accentColor}
-                              fontSize={isVip ? '12' : '11'}
+                              fontSize={isEpicLc ? '12' : '11'}
                               fontWeight="800"
                               style={{ letterSpacing: '0.03em' }}
                             >
-                              {isVip
-                                ? '★ VIP'
+                              {isEpicLc
+                                ? '★ LC'
                                 : isTactical
                                 ? 'REGALO'
                                 : prize.type === 'lc'
@@ -434,14 +434,10 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
                               y="11"
                               textAnchor="middle"
                               fill="#F9FAFB"
-                              fontSize={isVip || isTactical ? '11' : '13'}
+                              fontSize={isTactical ? '11' : prize.value >= 1000 ? '12' : '13'}
                               fontWeight="800"
                             >
-                              {isVip
-                                ? 'Al azar'
-                                : isTactical
-                                ? 'Táctico'
-                                : String(prize.value)}
+                              {isTactical ? 'Táctico' : String(prize.value)}
                             </text>
                           </g>
                         </g>
@@ -513,9 +509,7 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
                     <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
                     <span>
                       {isFounder
-                        ? lastResult.winningPrize.type === 'vip_gift'
-                          ? 'Regalo VIP validado en modo prueba (sin alterar economía real).'
-                          : 'Regalo Táctico validado en modo prueba (sin alterar economía real).'
+                        ? 'Regalo Táctico validado en modo prueba (sin alterar economía real).'
                         : 'Entregado directo a tu Vitrina del Refugio · Solo exhibición (no reenviable).'}
                     </span>
                   </p>

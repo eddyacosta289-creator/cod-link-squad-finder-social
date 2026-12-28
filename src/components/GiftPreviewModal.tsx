@@ -6,6 +6,7 @@ import {
   Crown,
   Gift,
   Info,
+  MessageCircle,
   Send,
   ShieldCheck,
   Sparkles,
@@ -43,6 +44,7 @@ interface GiftPreviewModalProps {
   ) => Promise<void> | void;
   onSaveToMyVitrina: (gift: GiftItem) => Promise<void> | void;
   onOpenEconomy: (focus?: 'coins' | 'vip') => void;
+  onOpenFounderChat?: () => void;
   onClose: () => void;
 }
 
@@ -57,6 +59,7 @@ export const GiftPreviewModal: React.FC<GiftPreviewModalProps> = ({
   onSendToRecipient,
   onSaveToMyVitrina,
   onOpenEconomy,
+  onOpenFounderChat,
   onClose,
 }) => {
   const [targetMode, setTargetMode] = useState<'other' | 'self'>(
@@ -369,6 +372,29 @@ export const GiftPreviewModal: React.FC<GiftPreviewModalProps> = ({
                 className="min-h-[34px] px-3 py-1 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] font-bold cursor-pointer"
               >
                 Recargar Link Coins
+              </button>
+            </div>
+          )}
+
+          {/* Consulta de compra directa con el Fundador */}
+          {!isFounderAccount && onOpenFounderChat && (
+            <div className="p-3 rounded-xl bg-[#19150E] border border-[#E2A43B]/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex items-start gap-2 min-w-0">
+                <MessageCircle
+                  className="w-4 h-4 text-[#FBBF24] shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
+                <p className="text-[11px] text-[#E5E7EB] leading-relaxed">
+                  ¿Quieres comprar un regalo o paquete de Link Coins? Escríbeme al privado para consultar los métodos de pago disponibles.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenFounderChat}
+                className="min-h-[34px] px-3.5 py-1.5 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-[11px] font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors whitespace-nowrap"
+              >
+                <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Escribir al privado</span>
               </button>
             </div>
           )}

@@ -4974,6 +4974,8 @@ export default function App() {
 
   const handleOpenFounderDirectChat = async () => {
     setEconomyModalState({ open: false });
+    setSendGiftModalState(null);
+    setMedalsCatalogOpen(false);
     const cachedFounder =
       Object.values(socialSnapshot.playersById).find(
         (p) => Boolean(p.isFounder) || isFounderGamerTag(p.gamerTag)
@@ -9696,6 +9698,7 @@ export default function App() {
           profile={profile}
           onSendGift={handleSendGiftToPlayer}
           onOpenEconomy={(focus) => openEconomy(focus)}
+          onOpenFounderChat={handleOpenFounderDirectChat}
           onClose={() => setSendGiftModalState(null)}
         />
       )}
@@ -9835,6 +9838,7 @@ export default function App() {
               });
             }
           }}
+          onOpenFounderChat={handleOpenFounderDirectChat}
           onClose={() => setMedalsCatalogOpen(false)}
         />
       )}
@@ -9901,11 +9905,18 @@ export default function App() {
             // Mantener LC/XP sin alterar economía para Fundador; pero si sale regalo/ítem de vitrina,
             // SIEMPRE persistirlo en gift_logs y actualizar la vitrina (costo 0 LC, sin descontar saldo).
             if (!isFounderAccount) {
-              if (prize.type === 'lc' && !res.handledByRpc) {
-                handleUpdateProfile({
-                  ...profile,
-                  linkCoins: (profile.linkCoins ?? 0) + prize.value,
-                });
+              if (prize.type === 'lc') {
+                if (typeof res.newLinkCoins === 'number') {
+                  handleUpdateProfile({
+                    ...profile,
+                    linkCoins: res.newLinkCoins,
+                  });
+                } else if (!res.handledByRpc) {
+                  handleUpdateProfile({
+                    ...profile,
+                    linkCoins: (profile.linkCoins ?? 0) + prize.value,
+                  });
+                }
               } else if (prize.type === 'xp') {
                 const applied = applyXpGainToProfile(profile, prize.value);
                 rankedUp = applied.rankedUp;
@@ -9914,10 +9925,7 @@ export default function App() {
               }
             }
 
-            if (
-              (prize.type === 'vip_gift' || prize.type === 'tactical_gift') &&
-              prize.gift
-            ) {
+            if (prize.type === 'tactical_gift' && prize.gift) {
               const gift = prize.gift;
               const nowIso = new Date().toISOString();
 

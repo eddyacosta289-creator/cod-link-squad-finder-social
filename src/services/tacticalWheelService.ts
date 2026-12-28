@@ -104,10 +104,11 @@ function pickRandomItem<T>(items: T[]): T | undefined {
 
 /**
  * Estructura exacta de los 8 segmentos de la Ruleta Táctica:
- * - 2 segmentos: "Regalo VIP al azar" (25 Regalos VIP Premium reales)
+ * - 2 segmentos: Link Coins altos (500 LC y 1000 LC · épicos/baja probabilidad)
  * - 2 segmentos: "Regalo Táctico al azar" (39 Regalos Tácticos reales)
  * - 2 segmentos: Link Coins (40 LC y 120 LC)
  * - 2 segmentos: XP Táctico (50 XP y 150 XP)
+ * Los Regalos VIP son EXCLUSIVOS de la tienda/catálogo (nunca en la ruleta).
  */
 export const DEFAULT_WHEEL_PRIZES: WheelPrize[] = [
   {
@@ -116,7 +117,7 @@ export const DEFAULT_WHEEL_PRIZES: WheelPrize[] = [
     shortLabel: '40 LC',
     type: 'lc',
     value: 40,
-    weight: 22,
+    weight: 24,
     color: '#13241D',
     accentColor: '#34D399',
   },
@@ -126,7 +127,7 @@ export const DEFAULT_WHEEL_PRIZES: WheelPrize[] = [
     shortLabel: 'Táctico',
     type: 'tactical_gift',
     value: 1,
-    weight: 10,
+    weight: 11,
     color: '#181E2B',
     accentColor: '#38BDF8',
     isRandomGiftPool: true,
@@ -137,20 +138,19 @@ export const DEFAULT_WHEEL_PRIZES: WheelPrize[] = [
     shortLabel: '50 XP',
     type: 'xp',
     value: 50,
-    weight: 22,
+    weight: 24,
     color: '#141B30',
     accentColor: '#818CF8',
   },
   {
-    id: 'wp-vip-1',
-    label: 'Regalo VIP al azar',
-    shortLabel: 'VIP',
-    type: 'vip_gift',
-    value: 1,
-    weight: 4,
+    id: 'wp-lc-500',
+    label: '500 Link Coins',
+    shortLabel: '500 LC',
+    type: 'lc',
+    value: 500,
+    weight: 3,
     color: '#2E1F0C',
     accentColor: '#FBBF24',
-    isRandomGiftPool: true,
   },
   {
     id: 'wp-lc-120',
@@ -158,7 +158,7 @@ export const DEFAULT_WHEEL_PRIZES: WheelPrize[] = [
     shortLabel: '120 LC',
     type: 'lc',
     value: 120,
-    weight: 14,
+    weight: 13,
     color: '#261E0D',
     accentColor: '#FACC15',
   },
@@ -168,7 +168,7 @@ export const DEFAULT_WHEEL_PRIZES: WheelPrize[] = [
     shortLabel: 'Táctico',
     type: 'tactical_gift',
     value: 1,
-    weight: 10,
+    weight: 11,
     color: '#11242B',
     accentColor: '#22D3EE',
     isRandomGiftPool: true,
@@ -179,20 +179,19 @@ export const DEFAULT_WHEEL_PRIZES: WheelPrize[] = [
     shortLabel: '150 XP',
     type: 'xp',
     value: 150,
-    weight: 14,
+    weight: 13,
     color: '#1C1630',
     accentColor: '#A78BFA',
   },
   {
-    id: 'wp-vip-2',
-    label: 'Regalo VIP al azar',
-    shortLabel: 'VIP',
-    type: 'vip_gift',
-    value: 1,
-    weight: 4,
+    id: 'wp-lc-1000',
+    label: '1000 Link Coins',
+    shortLabel: '1000 LC',
+    type: 'lc',
+    value: 1000,
+    weight: 1,
     color: '#301A12',
     accentColor: '#F59E0B',
-    isRandomGiftPool: true,
   },
 ];
 
@@ -432,21 +431,6 @@ function resolveSegmentPrize(
   segment: WheelPrize,
   forcedGiftId?: string | null
 ): WheelPrize {
-  if (segment.type === 'vip_gift') {
-    const forced = resolveGiftById(forcedGiftId);
-    const chosen =
-      forced && (forced.tier === 'vip' || forced.isVipExclusive)
-        ? forced
-        : pickRandomItem(getAllVipGiftsPool());
-    if (chosen) {
-      return {
-        ...segment,
-        label: chosen.name,
-        giftId: chosen.id,
-        gift: chosen,
-      };
-    }
-  }
   if (segment.type === 'tactical_gift') {
     const forced = resolveGiftById(forcedGiftId);
     const chosen =
@@ -472,7 +456,7 @@ export async function fetchWheelStateAndPrizes(userId: string): Promise<{
   const today = getTodayWheelDateKey();
   const localState = readLocalWheelState(userId);
   // Siempre garantiza la estructura exacta de 8 segmentos:
-  // 2 VIP al azar, 2 Táctico al azar, 2 LC, 2 XP.
+  // 2 premios mayores LC (500 LC y 1000 LC), 2 Táctico al azar, 2 LC base (40 y 120), 2 XP.
   const prizes = DEFAULT_WHEEL_PRIZES;
 
   if (!isSupabaseUuid(userId)) {
@@ -727,8 +711,9 @@ export async function buyWheelTickets(input: {
  * Giro de la Ruleta Táctica:
  * - Consume primero los tiros gratis diarios mientras free_used < 3.
  * - Solo cuando estén en 0/3 gratis, consume paid_tickets (extraTickets).
- * - Los segmentos "Regalo VIP al azar" eligen entre los 25 VIP reales;
- *   los segmentos "Regalo Táctico al azar" eligen entre los 39 Tácticos reales.
+ * - Los premios de LC incluyen 40 LC, 120 LC, 500 LC y 1000 LC (épicos).
+ * - Los segmentos "Regalo Táctico al azar" eligen entre los 39 Tácticos reales.
+ * - Los Regalos VIP son EXCLUSIVOS de la tienda/catálogo (nunca entregados por la ruleta).
  */
 export async function spinTacticalWheel(input: {
   userId: string;
@@ -744,9 +729,13 @@ export async function spinTacticalWheel(input: {
   nextState: WheelState;
   historyEntry?: WheelHistoryItem;
   handledByRpc: boolean;
+  newLinkCoins?: number;
 }> {
   const { userId, isFounder, prizes, currentState } = input;
-  const activePrizes = prizes.length === 8 ? prizes : DEFAULT_WHEEL_PRIZES;
+  const activePrizes =
+    prizes.length === 8 && prizes.every((p) => p.type !== 'vip_gift')
+      ? prizes
+      : DEFAULT_WHEEL_PRIZES;
   const today = getTodayWheelDateKey();
 
   const freeUsed =
@@ -794,16 +783,32 @@ export async function spinTacticalWheel(input: {
 
         const prizeId = String(data.prize_id ?? '');
         const rpcType = data.prize_type ? normalizePrizeType(data.prize_type) : undefined;
-        let winningIndex = activePrizes.findIndex((p) => p.id === prizeId);
-        if (winningIndex < 0 && rpcType) {
+        const rpcWasLegacyVip =
+          rpcType === 'vip_gift' || prizeId.startsWith('wp-vip');
+        let winningIndex = rpcWasLegacyVip
+          ? -1
+          : activePrizes.findIndex((p) => p.id === prizeId);
+        if (winningIndex < 0 && !rpcWasLegacyVip && rpcType) {
           winningIndex = activePrizes.findIndex((p) => p.type === rpcType);
         }
-        if (winningIndex < 0) winningIndex = pickWeightedPrizeIndex(activePrizes);
+        let remapped = false;
+        if (winningIndex < 0) {
+          winningIndex = pickWeightedPrizeIndex(activePrizes);
+          remapped = true;
+        }
 
         const winningPrize = resolveSegmentPrize(
           activePrizes[winningIndex],
-          data.gift_id ? String(data.gift_id) : undefined
+          !rpcWasLegacyVip && data.gift_id ? String(data.gift_id) : undefined
         );
+        const rpcBalanceCandidate =
+          data.new_link_coins ?? data.link_coins ?? data.balance;
+        const newLinkCoins =
+          !remapped &&
+          typeof rpcBalanceCandidate === 'number' &&
+          Number.isFinite(rpcBalanceCandidate)
+            ? Math.max(0, Math.floor(rpcBalanceCandidate))
+            : undefined;
         const spinSource: WheelSpinSource = hasFree
           ? 'free'
           : hasTicket
@@ -860,7 +865,8 @@ export async function spinTacticalWheel(input: {
           spinSource,
           nextState,
           historyEntry,
-          handledByRpc: true,
+          handledByRpc: !remapped,
+          newLinkCoins,
         };
       }
     } catch {

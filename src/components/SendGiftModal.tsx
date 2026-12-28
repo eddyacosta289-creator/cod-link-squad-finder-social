@@ -5,6 +5,7 @@ import {
   Coins,
   Crown,
   Gift,
+  MessageCircle,
   RefreshCw,
   Search,
   Sparkles,
@@ -52,6 +53,7 @@ interface SendGiftModalProps {
     | Promise<{ ok: boolean; message: string }>
     | { ok: boolean; message: string };
   onOpenEconomy: (focus?: 'coins' | 'vip') => void;
+  onOpenFounderChat?: () => void;
   onClose: () => void;
 }
 
@@ -67,6 +69,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
   profile,
   onSendGift,
   onOpenEconomy,
+  onOpenFounderChat,
   onClose,
 }) => {
   const selectableRecipients = useMemo(() => {
@@ -542,6 +545,31 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
         </div>
 
         <div className="p-4 sm:p-6 overflow-y-auto space-y-4 flex-1">
+          {!isFounderAccount && onOpenFounderChat && (
+            <div className="p-3 rounded-xl bg-[#19150E] border border-[#E2A43B]/45 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex items-start gap-2 min-w-0">
+                <MessageCircle
+                  className="w-4 h-4 text-[#FBBF24] shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
+                <p className="text-[11px] sm:text-xs text-[#E5E7EB] leading-relaxed">
+                  ¿Quieres comprar un regalo o paquete de Link Coins? Escríbeme al privado para consultar los métodos de pago disponibles.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenFounderChat();
+                }}
+                className="min-h-[34px] px-3.5 py-1.5 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-[11px] font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors whitespace-nowrap"
+              >
+                <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Escribir al privado</span>
+              </button>
+            </div>
+          )}
+
           {feedback && (
             <div
               className={`p-3 rounded-xl border text-xs flex items-center justify-between gap-3 ${
@@ -1034,6 +1062,15 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
             onClose();
             onOpenEconomy(focus);
           }}
+          onOpenFounderChat={
+            onOpenFounderChat
+              ? () => {
+                  setPreviewGift(null);
+                  onClose();
+                  onOpenFounderChat();
+                }
+              : undefined
+          }
           onClose={() => {
             if (!sending) setPreviewGift(null);
           }}

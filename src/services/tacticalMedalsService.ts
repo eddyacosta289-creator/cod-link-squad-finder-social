@@ -322,7 +322,7 @@ export async function fetchTacticalMedalsCatalog(): Promise<TacticalMedal[]> {
           : resolveMedalImageUrl(rawPath || base.storagePath),
         priceLc:
           Number.isFinite(priceCandidate) && priceCandidate > 0
-            ? Math.max(MIN_MEDAL_LC_PRICE, Math.round(priceCandidate))
+            ? Math.max(MIN_MEDAL_LC_PRICE, base.priceLc, Math.round(priceCandidate))
             : Math.max(MIN_MEDAL_LC_PRICE, base.priceLc),
       };
     });

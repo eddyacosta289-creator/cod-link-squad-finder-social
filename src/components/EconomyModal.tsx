@@ -203,7 +203,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
   const [amountInput, setAmountInput] = useState<string>('100');
   const [selectedGift, setSelectedGift] = useState<GiftItem>(
     () =>
-      ALL_GIFTS_CATALOG.find((g) => g.coinCost === 80) ??
+      ALL_GIFTS_CATALOG.find((g) => g.id === 'gift-05') ??
       ALL_GIFTS_CATALOG.find((g) => g.coinCost > 0) ??
       ALL_GIFTS_CATALOG[0]
   );
@@ -642,15 +642,15 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
           </div>
         )}
 
-        {/* Aviso compacto de pagos regionales (Venezuela, Colombia y otros métodos) */}
-        <div className="mt-3 p-3 rounded-xl bg-[#111923] border border-[#38BDF8]/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        {/* Aviso de compra y consulta de métodos de pago directo con el Fundador */}
+        <div className="mt-3 p-3 rounded-xl bg-[#19150E] border border-[#E2A43B]/45 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div className="flex items-start gap-2 min-w-0">
             <MessageCircle
-              className="w-4 h-4 text-[#38BDF8] shrink-0 mt-0.5"
+              className="w-4 h-4 text-[#FBBF24] shrink-0 mt-0.5"
               aria-hidden="true"
             />
-            <p className="text-[11px] sm:text-xs text-[#D1D5DB] leading-relaxed">
-              ¿Pagas desde <strong className="text-[#F1F3F5]">Venezuela, Colombia</strong> u otro método disponible? Escríbenos al privado para consultar las opciones vigentes.
+            <p className="text-[11px] sm:text-xs text-[#E5E7EB] leading-relaxed">
+              ¿Quieres comprar un regalo o paquete de Link Coins? Escríbeme al privado para consultar los métodos de pago disponibles.
             </p>
           </div>
           {isFounderAccount && onOpenFounderPanel ? (
@@ -668,10 +668,10 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                 type="button"
                 onClick={onOpenFounderChat}
                 title={`Abrir chat privado con ${FOUNDER_GAMER_TAG} (${FOUNDER_EMAIL})`}
-                className="min-h-[34px] px-3 py-1.5 rounded-lg bg-[#0EA5E9]/20 hover:bg-[#0EA5E9]/30 border border-[#38BDF8]/55 text-[#E0F2FE] text-[11px] font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors whitespace-nowrap"
+                className="min-h-[34px] px-3.5 py-1.5 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-[11px] font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors whitespace-nowrap"
               >
                 <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Escribir a {FOUNDER_GAMER_TAG}</span>
+                <span>Escribir al privado</span>
               </button>
             )
           )}
@@ -731,7 +731,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                   {checkoutTitle}
                 </p>
                 <span className="text-lg font-bold font-mono-tabular text-[#E2A43B] whitespace-nowrap">
-                  ${checkoutUsd.toFixed(2)} USD
+                  ${checkoutUsd.toFixed(2)} USD / USDT
                 </span>
               </div>
             </div>
@@ -1062,7 +1062,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                   Paquetes escalonados de Link Coins
                 </h3>
                 <span className="text-xs text-[#9CA3AF]">
-                  PayPal · Binance Pay QR
+                  100 LC = $1 USD/USDT · PayPal / Binance
                 </span>
               </div>
 
@@ -1117,9 +1117,9 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                           clearSelectedReceipt();
                           setCheckout({ kind: 'coins', pkg });
                         }}
-                        className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1D2430] hover:bg-[#252E3D] border border-[#333D4E] text-xs font-semibold text-[#F1F3F5] whitespace-nowrap cursor-pointer transition-colors shrink-0"
+                        className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#1D2430] hover:bg-[#252E3D] border border-[#333D4E] text-[11px] sm:text-xs font-semibold text-[#F1F3F5] whitespace-nowrap cursor-pointer transition-colors shrink-0"
                       >
-                        Pagar · ${pkg.usdPrice.toFixed(2)}
+                        ${pkg.usdPrice.toFixed(2)} USD / USDT
                       </button>
                     </div>
                   );
@@ -1165,7 +1165,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                           : 'bg-[#0B0E14] border-[#252D3B] text-[#9CA3AF] hover:text-[#F1F3F5]'
                       }`}
                     >
-                      {total.toLocaleString('es-ES')} LC · ${preset.usdPrice.toFixed(2)}
+                      {total.toLocaleString('es-ES')} LC · ${preset.usdPrice.toFixed(2)} USD/USDT
                     </button>
                   );
                 })}
@@ -1251,7 +1251,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                         }}
                         className="w-full min-h-[38px] px-3 py-1.5 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold cursor-pointer transition-colors"
                       >
-                        Adquirir · ${chest.usdPrice.toFixed(2)}
+                        Adquirir · ${chest.usdPrice.toFixed(2)} USD / USDT
                       </button>
                     </div>
                   );

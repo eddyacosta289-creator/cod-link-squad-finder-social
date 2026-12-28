@@ -7,12 +7,19 @@ interface TacticalMedalsCatalogModalProps {
   profile: UserProfile;
   extraPlayersById?: Record<string, OtherPlayerProfile>;
   onOwnLinkCoinsChanged?: (newBalance: number) => void;
+  onOpenFounderChat?: () => void;
   onClose: () => void;
 }
 
 export const TacticalMedalsCatalogModal: React.FC<
   TacticalMedalsCatalogModalProps
-> = ({ profile, extraPlayersById = {}, onOwnLinkCoinsChanged, onClose }) => {
+> = ({
+  profile,
+  extraPlayersById = {},
+  onOwnLinkCoinsChanged,
+  onOpenFounderChat,
+  onClose,
+}) => {
   return (
     <div
       role="dialog"
@@ -49,6 +56,14 @@ export const TacticalMedalsCatalogModal: React.FC<
             friendsCount: profile.friendIds?.length ?? 0,
           }}
           onOwnLinkCoinsChanged={onOwnLinkCoinsChanged}
+          onOpenFounderChat={
+            onOpenFounderChat
+              ? () => {
+                  onClose();
+                  onOpenFounderChat();
+                }
+              : undefined
+          }
         />
       </div>
     </div>
