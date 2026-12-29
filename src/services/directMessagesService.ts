@@ -12,6 +12,11 @@ import {
   uploadChatImageMedia,
   uploadVoiceNoteMedia,
 } from './mediaStorageService';
+import {
+  fetchPublicProfilesByIds,
+  isPlaceholderOperatorName,
+  mapSupabaseRowToOtherPlayer,
+} from './presenceService';
 import { isSupabaseUuid } from './progressionService';
 import {
   isFounderEmail,
@@ -211,38 +216,63 @@ export function mapDirectMessageRow(
   };
 }
 
-export async function fetchDirectMessagesForUser(
+export async function fetchDirectMessagesWithProfiles(
   currentUser: UserProfile,
   playersById: Record<string, OtherPlayerProfile>
-): Promise<Record<string, ChatMessage[]>> {
+): Promise<{
+  messagesByPeer: Record<string, ChatMessage[]>;
+  resolvedPeers: Record<string, OtherPlayerProfile>;
+}> {
   const cached = readCachedDirectMessages(currentUser.id);
-  if (!isSupabaseUuid(currentUser.id)) return cached;
+  const basePeers: Record<string, OtherPlayerProfile> = { ...playersById };
+  if (!isSupabaseUuid(currentUser.id)) {
+    return { messagesByPeer: cached, resolvedPeers: basePeers };
+  }
 
   try {
-    const [sentRes, recvRes] = await Promise.all([
-      supabase
-        .from('direct_messages')
-        .select('*')
-        .eq('sender_id', currentUser.id)
-        .order('created_at', { ascending: true })
-        .limit(400),
-      supabase
-        .from('direct_messages')
-        .select('*')
-        .eq('receiver_id', currentUser.id)
-        .order('created_at', { ascending: true })
-        .limit(400),
-    ]);
+    let rawRows: SupabaseDirectMessageRow[] = [];
+    let hadPartialError = false;
 
-    if (sentRes.error && recvRes.error) {
-      return cached;
+    // 1. Consulta directa a public.direct_messages con filtro OR (enviados + recibidos, leídos y no leídos)
+    const orRes = await supabase
+      .from('direct_messages')
+      .select('*')
+      .or(`sender_id.eq.${currentUser.id},receiver_id.eq.${currentUser.id}`)
+      .order('created_at', { ascending: true })
+      .limit(1000);
+
+    if (!orRes.error && Array.isArray(orRes.data)) {
+      rawRows = orRes.data as SupabaseDirectMessageRow[];
+    } else {
+      // 2. Respaldo con dos consultas separadas (sender_id y receiver_id)
+      const [sentRes, recvRes] = await Promise.all([
+        supabase
+          .from('direct_messages')
+          .select('*')
+          .eq('sender_id', currentUser.id)
+          .order('created_at', { ascending: true })
+          .limit(1000),
+        supabase
+          .from('direct_messages')
+          .select('*')
+          .eq('receiver_id', currentUser.id)
+          .order('created_at', { ascending: true })
+          .limit(1000),
+      ]);
+
+      if (sentRes.error && recvRes.error) {
+        return { messagesByPeer: cached, resolvedPeers: basePeers };
+      }
+
+      hadPartialError = Boolean(sentRes.error || recvRes.error);
+      rawRows = [
+        ...((sentRes.data as SupabaseDirectMessageRow[]) ?? []),
+        ...((recvRes.data as SupabaseDirectMessageRow[]) ?? []),
+      ];
     }
 
     const byId = new Map<string, SupabaseDirectMessageRow>();
-    for (const row of [
-      ...((sentRes.data as SupabaseDirectMessageRow[]) ?? []),
-      ...((recvRes.data as SupabaseDirectMessageRow[]) ?? []),
-    ]) {
+    for (const row of rawRows) {
       if (row?.id) {
         byId.set(String(row.id), row);
       }
@@ -252,9 +282,44 @@ export async function fetchDirectMessagesForUser(
       String(a.created_at ?? '').localeCompare(String(b.created_at ?? ''))
     );
 
+    // 3. Resolver desde public.profiles cualquier interlocutor que falte o tenga nombre placeholder
+    const peerIdsNeedingProfile = new Set<string>();
+    for (const row of sortedRows) {
+      const peerId =
+        row.sender_id === currentUser.id ? row.receiver_id : row.sender_id;
+      if (!peerId || peerId === currentUser.id) continue;
+      const existing = basePeers[peerId];
+      if (!existing || isPlaceholderOperatorName(existing.gamerTag)) {
+        peerIdsNeedingProfile.add(peerId);
+      }
+    }
+
+    if (peerIdsNeedingProfile.size > 0) {
+      try {
+        const profileRows = await fetchPublicProfilesByIds(
+          Array.from(peerIdsNeedingProfile)
+        );
+        for (const pRow of profileRows) {
+          const mappedPeer = mapSupabaseRowToOtherPlayer(pRow);
+          if (!mappedPeer) continue;
+          const prevPeer = basePeers[mappedPeer.id];
+          const safeTag = !isPlaceholderOperatorName(mappedPeer.gamerTag)
+            ? mappedPeer.gamerTag
+            : prevPeer?.gamerTag || 'Operador';
+          basePeers[mappedPeer.id] = {
+            ...prevPeer,
+            ...mappedPeer,
+            gamerTag: safeTag,
+          };
+        }
+      } catch {
+        // continuar con los perfiles ya conocidos
+      }
+    }
+
     const grouped: Record<string, ChatMessage[]> = {};
     for (const row of sortedRows) {
-      const mapped = mapDirectMessageRow(row, currentUser, playersById);
+      const mapped = mapDirectMessageRow(row, currentUser, basePeers);
       if (!mapped) continue;
       if (!grouped[mapped.peerId]) {
         grouped[mapped.peerId] = [];
@@ -262,22 +327,32 @@ export async function fetchDirectMessagesForUser(
       grouped[mapped.peerId].push(mapped.message);
     }
 
-    // Si una de las dos consultas falló transitoriamente, fusionar con caché
-    const finalMap =
-      sentRes.error || recvRes.error
-        ? mergeDirectMessageMaps(cached, grouped)
-        : grouped;
+    // Si una consulta falló parcialmente, fusionar con caché local
+    const finalMap = hadPartialError
+      ? mergeDirectMessageMaps(cached, grouped)
+      : grouped;
 
     if (Object.keys(finalMap).length > 0) {
       writeCachedDirectMessages(currentUser.id, finalMap);
     } else if (Object.keys(cached).length > 0) {
-      return cached;
+      return { messagesByPeer: cached, resolvedPeers: basePeers };
     }
 
-    return finalMap;
+    return { messagesByPeer: finalMap, resolvedPeers: basePeers };
   } catch {
-    return cached;
+    return { messagesByPeer: cached, resolvedPeers: basePeers };
   }
+}
+
+export async function fetchDirectMessagesForUser(
+  currentUser: UserProfile,
+  playersById: Record<string, OtherPlayerProfile>
+): Promise<Record<string, ChatMessage[]>> {
+  const { messagesByPeer } = await fetchDirectMessagesWithProfiles(
+    currentUser,
+    playersById
+  );
+  return messagesByPeer;
 }
 
 export async function sendDirectMessageInSupabase(input: {

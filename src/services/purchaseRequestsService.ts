@@ -121,8 +121,20 @@ export function mapPurchaseRequestRow(
   return {
     id: String(row.id),
     userId: String(row.user_id ?? '').trim(),
-    username: String(row.gamer_tag || row.username || 'Operador').trim(),
-    gamerTag: String(row.gamer_tag || row.username || 'Operador').trim(),
+    username: String(
+      row.gamer_tag ||
+        row.username ||
+        (row as { display_name?: string | null }).display_name ||
+        (row as { full_name?: string | null }).full_name ||
+        'Operador'
+    ).trim(),
+    gamerTag: String(
+      row.gamer_tag ||
+        row.username ||
+        (row as { display_name?: string | null }).display_name ||
+        (row as { full_name?: string | null }).full_name ||
+        'Operador'
+    ).trim(),
     gameId: String(row.game_id || '').trim(),
     requestType: reqType,
     packageId: row.package_id ? String(row.package_id).trim() : undefined,

@@ -369,6 +369,7 @@ export async function sendLcOrGiftViaRpc(input: {
             String(
               senderMeta.gamer_tag ??
                 senderMeta.username ??
+                senderMeta.display_name ??
                 senderMeta.full_name ??
                 'Operador'
             ).trim() || 'Operador';

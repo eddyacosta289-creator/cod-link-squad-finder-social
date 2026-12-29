@@ -9,6 +9,7 @@ import {
   Users,
 } from 'lucide-react';
 import { isPlaceholderOperatorName } from '../services/presenceService';
+import { fetchSquadHistoryFromSupabase } from '../services/tacticalSquadService';
 import {
   OtherPlayerProfile,
   TacticalSquad,
@@ -113,65 +114,101 @@ export const SquadHistoryPanel: React.FC<SquadHistoryPanelProps> = ({
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
 
-  // Sincronizar escuadras y salas activas con el historial persistente sin vaciar registros anteriores
+  // Sincronizar escuadras y salas activas con el historial persistente (Supabase + caché local)
   useEffect(() => {
     const mergedActive = new Map<string, TacticalSquad>();
     for (const s of [...tacticalSquads, ...allTacticalSquads]) {
       if (s?.id) mergedActive.set(s.id, s);
     }
 
-    setHistory((prev) => {
-      const base = prev.length > 0 ? prev : readSquadHistory(profile.id);
-      const byId = new Map<string, SquadHistoryRecord>();
-      for (const rec of base) {
-        if (!rec?.id) continue;
-        byId.set(rec.id, { ...rec, isActiveNow: mergedActive.has(rec.id) });
-      }
+    const applyRecords = (
+      entries: { squad: TacticalSquad; isClosed: boolean; closedAt: string | null }[]
+    ) => {
+      setHistory((prev) => {
+        const base = prev.length > 0 ? prev : readSquadHistory(profile.id);
+        const byId = new Map<string, SquadHistoryRecord>();
+        for (const rec of base) {
+          if (!rec?.id) continue;
+          byId.set(rec.id, { ...rec, isActiveNow: mergedActive.has(rec.id) });
+        }
 
-      const nowIso = new Date().toISOString();
-      for (const squad of mergedActive.values()) {
-        const existing = byId.get(squad.id);
-        const members: SquadHistoryMember[] = squad.members.map((m) => ({
-          userId: m.userId,
-          gamerTag: resolveBestMemberName(
-            m.userId,
-            m.profile,
-            extraPlayersById,
-            profile
-          ),
-          role:
-            m.userId === profile.id
-              ? profile.role || squad.specialty || 'Flex'
-              : m.profile?.role || extraPlayersById[m.userId]?.role || 'Flex',
-        }));
+        const nowIso = new Date().toISOString();
+        const combinedEntries: {
+          squad: TacticalSquad;
+          isActive: boolean;
+          timestampIso: string;
+        }[] = [
+          ...entries.map((e) => ({
+            squad: e.squad,
+            isActive: !e.isClosed,
+            timestampIso: e.closedAt || e.squad.createdAt || nowIso,
+          })),
+          ...Array.from(mergedActive.values()).map((squad) => ({
+            squad,
+            isActive: true,
+            timestampIso: squad.createdAt || nowIso,
+          })),
+        ];
 
-        byId.set(squad.id, {
-          id: squad.id,
-          name: squad.name || existing?.name || 'Escuadra táctica',
-          mode: squad.mode || existing?.mode || 'BR',
-          role: squad.specialty || existing?.role || 'Flex',
-          members,
-          lastActiveIso: squad.createdAt || existing?.lastActiveIso || nowIso,
-          lastActiveLabel: formatDateLabel(
-            squad.createdAt || existing?.lastActiveIso || nowIso
-          ),
-          quickNote: existing?.quickNote ?? squad.description ?? '',
-          isActiveNow: true,
-        });
-      }
+        for (const item of combinedEntries) {
+          const { squad, isActive, timestampIso } = item;
+          const existing = byId.get(squad.id);
+          const members: SquadHistoryMember[] = squad.members.map((m) => ({
+            userId: m.userId,
+            gamerTag: resolveBestMemberName(
+              m.userId,
+              m.profile,
+              extraPlayersById,
+              profile
+            ),
+            role:
+              m.userId === profile.id
+                ? profile.role || squad.specialty || 'Flex'
+                : m.profile?.role || extraPlayersById[m.userId]?.role || 'Flex',
+          }));
 
-      const next = Array.from(byId.values())
-        .sort((a, b) => {
-          if (a.isActiveNow !== b.isActiveNow) {
-            return a.isActiveNow ? -1 : 1;
-          }
-          return Date.parse(b.lastActiveIso) - Date.parse(a.lastActiveIso);
-        })
-        .slice(0, MAX_HISTORY_ITEMS);
+          byId.set(squad.id, {
+            id: squad.id,
+            name: squad.name || existing?.name || 'Escuadra táctica',
+            mode: squad.mode || existing?.mode || 'BR',
+            role: squad.specialty || existing?.role || 'Flex',
+            members,
+            lastActiveIso: timestampIso || existing?.lastActiveIso || nowIso,
+            lastActiveLabel: formatDateLabel(
+              timestampIso || existing?.lastActiveIso || nowIso
+            ),
+            quickNote: existing?.quickNote ?? squad.description ?? '',
+            isActiveNow: isActive,
+          });
+        }
 
-      writeSquadHistory(profile.id, next);
-      return next;
-    });
+        const next = Array.from(byId.values())
+          .sort((a, b) => {
+            if (a.isActiveNow !== b.isActiveNow) {
+              return a.isActiveNow ? -1 : 1;
+            }
+            return Date.parse(b.lastActiveIso) - Date.parse(a.lastActiveIso);
+          })
+          .slice(0, MAX_HISTORY_ITEMS);
+
+        writeSquadHistory(profile.id, next);
+        return next;
+      });
+    };
+
+    applyRecords([]);
+
+    let active = true;
+    fetchSquadHistoryFromSupabase(profile.id, extraPlayersById)
+      .then((entries) => {
+        if (!active || entries.length === 0) return;
+        applyRecords(entries);
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
   }, [profile, tacticalSquads, allTacticalSquads, extraPlayersById]);
 
   const handleSaveNote = (recordId: string) => {

@@ -132,8 +132,8 @@ export function pickProfileDisplayName(
   const candidates = [
     row.gamer_tag,
     row.username,
-    row.full_name,
     row.display_name,
+    row.full_name,
     row.handle,
     row.creator_display_name,
     row.email ? row.email.split('@')[0] : null,
@@ -152,22 +152,50 @@ export function pickProfileDisplayName(
 export async function fetchPublicProfilesByIds(
   ids: string[]
 ): Promise<SupabaseProfileRow[]> {
-  if (ids.length === 0) return [];
+  const uniqueIds = Array.from(
+    new Set(ids.map((id) => (id ?? '').trim()).filter(Boolean))
+  );
+  if (uniqueIds.length === 0) return [];
+
+  // 1. Consulta directa a public.profiles con select('*') para obtener gamer_tag, username, display_name y full_name
+  const directFullRes = await supabase
+    .from('profiles')
+    .select('*')
+    .in('id', uniqueIds);
+  if (
+    !directFullRes.error &&
+    Array.isArray(directFullRes.data) &&
+    directFullRes.data.length > 0
+  ) {
+    return directFullRes.data as SupabaseProfileRow[];
+  }
+
+  // 2. Respaldo explícito con columnas de nombre en public.profiles
+  const nameColsList = [
+    'id, gamer_tag, username, display_name, full_name, avatar_url, role, cod_uid, xp, rank_level, equipped_rank_id, is_vip, vip_expires_at, is_founder, is_creator, is_verified_creator, creator_display_name, is_online, last_seen',
+    'id, gamer_tag, username, display_name, full_name, avatar_url, role',
+    PUBLIC_PROFILE_SAFE_COLUMNS,
+  ];
+  for (const cols of nameColsList) {
+    const colRes = await supabase
+      .from('profiles')
+      .select(cols)
+      .in('id', uniqueIds);
+    if (!colRes.error && Array.isArray(colRes.data) && colRes.data.length > 0) {
+      return colRes.data as unknown as SupabaseProfileRow[];
+    }
+    if (colRes.error && !isMissingColumnErr(colRes.error)) {
+      break;
+    }
+  }
+
+  // 3. Respaldo con vista public_profiles si RLS restringe profiles
   const publicViewRes = await supabase
     .from('public_profiles')
     .select('*')
-    .in('id', ids);
-
+    .in('id', uniqueIds);
   if (!publicViewRes.error && Array.isArray(publicViewRes.data)) {
     return publicViewRes.data as SupabaseProfileRow[];
-  }
-
-  const colRes = await supabase
-    .from('profiles')
-    .select(PUBLIC_PROFILE_SAFE_COLUMNS)
-    .in('id', ids);
-  if (!colRes.error && Array.isArray(colRes.data)) {
-    return colRes.data as unknown as SupabaseProfileRow[];
   }
 
   return [];
@@ -276,6 +304,21 @@ async function fetchPublicProfileDirectoryRows(): Promise<{
   data: SupabaseProfileRow[] | null;
   error: { code?: string; message?: string } | null;
 }> {
+  // 1. Consulta directa a public.profiles para traer gamer_tag, username, display_name y full_name
+  const directRes = await supabase
+    .from('profiles')
+    .select('*')
+    .order('last_seen', { ascending: false, nullsFirst: false })
+    .limit(300);
+
+  if (!directRes.error && Array.isArray(directRes.data) && directRes.data.length > 0) {
+    return {
+      data: directRes.data as SupabaseProfileRow[],
+      error: null,
+    };
+  }
+
+  // 2. Respaldo con vista public_profiles
   const viewRes = await supabase
     .from('public_profiles')
     .select('*')
@@ -304,7 +347,7 @@ async function fetchPublicProfileDirectoryRows(): Promise<{
 
   return {
     data: null,
-    error: colRes.error ?? viewRes.error,
+    error: colRes.error ?? viewRes.error ?? directRes.error,
   };
 }
 
@@ -1132,12 +1175,37 @@ export async function searchPlayersInSupabase(
   if (safeQ.length < 2 || !currentUserId) return [];
 
   try {
+    // Buscar primero en public.profiles por gamer_tag, username, display_name, full_name o cod_uid
     let { data, error } = await supabase
-      .from('public_profiles')
+      .from('profiles')
       .select('*')
       .neq('id', currentUserId)
-      .or(`username.ilike.%${safeQ}%,cod_uid.ilike.%${safeQ}%`)
+      .or(
+        `gamer_tag.ilike.%${safeQ}%,username.ilike.%${safeQ}%,display_name.ilike.%${safeQ}%,full_name.ilike.%${safeQ}%,cod_uid.ilike.%${safeQ}%`
+      )
       .limit(25);
+
+    if (error && isMissingColumnErr(error)) {
+      const altRes = await supabase
+        .from('profiles')
+        .select('*')
+        .neq('id', currentUserId)
+        .or(`gamer_tag.ilike.%${safeQ}%,username.ilike.%${safeQ}%,cod_uid.ilike.%${safeQ}%`)
+        .limit(25);
+      data = altRes.data;
+      error = altRes.error;
+    }
+
+    if (error) {
+      const pubRes = await supabase
+        .from('public_profiles')
+        .select('*')
+        .neq('id', currentUserId)
+        .or(`username.ilike.%${safeQ}%,cod_uid.ilike.%${safeQ}%`)
+        .limit(25);
+      data = pubRes.data;
+      error = pubRes.error;
+    }
 
     if (error) {
       const colRes = await supabase
@@ -1148,17 +1216,6 @@ export async function searchPlayersInSupabase(
         .limit(25);
       data = colRes.data as unknown as typeof data;
       error = colRes.error;
-    }
-
-    if (error) {
-      const fbRes = await supabase
-        .from('profiles')
-        .select('*')
-        .neq('id', currentUserId)
-        .or(`username.ilike.%${safeQ}%,cod_uid.ilike.%${safeQ}%`)
-        .limit(25);
-      data = fbRes.data;
-      error = fbRes.error;
     }
 
     if (error || !Array.isArray(data)) {

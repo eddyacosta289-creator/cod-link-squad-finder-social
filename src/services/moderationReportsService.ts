@@ -227,6 +227,8 @@ export async function fetchUserReportsForFounder(
       reporterHandle: String(
         reporter?.gamer_tag ||
           reporter?.username ||
+          (reporter as { display_name?: string | null } | undefined)
+            ?.display_name ||
           (reporter as { full_name?: string | null } | undefined)?.full_name ||
           r.reporter_handle ||
           'Operador'
@@ -234,6 +236,8 @@ export async function fetchUserReportsForFounder(
       reportedHandle: String(
         reported?.gamer_tag ||
           reported?.username ||
+          (reported as { display_name?: string | null } | undefined)
+            ?.display_name ||
           (reported as { full_name?: string | null } | undefined)?.full_name ||
           r.reported_handle ||
           'Usuario'

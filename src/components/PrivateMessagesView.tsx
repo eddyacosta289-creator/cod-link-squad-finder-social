@@ -13,6 +13,12 @@ import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
 import { MEDIA_ASSETS } from '../data/assetRegistry';
 import { getRankById } from '../data/ranks';
 import {
+  fetchDirectMessagesWithProfiles,
+  mergeDirectMessageMaps,
+  readCachedDirectMessages,
+  writeCachedDirectMessages,
+} from '../services/directMessagesService';
+import {
   fetchPublicProfilesByIds,
   isPlaceholderOperatorName,
   mapSupabaseRowToOtherPlayer,
@@ -41,6 +47,7 @@ interface PrivateMessagesViewProps {
   onVisitPlayer: (player: OtherPlayerProfile) => void;
   onGoToSquads?: () => void;
   squadsCount?: number;
+  onSyncDirectMessages?: (dmMap: Record<string, ChatMessage[]>) => void;
 }
 
 type PrivateFilterTab = 'todos' | 'activos' | 'sin_leer' | 'amigos';
@@ -54,19 +61,83 @@ export const PrivateMessagesView: React.FC<PrivateMessagesViewProps> = ({
   onVisitPlayer,
   onGoToSquads,
   squadsCount = 0,
+  onSyncDirectMessages,
 }) => {
   const { openPhotoViewer } = useProfilePhotoViewer();
   const [searchQuery, setSearchQuery] = useState('');
   const [filterTab, setFilterTab] = useState<PrivateFilterTab>('todos');
+  const [loadingDirectHistory, setLoadingDirectHistory] = useState(false);
 
+  const [localChats, setLocalChats] = useState<Record<string, ChatMessage[]>>(
+    () => readCachedDirectMessages(profile.id)
+  );
   const [resolvedPeersById, setResolvedPeersById] = useState<
     Record<string, OtherPlayerProfile>
   >({});
   const fetchedIdsRef = useRef<Set<string>>(new Set());
+  const onSyncRef = useRef(onSyncDirectMessages);
+  onSyncRef.current = onSyncDirectMessages;
+  const extraPlayersRef = useRef(extraPlayersById);
+  extraPlayersRef.current = extraPlayersById;
+  const profileRef = useRef(profile);
+  profileRef.current = profile;
 
-  // Asegurar que los perfiles de conversaciones existentes se resuelvan desde Supabase (gamer_tag -> username -> full_name)
+  // Consulta directa a public.direct_messages al abrir "Mensajes Privados" (pestaña "Todos" por defecto)
   useEffect(() => {
-    const missingIds = Object.keys(privateChats).filter((peerId) => {
+    if (!profile.id) return;
+    let active = true;
+    const cached = readCachedDirectMessages(profile.id);
+    if (Object.keys(cached).length > 0) {
+      setLocalChats((prev) => mergeDirectMessageMaps(cached, prev));
+    }
+
+    setLoadingDirectHistory(true);
+    fetchDirectMessagesWithProfiles(profileRef.current, extraPlayersRef.current)
+      .then(({ messagesByPeer, resolvedPeers }) => {
+        if (!active) return;
+        if (resolvedPeers && Object.keys(resolvedPeers).length > 0) {
+          setResolvedPeersById((prev) => {
+            const next = { ...prev };
+            for (const peer of Object.values(resolvedPeers)) {
+              if (!peer?.id) continue;
+              const existing = next[peer.id];
+              const safeTag = !isPlaceholderOperatorName(peer.gamerTag)
+                ? peer.gamerTag
+                : existing?.gamerTag || 'Operador';
+              next[peer.id] = { ...existing, ...peer, gamerTag: safeTag };
+            }
+            return next;
+          });
+        }
+        if (Object.keys(messagesByPeer).length > 0) {
+          setLocalChats((prev) => {
+            const merged = mergeDirectMessageMaps(prev, messagesByPeer);
+            writeCachedDirectMessages(profileRef.current.id, merged);
+            return merged;
+          });
+          onSyncRef.current?.(messagesByPeer);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingDirectHistory(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [profile.id]);
+
+  // Fusionar historial directo de Supabase + caché local + prop privateChats sin vaciar conversaciones
+  const mergedChats = useMemo(
+    () => mergeDirectMessageMaps(localChats, privateChats),
+    [localChats, privateChats]
+  );
+
+  // Asegurar que los perfiles de conversaciones existentes se resuelvan desde public.profiles
+  // (gamer_tag -> username -> display_name -> full_name)
+  useEffect(() => {
+    const missingIds = Object.keys(mergedChats).filter((peerId) => {
       if (!peerId || peerId === profile.id || blockedIds.includes(peerId)) {
         return false;
       }
@@ -104,14 +175,19 @@ export const PrivateMessagesView: React.FC<PrivateMessagesViewProps> = ({
     return () => {
       active = false;
     };
-  }, [privateChats, extraPlayersById, resolvedPeersById, profile.id, blockedIds]);
+  }, [mergedChats, extraPlayersById, resolvedPeersById, profile.id, blockedIds]);
 
   const otherPlayers = useMemo(() => {
     const byId = new Map<string, OtherPlayerProfile>();
 
     for (const p of Object.values(extraPlayersById)) {
       if (!p?.id || p.id === profile.id || blockedIds.includes(p.id)) continue;
-      if (p.gamerTag.toLowerCase() === profile.gamerTag.toLowerCase()) continue;
+      if (
+        !isPlaceholderOperatorName(profile.gamerTag) &&
+        p.gamerTag.toLowerCase() === profile.gamerTag.toLowerCase()
+      ) {
+        continue;
+      }
       const cached = resolvedPeersById[p.id];
       const safeTag = !isPlaceholderOperatorName(p.gamerTag)
         ? p.gamerTag
@@ -121,8 +197,15 @@ export const PrivateMessagesView: React.FC<PrivateMessagesViewProps> = ({
       byId.set(p.id, { ...(cached ?? {}), ...p, gamerTag: safeTag });
     }
 
-    // Incluir siempre conversaciones activas aunque el perfil aún no esté en extraPlayersById
-    for (const [peerId, msgs] of Object.entries(privateChats)) {
+    // Incluir también perfiles ya resueltos desde public.profiles
+    for (const p of Object.values(resolvedPeersById)) {
+      if (!p?.id || p.id === profile.id || blockedIds.includes(p.id)) continue;
+      if (byId.has(p.id)) continue;
+      byId.set(p.id, p);
+    }
+
+    // Incluir siempre conversaciones históricas de public.direct_messages aunque no estén en extraPlayersById
+    for (const [peerId, msgs] of Object.entries(mergedChats)) {
       if (!peerId || peerId === profile.id || blockedIds.includes(peerId)) continue;
       if (!Array.isArray(msgs) || msgs.length === 0) continue;
       if (byId.has(peerId)) continue;
@@ -172,7 +255,7 @@ export const PrivateMessagesView: React.FC<PrivateMessagesViewProps> = ({
   }, [
     extraPlayersById,
     resolvedPeersById,
-    privateChats,
+    mergedChats,
     profile.id,
     profile.gamerTag,
     blockedIds,
@@ -181,7 +264,7 @@ export const PrivateMessagesView: React.FC<PrivateMessagesViewProps> = ({
   const unreadByPeerId: Record<string, number> = {};
   let totalUnreadDirectMessages = 0;
   for (const player of otherPlayers) {
-    const unread = (privateChats[player.id] ?? []).filter(
+    const unread = (mergedChats[player.id] ?? []).filter(
       (m) => !m.isOptimistic && m.senderId !== profile.id && !m.readAt
     ).length;
     if (unread > 0) {
@@ -191,12 +274,12 @@ export const PrivateMessagesView: React.FC<PrivateMessagesViewProps> = ({
   }
 
   const activeThreadsCount = otherPlayers.filter(
-    (p) => (privateChats[p.id]?.length ?? 0) > 0
+    (p) => (mergedChats[p.id]?.length ?? 0) > 0
   ).length;
 
   const filteredPlayers = otherPlayers
     .filter((player) => {
-      const threadLen = privateChats[player.id]?.length ?? 0;
+      const threadLen = mergedChats[player.id]?.length ?? 0;
       const unread = unreadByPeerId[player.id] ?? 0;
       if (filterTab === 'activos' && threadLen === 0) return false;
       if (filterTab === 'sin_leer' && unread === 0) return false;
@@ -216,8 +299,8 @@ export const PrivateMessagesView: React.FC<PrivateMessagesViewProps> = ({
       const bUnread = unreadByPeerId[b.id] ?? 0;
       if (aUnread !== bUnread) return bUnread - aUnread;
 
-      const aThread = privateChats[a.id] ?? [];
-      const bThread = privateChats[b.id] ?? [];
+      const aThread = mergedChats[a.id] ?? [];
+      const bThread = mergedChats[b.id] ?? [];
       const aLastIso = aThread[aThread.length - 1]?.createdAtIso;
       const bLastIso = bThread[bThread.length - 1]?.createdAtIso;
       const aTs = aLastIso ? Date.parse(aLastIso) : 0;
@@ -340,18 +423,22 @@ export const PrivateMessagesView: React.FC<PrivateMessagesViewProps> = ({
           <div className="py-10 px-4 text-center rounded-xl bg-[#0F1216] border border-[#222731] space-y-2">
             <MessageCircle className="w-8 h-8 text-[#4B5563] mx-auto" />
             <p className="text-sm font-semibold text-[#E5E7EB]">
-              {filterTab === 'sin_leer'
+              {loadingDirectHistory
+                ? 'Cargando historial de mensajes...'
+                : filterTab === 'sin_leer'
                 ? 'No tienes mensajes privados sin leer'
                 : filterTab === 'activos'
                 ? 'Aún no tienes conversaciones 1 a 1 activas'
                 : 'No se encontraron operadores con ese filtro'}
             </p>
-            <p className="text-xs text-[#9CA3AF]">
-              {filterTab === 'activos' || filterTab === 'sin_leer'
-                ? 'Toca "Todos" para iniciar un chat directo con cualquier operador.'
-                : 'Prueba otro nombre o quita el filtro actual.'}
-            </p>
-            {filterTab !== 'todos' && (
+            {!loadingDirectHistory && (
+              <p className="text-xs text-[#9CA3AF]">
+                {filterTab === 'activos' || filterTab === 'sin_leer'
+                  ? 'Toca "Todos" para iniciar un chat directo con cualquier operador.'
+                  : 'Prueba otro nombre o quita el filtro actual.'}
+              </p>
+            )}
+            {filterTab !== 'todos' && !loadingDirectHistory && (
               <button
                 type="button"
                 onClick={() => setFilterTab('todos')}
@@ -363,7 +450,7 @@ export const PrivateMessagesView: React.FC<PrivateMessagesViewProps> = ({
           </div>
         ) : (
           filteredPlayers.map((player) => {
-            const thread = privateChats[player.id] ?? [];
+            const thread = mergedChats[player.id] ?? [];
             const lastMsg = thread[thread.length - 1];
             const unreadCount = unreadByPeerId[player.id] ?? 0;
             const cleanLastMsgText = lastMsg

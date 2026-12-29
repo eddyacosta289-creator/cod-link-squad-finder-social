@@ -9164,6 +9164,15 @@ export default function App() {
                     onVisitPlayer={safeVisitPlayer}
                     onGoToSquads={() => handleNavigate('escuadra')}
                     squadsCount={allTacticalSquads.length}
+                    onSyncDirectMessages={(dmMap) => {
+                      setPrivateChats((prev) => {
+                        const merged = mergeDirectMessageMaps(prev, dmMap);
+                        if (Object.keys(merged).length > 0) {
+                          writeCachedDirectMessages(profile.id, merged);
+                        }
+                        return merged;
+                      });
+                    }}
                   />
                 )}
 

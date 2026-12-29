@@ -570,6 +570,7 @@ function mapFounderCreatorAccountRows(
       const rawTag = String(
         row.gamer_tag ||
           row.username ||
+          row.display_name ||
           row.full_name ||
           row.email?.split('@')[0] ||
           'Operador'

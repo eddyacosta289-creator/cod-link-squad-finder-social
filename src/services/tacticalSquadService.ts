@@ -114,6 +114,37 @@ function resolveSquadLeaderId(row: SupabaseSquadRow): string {
   ).trim();
 }
 
+const CLOSED_SQUAD_MARKER_REGEX = /^\[CERRADA(?:\s[^\]]*)?\]\s*/i;
+
+export function isClosedSquadRow(row: SupabaseSquadRow): boolean {
+  const rec = row as SupabaseSquadRow & {
+    status?: string | null;
+    is_active?: boolean | null;
+    closed_at?: string | null;
+  };
+  const status = String(rec.status ?? '').trim().toLowerCase();
+  if (
+    status === 'closed' ||
+    status === 'inactive' ||
+    status === 'archived' ||
+    status === 'cerrada' ||
+    status === 'disuelta'
+  ) {
+    return true;
+  }
+  if (rec.is_active === false) return true;
+  if (rec.closed_at && String(rec.closed_at).trim() !== '') return true;
+  if (CLOSED_SQUAD_MARKER_REGEX.test(String(rec.description ?? ''))) {
+    return true;
+  }
+  return false;
+}
+
+function stripClosedSquadMarker(raw?: string | null): string | undefined {
+  const clean = String(raw ?? '').replace(CLOSED_SQUAD_MARKER_REGEX, '').trim();
+  return clean || undefined;
+}
+
 function resolveSquadJoinMode(row: SupabaseSquadRow): SquadJoinMode {
   const raw = String(row.join_mode || '').trim().toLowerCase();
   return raw === 'solicitud' ? 'solicitud' : 'abierta';
@@ -261,7 +292,7 @@ async function hydrateSquadRows(
       name: String(row.name || 'Escuadra Táctica').trim(),
       mode: resolveSquadMode(row),
       specialty: resolveSquadSpecialty(row),
-      description: row.description ?? undefined,
+      description: stripClosedSquadMarker(row.description),
       coverImageUrl: resolvedCover,
       leaderId:
         leaderId || members.find((m) => m.role === 'leader')?.userId || '',
@@ -294,7 +325,9 @@ export async function fetchAllTacticalSquads(
       return [];
     }
 
-    const squadRows = squadsRes.data as SupabaseSquadRow[];
+    const squadRows = (squadsRes.data as SupabaseSquadRow[]).filter(
+      (r) => !isClosedSquadRow(r)
+    );
     if (squadRows.length === 0) return [];
 
     const allIds = squadRows.map((r) => String(r.id)).filter(Boolean);
@@ -310,6 +343,64 @@ export async function fetchAllTacticalSquads(
         : [];
 
     return await hydrateSquadRows(squadRows, rawMemberRows, playersById);
+  } catch {
+    return [];
+  }
+}
+
+export interface SquadHistoryEntry {
+  squad: TacticalSquad;
+  isClosed: boolean;
+  closedAt: string | null;
+}
+
+export async function fetchSquadHistoryFromSupabase(
+  currentUserId: string,
+  playersById: Record<string, OtherPlayerProfile>
+): Promise<SquadHistoryEntry[]> {
+  if (!isSupabaseUuid(currentUserId)) return [];
+
+  try {
+    const squadsRes = await supabase
+      .from('squads')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(100);
+
+    if (squadsRes.error || !Array.isArray(squadsRes.data)) {
+      return [];
+    }
+
+    const squadRows = squadsRes.data as (SupabaseSquadRow & {
+      closed_at?: string | null;
+    })[];
+    if (squadRows.length === 0) return [];
+
+    const allIds = squadRows.map((r) => String(r.id)).filter(Boolean);
+    const membersRes = await supabase
+      .from('squad_members')
+      .select('*')
+      .in('squad_id', allIds)
+      .order('created_at', { ascending: true });
+
+    const rawMemberRows: SupabaseSquadMemberRow[] =
+      !membersRes.error && Array.isArray(membersRes.data)
+        ? (membersRes.data as SupabaseSquadMemberRow[])
+        : [];
+
+    const hydrated = await hydrateSquadRows(
+      squadRows,
+      rawMemberRows,
+      playersById
+    );
+    const rawById = new Map(squadRows.map((r) => [String(r.id), r]));
+
+    return hydrated.map((squad) => {
+      const raw = rawById.get(squad.id);
+      const isClosed = raw ? isClosedSquadRow(raw) : false;
+      const closedAt = raw?.closed_at ? String(raw.closed_at) : null;
+      return { squad, isClosed, closedAt };
+    });
   } catch {
     return [];
   }
@@ -411,10 +502,11 @@ export async function fetchMyTacticalSquads(
         .order('created_at', { ascending: true }),
     ]);
 
-    const squadRows: SupabaseSquadRow[] =
+    const squadRows: SupabaseSquadRow[] = (
       !squadsRes.error && Array.isArray(squadsRes.data)
         ? (squadsRes.data as SupabaseSquadRow[])
-        : directLeaderSquads;
+        : directLeaderSquads
+    ).filter((r) => !isClosedSquadRow(r));
 
     if (squadRows.length === 0) return [];
 
@@ -660,6 +752,48 @@ export async function createTacticalSquadInSupabase(input: {
       name: cleanName,
       leader_id: authUid,
     },
+    // Respaldo adicional si public.squads usa leader_user_id / creator_id / created_by
+    {
+      name: cleanName,
+      mode: cleanMode,
+      specialty: cleanSpecialty,
+      description: cleanDescription ?? null,
+      leader_user_id: authUid,
+      join_mode: resolvedJoinMode,
+      max_members: resolvedMaxMembers,
+    },
+    {
+      name: cleanName,
+      specialty: specialtyWithMode,
+      description: cleanDescription ?? null,
+      leader_user_id: authUid,
+    },
+    {
+      name: cleanName,
+      leader_user_id: authUid,
+    },
+    {
+      name: cleanName,
+      mode: cleanMode,
+      specialty: cleanSpecialty,
+      description: cleanDescription ?? null,
+      creator_id: authUid,
+    },
+    {
+      name: cleanName,
+      creator_id: authUid,
+    },
+    {
+      name: cleanName,
+      mode: cleanMode,
+      specialty: cleanSpecialty,
+      description: cleanDescription ?? null,
+      created_by: authUid,
+    },
+    {
+      name: cleanName,
+      created_by: authUid,
+    },
   ];
 
   const payloadCandidates: Record<string, unknown>[] = detectedColumns
@@ -721,6 +855,8 @@ export async function createTacticalSquadInSupabase(input: {
     { squad_id: createdSquadRow.id, member_id: authUid, role: 'leader' },
   ];
 
+  let memberInserted = false;
+  let lastMemberError: { code?: string; message?: string } | null = null;
   for (const memberPayload of memberPayloads) {
     const mRes = await supabase
       .from('squad_members')
@@ -728,14 +864,22 @@ export async function createTacticalSquadInSupabase(input: {
       .select('*')
       .maybeSingle();
     if (!mRes.error) {
+      memberInserted = true;
       if (mRes.data && (mRes.data as SupabaseSquadMemberRow).id) {
         memberRowId = String((mRes.data as SupabaseSquadMemberRow).id);
       }
       break;
     }
+    lastMemberError = mRes.error;
     if (!isMissingColumnError(mRes.error)) {
       break;
     }
+  }
+  if (!memberInserted && lastMemberError) {
+    console.warn(
+      '[tacticalSquadService] No se pudo insertar creador en public.squad_members:',
+      lastMemberError
+    );
   }
 
   const creatorAsOther: OtherPlayerProfile = {
@@ -1505,32 +1649,51 @@ export async function dissolveTacticalSquadInSupabase(input: {
   if (squad.leaderId !== currentUserId && !isFounder) {
     return {
       ok: false,
-      message: 'Solo el líder o el Fundador pueden eliminar esta escuadra.',
+      message: 'Solo el líder o el Fundador pueden cerrar esta escuadra.',
     };
   }
 
-  await supabase.from('squad_messages').delete().eq('squad_id', squad.id).then(
-    () => {},
-    () => {}
-  );
-  await supabase.from('squad_messages').delete().eq('channel_id', squad.id).then(
-    () => {},
-    () => {}
-  );
-  await supabase.from('squad_members').delete().eq('squad_id', squad.id).then(
-    () => {},
-    () => {}
-  );
+  // Asegurar que la escuadra y sus miembros queden persistidos en public.squads y public.squad_members
+  // (archivamos en lugar de borrar para conservar el historial y poder rearmarla después).
+  const nowIso = new Date().toISOString();
+  const baseDesc = stripClosedSquadMarker(squad.description);
+  const archivedDesc = `[CERRADA]${baseDesc ? ` ${baseDesc}` : ''}`;
 
-  const res = await supabase
-    .from('squads')
-    .delete()
-    .eq('id', squad.id);
+  const archiveCandidates: Record<string, unknown>[] = [
+    { status: 'closed', is_active: false, closed_at: nowIso },
+    { status: 'closed', closed_at: nowIso },
+    { status: 'closed' },
+    { is_active: false, closed_at: nowIso },
+    { is_active: false },
+    { closed_at: nowIso },
+    { status: 'inactive' },
+    { description: archivedDesc },
+  ];
 
-  if (res.error) {
+  let archived = false;
+  let lastError: { code?: string; message?: string } | null = null;
+  for (const payload of archiveCandidates) {
+    const res = await supabase
+      .from('squads')
+      .update(payload)
+      .eq('id', squad.id);
+    if (!res.error) {
+      archived = true;
+      lastError = null;
+      break;
+    }
+    lastError = res.error;
+    if (!isMissingColumnError(res.error) && res.error.code !== '23514') {
+      break;
+    }
+  }
+
+  if (!archived) {
     return {
       ok: false,
-      message: res.error.message || 'No se pudo eliminar la escuadra.',
+      message:
+        lastError?.message ||
+        'No se pudo cerrar la escuadra en Supabase conservando el historial.',
     };
   }
 
@@ -1538,7 +1701,7 @@ export async function dissolveTacticalSquadInSupabase(input: {
 
   return {
     ok: true,
-    message: `Escuadra "${squad.name}" eliminada.`,
+    message: `Escuadra "${squad.name}" cerrada y guardada en tu historial.`,
   };
 }
 

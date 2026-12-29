@@ -1448,7 +1448,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                                 onClick={() => handleDissolve(squad)}
                                 className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#991B1B] hover:bg-[#B91C1C] text-white text-[11px] font-bold cursor-pointer"
                               >
-                                Confirmar eliminar
+                                Confirmar cerrar
                               </button>
                               <button
                                 type="button"
@@ -1465,7 +1465,7 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                               className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#261619] hover:bg-[#341D21] border border-[#5B2228] text-[11px] font-semibold text-[#FCA5A5] inline-flex items-center gap-1 cursor-pointer"
                             >
                               <Trash2 className="w-3 h-3" aria-hidden="true" />
-                              <span>Eliminar escuadra</span>
+                              <span>Cerrar escuadra</span>
                             </button>
                           )}
                         </div>
