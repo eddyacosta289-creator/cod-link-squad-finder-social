@@ -80,39 +80,17 @@ function sanitizeRole(raw: string | null | undefined): PlayerRole {
     : 'Rusher';
 }
 
-export const PUBLIC_PROFILE_SAFE_COLUMNS = [
+export const PUBLIC_PROFILE_REAL_COLUMNS = [
   'id',
+  'email',
   'username',
-  'gamer_tag',
   'cod_uid',
-  'role',
-  'gender',
-  'status_text',
   'avatar_url',
-  'xp',
-  'rank_level',
-  'equipped_rank_id',
-  'is_vip',
-  'vip_expires_at',
-  'is_founder',
-  'founder_frame_style',
-  'is_creator',
-  'is_verified_creator',
-  'creator_status',
-  'creator_platform',
-  'creator_display_name',
-  'creator_channel_url',
-  'creator_bio',
-  'whatsapp_url',
-  'tiktok_url',
-  'facebook_url',
-  'is_online',
-  'last_seen',
-  'created_at',
   'contact_visibility',
-  'privacy_gifts',
-  'privacy_settings',
+  'updated_at',
 ].join(', ');
+
+export const PUBLIC_PROFILE_SAFE_COLUMNS = PUBLIC_PROFILE_REAL_COLUMNS;
 
 export function isPlaceholderOperatorName(raw?: string | null): boolean {
   const clean = (raw ?? '').trim().toLowerCase();
@@ -129,22 +107,10 @@ export function pickProfileDisplayName(
   row?: Partial<SupabaseProfileRow> | null
 ): string {
   if (!row) return 'Operador';
-  const candidates = [
-    row.gamer_tag,
-    row.username,
-    row.display_name,
-    row.full_name,
-    row.handle,
-    row.creator_display_name,
-    row.email ? row.email.split('@')[0] : null,
-  ];
-  for (const candidate of candidates) {
-    if (typeof candidate === 'string') {
-      const clean = candidate.trim();
-      if (clean && !isPlaceholderOperatorName(clean)) {
-        return clean;
-      }
-    }
+  const username =
+    typeof row.username === 'string' ? row.username.trim() : '';
+  if (username && !isPlaceholderOperatorName(username)) {
+    return username;
   }
   return 'Operador';
 }
@@ -157,36 +123,30 @@ export async function fetchPublicProfilesByIds(
   );
   if (uniqueIds.length === 0) return [];
 
-  // 1. Consulta directa a public.profiles con select('*') para obtener gamer_tag, username, display_name y full_name
-  const directFullRes = await supabase
+  // 1. Consulta exacta a public.profiles con las columnas reales confirmadas
+  const exactRes = await supabase
+    .from('profiles')
+    .select(PUBLIC_PROFILE_REAL_COLUMNS)
+    .in('id', uniqueIds);
+  if (
+    !exactRes.error &&
+    Array.isArray(exactRes.data) &&
+    exactRes.data.length > 0
+  ) {
+    return exactRes.data as unknown as SupabaseProfileRow[];
+  }
+
+  // 2. Respaldo con select('*') si RLS permite columnas extra
+  const fullRes = await supabase
     .from('profiles')
     .select('*')
     .in('id', uniqueIds);
   if (
-    !directFullRes.error &&
-    Array.isArray(directFullRes.data) &&
-    directFullRes.data.length > 0
+    !fullRes.error &&
+    Array.isArray(fullRes.data) &&
+    fullRes.data.length > 0
   ) {
-    return directFullRes.data as SupabaseProfileRow[];
-  }
-
-  // 2. Respaldo explícito con columnas de nombre en public.profiles
-  const nameColsList = [
-    'id, gamer_tag, username, display_name, full_name, avatar_url, role, cod_uid, xp, rank_level, equipped_rank_id, is_vip, vip_expires_at, is_founder, is_creator, is_verified_creator, creator_display_name, is_online, last_seen',
-    'id, gamer_tag, username, display_name, full_name, avatar_url, role',
-    PUBLIC_PROFILE_SAFE_COLUMNS,
-  ];
-  for (const cols of nameColsList) {
-    const colRes = await supabase
-      .from('profiles')
-      .select(cols)
-      .in('id', uniqueIds);
-    if (!colRes.error && Array.isArray(colRes.data) && colRes.data.length > 0) {
-      return colRes.data as unknown as SupabaseProfileRow[];
-    }
-    if (colRes.error && !isMissingColumnErr(colRes.error)) {
-      break;
-    }
+    return fullRes.data as SupabaseProfileRow[];
   }
 
   // 3. Respaldo con vista public_profiles si RLS restringe profiles
@@ -208,8 +168,21 @@ export async function fetchPublicProfileById(
   if (!cleanId) return null;
 
   try {
-    // 1. Consulta directa a profiles por id con select('*') para soportar
-    //    full_name / display_name / username / handle / gamer_tag sin errores de columna
+    // 1. Consulta exacta a public.profiles por id (username, avatar_url, cod_uid, email, contact_visibility, updated_at)
+    const exactRes = await supabase
+      .from('profiles')
+      .select(PUBLIC_PROFILE_REAL_COLUMNS)
+      .eq('id', cleanId)
+      .maybeSingle();
+
+    if (!exactRes.error && exactRes.data) {
+      const mapped = mapSupabaseRowToOtherPlayer(
+        exactRes.data as unknown as SupabaseProfileRow
+      );
+      if (mapped) return mapped;
+    }
+
+    // 2. Respaldo con select('*') en public.profiles
     const directFullRes = await supabase
       .from('profiles')
       .select('*')
@@ -220,73 +193,16 @@ export async function fetchPublicProfileById(
       const mapped = mapSupabaseRowToOtherPlayer(
         directFullRes.data as SupabaseProfileRow
       );
-      if (mapped && !isPlaceholderOperatorName(mapped.gamerTag)) {
-        return mapped;
-      }
+      if (mapped) return mapped;
     }
 
-    // 2. Respaldo directo con columnas de nombre públicas (si RLS restringe select('*'))
-    if (directFullRes.error) {
-      const nameOnlyColumns = [
-        'id, full_name, display_name, username, handle, gamer_tag, avatar_url, role, cod_uid, xp, rank_level, equipped_rank_id, is_vip, vip_expires_at, is_founder, is_creator, is_verified_creator, creator_display_name, is_online, last_seen',
-        'id, full_name, display_name, username, handle, avatar_url, role',
-        'id, username, gamer_tag, creator_display_name, avatar_url, role',
-      ];
-      for (const cols of nameOnlyColumns) {
-        const res = await supabase
-          .from('profiles')
-          .select(cols)
-          .eq('id', cleanId)
-          .maybeSingle();
-        if (!res.error && res.data) {
-          const mapped = mapSupabaseRowToOtherPlayer(
-            res.data as unknown as SupabaseProfileRow
-          );
-          if (mapped && !isPlaceholderOperatorName(mapped.gamerTag)) {
-            return mapped;
-          }
-          break;
-        }
-        if (res.error && !isMissingColumnErr(res.error)) {
-          break;
-        }
-      }
-    }
-
-    // 3. Respaldo con vista public_profiles (si RLS limita lectura directa en profiles)
+    // 3. Respaldo con vista public_profiles
     const publicViewRes = await supabase
       .from('public_profiles')
       .select('*')
       .eq('id', cleanId)
       .maybeSingle();
 
-    if (!publicViewRes.error && publicViewRes.data) {
-      const mapped = mapSupabaseRowToOtherPlayer(
-        publicViewRes.data as SupabaseProfileRow
-      );
-      if (mapped && !isPlaceholderOperatorName(mapped.gamerTag)) {
-        return mapped;
-      }
-    }
-
-    // 4. Respaldo con columnas públicas seguras explícitas
-    const safeRes = await supabase
-      .from('profiles')
-      .select(PUBLIC_PROFILE_SAFE_COLUMNS)
-      .eq('id', cleanId)
-      .maybeSingle();
-
-    if (!safeRes.error && safeRes.data) {
-      return mapSupabaseRowToOtherPlayer(
-        safeRes.data as unknown as SupabaseProfileRow
-      );
-    }
-
-    if (!directFullRes.error && directFullRes.data) {
-      return mapSupabaseRowToOtherPlayer(
-        directFullRes.data as SupabaseProfileRow
-      );
-    }
     if (!publicViewRes.error && publicViewRes.data) {
       return mapSupabaseRowToOtherPlayer(
         publicViewRes.data as SupabaseProfileRow
@@ -304,11 +220,24 @@ async function fetchPublicProfileDirectoryRows(): Promise<{
   data: SupabaseProfileRow[] | null;
   error: { code?: string; message?: string } | null;
 }> {
-  // 1. Consulta directa a public.profiles para traer gamer_tag, username, display_name y full_name
+  // 1. Consulta exacta a public.profiles ordenada por updated_at descendente
+  const exactRes = await supabase
+    .from('profiles')
+    .select(PUBLIC_PROFILE_REAL_COLUMNS)
+    .order('updated_at', { ascending: false, nullsFirst: false })
+    .limit(300);
+
+  if (!exactRes.error && Array.isArray(exactRes.data) && exactRes.data.length > 0) {
+    return {
+      data: exactRes.data as unknown as SupabaseProfileRow[],
+      error: null,
+    };
+  }
+
+  // 2. Respaldo con select('*') en public.profiles
   const directRes = await supabase
     .from('profiles')
     .select('*')
-    .order('last_seen', { ascending: false, nullsFirst: false })
     .limit(300);
 
   if (!directRes.error && Array.isArray(directRes.data) && directRes.data.length > 0) {
@@ -318,11 +247,10 @@ async function fetchPublicProfileDirectoryRows(): Promise<{
     };
   }
 
-  // 2. Respaldo con vista public_profiles
+  // 3. Respaldo con vista public_profiles
   const viewRes = await supabase
     .from('public_profiles')
     .select('*')
-    .order('last_seen', { ascending: false, nullsFirst: false })
     .limit(300);
 
   if (!viewRes.error && Array.isArray(viewRes.data)) {
@@ -332,22 +260,9 @@ async function fetchPublicProfileDirectoryRows(): Promise<{
     };
   }
 
-  const colRes = await supabase
-    .from('profiles')
-    .select(PUBLIC_PROFILE_SAFE_COLUMNS)
-    .order('last_seen', { ascending: false, nullsFirst: false })
-    .limit(300);
-
-  if (!colRes.error && Array.isArray(colRes.data)) {
-    return {
-      data: colRes.data as unknown as SupabaseProfileRow[],
-      error: null,
-    };
-  }
-
   return {
     data: null,
-    error: colRes.error ?? viewRes.error ?? directRes.error,
+    error: viewRes.error ?? directRes.error ?? exactRes.error,
   };
 }
 
@@ -1041,16 +956,15 @@ export async function blockUserInSupabase(
   try {
     const { data: targetRow } = await supabase
       .from('profiles')
-      .select('is_founder, username, gamer_tag, email')
+      .select('username, email')
       .eq('id', targetUserId)
       .maybeSingle();
     const typedTarget = targetRow as SupabaseProfileRow | null;
     if (
       typedTarget &&
-      (typedTarget.is_founder ||
-        isFounderEmail(typedTarget.email ?? undefined) ||
+      (isFounderEmail(typedTarget.email ?? undefined) ||
         isFounderGamerTag(
-          (typedTarget.username || typedTarget.gamer_tag) ?? undefined,
+          typedTarget.username ?? undefined,
           typedTarget.email ?? undefined
         ))
     ) {
@@ -1175,26 +1089,13 @@ export async function searchPlayersInSupabase(
   if (safeQ.length < 2 || !currentUserId) return [];
 
   try {
-    // Buscar primero en public.profiles por gamer_tag, username, display_name, full_name o cod_uid
+    // Buscar directamente en public.profiles por las columnas reales: username y cod_uid
     let { data, error } = await supabase
       .from('profiles')
-      .select('*')
+      .select(PUBLIC_PROFILE_REAL_COLUMNS)
       .neq('id', currentUserId)
-      .or(
-        `gamer_tag.ilike.%${safeQ}%,username.ilike.%${safeQ}%,display_name.ilike.%${safeQ}%,full_name.ilike.%${safeQ}%,cod_uid.ilike.%${safeQ}%`
-      )
+      .or(`username.ilike.%${safeQ}%,cod_uid.ilike.%${safeQ}%`)
       .limit(25);
-
-    if (error && isMissingColumnErr(error)) {
-      const altRes = await supabase
-        .from('profiles')
-        .select('*')
-        .neq('id', currentUserId)
-        .or(`gamer_tag.ilike.%${safeQ}%,username.ilike.%${safeQ}%,cod_uid.ilike.%${safeQ}%`)
-        .limit(25);
-      data = altRes.data;
-      error = altRes.error;
-    }
 
     if (error) {
       const pubRes = await supabase
@@ -1203,26 +1104,15 @@ export async function searchPlayersInSupabase(
         .neq('id', currentUserId)
         .or(`username.ilike.%${safeQ}%,cod_uid.ilike.%${safeQ}%`)
         .limit(25);
-      data = pubRes.data;
+      data = pubRes.data as unknown as typeof data;
       error = pubRes.error;
-    }
-
-    if (error) {
-      const colRes = await supabase
-        .from('profiles')
-        .select(PUBLIC_PROFILE_SAFE_COLUMNS)
-        .neq('id', currentUserId)
-        .or(`username.ilike.%${safeQ}%,cod_uid.ilike.%${safeQ}%`)
-        .limit(25);
-      data = colRes.data as unknown as typeof data;
-      error = colRes.error;
     }
 
     if (error || !Array.isArray(data)) {
       return [];
     }
 
-    return (data as SupabaseProfileRow[])
+    return (data as unknown as SupabaseProfileRow[])
       .map(mapSupabaseRowToOtherPlayer)
       .filter((p): p is OtherPlayerProfile => Boolean(p));
   } catch {

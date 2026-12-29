@@ -239,15 +239,11 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
         } else {
           const { data: pRow } = await supabase
             .from('profiles')
-            .select('username, gamer_tag')
+            .select('username')
             .eq('id', senderId)
             .maybeSingle();
           const rowTag = String(
-            (pRow as { username?: string; gamer_tag?: string } | null)
-              ?.username ||
-              (pRow as { username?: string; gamer_tag?: string } | null)
-                ?.gamer_tag ||
-              ''
+            (pRow as { username?: string } | null)?.username || ''
           ).trim();
           verifiedFounder = rowTag === FOUNDER_GAMER_TAG;
         }
@@ -1048,11 +1044,11 @@ export async function fetchUserGiftLogsSummary(
         try {
           const { data: senderRows } = await supabase
             .from('profiles')
-            .select('id, username, gamer_tag, avatar_url')
+            .select('id, username, avatar_url')
             .in('id', missingSenderIds);
           if (Array.isArray(senderRows)) {
             for (const sr of senderRows as SupabaseProfileRow[]) {
-              const tag = sr.username?.trim() || sr.gamer_tag?.trim();
+              const tag = sr.username?.trim();
               if (tag) resolvedNames[sr.id] = tag;
               if (sr.avatar_url) resolvedAvatars[sr.id] = sr.avatar_url;
             }

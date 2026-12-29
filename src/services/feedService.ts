@@ -1051,7 +1051,7 @@ export async function fetchExtraInteractionsFromSupabase(
       fetchPostSharesAggregation(),
       supabase
         .from('post_comments')
-        .select('*, profiles:author_id(id, email, username, gamer_tag, avatar_url, rank_level, equipped_rank_id, is_vip, vip_expires_at, gender, is_founder)')
+        .select('*, profiles:author_id(id, email, username, avatar_url, cod_uid, contact_visibility, updated_at)')
         .order('created_at', { ascending: true })
         .limit(400),
     ]);

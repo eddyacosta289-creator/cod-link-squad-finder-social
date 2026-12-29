@@ -5018,7 +5018,7 @@ export default function App() {
       try {
         const { data: founderRow } = await supabase
           .from('profiles')
-          .select('id, username, gamer_tag, avatar_url, cod_uid, role, is_vip, vip_expires_at, is_founder')
+          .select('id, username, avatar_url, cod_uid, email')
           .eq('id', founderId)
           .maybeSingle();
 
@@ -5026,29 +5026,25 @@ export default function App() {
           | {
               id?: string;
               username?: string;
-              gamer_tag?: string;
               avatar_url?: string;
               cod_uid?: string;
-              role?: string;
-              is_vip?: boolean;
-              vip_expires_at?: string | null;
-              is_founder?: boolean;
+              email?: string;
             }
           | null;
 
         const founderPlayer: OtherPlayerProfile = {
           id: founderId,
-          gamerTag: row?.username || row?.gamer_tag || FOUNDER_GAMER_TAG,
+          gamerTag: row?.username || FOUNDER_GAMER_TAG,
           codUid: row?.cod_uid || '',
-          role: (row?.role as PlayerRole) || 'Slayer',
+          role: 'Rusher',
           statusText: 'Director Fundador de COD LINK',
           avatarUrl: row?.avatar_url || MEDIA_ASSETS.avatarGhost,
           equippedRankId: 'rank-1',
           unlockedRankIds: ['rank-1'],
           xp: 5000,
           isOnline: false,
-          isVip: Boolean(row?.is_vip ?? true),
-          vipExpiresAt: row?.vip_expires_at ?? null,
+          isVip: true,
+          vipExpiresAt: null,
           isFounder: true,
           founderFrameStyle: null,
           friendsList: [],

@@ -26,6 +26,8 @@ import {
 
 const INLINE_IMG_MARKER_REGEX = /\n?\[img:(https?:\/\/[^\]]+)\]\s*$/i;
 const DM_CACHE_PREFIX = 'codlink_dm_history_cache_v1_';
+const DIRECT_MESSAGE_REAL_COLUMNS =
+  'id, sender_id, receiver_id, content, audio_url, created_at, read_at';
 
 export function readCachedDirectMessages(
   userId: string
@@ -233,12 +235,13 @@ export async function fetchDirectMessagesWithProfiles(
     let rawRows: SupabaseDirectMessageRow[] = [];
     let hadPartialError = false;
 
-    // 1. Consulta directa a public.direct_messages con filtro OR (enviados + recibidos, leídos y no leídos)
+    // 1. Consulta directa a public.direct_messages con columnas exactas, ordenada por created_at descendente
+    //    y SIN filtrar por read_at (muestra el historial completo, leídos y no leídos).
     const orRes = await supabase
       .from('direct_messages')
-      .select('*')
+      .select(DIRECT_MESSAGE_REAL_COLUMNS)
       .or(`sender_id.eq.${currentUser.id},receiver_id.eq.${currentUser.id}`)
-      .order('created_at', { ascending: true })
+      .order('created_at', { ascending: false })
       .limit(1000);
 
     if (!orRes.error && Array.isArray(orRes.data)) {
@@ -248,15 +251,15 @@ export async function fetchDirectMessagesWithProfiles(
       const [sentRes, recvRes] = await Promise.all([
         supabase
           .from('direct_messages')
-          .select('*')
+          .select(DIRECT_MESSAGE_REAL_COLUMNS)
           .eq('sender_id', currentUser.id)
-          .order('created_at', { ascending: true })
+          .order('created_at', { ascending: false })
           .limit(1000),
         supabase
           .from('direct_messages')
-          .select('*')
+          .select(DIRECT_MESSAGE_REAL_COLUMNS)
           .eq('receiver_id', currentUser.id)
-          .order('created_at', { ascending: true })
+          .order('created_at', { ascending: false })
           .limit(1000),
       ]);
 
@@ -278,38 +281,47 @@ export async function fetchDirectMessagesWithProfiles(
       }
     }
 
+    // Orden cronológico interno para cada hilo de chat (la lista de conversaciones se ordena por el más reciente)
     const sortedRows = Array.from(byId.values()).sort((a, b) =>
       String(a.created_at ?? '').localeCompare(String(b.created_at ?? ''))
     );
 
-    // 3. Resolver desde public.profiles cualquier interlocutor que falte o tenga nombre placeholder
-    const peerIdsNeedingProfile = new Set<string>();
+    // 3. Cruzar sender_id / receiver_id con public.profiles.id para mostrar siempre profile.username y profile.avatar_url
+    const allPeerIds = new Set<string>();
     for (const row of sortedRows) {
       const peerId =
         row.sender_id === currentUser.id ? row.receiver_id : row.sender_id;
       if (!peerId || peerId === currentUser.id) continue;
-      const existing = basePeers[peerId];
-      if (!existing || isPlaceholderOperatorName(existing.gamerTag)) {
-        peerIdsNeedingProfile.add(peerId);
-      }
+      allPeerIds.add(peerId);
     }
 
-    if (peerIdsNeedingProfile.size > 0) {
+    if (allPeerIds.size > 0) {
       try {
         const profileRows = await fetchPublicProfilesByIds(
-          Array.from(peerIdsNeedingProfile)
+          Array.from(allPeerIds)
         );
         for (const pRow of profileRows) {
           const mappedPeer = mapSupabaseRowToOtherPlayer(pRow);
           if (!mappedPeer) continue;
           const prevPeer = basePeers[mappedPeer.id];
-          const safeTag = !isPlaceholderOperatorName(mappedPeer.gamerTag)
+          const realUsername =
+            typeof pRow.username === 'string' && pRow.username.trim()
+              ? pRow.username.trim()
+              : '';
+          const safeTag = realUsername
+            ? realUsername
+            : !isPlaceholderOperatorName(mappedPeer.gamerTag)
             ? mappedPeer.gamerTag
             : prevPeer?.gamerTag || 'Operador';
+          const safeAvatar =
+            typeof pRow.avatar_url === 'string' && pRow.avatar_url.trim()
+              ? pRow.avatar_url.trim()
+              : prevPeer?.avatarUrl || mappedPeer.avatarUrl;
           basePeers[mappedPeer.id] = {
             ...prevPeer,
             ...mappedPeer,
             gamerTag: safeTag,
+            avatarUrl: safeAvatar,
           };
         }
       } catch {

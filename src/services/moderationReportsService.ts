@@ -194,9 +194,7 @@ export async function fetchUserReportsForFounder(
   if (userIds.length > 0) {
     const { data: profiles } = await supabase
       .from('profiles')
-      .select(
-        'id, gamer_tag, avatar_url, is_vip, vip_expires_at, gender, is_verified_creator, is_banned, ban_reason'
-      )
+      .select('id, username, avatar_url')
       .in('id', userIds);
 
     for (const p of (profiles ?? []) as Array<Record<string, unknown>>) {
@@ -225,20 +223,12 @@ export async function fetchUserReportsForFounder(
       reporterId,
       reportedUserId,
       reporterHandle: String(
-        reporter?.gamer_tag ||
-          reporter?.username ||
-          (reporter as { display_name?: string | null } | undefined)
-            ?.display_name ||
-          (reporter as { full_name?: string | null } | undefined)?.full_name ||
+        (typeof reporter?.username === 'string' && reporter.username.trim()) ||
           r.reporter_handle ||
           'Operador'
       ),
       reportedHandle: String(
-        reported?.gamer_tag ||
-          reported?.username ||
-          (reported as { display_name?: string | null } | undefined)
-            ?.display_name ||
-          (reported as { full_name?: string | null } | undefined)?.full_name ||
+        (typeof reported?.username === 'string' && reported.username.trim()) ||
           r.reported_handle ||
           'Usuario'
       ),
@@ -337,11 +327,11 @@ export async function insertModerationFeedBan(params: {
     try {
       const { data } = await supabase
         .from('profiles')
-        .select('gamer_tag')
+        .select('username')
         .eq('id', params.targetUserId)
         .maybeSingle();
-      if (typeof data?.gamer_tag === 'string' && data.gamer_tag.trim()) {
-        resolvedHandle = data.gamer_tag.trim().replace(/^@+/, '');
+      if (typeof data?.username === 'string' && data.username.trim()) {
+        resolvedHandle = data.username.trim().replace(/^@+/, '');
       }
     } catch {
       // Continuar con respaldo genérico
@@ -462,11 +452,11 @@ export async function fetchModerationAuditLogForFounder(
     if (targetIds.length > 0) {
       const { data: profiles } = await supabase
         .from('profiles')
-        .select('id, gamer_tag')
+        .select('id, username')
         .in('id', targetIds);
       for (const p of (profiles ?? []) as Array<Record<string, unknown>>) {
-        if (typeof p.id === 'string' && typeof p.gamer_tag === 'string') {
-          handleMap.set(p.id, p.gamer_tag);
+        if (typeof p.id === 'string' && typeof p.username === 'string') {
+          handleMap.set(p.id, p.username);
         }
       }
     }

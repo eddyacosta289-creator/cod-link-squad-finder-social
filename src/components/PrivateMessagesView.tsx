@@ -135,7 +135,7 @@ export const PrivateMessagesView: React.FC<PrivateMessagesViewProps> = ({
   );
 
   // Asegurar que los perfiles de conversaciones existentes se resuelvan desde public.profiles
-  // (gamer_tag -> username -> display_name -> full_name)
+  // usando profile.username y profile.avatar_url (fallback "Operador" solo si username está vacío)
   useEffect(() => {
     const missingIds = Object.keys(mergedChats).filter((peerId) => {
       if (!peerId || peerId === profile.id || blockedIds.includes(peerId)) {

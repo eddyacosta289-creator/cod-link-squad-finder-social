@@ -169,19 +169,15 @@ export async function resolveFounderUserId(
   try {
     const { data } = await supabase
       .from('profiles')
-      .select('id, username, gamer_tag, email, is_founder')
-      .or(
-        `username.eq.${FOUNDER_GAMER_TAG},gamer_tag.eq.${FOUNDER_GAMER_TAG},email.eq.${FOUNDER_EMAIL},is_founder.eq.true`
-      )
+      .select('id, username, email')
+      .or(`username.eq.${FOUNDER_GAMER_TAG},email.eq.${FOUNDER_EMAIL}`)
       .limit(5);
 
     if (Array.isArray(data)) {
       const strict = data.find((r) => {
         const email = String((r as { email?: string }).email ?? '').toLowerCase();
         const tag = String(
-          (r as { username?: string; gamer_tag?: string }).username ||
-            (r as { gamer_tag?: string }).gamer_tag ||
-            ''
+          (r as { username?: string }).username || ''
         ).trim();
         return email === FOUNDER_EMAIL || tag === FOUNDER_GAMER_TAG;
       });
