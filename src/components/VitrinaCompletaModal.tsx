@@ -31,6 +31,7 @@ import {
 } from '../types/codlink';
 import { GiftArtwork } from './GiftArtwork';
 import { OperatorAvatar } from './OperatorAvatar';
+import { BundleVoucherBanner } from './BundleVoucherBanner';
 import {
   getGiftDescription,
   resolveCatalogGift,
@@ -245,6 +246,10 @@ interface VitrinaCompletaModalProps {
   onUpdateGiftsPrivacy: (level: PrivacyLevel) => void;
   onOpenSendGift: (giftId?: string, mode?: 'self' | 'other') => void;
   onOpenEconomy: (focus?: 'coins' | 'vip') => void;
+  onBundleGiftRedeemed?: (payload: {
+    gift: GiftItem;
+    unit: UserGiftUnitRecord;
+  }) => void;
   onClose: () => void;
 }
 
@@ -260,6 +265,7 @@ export const VitrinaCompletaModal: React.FC<VitrinaCompletaModalProps> = ({
   onUpdateGiftsPrivacy,
   onOpenSendGift,
   onOpenEconomy: _onOpenEconomy,
+  onBundleGiftRedeemed,
   onClose,
 }) => {
   const [activeTab, setActiveTab] = useState<VitrinaTab>(initialTab);
@@ -432,6 +438,12 @@ export const VitrinaCompletaModal: React.FC<VitrinaCompletaModalProps> = ({
         <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-4">
           {activeTab === 'vitrina' && (
             <>
+              <BundleVoucherBanner
+                profile={profile}
+                onGiftRedeemed={({ gift, unit }) =>
+                  onBundleGiftRedeemed?.({ gift, unit })
+                }
+              />
               {groupedReceived.length === 0 ? (
                 <div className="p-6 rounded-2xl bg-[#0F1216] border border-[#222731] text-center space-y-3">
                   <Gift

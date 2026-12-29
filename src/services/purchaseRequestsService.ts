@@ -23,6 +23,7 @@ import {
   activatePaidVipViaRpc,
   verifyCurrentSessionIsStrictFounder,
 } from './walletService';
+import { fulfillBundleExtrasForApprovedRequest } from './bundleFulfillmentService';
 
 const PURCHASE_REQ_MARKER_REGEX = /\[\[purchase_req:([a-zA-Z0-9-]+)\]\]/i;
 
@@ -491,7 +492,7 @@ async function updatePurchaseStatusRow(
   return { ok: true };
 }
 
-async function creditLinkCoinsDirectAsFounder(params: {
+export async function creditLinkCoinsDirectAsFounder(params: {
   founderId: string;
   targetUserId: string;
   coinsAmount: number;
@@ -615,16 +616,27 @@ export async function approvePurchaseRequestAsFounder(
           message: obj.error || obj.message || 'No se pudo aprobar la solicitud.',
         };
       }
+      let bundleNote = '';
+      if (request.requestType !== 'vip' && currentUser) {
+        const bundleRes = await fulfillBundleExtrasForApprovedRequest({
+          founderProfile: currentUser,
+          request,
+        }).catch(() => null);
+        if (bundleRes?.applied && bundleRes.summaryText) {
+          bundleNote = ` ${bundleRes.summaryText}`;
+        }
+      }
       return {
         ok: true,
         message:
-          obj.message ||
-          (request.requestType === 'vip'
-            ? `Compra VIP aprobada para ${request.gamerTag}. Membresía activa por 30 días.`
-            : `Pago aprobado: se acreditaron +${Math.max(
-                0,
-                Math.floor(request.coinsAmount)
-              ).toLocaleString('es-ES')} LC a ${request.gamerTag}.`),
+          (obj.message ||
+            (request.requestType === 'vip'
+              ? `Compra VIP aprobada para ${request.gamerTag}. Membresía activa por 30 días.`
+              : `Pago aprobado: se acreditaron +${Math.max(
+                  0,
+                  Math.floor(request.coinsAmount)
+                ).toLocaleString('es-ES')} LC a ${request.gamerTag}.`)) +
+          bundleNote,
       };
     }
     if (!isRpcMissingError(rpcErr)) {
@@ -704,7 +716,18 @@ export async function approvePurchaseRequestAsFounder(
     };
   }
 
-  if (request.userId !== founderCheck.userId) {
+  let bundleNote = '';
+  if (currentUser) {
+    const bundleRes = await fulfillBundleExtrasForApprovedRequest({
+      founderProfile: currentUser,
+      request,
+    }).catch(() => null);
+    if (bundleRes?.applied && bundleRes.summaryText) {
+      bundleNote = ` ${bundleRes.summaryText}`;
+    }
+  }
+
+  if (!bundleNote && request.userId !== founderCheck.userId) {
     sendNotificationToRecipientsInSupabase({
       recipientIds: [request.userId],
       senderId: founderCheck.userId,
@@ -720,7 +743,7 @@ export async function approvePurchaseRequestAsFounder(
     ok: true,
     message: `Pago aprobado: se acreditaron +${coinsToCredit.toLocaleString(
       'es-ES'
-    )} LC a ${request.gamerTag}.`,
+    )} LC a ${request.gamerTag}.${bundleNote}`,
   };
 }
 

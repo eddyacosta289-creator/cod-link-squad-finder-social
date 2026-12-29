@@ -115,6 +115,7 @@ import { GiftArtwork } from './GiftArtwork';
 import { OperatorAvatar } from './OperatorAvatar';
 import { SocialShortcutChips } from './SocialShortcutChips';
 import { VerifiedCreatorBadge } from './VerifiedCreatorBadge';
+import { FounderGiftBundleCard } from './FounderGiftBundleCard';
 import { ChatImageLightbox } from './VoiceChatControls';
 
 interface FounderPanelViewProps {
@@ -1285,6 +1286,17 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
           );
         })}
       </div>
+
+      {/* Regalo de Lotes Exclusivo del Director Fundador */}
+      {isStrictFounder && founderSectionTab === 'finanzas' && (
+        <FounderGiftBundleCard
+          profile={profile}
+          extraPlayersById={extraPlayersById}
+          onBundleDelivered={async () => {
+            await loadMetrics({ manual: true });
+          }}
+        />
+      )}
 
       {/* Panel de Control Financiero (Exclusivo Director Fundador) */}
       {isStrictFounder && founderSectionTab === 'finanzas' && (() => {

@@ -104,6 +104,7 @@ import {
 import { VerifiedCreatorBadge } from './VerifiedCreatorBadge';
 import { MedalPurchaseRequestSection } from './FounderMedalsTabPanel';
 import { TacticalMedalsShowcase } from './TacticalMedalsShowcase';
+import { BundleVoucherBanner } from './BundleVoucherBanner';
 import {
   GiftUnitsDetailModal,
   VitrinaCompletaModal,
@@ -3532,6 +3533,36 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
       {/* SUB-PESTAÑA: REGALOS (Vitrina de regalos tácticos y VIP, sin reenvío desde vitrina) */}
       {sectionTab === 'regalos' && (
         <div className="space-y-6">
+      <BundleVoucherBanner
+        profile={profile}
+        onGiftRedeemed={({ gift, unit }) => {
+          const existingIdx = profile.receivedGifts.findIndex(
+            (item) => item.giftId === gift.id
+          );
+          const nextReceived = [...profile.receivedGifts];
+          if (existingIdx >= 0) {
+            nextReceived[existingIdx] = {
+              ...nextReceived[existingIdx],
+              count: nextReceived[existingIdx].count + 1,
+              lastDateLabel: 'Ahora',
+            };
+          } else {
+            nextReceived.unshift({
+              giftId: gift.id,
+              count: 1,
+              direction: 'received',
+              fromOrToTag: '',
+              lastDateLabel: 'Ahora',
+            });
+          }
+          const nextUnits = [unit, ...(profile.receivedGiftUnits ?? [])];
+          onUpdateProfile({
+            ...profile,
+            receivedGifts: nextReceived,
+            receivedGiftUnits: nextUnits,
+          });
+        }}
+      />
       {/* VITRINA VIP DE REGALOS (CON FONDO ORIGINAL CONSERVADO) */}
       <section className="hud-panel hud-brackets-gold rounded-xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
@@ -3872,6 +3903,33 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
             onOpenSendGiftFromShowcase(giftId, mode)
           }
           onOpenEconomy={(focus) => onOpenEconomy(focus)}
+          onBundleGiftRedeemed={({ gift, unit }) => {
+            const existingIdx = profile.receivedGifts.findIndex(
+              (item) => item.giftId === gift.id
+            );
+            const nextReceived = [...profile.receivedGifts];
+            if (existingIdx >= 0) {
+              nextReceived[existingIdx] = {
+                ...nextReceived[existingIdx],
+                count: nextReceived[existingIdx].count + 1,
+                lastDateLabel: 'Ahora',
+              };
+            } else {
+              nextReceived.unshift({
+                giftId: gift.id,
+                count: 1,
+                direction: 'received',
+                fromOrToTag: '',
+                lastDateLabel: 'Ahora',
+              });
+            }
+            const nextUnits = [unit, ...(profile.receivedGiftUnits ?? [])];
+            onUpdateProfile({
+              ...profile,
+              receivedGifts: nextReceived,
+              receivedGiftUnits: nextUnits,
+            });
+          }}
           onClose={() => setVitrinaCompletaOpen(false)}
         />
       )}
