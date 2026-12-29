@@ -420,7 +420,36 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   );
   const effectiveUnlockedRankIds = isFounder
     ? RANKS_CATALOG.map((r) => r.id)
-    : rankProgress.unlockedRankIds;
+    : (() => {
+        const savedIds = Array.isArray(profile.unlockedRankIds)
+          ? profile.unlockedRankIds.filter((id) =>
+              RANKS_CATALOG.some((r) => r.id === id)
+            )
+          : [];
+        const savedMaxOrder = savedIds.reduce((maxOrder, id) => {
+          const match = RANKS_CATALOG.find((r) => r.id === id);
+          return match ? Math.max(maxOrder, match.order) : maxOrder;
+        }, 1);
+        const profileRankLevel =
+          typeof profile.rankLevel === 'number' &&
+          Number.isFinite(profile.rankLevel)
+            ? Math.max(1, Math.min(RANKS_CATALOG.length, Math.floor(profile.rankLevel)))
+            : 1;
+        const maxOrder = Math.max(
+          rankProgress.rankLevel,
+          profileRankLevel,
+          savedMaxOrder,
+          equippedRank.order
+        );
+        const unlockedSet = new Set<string>([
+          ...rankProgress.unlockedRankIds,
+          ...savedIds,
+          ...RANKS_CATALOG.filter((r) => r.order <= maxOrder).map((r) => r.id),
+        ]);
+        return RANKS_CATALOG.filter((r) => unlockedSet.has(r.id)).map(
+          (r) => r.id
+        );
+      })();
 
   const handleCopyUid = () => {
     if (!profile.codUid) return;

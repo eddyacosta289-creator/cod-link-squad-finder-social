@@ -8,7 +8,9 @@ import { UserProfile } from '../types/codlink';
 import {
   FOUNDER_COD_UID,
   FOUNDER_GAMER_TAG,
+  isCustomSupabaseAvatarUrl,
   isFounderEmail,
+  isGoogleAuthAvatarUrl,
   normalizeFounderFrameStyle,
   saveCachedFounderFrameStyle,
   validateFounderReservation,
@@ -113,6 +115,40 @@ export async function upsertProfileRowInSupabase(
     saveCachedFounderFrameStyle(userId, founderFrame);
   }
 
+  // Proteger siempre la foto personalizada guardada en public.profiles (especialmente Supabase Storage)
+  let safeAvatarToWrite: string | undefined = profile.avatarUrl?.trim() || undefined;
+  const incomingIsGoogleOrEmpty =
+    !safeAvatarToWrite || isGoogleAuthAvatarUrl(safeAvatarToWrite);
+  if (incomingIsGoogleOrEmpty) {
+    try {
+      const { data: existingAvatarRow } = await supabase
+        .from('profiles')
+        .select('avatar_url')
+        .eq('id', userId)
+        .maybeSingle();
+      const dbAvatar =
+        typeof (existingAvatarRow as { avatar_url?: string | null } | null)
+          ?.avatar_url === 'string'
+          ? String(
+              (existingAvatarRow as { avatar_url?: string | null }).avatar_url
+            ).trim()
+          : '';
+      if (
+        dbAvatar &&
+        (isCustomSupabaseAvatarUrl(dbAvatar) || !isGoogleAuthAvatarUrl(dbAvatar))
+      ) {
+        safeAvatarToWrite = dbAvatar;
+      } else if (dbAvatar && !safeAvatarToWrite) {
+        safeAvatarToWrite = dbAvatar;
+      }
+    } catch {
+      // Si no se pudo leer el avatar previo, evitar sobreescribir con Google
+      if (incomingIsGoogleOrEmpty) {
+        safeAvatarToWrite = undefined;
+      }
+    }
+  }
+
   const nowIso = new Date().toISOString();
   const baseFullPayload: SupabaseProfileRow = {
     id: userId,
@@ -121,7 +157,7 @@ export async function upsertProfileRowInSupabase(
     cod_uid: safeCodUid,
     role: profile.role,
     gender: profile.gender ?? null,
-    avatar_url: profile.avatarUrl,
+    ...(safeAvatarToWrite ? { avatar_url: safeAvatarToWrite } : {}),
     status_text: profile.statusText,
     equipped_rank_id: profile.equippedRankId,
     xp: Math.max(0, Math.floor(profile.xp ?? 0)),

@@ -16,9 +16,11 @@ import {
   Sparkles,
   Trash2,
   Video,
+  Wallet,
   X,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
+import { applyAppUpdateAndClearCaches } from '../services/appUpdateService';
 import {
   isStrictFounderAccount,
   isVipActive as checkVipActive,
@@ -295,6 +297,37 @@ export const TopBar: React.FC<TopBarProps> = ({
                 </button>
               )}
 
+              <button
+                type="button"
+                disabled={isUpdatingApp}
+                onClick={() => {
+                  setMenuOpen(false);
+                  if (onUpdateApp) {
+                    onUpdateApp();
+                  } else {
+                    void applyAppUpdateAndClearCaches();
+                  }
+                }}
+                className="w-full min-h-[40px] px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 text-[#E5E7EB] hover:bg-[#1A2029] cursor-pointer disabled:opacity-60"
+              >
+                <span className="inline-flex items-center gap-2.5">
+                  <RefreshCw
+                    className={`w-4 h-4 text-[#00E5FF] shrink-0 ${
+                      isUpdatingApp ? 'animate-spin' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {isUpdatingApp
+                      ? t('updating')
+                      : 'Actualizar aplicación'}
+                  </span>
+                </span>
+                {hasAppUpdate && (
+                  <span className="w-2 h-2 rounded-full bg-[#F5C451] shadow-[0_0_6px_rgba(245,196,81,0.85)] shrink-0" />
+                )}
+              </button>
+
               {onRequestSignOut && (
                 <button
                   type="button"
@@ -407,6 +440,16 @@ export const TopBar: React.FC<TopBarProps> = ({
               className="w-8 h-8 sm:w-[34px] sm:h-[34px] hud-bevel-sm bg-[#131822] hover:bg-[#1B2332] border border-[#2B374C] hover:border-[#00E5FF]/60 flex items-center justify-center text-[#E5E7EB] hover:text-[#00E5FF] transition-colors shrink-0 cursor-pointer"
             >
               <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenEconomy('wallet')}
+              aria-label={t('myWallet')}
+              title={t('myWallet')}
+              className="md:hidden w-8 h-8 sm:w-[34px] sm:h-[34px] hud-bevel-sm bg-[#0F2418] hover:bg-[#153322] border border-[#22C55E]/70 flex items-center justify-center text-[#4ADE80] shadow-[0_0_10px_rgba(34,197,94,0.2)] transition-colors shrink-0 cursor-pointer"
+            >
+              <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FACC15]" aria-hidden="true" />
             </button>
           </div>
 

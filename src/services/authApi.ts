@@ -27,6 +27,7 @@ import {
   FOUNDER_GAMER_TAG,
   createOneTimeProfile,
   isFounderEmail,
+  isGoogleAuthAvatarUrl,
   isVipActive,
   loadAwardedFriendXpIds,
   loadCachedFounderFrameStyle,
@@ -314,6 +315,25 @@ function buildUserProfileFromSupabase(
       .then(() => undefined, () => undefined);
   }
 
+  const dbAvatarUrl =
+    typeof row?.avatar_url === 'string' && row.avatar_url.trim()
+      ? row.avatar_url.trim()
+      : '';
+  const fallbackAvatarUrl =
+    typeof fallbackProfile?.avatarUrl === 'string' &&
+    fallbackProfile.avatarUrl.trim()
+      ? fallbackProfile.avatarUrl.trim()
+      : '';
+  const googleMetaAvatar = String(meta.avatar_url || meta.picture || '').trim();
+  const resolvedAvatarUrl =
+    dbAvatarUrl ||
+    (fallbackAvatarUrl && !isGoogleAuthAvatarUrl(fallbackAvatarUrl)
+      ? fallbackAvatarUrl
+      : '') ||
+    googleMetaAvatar ||
+    fallbackAvatarUrl ||
+    MEDIA_ASSETS.avatarGhost;
+
   const base = createOneTimeProfile({
     id: supaUser.id,
     gamerTag: rawTag,
@@ -322,12 +342,7 @@ function buildUserProfileFromSupabase(
     codUid: resolvedUid,
     role,
     gender: resolvedGender,
-    avatarUrl: String(
-      row?.avatar_url ||
-        meta.avatar_url ||
-        fallbackProfile?.avatarUrl ||
-        MEDIA_ASSETS.avatarGhost
-    ),
+    avatarUrl: resolvedAvatarUrl,
     profileCompleted,
   });
 
@@ -339,6 +354,21 @@ function buildUserProfileFromSupabase(
     typeof row?.xp === 'number' && Number.isFinite(row.xp)
       ? Math.max(0, Math.floor(row.xp))
       : undefined;
+  const supaRankLevel =
+    typeof row?.rank_level === 'number' && Number.isFinite(row.rank_level)
+      ? Math.max(1, Math.min(RANKS_CATALOG.length, Math.floor(row.rank_level)))
+      : undefined;
+  const rawRowExtra = (row ?? {}) as Record<string, unknown>;
+  const dbBadgeArray = [
+    ...(Array.isArray(rawRowExtra.rank_badges) ? rawRowExtra.rank_badges : []),
+    ...(Array.isArray(rawRowExtra.unlocked_badges)
+      ? rawRowExtra.unlocked_badges
+      : []),
+  ].filter((id): id is string => typeof id === 'string' && id.trim().length > 0);
+  const dbEquippedOrder =
+    typeof row?.equipped_rank_id === 'string'
+      ? RANKS_CATALOG.find((r) => r.id === row.equipped_rank_id)?.order ?? 1
+      : 1;
 
   const completedTaskIds = Array.from(
     new Set([
@@ -349,14 +379,36 @@ function buildUserProfileFromSupabase(
   );
 
   const rawXp = isFounder
-    ? Math.max(supaXp ?? 0, 5000)
+    ? Math.max(supaXp ?? 0, fallbackProfile?.xp ?? 0, 5000)
     : Math.max(
-        supaXp ?? base.xp ?? 0,
+        supaXp ?? 0,
+        fallbackProfile?.xp ?? 0,
+        base.xp ?? 0,
         completedTaskIds.includes('profile_complete')
           ? XP_REWARDS.PROFILE_COMPLETE
           : 0
       );
   const rankProgress = calculateRankProgress(rawXp);
+  const resolvedRankLevel = isFounder
+    ? RANKS_CATALOG.length
+    : Math.max(
+        rankProgress.rankLevel,
+        supaRankLevel ?? 1,
+        fallbackProfile?.rankLevel ?? 1,
+        dbEquippedOrder
+      );
+  const combinedUnlockedRankIds = isFounder
+    ? RANKS_CATALOG.map((r) => r.id)
+    : Array.from(
+        new Set([
+          ...rankProgress.unlockedRankIds,
+          ...(fallbackProfile?.unlockedRankIds ?? []),
+          ...dbBadgeArray,
+          ...RANKS_CATALOG.filter((r) => r.order <= resolvedRankLevel).map(
+            (r) => r.id
+          ),
+        ])
+      );
 
   const localSeenFlag = loadHasSeenOnboardingFlag(supaUser.id);
   const resolvedHasSeenOnboarding =
@@ -427,26 +479,20 @@ function buildUserProfileFromSupabase(
     codUid: resolvedUid,
     role,
     gender: resolvedGender,
-    avatarUrl: String(
-      row?.avatar_url ||
-        meta.avatar_url ||
-        fallbackProfile?.avatarUrl ||
-        base.avatarUrl
-    ),
+    avatarUrl: resolvedAvatarUrl,
     statusText: String(
       row?.status_text || fallbackProfile?.statusText || base.statusText
     ),
     xp: rawXp,
-    rankLevel: isFounder ? 12 : rankProgress.rankLevel,
+    rankLevel: resolvedRankLevel,
     completedTaskIds,
     likedPostXpIds: combinedLikedPostXpIds,
     awardedFriendXpIds: combinedAwardedFriendXpIds,
-    unlockedRankIds: isFounder
-      ? RANKS_CATALOG.map((r) => r.id)
-      : rankProgress.unlockedRankIds,
+    unlockedRankIds: combinedUnlockedRankIds,
     equippedRankId: String(
       row?.equipped_rank_id ||
         fallbackProfile?.equippedRankId ||
+        RANKS_CATALOG.find((r) => r.order === resolvedRankLevel)?.id ||
         rankProgress.currentRank.id
     ),
     isFounder,
@@ -1323,6 +1369,7 @@ export async function syncProfileToServer(
     if (
       normalized.avatarUrl &&
       !normalized.avatarUrl.startsWith('data:') &&
+      !isGoogleAuthAvatarUrl(normalized.avatarUrl) &&
       meta.avatar_url !== normalized.avatarUrl
     ) {
       metaUpdate.avatar_url = normalized.avatarUrl;

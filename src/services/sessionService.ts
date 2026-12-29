@@ -625,6 +625,25 @@ export function isVipActive(
   return true;
 }
 
+export function isGoogleAuthAvatarUrl(url?: string | null): boolean {
+  const clean = (url ?? '').trim().toLowerCase();
+  if (!clean) return false;
+  return (
+    clean.includes('googleusercontent.com') ||
+    clean.includes('lh3.google') ||
+    clean.includes('ggpht.com')
+  );
+}
+
+export function isCustomSupabaseAvatarUrl(url?: string | null): boolean {
+  const clean = (url ?? '').trim().toLowerCase();
+  if (!clean) return false;
+  return (
+    clean.includes('/storage/v1/object/') ||
+    clean.includes('supabase.co/storage')
+  );
+}
+
 export function normalizeUserProfile(raw: UserProfile): UserProfile {
   const cleanEmail = raw.email?.trim().toLowerCase();
   const isFounder = Boolean(cleanEmail === FOUNDER_EMAIL);
@@ -665,9 +684,45 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
   }
 
   const progress = calculateRankProgress(xp);
-  const unlockedRankIds = isFounder
-    ? [...ALL_RANK_IDS]
-    : progress.unlockedRankIds;
+  const rawRankLevel =
+    typeof raw.rankLevel === 'number' && Number.isFinite(raw.rankLevel)
+      ? Math.max(1, Math.min(RANKS_CATALOG.length, Math.floor(raw.rankLevel)))
+      : 1;
+  const rawUnlockedIds = Array.isArray(raw.unlockedRankIds)
+    ? raw.unlockedRankIds.filter((id) => ALL_RANK_IDS.includes(id))
+    : [];
+  const highestUnlockedOrder = rawUnlockedIds.reduce((maxOrder, id) => {
+    const match = RANKS_CATALOG.find((r) => r.id === id);
+    return match ? Math.max(maxOrder, match.order) : maxOrder;
+  }, 1);
+  const equippedOrder =
+    raw.equippedRankId && ALL_RANK_IDS.includes(raw.equippedRankId)
+      ? RANKS_CATALOG.find((r) => r.id === raw.equippedRankId)?.order ?? 1
+      : 1;
+
+  const effectiveRankLevel = isFounder
+    ? RANKS_CATALOG.length
+    : Math.max(
+        progress.rankLevel,
+        rawRankLevel,
+        highestUnlockedOrder,
+        equippedOrder
+      );
+
+  const unlockedSet = new Set<string>(
+    isFounder
+      ? [...ALL_RANK_IDS]
+      : [
+          ...progress.unlockedRankIds,
+          ...rawUnlockedIds,
+          ...RANKS_CATALOG.filter((r) => r.order <= effectiveRankLevel).map(
+            (r) => r.id
+          ),
+        ]
+  );
+  const unlockedRankIds = RANKS_CATALOG.filter((r) => unlockedSet.has(r.id)).map(
+    (r) => r.id
+  );
 
   const equippedRankId = isFounder
     ? raw.equippedRankId && ALL_RANK_IDS.includes(raw.equippedRankId)
@@ -675,7 +730,8 @@ export function normalizeUserProfile(raw: UserProfile): UserProfile {
       : 'rank-12'
     : raw.equippedRankId && unlockedRankIds.includes(raw.equippedRankId)
     ? raw.equippedRankId
-    : progress.currentRank.id;
+    : RANKS_CATALOG.find((r) => r.order === effectiveRankLevel)?.id ??
+      progress.currentRank.id;
 
   const normalizedGender =
     normalizePlayerGender(raw.gender) ?? cachedSetup?.gender ?? null;

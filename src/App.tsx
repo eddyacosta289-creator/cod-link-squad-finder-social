@@ -2017,6 +2017,8 @@ export default function App() {
             xp?: number | null;
             rank_level?: number | null;
             equipped_rank_id?: string | null;
+            rank_badges?: string[] | null;
+            unlocked_badges?: string[] | null;
             is_creator?: boolean | null;
             is_verified_creator?: boolean | null;
             creator_status?: string | null;
@@ -2171,12 +2173,97 @@ export default function App() {
                   ? typedRow.has_seen_creator_onboarding
                   : current.hasSeenCreatorOnboarding,
               xp: nextXp,
-              rankLevel:
-                typeof typedRow.rank_level === 'number'
-                  ? typedRow.rank_level
-                  : current.rankLevel,
+              rankLevel: (() => {
+                const dbRankLevel =
+                  typeof typedRow.rank_level === 'number' &&
+                  Number.isFinite(typedRow.rank_level)
+                    ? Math.max(
+                        1,
+                        Math.min(
+                          RANKS_CATALOG.length,
+                          Math.floor(typedRow.rank_level)
+                        )
+                      )
+                    : 1;
+                const currentRankLevel =
+                  typeof current.rankLevel === 'number' &&
+                  Number.isFinite(current.rankLevel)
+                    ? Math.max(
+                        1,
+                        Math.min(
+                          RANKS_CATALOG.length,
+                          Math.floor(current.rankLevel)
+                        )
+                      )
+                    : 1;
+                const xpRankLevel = calculateRankProgress(nextXp).rankLevel;
+                return Math.max(currentRankLevel, dbRankLevel, xpRankLevel);
+              })(),
+              unlockedRankIds: (() => {
+                const validCatalogIds = new Set(
+                  RANKS_CATALOG.map((r) => r.id)
+                );
+                const dbRankLevel =
+                  typeof typedRow.rank_level === 'number' &&
+                  Number.isFinite(typedRow.rank_level)
+                    ? Math.max(
+                        1,
+                        Math.min(
+                          RANKS_CATALOG.length,
+                          Math.floor(typedRow.rank_level)
+                        )
+                      )
+                    : 1;
+                const currentRankLevel =
+                  typeof current.rankLevel === 'number' &&
+                  Number.isFinite(current.rankLevel)
+                    ? Math.max(
+                        1,
+                        Math.min(
+                          RANKS_CATALOG.length,
+                          Math.floor(current.rankLevel)
+                        )
+                      )
+                    : 1;
+                const xpProgress = calculateRankProgress(nextXp);
+                const optionalDbBadges = [
+                  ...(Array.isArray(typedRow.rank_badges)
+                    ? typedRow.rank_badges
+                    : []),
+                  ...(Array.isArray(typedRow.unlocked_badges)
+                    ? typedRow.unlocked_badges
+                    : []),
+                ].filter(
+                  (id): id is string =>
+                    typeof id === 'string' && validCatalogIds.has(id)
+                );
+                const currentBadges = Array.isArray(current.unlockedRankIds)
+                  ? current.unlockedRankIds.filter((id) =>
+                      validCatalogIds.has(id)
+                    )
+                  : [];
+                const maxOrder = Math.max(
+                  currentRankLevel,
+                  dbRankLevel,
+                  xpProgress.rankLevel
+                );
+                const merged = new Set<string>([
+                  ...xpProgress.unlockedRankIds,
+                  ...currentBadges,
+                  ...optionalDbBadges,
+                  ...RANKS_CATALOG.filter((r) => r.order <= maxOrder).map(
+                    (r) => r.id
+                  ),
+                ]);
+                return RANKS_CATALOG.filter((r) => merged.has(r.id)).map(
+                  (r) => r.id
+                );
+              })(),
               equippedRankId:
-                typedRow.equipped_rank_id || current.equippedRankId,
+                typedRow.equipped_rank_id &&
+                RANKS_CATALOG.some((r) => r.id === typedRow.equipped_rank_id)
+                  ? typedRow.equipped_rank_id
+                  : current.equippedRankId,
             });
           });
           return;
@@ -4827,16 +4914,59 @@ export default function App() {
 
   const onlineFriendMap = new Map<string, OtherPlayerProfile>();
   for (const f of socialSnapshot.onlineFriends) {
-    if (!mutuallyBlockedIds.includes(f.id)) {
+    if (
+      f.id &&
+      f.id !== profile?.id &&
+      !mutuallyBlockedIds.includes(f.id)
+    ) {
       onlineFriendMap.set(f.id, f);
     }
   }
   for (const friendId of effectiveFriendIds) {
-    if (realtimeOnlineUsers[friendId] && !mutuallyBlockedIds.includes(friendId)) {
-      const known = socialSnapshot.playersById[friendId];
-      if (known) {
-        onlineFriendMap.set(friendId, { ...known, isOnline: true });
-      }
+    if (
+      !friendId ||
+      friendId === profile?.id ||
+      mutuallyBlockedIds.includes(friendId)
+    ) {
+      continue;
+    }
+    const pres = realtimeOnlineUsers[friendId];
+    if (!pres) continue;
+    const known = socialSnapshot.playersById[friendId];
+    if (known) {
+      onlineFriendMap.set(friendId, {
+        ...known,
+        isOnline: true,
+        lastSeen: pres.online_at ?? known.lastSeen,
+      });
+    } else {
+      onlineFriendMap.set(friendId, {
+        id: friendId,
+        gamerTag: pres.username || 'Operador',
+        codUid: pres.cod_uid || '',
+        role: 'Rusher',
+        statusText: 'Conectado en COD LINK',
+        avatarUrl: pres.avatar_url || MEDIA_ASSETS.avatarGhost,
+        xp: 0,
+        rankLevel: 1,
+        equippedRankId: 'rank-01',
+        unlockedRankIds: ['rank-01'],
+        isVip: false,
+        isFounder: isFounderGamerTag(pres.username),
+        isOnline: true,
+        lastSeen: pres.online_at,
+        friendsList: [],
+        receivedGifts: [],
+        privacy: {
+          badges: 'todos',
+          rank: 'todos',
+          friends: 'todos',
+          wall: 'todos',
+          gifts: 'todos',
+          contactMode: 'publico',
+          showCodUidPublic: false,
+        },
+      });
     }
   }
   const visibleOnlineFriends = Array.from(onlineFriendMap.values());

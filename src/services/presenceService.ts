@@ -54,7 +54,7 @@ export interface OnlinePresenceUser {
   online_at?: string;
 }
 
-const RECENT_LAST_SEEN_MS = 95_000;
+const RECENT_LAST_SEEN_MS = 120_000;
 
 export function isRecentlyActiveLastSeen(
   lastSeen?: string | null,
@@ -123,20 +123,7 @@ export async function fetchPublicProfilesByIds(
   );
   if (uniqueIds.length === 0) return [];
 
-  // 1. Consulta exacta a public.profiles con las columnas reales confirmadas
-  const exactRes = await supabase
-    .from('profiles')
-    .select(PUBLIC_PROFILE_REAL_COLUMNS)
-    .in('id', uniqueIds);
-  if (
-    !exactRes.error &&
-    Array.isArray(exactRes.data) &&
-    exactRes.data.length > 0
-  ) {
-    return exactRes.data as unknown as SupabaseProfileRow[];
-  }
-
-  // 2. Respaldo con select('*') si RLS permite columnas extra
+  // 1. Intentar select('*') en public.profiles para traer también is_online, last_seen, xp, rank_level y equipped_rank_id si existen
   const fullRes = await supabase
     .from('profiles')
     .select('*')
@@ -147,6 +134,19 @@ export async function fetchPublicProfilesByIds(
     fullRes.data.length > 0
   ) {
     return fullRes.data as SupabaseProfileRow[];
+  }
+
+  // 2. Respaldo exacto con columnas base confirmadas de public.profiles
+  const exactRes = await supabase
+    .from('profiles')
+    .select(PUBLIC_PROFILE_REAL_COLUMNS)
+    .in('id', uniqueIds);
+  if (
+    !exactRes.error &&
+    Array.isArray(exactRes.data) &&
+    exactRes.data.length > 0
+  ) {
+    return exactRes.data as unknown as SupabaseProfileRow[];
   }
 
   // 3. Respaldo con vista public_profiles si RLS restringe profiles
@@ -220,7 +220,20 @@ async function fetchPublicProfileDirectoryRows(): Promise<{
   data: SupabaseProfileRow[] | null;
   error: { code?: string; message?: string } | null;
 }> {
-  // 1. Consulta exacta a public.profiles ordenada por updated_at descendente
+  // 1. Intentar select('*') primero para incluir last_seen, is_online, xp y rank_level cuando existan
+  const directRes = await supabase
+    .from('profiles')
+    .select('*')
+    .limit(300);
+
+  if (!directRes.error && Array.isArray(directRes.data) && directRes.data.length > 0) {
+    return {
+      data: directRes.data as SupabaseProfileRow[],
+      error: null,
+    };
+  }
+
+  // 2. Respaldo exacto a public.profiles ordenada por updated_at descendente
   const exactRes = await supabase
     .from('profiles')
     .select(PUBLIC_PROFILE_REAL_COLUMNS)
@@ -230,19 +243,6 @@ async function fetchPublicProfileDirectoryRows(): Promise<{
   if (!exactRes.error && Array.isArray(exactRes.data) && exactRes.data.length > 0) {
     return {
       data: exactRes.data as unknown as SupabaseProfileRow[],
-      error: null,
-    };
-  }
-
-  // 2. Respaldo con select('*') en public.profiles
-  const directRes = await supabase
-    .from('profiles')
-    .select('*')
-    .limit(300);
-
-  if (!directRes.error && Array.isArray(directRes.data) && directRes.data.length > 0) {
-    return {
-      data: directRes.data as SupabaseProfileRow[],
       error: null,
     };
   }
@@ -1155,28 +1155,60 @@ export function subscribeToOnlineUsersPresence(
     onPresenceSync(byId);
   };
 
+  const trackSelf = async () => {
+    try {
+      await channel.track({
+        user_id: currentUser.user_id,
+        username: currentUser.username,
+        avatar_url: currentUser.avatar_url,
+        cod_uid: currentUser.cod_uid,
+        online_at: new Date().toISOString(),
+      });
+      emitSync();
+    } catch {
+      // ignore transient track failure
+    }
+  };
+
   channel
     .on('presence', { event: 'sync' }, emitSync)
     .on('presence', { event: 'join' }, emitSync)
     .on('presence', { event: 'leave' }, emitSync)
     .subscribe(async (status) => {
       if (status === 'SUBSCRIBED') {
-        try {
-          await channel.track({
-            user_id: currentUser.user_id,
-            username: currentUser.username,
-            avatar_url: currentUser.avatar_url,
-            cod_uid: currentUser.cod_uid,
-            online_at: new Date().toISOString(),
-          });
-          emitSync();
-        } catch {
-          // ignore transient track failure
-        }
+        await trackSelf();
       }
     });
 
+  const handleVisibility = () => {
+    if (document.visibilityState === 'visible') {
+      trackSelf();
+    }
+  };
+  const handleOnline = () => {
+    trackSelf();
+  };
+  const heartbeat = window.setInterval(() => {
+    if (document.visibilityState === 'visible') {
+      trackSelf();
+    }
+  }, 45_000);
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibility);
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('online', handleOnline);
+  }
+
   return () => {
+    window.clearInterval(heartbeat);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibility);
+    }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('online', handleOnline);
+    }
     channel.untrack().catch(() => {});
     supabase.removeChannel(channel);
   };
