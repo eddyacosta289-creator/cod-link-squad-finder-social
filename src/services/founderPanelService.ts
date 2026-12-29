@@ -154,13 +154,15 @@ export async function fetchFounderPanelMetrics(
     if (userIds.length > 0) {
       const { data: profileRows } = await supabase
         .from('profiles')
-        .select('id, username, gamer_tag, avatar_url')
+        .select('id, gamer_tag, username, full_name, avatar_url')
         .in('id', userIds);
 
       if (Array.isArray(profileRows)) {
         for (const p of profileRows as SupabaseProfileRow[]) {
           profileMap.set(p.id, {
-            gamerTag: String(p.username || p.gamer_tag || 'Operador').trim(),
+            gamerTag: String(
+              p.gamer_tag || p.username || p.full_name || 'Operador'
+            ).trim(),
             avatarUrl: String(p.avatar_url || ''),
           });
         }

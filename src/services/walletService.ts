@@ -367,7 +367,10 @@ export async function sendLcOrGiftViaRpc(input: {
           >;
           const senderLabel =
             String(
-              senderMeta.gamer_tag ?? senderMeta.username ?? 'Operador'
+              senderMeta.gamer_tag ??
+                senderMeta.username ??
+                senderMeta.full_name ??
+                'Operador'
             ).trim() || 'Operador';
           await supabase
             .from('wallet_transactions')

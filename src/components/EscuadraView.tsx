@@ -56,6 +56,10 @@ import { RankEmblem } from './RankEmblem';
 import { SquadVoiceVideoRoom } from './SquadVoiceVideoRoom';
 import { VerifiedCreatorBadge } from './VerifiedCreatorBadge';
 import {
+  SquadHistoryPanel,
+  resolveBestMemberName,
+} from './SquadHistoryPanel';
+import {
   ChatImageBubble,
   ChatImageLightbox,
   VoiceChatBar,
@@ -1136,9 +1140,12 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                             const memberPlayer = isSelf
                               ? undefined
                               : member.profile ?? extraPlayersById[member.userId];
-                            const memberName = isSelf
-                              ? profile.gamerTag
-                              : memberPlayer?.gamerTag || 'Operador';
+                            const memberName = resolveBestMemberName(
+                              member.userId,
+                              member.profile,
+                              extraPlayersById,
+                              profile
+                            );
                             const memberIsFounder = isSelf
                               ? isFounderEmail(profile.email) ||
                                 Boolean(profile.isFounder)
@@ -1470,6 +1477,15 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
               </div>
             )}
           </section>
+
+          <SquadHistoryPanel
+            profile={profile}
+            tacticalSquads={tacticalSquads}
+            allTacticalSquads={visibleAllSquads}
+            extraPlayersById={extraPlayersById}
+            onOpenCreateSquad={onOpenCreateSquad}
+            onOpenActiveSquad={(squadId) => setActiveSquadChannel(squadId)}
+          />
         </div>
       )}
 
@@ -1477,36 +1493,47 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
       {!showBlockedPanel &&
         spaceTab === 'mi_escuadra' &&
         tacticalSquads.length === 0 && (
-          <section className="hud-panel hud-brackets rounded-xl p-6 text-center space-y-3">
-            <Shield className="w-9 h-9 text-[#F5C451]/80 mx-auto" aria-hidden="true" />
-            <div className="space-y-1">
-              <h2 className="font-display text-lg font-bold uppercase tracking-wide text-[#F1F3F5]">
-                Aún no tienes escuadra
-              </h2>
-              <p className="text-xs text-[#8B96A9] max-w-sm mx-auto">
-                Crea tu propia escuadra competitiva como Líder o únete a una escuadra disponible en la pestaña Activas.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-              {onOpenCreateSquad && (
+          <div className="space-y-4">
+            <section className="hud-panel hud-brackets rounded-xl p-6 text-center space-y-3">
+              <Shield className="w-9 h-9 text-[#F5C451]/80 mx-auto" aria-hidden="true" />
+              <div className="space-y-1">
+                <h2 className="font-display text-lg font-bold uppercase tracking-wide text-[#F1F3F5]">
+                  Aún no tienes escuadra
+                </h2>
+                <p className="text-xs text-[#8B96A9] max-w-sm mx-auto">
+                  Crea tu propia escuadra competitiva como Líder o únete a una escuadra disponible en la pestaña Activas.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                {onOpenCreateSquad && (
+                  <button
+                    type="button"
+                    onClick={onOpenCreateSquad}
+                    className="min-h-[38px] px-4 py-1.5 hud-bevel-btn bg-[#F5C451] hover:bg-[#E5B83B] text-[#0A0D12] text-xs font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" aria-hidden="true" />
+                    <span>Crear Escuadra</span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={onOpenCreateSquad}
-                  className="min-h-[38px] px-4 py-1.5 hud-bevel-btn bg-[#F5C451] hover:bg-[#E5B83B] text-[#0A0D12] text-xs font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
+                  onClick={() => setSpaceTab('activas')}
+                  className="min-h-[38px] px-4 py-1.5 hud-bevel-btn bg-[#131822] hover:bg-[#1D2636] border border-[#00E5FF]/40 text-xs font-bold text-[#67E8F9] cursor-pointer"
                 >
-                  <Plus className="w-4 h-4" aria-hidden="true" />
-                  <span>Crear Escuadra</span>
+                  Explorar Activas
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setSpaceTab('activas')}
-                className="min-h-[38px] px-4 py-1.5 hud-bevel-btn bg-[#131822] hover:bg-[#1D2636] border border-[#00E5FF]/40 text-xs font-bold text-[#67E8F9] cursor-pointer"
-              >
-                Explorar Activas
-              </button>
-            </div>
-          </section>
+              </div>
+            </section>
+
+            <SquadHistoryPanel
+              profile={profile}
+              tacticalSquads={tacticalSquads}
+              allTacticalSquads={visibleAllSquads}
+              extraPlayersById={extraPlayersById}
+              onOpenCreateSquad={onOpenCreateSquad}
+              onOpenActiveSquad={(squadId) => setActiveSquadChannel(squadId)}
+            />
+          </div>
         )}
 
       {/* PESTAÑA 2 (Mi Escuadra) y PESTAÑA 3 (Salas Globales): Cabecera + Chat en vivo */}
@@ -1801,8 +1828,12 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                         {pendingJoinRequestsForActiveSquad.map((req) => {
                           const applicant =
                             req.userProfile ?? extraPlayersById[req.userId];
-                          const applicantName =
-                            applicant?.gamerTag || 'Operador';
+                          const applicantName = resolveBestMemberName(
+                            req.userId,
+                            req.userProfile,
+                            extraPlayersById,
+                            profile
+                          );
                           const applicantIsVip = applicant
                             ? isVipActive(
                                 applicant.isVip,
@@ -2120,9 +2151,12 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                                 ? undefined
                                 : member.profile ??
                                   extraPlayersById[member.userId];
-                              const mName = isSelf
-                                ? profile.gamerTag
-                                : mp?.gamerTag || 'Operador';
+                              const mName = resolveBestMemberName(
+                                member.userId,
+                                member.profile,
+                                extraPlayersById,
+                                profile
+                              );
                               const targetIsFounder = Boolean(
                                 mp?.isFounder || isFounderGamerTag(mName)
                               );
@@ -3168,10 +3202,12 @@ export const EscuadraView: React.FC<EscuadraViewProps> = ({
                     {editingSquad.members.map((m) => {
                       const mp =
                         m.profile ?? extraPlayersById[m.userId];
-                      const mTag =
-                        m.userId === profile.id
-                          ? profile.gamerTag
-                          : mp?.gamerTag || 'Operador';
+                      const mTag = resolveBestMemberName(
+                        m.userId,
+                        m.profile,
+                        extraPlayersById,
+                        profile
+                      );
                       return (
                         <option key={m.userId} value={m.userId}>
                           {mTag}

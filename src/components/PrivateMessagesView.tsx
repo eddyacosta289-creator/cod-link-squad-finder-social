@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   Check,
@@ -10,7 +10,13 @@ import {
   Users,
 } from 'lucide-react';
 import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
+import { MEDIA_ASSETS } from '../data/assetRegistry';
 import { getRankById } from '../data/ranks';
+import {
+  fetchPublicProfilesByIds,
+  isPlaceholderOperatorName,
+  mapSupabaseRowToOtherPlayer,
+} from '../services/presenceService';
 import { extractPurchaseRequestFromMessageText } from '../services/purchaseRequestsService';
 import {
   FOUNDER_BADGE_LABEL,
@@ -53,12 +59,124 @@ export const PrivateMessagesView: React.FC<PrivateMessagesViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [filterTab, setFilterTab] = useState<PrivateFilterTab>('todos');
 
-  const otherPlayers = Object.values(extraPlayersById).filter(
-    (p) =>
-      p.id !== profile.id &&
-      p.gamerTag.toLowerCase() !== profile.gamerTag.toLowerCase() &&
-      !blockedIds.includes(p.id)
-  );
+  const [resolvedPeersById, setResolvedPeersById] = useState<
+    Record<string, OtherPlayerProfile>
+  >({});
+  const fetchedIdsRef = useRef<Set<string>>(new Set());
+
+  // Asegurar que los perfiles de conversaciones existentes se resuelvan desde Supabase (gamer_tag -> username -> full_name)
+  useEffect(() => {
+    const missingIds = Object.keys(privateChats).filter((peerId) => {
+      if (!peerId || peerId === profile.id || blockedIds.includes(peerId)) {
+        return false;
+      }
+      if (fetchedIdsRef.current.has(peerId)) return false;
+      const fromProps = extraPlayersById[peerId];
+      const fromLocal = resolvedPeersById[peerId];
+      const hasRealName =
+        (fromProps && !isPlaceholderOperatorName(fromProps.gamerTag)) ||
+        (fromLocal && !isPlaceholderOperatorName(fromLocal.gamerTag));
+      return !hasRealName;
+    });
+    if (missingIds.length === 0) return;
+    missingIds.forEach((id) => fetchedIdsRef.current.add(id));
+
+    let active = true;
+    fetchPublicProfilesByIds(missingIds)
+      .then((rows) => {
+        if (!active || !Array.isArray(rows) || rows.length === 0) return;
+        setResolvedPeersById((prev) => {
+          const next = { ...prev };
+          for (const row of rows) {
+            const mapped = mapSupabaseRowToOtherPlayer(row);
+            if (!mapped) continue;
+            const prevEntry = next[mapped.id];
+            const safeName = !isPlaceholderOperatorName(mapped.gamerTag)
+              ? mapped.gamerTag
+              : prevEntry?.gamerTag || 'Operador';
+            next[mapped.id] = { ...prevEntry, ...mapped, gamerTag: safeName };
+          }
+          return next;
+        });
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [privateChats, extraPlayersById, resolvedPeersById, profile.id, blockedIds]);
+
+  const otherPlayers = useMemo(() => {
+    const byId = new Map<string, OtherPlayerProfile>();
+
+    for (const p of Object.values(extraPlayersById)) {
+      if (!p?.id || p.id === profile.id || blockedIds.includes(p.id)) continue;
+      if (p.gamerTag.toLowerCase() === profile.gamerTag.toLowerCase()) continue;
+      const cached = resolvedPeersById[p.id];
+      const safeTag = !isPlaceholderOperatorName(p.gamerTag)
+        ? p.gamerTag
+        : cached && !isPlaceholderOperatorName(cached.gamerTag)
+        ? cached.gamerTag
+        : p.gamerTag || 'Operador';
+      byId.set(p.id, { ...(cached ?? {}), ...p, gamerTag: safeTag });
+    }
+
+    // Incluir siempre conversaciones activas aunque el perfil aún no esté en extraPlayersById
+    for (const [peerId, msgs] of Object.entries(privateChats)) {
+      if (!peerId || peerId === profile.id || blockedIds.includes(peerId)) continue;
+      if (!Array.isArray(msgs) || msgs.length === 0) continue;
+      if (byId.has(peerId)) continue;
+      const cached = resolvedPeersById[peerId];
+      const peerMsg = [...msgs]
+        .reverse()
+        .find((m) => m.senderId === peerId && !isPlaceholderOperatorName(m.senderName));
+      const resolvedTag =
+        cached && !isPlaceholderOperatorName(cached.gamerTag)
+          ? cached.gamerTag
+          : peerMsg?.senderName || 'Operador';
+      byId.set(
+        peerId,
+        cached
+          ? { ...cached, gamerTag: resolvedTag }
+          : {
+              id: peerId,
+              gamerTag: resolvedTag,
+              codUid: '',
+              role: 'Flex',
+              statusText: '',
+              avatarUrl: peerMsg?.senderAvatar || MEDIA_ASSETS.avatarGhost,
+              equippedRankId: peerMsg?.senderRankId || 'rank-01',
+              unlockedRankIds: [peerMsg?.senderRankId || 'rank-01'],
+              xp: 0,
+              isVip: Boolean(peerMsg?.senderIsVip),
+              vipExpiresAt: peerMsg?.senderVipExpiresAt ?? null,
+              gender: peerMsg?.senderGender ?? undefined,
+              isFounder: Boolean(peerMsg?.senderIsFounder),
+              isVerifiedCreator: Boolean(peerMsg?.senderIsVerifiedCreator),
+              founderFrameStyle: peerMsg?.senderFounderFrameStyle ?? null,
+              isOnline: false,
+              friendsList: [],
+              receivedGifts: [],
+              privacy: {
+                badges: 'todos',
+                rank: 'todos',
+                friends: 'todos',
+                wall: 'todos',
+                gifts: 'todos',
+              },
+            }
+      );
+    }
+
+    return Array.from(byId.values());
+  }, [
+    extraPlayersById,
+    resolvedPeersById,
+    privateChats,
+    profile.id,
+    profile.gamerTag,
+    blockedIds,
+  ]);
 
   const unreadByPeerId: Record<string, number> = {};
   let totalUnreadDirectMessages = 0;
@@ -369,7 +487,7 @@ export const PrivateMessagesView: React.FC<PrivateMessagesViewProps> = ({
                     </span>
                   )}
                   {lastMsg && (
-                    <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-mono-tabular text-[#6B7280]">
+                    <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-mono-tabular text-[#8B93A1]">
                       <span>{lastMsg.timestampLabel}</span>
                       {lastMsg.senderId === profile.id &&
                         (lastMsg.isOptimistic ||

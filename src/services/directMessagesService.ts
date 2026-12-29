@@ -20,6 +20,63 @@ import {
 } from './sessionService';
 
 const INLINE_IMG_MARKER_REGEX = /\n?\[img:(https?:\/\/[^\]]+)\]\s*$/i;
+const DM_CACHE_PREFIX = 'codlink_dm_history_cache_v1_';
+
+export function readCachedDirectMessages(
+  userId: string
+): Record<string, ChatMessage[]> {
+  try {
+    if (!userId || typeof window === 'undefined') return {};
+    const raw = window.localStorage.getItem(`${DM_CACHE_PREFIX}${userId}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, ChatMessage[]>;
+    if (!parsed || typeof parsed !== 'object') return {};
+    return parsed;
+  } catch {
+    return {};
+  }
+}
+
+export function writeCachedDirectMessages(
+  userId: string,
+  dmMap: Record<string, ChatMessage[]>
+): void {
+  try {
+    if (!userId || typeof window === 'undefined') return;
+    const trimmed: Record<string, ChatMessage[]> = {};
+    for (const [peerId, msgs] of Object.entries(dmMap)) {
+      if (!Array.isArray(msgs) || msgs.length === 0) continue;
+      trimmed[peerId] = msgs.slice(-80);
+    }
+    window.localStorage.setItem(
+      `${DM_CACHE_PREFIX}${userId}`,
+      JSON.stringify(trimmed)
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function mergeDirectMessageMaps(
+  base: Record<string, ChatMessage[]>,
+  incoming: Record<string, ChatMessage[]>
+): Record<string, ChatMessage[]> {
+  const result: Record<string, ChatMessage[]> = { ...base };
+  for (const [peerId, msgs] of Object.entries(incoming)) {
+    const existing = result[peerId] ?? [];
+    const byId = new Map<string, ChatMessage>();
+    for (const m of existing) {
+      if (m?.id) byId.set(m.id, m);
+    }
+    for (const m of msgs) {
+      if (m?.id) byId.set(m.id, m);
+    }
+    result[peerId] = Array.from(byId.values()).sort((a, b) =>
+      String(a.createdAtIso ?? '').localeCompare(String(b.createdAtIso ?? ''))
+    );
+  }
+  return result;
+}
 
 function sanitizeMediaUrl(raw: string | null | undefined): string | undefined {
   const clean = (raw ?? '').trim();
@@ -158,7 +215,8 @@ export async function fetchDirectMessagesForUser(
   currentUser: UserProfile,
   playersById: Record<string, OtherPlayerProfile>
 ): Promise<Record<string, ChatMessage[]>> {
-  if (!isSupabaseUuid(currentUser.id)) return {};
+  const cached = readCachedDirectMessages(currentUser.id);
+  if (!isSupabaseUuid(currentUser.id)) return cached;
 
   try {
     const [sentRes, recvRes] = await Promise.all([
@@ -177,7 +235,7 @@ export async function fetchDirectMessagesForUser(
     ]);
 
     if (sentRes.error && recvRes.error) {
-      return {};
+      return cached;
     }
 
     const byId = new Map<string, SupabaseDirectMessageRow>();
@@ -204,9 +262,21 @@ export async function fetchDirectMessagesForUser(
       grouped[mapped.peerId].push(mapped.message);
     }
 
-    return grouped;
+    // Si una de las dos consultas falló transitoriamente, fusionar con caché
+    const finalMap =
+      sentRes.error || recvRes.error
+        ? mergeDirectMessageMaps(cached, grouped)
+        : grouped;
+
+    if (Object.keys(finalMap).length > 0) {
+      writeCachedDirectMessages(currentUser.id, finalMap);
+    } else if (Object.keys(cached).length > 0) {
+      return cached;
+    }
+
+    return finalMap;
   } catch {
-    return {};
+    return cached;
   }
 }
 

@@ -568,7 +568,11 @@ function mapFounderCreatorAccountRows(
     .filter((r) => Boolean(r?.id))
     .map((row): FounderCreatorAccountRecord => {
       const rawTag = String(
-        row.username || row.gamer_tag || row.email?.split('@')[0] || 'Operador'
+        row.gamer_tag ||
+          row.username ||
+          row.full_name ||
+          row.email?.split('@')[0] ||
+          'Operador'
       ).trim();
       const isFounder = row.email
         ? isFounderEmail(row.email)

@@ -135,8 +135,11 @@ import {
   fetchDirectMessagesForUser,
   mapDirectMessageRow,
   markDirectMessagesAsReadInSupabase,
+  mergeDirectMessageMaps,
+  readCachedDirectMessages,
   sendDirectMessageInSupabase,
   subscribeToDirectMessages,
+  writeCachedDirectMessages,
 } from './services/directMessagesService';
 import {
   FounderVipSource,
@@ -2355,7 +2358,17 @@ export default function App() {
           ? fetchDirectMessagesForUser(latestUser, snap.playersById).then(
               (dmMap) => {
                 if (!active) return;
-                setPrivateChats(dmMap);
+                setPrivateChats((prev) => {
+                  const cached = readCachedDirectMessages(uid);
+                  const merged = mergeDirectMessageMaps(
+                    mergeDirectMessageMaps(cached, prev),
+                    dmMap
+                  );
+                  if (Object.keys(merged).length > 0) {
+                    writeCachedDirectMessages(uid, merged);
+                  }
+                  return merged;
+                });
                 if (initialSeed) {
                   setNotifications((prev) =>
                     mergeRecentDmNotifications(
@@ -3609,12 +3622,24 @@ export default function App() {
         refreshSocial(supabaseUserId, false).catch(() => {});
       } else if (currentView === 'privados') {
         if (profileRef.current) {
+          const uidForDm = profileRef.current.id;
+          const cachedDm = readCachedDirectMessages(uidForDm);
+          if (Object.keys(cachedDm).length > 0) {
+            setPrivateChats((prev) => mergeDirectMessageMaps(cachedDm, prev));
+          }
           fetchDirectMessagesForUser(
             profileRef.current,
             playersByIdRef.current
           )
             .then((dmMap) => {
-              if (active) setPrivateChats(dmMap);
+              if (!active) return;
+              setPrivateChats((prev) => {
+                const merged = mergeDirectMessageMaps(prev, dmMap);
+                if (Object.keys(merged).length > 0) {
+                  writeCachedDirectMessages(uidForDm, merged);
+                }
+                return merged;
+              });
             })
             .catch(() => {});
         }
@@ -6300,7 +6325,15 @@ export default function App() {
       ...prev.filter((r) => r.id !== created.id),
     ]);
     fetchDirectMessagesForUser(profile, socialSnapshot.playersById)
-      .then(setPrivateChats)
+      .then((dmMap) => {
+        setPrivateChats((prev) => {
+          const merged = mergeDirectMessageMaps(prev, dmMap);
+          if (Object.keys(merged).length > 0) {
+            writeCachedDirectMessages(profile.id, merged);
+          }
+          return merged;
+        });
+      })
       .catch(() => {});
     const methodLabel =
       input.paymentMethod === 'binance_pay' ? 'Binance Pay' : 'PayPal';

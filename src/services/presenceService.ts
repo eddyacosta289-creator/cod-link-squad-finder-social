@@ -130,11 +130,11 @@ export function pickProfileDisplayName(
 ): string {
   if (!row) return 'Operador';
   const candidates = [
+    row.gamer_tag,
+    row.username,
     row.full_name,
     row.display_name,
-    row.username,
     row.handle,
-    row.gamer_tag,
     row.creator_display_name,
     row.email ? row.email.split('@')[0] : null,
   ];

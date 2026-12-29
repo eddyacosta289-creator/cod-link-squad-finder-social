@@ -121,7 +121,7 @@ export function mapPurchaseRequestRow(
   return {
     id: String(row.id),
     userId: String(row.user_id ?? '').trim(),
-    username: String(row.username || row.gamer_tag || 'Operador').trim(),
+    username: String(row.gamer_tag || row.username || 'Operador').trim(),
     gamerTag: String(row.gamer_tag || row.username || 'Operador').trim(),
     gameId: String(row.game_id || '').trim(),
     requestType: reqType,

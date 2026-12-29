@@ -225,10 +225,18 @@ export async function fetchUserReportsForFounder(
       reporterId,
       reportedUserId,
       reporterHandle: String(
-        reporter?.gamer_tag ?? r.reporter_handle ?? 'Operador'
+        reporter?.gamer_tag ||
+          reporter?.username ||
+          (reporter as { full_name?: string | null } | undefined)?.full_name ||
+          r.reporter_handle ||
+          'Operador'
       ),
       reportedHandle: String(
-        reported?.gamer_tag ?? r.reported_handle ?? 'Usuario'
+        reported?.gamer_tag ||
+          reported?.username ||
+          (reported as { full_name?: string | null } | undefined)?.full_name ||
+          r.reported_handle ||
+          'Usuario'
       ),
       reporterAvatar:
         typeof reporter?.avatar_url === 'string' ? reporter.avatar_url : undefined,
