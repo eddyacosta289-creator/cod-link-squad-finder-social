@@ -150,25 +150,6 @@ export function formatPackageSummaryLabel(pkg: LinkCoinPackage): string {
   return `${pkg.label} (${totalCoins.toLocaleString('es-ES')} LC)`;
 }
 
-export const LINK_COIN_PASS_CHESTS: LinkCoinPackage[] = [
-  {
-    id: 'lc-chest-weekly',
-    coins: 600,
-    bonusCoins: 90,
-    usdPrice: 7.8,
-    label: 'Cofre Semanal de LC',
-    imageUrl: CODLINK_ASSETS.linkCoin6,
-  },
-  {
-    id: 'lc-pass-monthly',
-    coins: 1500,
-    bonusCoins: 300,
-    usdPrice: 19.5,
-    label: 'Pase Mensual de LC',
-    imageUrl: CODLINK_ASSETS.lcTorvellino,
-  },
-];
-
 export const ASSISTED_RECHARGE_PRESETS: LinkCoinPackage[] = [
   {
     id: 'lc-assisted-500',

@@ -18,7 +18,6 @@ import {
   Lock,
   Maximize2,
   MessageCircle,
-  Package,
   QrCode,
   Search,
   Send,
@@ -34,7 +33,6 @@ import { ALL_GIFTS_CATALOG } from '../data/gifts';
 import {
   ASSISTED_RECHARGE_PRESETS,
   LINK_COIN_PACKAGES,
-  LINK_COIN_PASS_CHESTS,
   OFFICIAL_BINANCE_PAY_ID,
   OFFICIAL_BINANCE_PAY_URL,
   OFFICIAL_PAYPAL_EMAIL,
@@ -1326,116 +1324,102 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
               </div>
 
               <p className="text-xs text-[#B4BCC8] leading-relaxed">
-                Ideal para pagos manuales o regionales (PayPal, Binance Pay o transferencia coordinada). Elige el monto, adjunta tu comprobante y tu solicitud quedará <strong className="text-[#FDE68A]">pendiente</strong> para revisión de <strong className="text-[#F1F3F5]">Eddyboom28</strong>.
+                Ideal para pagos manuales o regionales (PayPal, Binance Pay o transferencia coordinada). Elige un monto de Link Coins o un Lote Promocional, adjunta tu comprobante y tu solicitud quedará <strong className="text-[#FDE68A]">pendiente</strong> para revisión de <strong className="text-[#F1F3F5]">Eddyboom28</strong>.
               </p>
 
-              <div className="flex flex-wrap gap-1.5">
-                {ASSISTED_RECHARGE_PRESETS.map((preset) => {
-                  const selected = assistedPresetId === preset.id;
-                  const total = preset.coins + preset.bonusCoins;
+              <div className="space-y-2.5">
+                <div className="space-y-1.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#7DD3FC]">
+                    Link Coins
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {ASSISTED_RECHARGE_PRESETS.map((preset) => {
+                      const selected = assistedPresetId === preset.id;
+                      const total = preset.coins + preset.bonusCoins;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => setAssistedPresetId(preset.id)}
+                          className={`min-h-[36px] px-2.5 py-1 rounded-lg border text-xs font-mono-tabular font-semibold cursor-pointer transition-colors ${
+                            selected
+                              ? 'bg-[#38BDF8]/20 border-[#38BDF8] text-[#E0F2FE]'
+                              : 'bg-[#0B0E14] border-[#252D3B] text-[#9CA3AF] hover:text-[#F1F3F5]'
+                          }`}
+                        >
+                          {total.toLocaleString('es-ES')} LC · ${preset.usdPrice.toFixed(2)} USD/USDT
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#F5C451]">
+                    Lotes Promocionales
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {PROMOTIONAL_COMBO_BUNDLES.map((combo) => {
+                      const selected = assistedPresetId === combo.id;
+                      return (
+                        <button
+                          key={combo.id}
+                          type="button"
+                          onClick={() => setAssistedPresetId(combo.id)}
+                          className={`min-h-[36px] px-2.5 py-1 rounded-lg border text-xs font-mono-tabular font-bold cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
+                            selected
+                              ? 'bg-[#F5C451]/20 border-[#F5C451] text-[#FDE68A]'
+                              : 'bg-[#0B0E14] border-[#3A3018] text-[#D4B46A] hover:text-[#FDE68A]'
+                          }`}
+                        >
+                          <Sparkles className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>
+                            {combo.label} · ${combo.usdPrice.toFixed(2)} USD/USDT
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {(() => {
+                  const assistedOptions = [
+                    ...ASSISTED_RECHARGE_PRESETS,
+                    ...PROMOTIONAL_COMBO_BUNDLES,
+                  ];
+                  const selectedAssisted =
+                    assistedOptions.find((p) => p.id === assistedPresetId) ??
+                    ASSISTED_RECHARGE_PRESETS[0];
+                  if (!selectedAssisted.isCombo) return null;
                   return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => setAssistedPresetId(preset.id)}
-                      className={`min-h-[34px] px-2.5 py-1 rounded-lg border text-xs font-mono-tabular font-semibold cursor-pointer transition-colors ${
-                        selected
-                          ? 'bg-[#38BDF8]/20 border-[#38BDF8] text-[#E0F2FE]'
-                          : 'bg-[#0B0E14] border-[#252D3B] text-[#9CA3AF] hover:text-[#F1F3F5]'
-                      }`}
-                    >
-                      {total.toLocaleString('es-ES')} LC · ${preset.usdPrice.toFixed(2)} USD/USDT
-                    </button>
+                    <div className="p-2.5 rounded-lg bg-[#161209] border border-[#F5C451]/40 text-[11px] text-[#FDE68A] leading-snug">
+                      <span className="font-bold">Seleccionado: </span>
+                      {formatPackageSummaryLabel(selectedAssisted)} (${selectedAssisted.usdPrice.toFixed(2)} USD/USDT)
+                    </div>
                   );
-                })}
+                })()}
               </div>
 
               <button
                 type="button"
                 onClick={() => {
+                  const assistedOptions = [
+                    ...ASSISTED_RECHARGE_PRESETS,
+                    ...PROMOTIONAL_COMBO_BUNDLES,
+                  ];
                   const chosen =
-                    ASSISTED_RECHARGE_PRESETS.find(
-                      (p) => p.id === assistedPresetId
-                    ) ?? ASSISTED_RECHARGE_PRESETS[0];
+                    assistedOptions.find((p) => p.id === assistedPresetId) ??
+                    ASSISTED_RECHARGE_PRESETS[0];
                   setFeedback('');
                   setSubmitError('');
                   clearSelectedReceipt();
                   setCheckout({ kind: 'coins', pkg: chosen });
                 }}
-                className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-[#0EA5E9]/20 hover:bg-[#0EA5E9]/30 border border-[#38BDF8]/55 text-[#E0F2FE] text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-[#0EA5E9]/20 hover:bg-[#0EA5E9]/30 border border-[#38BDF8]/55 text-[#E0F2FE] text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
                 <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Registrar solicitud con comprobante</span>
               </button>
-            </div>
-
-            {/* 3. Opción: Pase / Cofre de LC */}
-            <div className="mt-5 p-4 rounded-xl bg-gradient-to-br from-[#1B160C] via-[#131720] to-[#121D1A] border border-[#E2A43B]/45 space-y-3">
-              <div className="flex items-start justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-2">
-                  <Package
-                    className="w-4 h-4 text-[#FACC15] shrink-0"
-                    aria-hidden="true"
-                  />
-                  <h3 className="text-sm font-bold text-[#F1F3F5]">
-                    Pase / Cofre de LC
-                  </h3>
-                </div>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#E2A43B]/20 border border-[#E2A43B]/45 text-[10px] font-bold text-[#FDE68A]">
-                  <Sparkles className="w-2.5 h-2.5" aria-hidden="true" />
-                  Bono extra LC
-                </span>
-              </div>
-
-              <p className="text-xs text-[#B4BCC8] leading-relaxed">
-                Paquetes con bono adicional pensados para enviar <strong className="text-[#F1F3F5]">Regalos VIP Premium</strong> o comprar tickets de la <strong className="text-[#FACC15]">Ruleta Táctica</strong>.
-              </p>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {LINK_COIN_PASS_CHESTS.map((chest) => {
-                  const total = chest.coins + chest.bonusCoins;
-                  const bonusPct = Math.round(
-                    (chest.bonusCoins / chest.coins) * 100
-                  );
-                  return (
-                    <div
-                      key={chest.id}
-                      className="p-3 rounded-xl bg-[#0D1117] border border-[#2C3340] flex flex-col justify-between gap-2.5"
-                    >
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between gap-1.5">
-                          <p className="text-xs font-bold text-[#F1F3F5]">
-                            {chest.label}
-                          </p>
-                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-[#6EE7B7] text-[10px] font-bold">
-                            +{bonusPct}%
-                          </span>
-                        </div>
-                        <p className="text-sm font-extrabold font-mono-tabular text-[#FACC15]">
-                          {total.toLocaleString('es-ES')} LC totales
-                        </p>
-                        <p className="text-[11px] text-[#9CA3AF]">
-                          {chest.coins.toLocaleString('es-ES')} base +{' '}
-                          {chest.bonusCoins} bonus
-                        </p>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setFeedback('');
-                          setSubmitError('');
-                          clearSelectedReceipt();
-                          setCheckout({ kind: 'coins', pkg: chest });
-                        }}
-                        className="w-full min-h-[38px] px-3 py-1.5 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold cursor-pointer transition-colors"
-                      >
-                        Adquirir · ${chest.usdPrice.toFixed(2)} USD / USDT
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
             </div>
 
             {/* 3B. Reglas de Regalos y Bonos */}
