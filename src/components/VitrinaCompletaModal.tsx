@@ -32,6 +32,7 @@ import {
 import { GiftArtwork } from './GiftArtwork';
 import { OperatorAvatar } from './OperatorAvatar';
 import { BundleVoucherBanner } from './BundleVoucherBanner';
+import { GiftPreviewModal } from './GiftPreviewModal';
 import {
   getGiftDescription,
   resolveCatalogGift,
@@ -157,9 +158,35 @@ export const GiftUnitsDetailModal: React.FC<GiftUnitsDetailModalProps> = ({
               <X className="w-4 h-4" />
             </button>
           </div>
+          <div className="mt-3 flex items-center gap-2 flex-wrap">
+            <span
+              className={`px-2 py-0.5 rounded-md border text-[10px] font-bold uppercase tracking-wide ${
+                gift.isVipExclusive || gift.tier === 'vip'
+                  ? 'bg-[#F97316]/20 border-[#F97316]/55 text-[#FACC15]'
+                  : 'bg-[#2563EB]/20 border-[#3B82F6]/50 text-[#93C5FD]'
+              }`}
+            >
+              {gift.isVipExclusive || gift.tier === 'vip'
+                ? 'VIP Premium'
+                : 'Táctico'}
+            </span>
+            <span className="px-2 py-0.5 rounded-md bg-[#181C24] border border-[#2C3545] text-[10px] font-mono-tabular font-bold text-[#F5C451]">
+              {gift.coinCost === 0 && !gift.isVipExclusive
+                ? 'GRATIS (0 LC)'
+                : `Valor ref. ${gift.coinCost.toLocaleString('es-ES')} LC`}
+            </span>
+          </div>
         </div>
 
         <div className="p-4 sm:p-5 overflow-y-auto space-y-2.5 flex-1">
+          <div className="mx-auto w-28 h-28 rounded-2xl bg-[#0B0D12] border border-[#E2A43B]/30 flex items-center justify-center p-2">
+            <GiftArtwork
+              gift={gift}
+              size="xl"
+              hideVipBadge
+              className="w-full h-full object-contain"
+            />
+          </div>
           <p className="text-xs text-[#D1D5DB] leading-relaxed p-3 rounded-xl bg-[#0F1216] border border-[#222731]">
             {getGiftDescription(gift)}
           </p>
@@ -273,6 +300,9 @@ export const VitrinaCompletaModal: React.FC<VitrinaCompletaModalProps> = ({
     gift: GiftItem;
     count: number;
   } | null>(null);
+  const [previewCatalogGift, setPreviewCatalogGift] = useState<GiftItem | null>(
+    null
+  );
 
   const isFounder = isStrictFounderAccount(profile);
   const effectiveVip = isVipActive(
@@ -436,14 +466,15 @@ export const VitrinaCompletaModal: React.FC<VitrinaCompletaModalProps> = ({
 
         {/* Contenido Sala de Trofeos */}
         <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-4">
+          <BundleVoucherBanner
+            profile={profile}
+            compact
+            onGiftRedeemed={({ gift, unit }) =>
+              onBundleGiftRedeemed?.({ gift, unit })
+            }
+          />
           {activeTab === 'vitrina' && (
             <>
-              <BundleVoucherBanner
-                profile={profile}
-                onGiftRedeemed={({ gift, unit }) =>
-                  onBundleGiftRedeemed?.({ gift, unit })
-                }
-              />
               {groupedReceived.length === 0 ? (
                 <div className="p-6 rounded-2xl bg-[#0F1216] border border-[#222731] text-center space-y-3">
                   <Gift
@@ -524,9 +555,11 @@ export const VitrinaCompletaModal: React.FC<VitrinaCompletaModalProps> = ({
                     const gift = resolveGiftForDisplay(rec.giftId);
                     if (!gift) return null;
                     return (
-                      <div
+                      <button
                         key={`${rec.giftId}-${rec.fromOrToTag}-${idx}`}
-                        className="relative p-3.5 rounded-2xl bg-[#0F1216] border border-[#242A36] flex flex-col items-center text-center"
+                        type="button"
+                        onClick={() => setPreviewCatalogGift(gift)}
+                        className="relative p-3.5 rounded-2xl bg-[#0F1216] hover:bg-[#161D29] border border-[#242A36] hover:border-[#3B82F6]/65 flex flex-col items-center text-center cursor-pointer transition-colors"
                       >
                         <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-lg bg-[#162133] border border-[#3B82F6]/50 text-xs font-mono-tabular font-bold text-[#60A5FA]">
                           x{rec.count}
@@ -538,7 +571,10 @@ export const VitrinaCompletaModal: React.FC<VitrinaCompletaModalProps> = ({
                         <p className="mt-1 text-[11px] text-[#9CA3AF] break-words">
                           Para {rec.fromOrToTag} · {rec.lastDateLabel}
                         </p>
-                      </div>
+                        <span className="mt-1 text-[10px] font-semibold text-[#60A5FA]">
+                          Ver especificaciones
+                        </span>
+                      </button>
                     );
                   })}
                 </div>
@@ -553,10 +589,19 @@ export const VitrinaCompletaModal: React.FC<VitrinaCompletaModalProps> = ({
                 return (
                   <div
                     key={gift.id}
-                    className={`relative p-3.5 rounded-2xl border flex flex-col items-center text-center ${
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setPreviewCatalogGift(gift)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setPreviewCatalogGift(gift);
+                      }
+                    }}
+                    className={`relative p-3.5 rounded-2xl border flex flex-col items-center text-center cursor-pointer transition-colors ${
                       isFreeGift
-                        ? 'bg-[#0F1E16] border-[#22C55E]/50'
-                        : 'bg-[#0F1216] border-[#222731]'
+                        ? 'bg-[#0F1E16] border-[#22C55E]/50 hover:border-[#22C55E]'
+                        : 'bg-[#0F1216] border-[#222731] hover:border-[#3B82F6]/65'
                     }`}
                   >
                     {isFreeGift && (
@@ -585,7 +630,8 @@ export const VitrinaCompletaModal: React.FC<VitrinaCompletaModalProps> = ({
                     <div className="mt-2.5 w-full grid grid-cols-2 gap-1.5">
                       <button
                         type="button"
-                        onClick={() => {
+                        onClick={(e) => {
+                          e.stopPropagation();
                           onClose();
                           onOpenSendGift(gift.id, 'self');
                         }}
@@ -595,7 +641,8 @@ export const VitrinaCompletaModal: React.FC<VitrinaCompletaModalProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
+                        onClick={(e) => {
+                          e.stopPropagation();
                           onClose();
                           onOpenSendGift(gift.id, 'other');
                         }}
@@ -634,7 +681,16 @@ export const VitrinaCompletaModal: React.FC<VitrinaCompletaModalProps> = ({
                   return (
                     <div
                       key={gift.id}
-                      className="relative p-3.5 rounded-2xl border flex flex-col items-center text-center bg-gradient-to-b from-[#1D150E] to-[#131419] border-[#F97316]/45"
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setPreviewCatalogGift(gift)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setPreviewCatalogGift(gift);
+                        }
+                      }}
+                      className="relative p-3.5 rounded-2xl border flex flex-col items-center text-center bg-gradient-to-b from-[#1D150E] to-[#131419] border-[#F97316]/45 hover:border-[#FACC15] cursor-pointer transition-colors"
                     >
                       {hasVipDiscount && (
                         <span className="absolute top-2.5 left-2.5 px-1.5 py-0.5 rounded bg-[#FACC15]/20 border border-[#FACC15]/60 text-[9px] font-bold text-[#FACC15] leading-none">
@@ -667,7 +723,8 @@ export const VitrinaCompletaModal: React.FC<VitrinaCompletaModalProps> = ({
                       <div className="mt-2.5 w-full grid grid-cols-2 gap-1.5">
                         <button
                           type="button"
-                          onClick={() => {
+                          onClick={(e) => {
+                            e.stopPropagation();
                             onClose();
                             onOpenSendGift(gift.id, 'self');
                           }}
@@ -677,7 +734,8 @@ export const VitrinaCompletaModal: React.FC<VitrinaCompletaModalProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
+                          onClick={(e) => {
+                            e.stopPropagation();
                             onClose();
                             onOpenSendGift(gift.id, 'other');
                           }}
@@ -702,6 +760,37 @@ export const VitrinaCompletaModal: React.FC<VitrinaCompletaModalProps> = ({
           units={profile.receivedGiftUnits ?? []}
           ownerAvatarUrl={profile.avatarUrl}
           onClose={() => setSelectedDetailGift(null)}
+        />
+      )}
+
+      {previewCatalogGift && (
+        <GiftPreviewModal
+          gift={previewCatalogGift}
+          profile={profile}
+          initialMode="other"
+          onSendToRecipient={(_recipient, gift) => {
+            setPreviewCatalogGift(null);
+            onClose();
+            onOpenSendGift(gift.id, 'other');
+          }}
+          onSaveToMyVitrina={(gift) => {
+            setPreviewCatalogGift(null);
+            onClose();
+            onOpenSendGift(gift.id, 'self');
+          }}
+          onVoucherRedeemed={({ gift, unit }) => {
+            onBundleGiftRedeemed?.({ gift, unit });
+          }}
+          onOpenVitrina={() => {
+            setPreviewCatalogGift(null);
+            setActiveTab('vitrina');
+          }}
+          onOpenEconomy={(focus) => {
+            setPreviewCatalogGift(null);
+            onClose();
+            _onOpenEconomy(focus);
+          }}
+          onClose={() => setPreviewCatalogGift(null)}
         />
       )}
     </div>

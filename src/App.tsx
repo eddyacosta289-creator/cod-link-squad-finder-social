@@ -9682,6 +9682,38 @@ export default function App() {
               : undefined
           }
           onSubmitPurchaseRequest={handleSubmitPurchaseRequest}
+          onBundleGiftRedeemed={({ gift, unit }) => {
+            const existingIdx = profile.receivedGifts.findIndex(
+              (item) => item.giftId === gift.id
+            );
+            const nextReceived = [...profile.receivedGifts];
+            if (existingIdx >= 0) {
+              nextReceived[existingIdx] = {
+                ...nextReceived[existingIdx],
+                count: nextReceived[existingIdx].count + 1,
+                lastDateLabel: 'Ahora',
+              };
+            } else {
+              nextReceived.unshift({
+                giftId: gift.id,
+                count: 1,
+                direction: 'received',
+                fromOrToTag: '',
+                lastDateLabel: 'Ahora',
+              });
+            }
+            const nextUnits = [unit, ...(profile.receivedGiftUnits ?? [])];
+            handleUpdateProfile({
+              ...profile,
+              receivedGifts: nextReceived,
+              receivedGiftUnits: nextUnits,
+            });
+          }}
+          onOpenVitrina={() => {
+            setEconomyModalState({ open: false });
+            setRefugioInitialTab('regalos');
+            handleNavigate('refugio');
+          }}
           onWalletTransferCompleted={({ recipient, amount, gift, result }) => {
             if (
               !isFounderAccount &&
@@ -9865,6 +9897,38 @@ export default function App() {
           blockedIds={mutuallyBlockedIds}
           profile={profile}
           onSendGift={handleSendGiftToPlayer}
+          onBundleGiftRedeemed={({ gift, unit }) => {
+            const existingIdx = profile.receivedGifts.findIndex(
+              (item) => item.giftId === gift.id
+            );
+            const nextReceived = [...profile.receivedGifts];
+            if (existingIdx >= 0) {
+              nextReceived[existingIdx] = {
+                ...nextReceived[existingIdx],
+                count: nextReceived[existingIdx].count + 1,
+                lastDateLabel: 'Ahora',
+              };
+            } else {
+              nextReceived.unshift({
+                giftId: gift.id,
+                count: 1,
+                direction: 'received',
+                fromOrToTag: '',
+                lastDateLabel: 'Ahora',
+              });
+            }
+            const nextUnits = [unit, ...(profile.receivedGiftUnits ?? [])];
+            handleUpdateProfile({
+              ...profile,
+              receivedGifts: nextReceived,
+              receivedGiftUnits: nextUnits,
+            });
+          }}
+          onOpenVitrina={() => {
+            setSendGiftModalState(null);
+            setRefugioInitialTab('regalos');
+            handleNavigate('refugio');
+          }}
           onOpenEconomy={(focus) => openEconomy(focus)}
           onOpenFounderChat={handleOpenFounderDirectChat}
           onClose={() => setSendGiftModalState(null)}

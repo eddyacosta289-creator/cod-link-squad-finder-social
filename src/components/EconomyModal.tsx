@@ -69,15 +69,21 @@ import {
   sendLcOrGiftViaRpc,
 } from '../services/walletService';
 import {
+  resolveBundleSpecFromPurchaseRequest,
+  UserBundleVouchers,
+} from '../services/bundleFulfillmentService';
+import {
   GiftItem,
   LinkCoinBundleItem,
   LinkCoinPackage,
   OtherPlayerProfile,
   PurchaseRequestRecord,
   PurchaseRequestStatus,
+  UserGiftUnitRecord,
   UserProfile,
   WalletTransactionRecord,
 } from '../types/codlink';
+import { BundleVoucherBanner } from './BundleVoucherBanner';
 import { FounderScheduleNotice } from './FounderScheduleNotice';
 import { GiftArtwork } from './GiftArtwork';
 import { OperatorAvatar } from './OperatorAvatar';
@@ -111,6 +117,12 @@ interface EconomyModalProps {
     gift?: GiftItem;
     result: SendLcOrGiftResult;
   }) => void;
+  onBundleGiftRedeemed?: (payload: {
+    gift: GiftItem;
+    unit: UserGiftUnitRecord;
+    vouchers: UserBundleVouchers;
+  }) => void;
+  onOpenVitrina?: () => void;
   onOpenFounderChat?: () => void;
   onOpenFounderPanel?: () => void;
 }
@@ -155,6 +167,8 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
   onClose,
   onSubmitPurchaseRequest,
   onWalletTransferCompleted,
+  onBundleGiftRedeemed,
+  onOpenVitrina,
   onOpenFounderChat,
   onOpenFounderPanel,
 }) => {
@@ -179,6 +193,10 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
   const [assistedPresetId, setAssistedPresetId] = useState<string>(
     ASSISTED_RECHARGE_PRESETS[0].id
   );
+  const [voucherOpenToken, setVoucherOpenToken] = useState(0);
+  const [voucherOpenKind, setVoucherOpenKind] = useState<
+    'tactical' | 'vip' | undefined
+  >(undefined);
   const uploadedReceiptCacheRef = useRef<{ file: File; url: string } | null>(
     null
   );
@@ -633,6 +651,58 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
               </span>
             )}
           </div>
+        </div>
+
+        {/* Banner prioritario de vales pendientes / aprobación de lote */}
+        <div className="mt-3 space-y-2.5">
+          <BundleVoucherBanner
+            profile={profile}
+            compact
+            highlightLabel="¡Lote aprobado! Tienes vales listos para canjear"
+            externalOpenToken={voucherOpenToken}
+            externalOpenKind={voucherOpenKind}
+            onGiftRedeemed={(payload) => {
+              onBundleGiftRedeemed?.(payload);
+            }}
+          />
+          {!checkout &&
+            (() => {
+              const latestApproved = purchaseRequests.find(
+                (r) =>
+                  r.status === 'aprobado' && r.userId === profile.id
+              );
+              if (!latestApproved) return null;
+              const approvedBundle =
+                resolveBundleSpecFromPurchaseRequest(latestApproved);
+              if (approvedBundle) {
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVoucherOpenKind('tactical');
+                      setVoucherOpenToken((n) => n + 1);
+                    }}
+                    className="w-full p-3 rounded-xl bg-[#10261A] hover:bg-[#163323] border border-emerald-500/60 flex items-center justify-between gap-2.5 text-left cursor-pointer transition-colors"
+                  >
+                    <div className="flex items-start gap-2 min-w-0">
+                      <CheckCircle2 className="w-4 h-4 text-[#34D399] shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-[#6EE7B7]">
+                          ¡{approvedBundle.label} aprobado!
+                        </p>
+                        <p className="text-[11px] text-[#D1FAE5] leading-snug">
+                          Toca aquí para abrir el canje de tus vales tácticos y VIP sin desplazarte.
+                        </p>
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-lg bg-emerald-500/25 border border-emerald-400/60 text-[11px] font-bold text-[#6EE7B7] shrink-0">
+                      Canjear
+                    </span>
+                  </button>
+                );
+              }
+              return null;
+            })()}
         </div>
 
         {feedback && (
@@ -1599,10 +1669,17 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                 <div className="space-y-2">
                   {purchaseRequests.slice(0, 5).map((req) => {
                     const badge = PURCHASE_STATUS_BADGE[req.status];
+                    const bundleSpec =
+                      resolveBundleSpecFromPurchaseRequest(req);
+                    const isApproved = req.status === 'aprobado';
                     return (
                       <div
                         key={req.id}
-                        className="p-3 rounded-xl bg-[#0F1216] border border-[#242A34] flex items-center justify-between gap-2.5"
+                        className={`p-3 rounded-xl border flex items-center justify-between gap-2.5 transition-colors ${
+                          isApproved && bundleSpec
+                            ? 'bg-[#0E1E16] border-emerald-500/45'
+                            : 'bg-[#0F1216] border-[#242A34]'
+                        }`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           {req.receiptUrl && (
@@ -1630,13 +1707,46 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                                 : 'PayPal'}{' '}
                               · ${req.usdAmount.toFixed(2)} USD · {req.createdAtLabel}
                             </p>
+                            {isApproved && bundleSpec && (
+                              <p className="mt-0.5 text-[10px] font-semibold text-[#6EE7B7]">
+                                Toca &quot;Aprobado&quot; para canjear tus vales
+                              </p>
+                            )}
                           </div>
                         </div>
-                        <span
-                          className={`px-2.5 py-1 rounded-md border text-[11px] font-bold shrink-0 ${badge.className}`}
-                        >
-                          {badge.label}
-                        </span>
+                        {isApproved ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (bundleSpec) {
+                                setVoucherOpenKind('tactical');
+                                setVoucherOpenToken((n) => n + 1);
+                              } else if (onOpenVitrina) {
+                                onClose();
+                                onOpenVitrina();
+                              } else {
+                                setFeedback(
+                                  `Tu solicitud "${req.packageName}" ya fue aprobada y acreditada.`
+                                );
+                              }
+                            }}
+                            title={
+                              bundleSpec
+                                ? `Abrir canje de vales de ${bundleSpec.label}`
+                                : 'Solicitud aprobada'
+                            }
+                            className={`px-2.5 py-1.5 rounded-md border text-[11px] font-bold shrink-0 cursor-pointer inline-flex items-center gap-1 hover:brightness-110 transition-all ${badge.className}`}
+                          >
+                            <Ticket className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            <span>{bundleSpec ? 'Aprobado · Canjear' : badge.label}</span>
+                          </button>
+                        ) : (
+                          <span
+                            className={`px-2.5 py-1 rounded-md border text-[11px] font-bold shrink-0 ${badge.className}`}
+                          >
+                            {badge.label}
+                          </span>
+                        )}
                       </div>
                     );
                   })}

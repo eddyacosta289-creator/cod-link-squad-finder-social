@@ -105,6 +105,7 @@ import { VerifiedCreatorBadge } from './VerifiedCreatorBadge';
 import { MedalPurchaseRequestSection } from './FounderMedalsTabPanel';
 import { TacticalMedalsShowcase } from './TacticalMedalsShowcase';
 import { BundleVoucherBanner } from './BundleVoucherBanner';
+import { GiftPreviewModal } from './GiftPreviewModal';
 import {
   GiftUnitsDetailModal,
   VitrinaCompletaModal,
@@ -410,6 +411,8 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     gift: GiftItem;
     count: number;
   } | null>(null);
+  const [inspectedCatalogGift, setInspectedCatalogGift] =
+    useState<GiftItem | null>(null);
 
   const equippedRank = getRankById(profile.equippedRankId);
   const rankProgress = calculateRankProgress(profile.xp ?? 0);
@@ -3769,9 +3772,11 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
               const gift = resolveDisplayGift(rec.giftId);
               if (!gift) return null;
               return (
-                <div
+                <button
                   key={`${rec.giftId}-${rec.fromOrToTag}-${idx}`}
-                  className="relative p-3.5 rounded-xl bg-[#0F1216] border border-[#222731] flex flex-col items-center text-center"
+                  type="button"
+                  onClick={() => setInspectedCatalogGift(gift)}
+                  className="relative p-3.5 rounded-xl bg-[#0F1216] hover:bg-[#161D29] border border-[#222731] hover:border-[#3B82F6]/60 flex flex-col items-center text-center cursor-pointer transition-colors"
                 >
                   <span className="absolute top-2 right-2 px-2 py-0.5 rounded-lg bg-[#162133] border border-[#3B82F6]/50 text-xs font-mono-tabular font-bold text-[#60A5FA]">
                     x{rec.count}
@@ -3783,7 +3788,10 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                   <p className="mt-0.5 text-[11px] text-[#9CA3AF] break-words">
                     Para {rec.fromOrToTag} · {rec.lastDateLabel}
                   </p>
-                </div>
+                  <span className="mt-1 text-[10px] font-semibold text-[#60A5FA]">
+                    Ver especificaciones
+                  </span>
+                </button>
               );
             })}
           </div>
@@ -3801,7 +3809,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                   <button
                     key={gift.id}
                     type="button"
-                    onClick={() => onOpenSendGiftFromShowcase(gift.id, 'other')}
+                    onClick={() => setInspectedCatalogGift(gift)}
                     className={`relative p-3 rounded-xl border flex flex-col items-center text-center transition-colors cursor-pointer ${
                       isFreeGift
                         ? 'bg-[#0F1E16] hover:bg-[#14291E] border-[#22C55E]/50 hover:border-[#22C55E]'
@@ -3868,7 +3876,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                   <button
                     key={gift.id}
                     type="button"
-                    onClick={() => onOpenSendGiftFromShowcase(gift.id, 'other')}
+                    onClick={() => setInspectedCatalogGift(gift)}
                     className="relative p-3 rounded-xl border flex flex-col items-center text-center transition-colors cursor-pointer bg-gradient-to-b from-[#1D150E] to-[#131419] hover:from-[#261B11] border-[#F97316]/45 hover:border-[#FACC15]"
                   >
                     {hasVipDiscount && (
@@ -3970,6 +3978,62 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           units={profile.receivedGiftUnits ?? []}
           ownerAvatarUrl={profile.avatarUrl}
           onClose={() => setSelectedGiftDetail(null)}
+        />
+      )}
+
+      {inspectedCatalogGift && (
+        <GiftPreviewModal
+          gift={inspectedCatalogGift}
+          profile={profile}
+          availableRecipients={Object.values(extraPlayersById ?? {}).filter(
+            (p) => p.id !== profile.id
+          )}
+          initialMode="other"
+          onSendToRecipient={(_recipient, gift) => {
+            setInspectedCatalogGift(null);
+            onOpenSendGiftFromShowcase(gift.id, 'other');
+          }}
+          onSaveToMyVitrina={(gift) => {
+            setInspectedCatalogGift(null);
+            onOpenSendGiftFromShowcase(gift.id, 'self');
+          }}
+          onVoucherRedeemed={({ gift, unit }) => {
+            const existingIdx = profile.receivedGifts.findIndex(
+              (item) => item.giftId === gift.id
+            );
+            const nextReceived = [...profile.receivedGifts];
+            if (existingIdx >= 0) {
+              nextReceived[existingIdx] = {
+                ...nextReceived[existingIdx],
+                count: nextReceived[existingIdx].count + 1,
+                lastDateLabel: 'Ahora',
+              };
+            } else {
+              nextReceived.unshift({
+                giftId: gift.id,
+                count: 1,
+                direction: 'received',
+                fromOrToTag: '',
+                lastDateLabel: 'Ahora',
+              });
+            }
+            const nextUnits = [unit, ...(profile.receivedGiftUnits ?? [])];
+            onUpdateProfile({
+              ...profile,
+              receivedGifts: nextReceived,
+              receivedGiftUnits: nextUnits,
+            });
+          }}
+          onOpenVitrina={() => {
+            setInspectedCatalogGift(null);
+            setSectionTab('regalos');
+            setGiftTab('recibidos');
+          }}
+          onOpenEconomy={(focus) => {
+            setInspectedCatalogGift(null);
+            onOpenEconomy(focus);
+          }}
+          onClose={() => setInspectedCatalogGift(null)}
         />
       )}
     </div>

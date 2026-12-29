@@ -30,10 +30,15 @@ import {
   isVipActive,
 } from '../services/sessionService';
 import {
+  UserBundleVouchers,
+} from '../services/bundleFulfillmentService';
+import {
   GiftItem,
   OtherPlayerProfile,
+  UserGiftUnitRecord,
   UserProfile,
 } from '../types/codlink';
+import { BundleVoucherBanner } from './BundleVoucherBanner';
 import { GiftArtwork } from './GiftArtwork';
 import { GiftPreviewModal } from './GiftPreviewModal';
 import { GiftsGridSkeleton } from './TacticalSkeletons';
@@ -52,6 +57,12 @@ interface SendGiftModalProps {
   ) =>
     | Promise<{ ok: boolean; message: string }>
     | { ok: boolean; message: string };
+  onBundleGiftRedeemed?: (payload: {
+    gift: GiftItem;
+    unit: UserGiftUnitRecord;
+    vouchers: UserBundleVouchers;
+  }) => void;
+  onOpenVitrina?: () => void;
   onOpenEconomy: (focus?: 'coins' | 'vip') => void;
   onOpenFounderChat?: () => void;
   onClose: () => void;
@@ -68,6 +79,8 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
   blockedIds = [],
   profile,
   onSendGift,
+  onBundleGiftRedeemed,
+  onOpenVitrina,
   onOpenEconomy,
   onOpenFounderChat,
   onClose,
@@ -728,6 +741,20 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
             </div>
           )}
 
+          {/* Banner prioritario de vales pendientes (arriba, justo debajo del selector de destinatario) */}
+          <BundleVoucherBanner
+            profile={profile}
+            compact
+            onGiftRedeemed={(payload) => {
+              onBundleGiftRedeemed?.(payload);
+              setFeedback({
+                ok: true,
+                text: `¡${formatGiftDisplayName(payload.gift.name)} canjeado con vale de lote y agregado a tu Vitrina!`,
+                gift: payload.gift,
+              });
+            }}
+          />
+
           {/* Filtros por tipo de regalo */}
           <div className="flex items-center gap-1 p-1 rounded-xl bg-[#0D1014] border border-[#222731] overflow-x-auto no-scrollbar">
             {(
@@ -1057,6 +1084,23 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
             setTargetMode('self');
             return handleSendFromPreview(selfAsTarget, giftToSend);
           }}
+          onVoucherRedeemed={(payload) => {
+            onBundleGiftRedeemed?.(payload);
+            setFeedback({
+              ok: true,
+              text: `¡${formatGiftDisplayName(payload.gift.name)} canjeado con vale de lote y agregado a tu Vitrina!`,
+              gift: payload.gift,
+            });
+          }}
+          onOpenVitrina={
+            onOpenVitrina
+              ? () => {
+                  setPreviewGift(null);
+                  onClose();
+                  onOpenVitrina();
+                }
+              : undefined
+          }
           onOpenEconomy={(focus) => {
             setPreviewGift(null);
             onClose();

@@ -26,6 +26,7 @@ import {
   fetchUserMedalsPublic,
   grantMedalAsFounder,
 } from './tacticalMedalsService';
+import { sendDirectMessageInSupabase } from './directMessagesService';
 import { sendNotificationToRecipientsInSupabase } from './tacticalSquadService';
 import { verifyCurrentSessionIsStrictFounder } from './walletService';
 
@@ -585,14 +586,28 @@ export async function fulfillBundleExtrasForApprovedRequest(params: {
     }, ${spec.tacticalPicks} vales tácticos y ${spec.vipPicks} vales VIP listos para canjear en Vitrina.`;
 
     if (request.userId !== founderProfile.id && isSupabaseUuid(request.userId)) {
+      const priorityTitle = `⚡ ¡${spec.label} Aprobado! Canjea tus vales`;
+      const priorityBody = `${FOUNDER_GAMER_TAG} aprobó tu ${spec.label}: +${spec.coins.toLocaleString(
+        'es-ES'
+      )} LC y ${summaryText} Entra a tu Monedero o Vitrina para elegir tus regalos ahora.`;
+
       sendNotificationToRecipientsInSupabase({
         recipientIds: [request.userId],
         senderId: founderProfile.id,
         type: 'coins',
-        title: `¡${spec.label} activado!`,
-        message: `${FOUNDER_GAMER_TAG} aprobó tu ${spec.label}: +${spec.coins.toLocaleString(
+        title: priorityTitle,
+        message: priorityBody,
+      }).catch(() => {});
+
+      sendDirectMessageInSupabase({
+        receiverId: request.userId,
+        currentUser: founderProfile,
+        playersById: {},
+        content: `⚡ [AVISO PRIORITARIO · ${spec.label.toUpperCase()} APROBADO]\nTu pago de ${spec.label} fue aprobado.\n• +${spec.coins.toLocaleString(
           'es-ES'
-        )} LC y ${summaryText}`,
+        )} LC acreditados\n• +${spec.wheelTickets} tickets de ruleta${
+          medalsGranted > 0 ? `\n• +${medalsGranted} medallas tácticas` : ''
+        }\n• ${spec.tacticalPicks} vales tácticos y ${spec.vipPicks} vales VIP listos para canjear.\n\nAbre tu Monedero o Vitrina y toca "Aprobado" o "Elegir Tácticos / VIP" para reclamar tus regalos.`,
       }).catch(() => {});
     }
 
@@ -762,18 +777,27 @@ export async function giftBundleAsFounder(params: {
     }
   }
 
-  // 6) Notificar al destinatario
+  // 6) Notificar al destinatario (campanita + mensaje privado prioritario)
   if (recipient.id !== sessionCheck.userId && isSupabaseUuid(recipient.id)) {
+    const giftSummary = `Motivo: ${cleanReason}. Recibiste +${spec.coins.toLocaleString(
+      'es-ES'
+    )} LC, +${spec.wheelTickets} tickets de ruleta${
+      medalsGranted > 0 ? `, ${medalsGranted} medallas` : ''
+    }, ${spec.tacticalPicks} vales tácticos y ${spec.vipPicks} vales VIP. Abre tu Monedero o Vitrina para elegir tus regalos.`;
+
     sendNotificationToRecipientsInSupabase({
       recipientIds: [recipient.id],
       senderId: sessionCheck.userId,
       type: 'gift',
-      title: `¡${FOUNDER_GAMER_TAG} te regaló el ${spec.label}!`,
-      message: `Motivo: ${cleanReason}. Recibiste +${spec.coins.toLocaleString(
-        'es-ES'
-      )} LC, +${spec.wheelTickets} tickets de ruleta${
-        medalsGranted > 0 ? `, ${medalsGranted} medallas` : ''
-      }, ${spec.tacticalPicks} canjes tácticos y ${spec.vipPicks} canjes VIP. Abre tu Vitrina para elegir tus regalos.`,
+      title: `⚡ ¡${FOUNDER_GAMER_TAG} te regaló el ${spec.label}!`,
+      message: giftSummary,
+    }).catch(() => {});
+
+    sendDirectMessageInSupabase({
+      receiverId: recipient.id,
+      currentUser: founderProfile,
+      playersById: { [recipient.id]: recipient },
+      content: `⚡ [AVISO PRIORITARIO · ${spec.label.toUpperCase()} RECIBIDO]\n${FOUNDER_GAMER_TAG} te envió el ${spec.label} (${cleanReason}).\n${giftSummary}`,
     }).catch(() => {});
   }
 

@@ -625,13 +625,44 @@ export async function approvePurchaseRequestAsFounder(
         };
       }
       let bundleNote = '';
+      let bundleApplied = false;
       if (request.requestType !== 'vip' && currentUser) {
         const bundleRes = await fulfillBundleExtrasForApprovedRequest({
           founderProfile: currentUser,
           request,
         }).catch(() => null);
-        if (bundleRes?.applied && bundleRes.summaryText) {
-          bundleNote = ` ${bundleRes.summaryText}`;
+        if (bundleRes?.applied) {
+          bundleApplied = true;
+          if (bundleRes.summaryText) {
+            bundleNote = ` ${bundleRes.summaryText}`;
+          }
+        }
+      }
+      if (!bundleApplied && request.userId !== founderCheck.userId) {
+        const isVip = request.requestType === 'vip';
+        const creditsText = Math.max(0, Math.floor(request.coinsAmount)).toLocaleString('es-ES');
+        const priorityTitle = isVip
+          ? '⚡ ¡Compra VIP aprobada!'
+          : `⚡ ¡Compra aprobada! +${creditsText} LC`;
+        const priorityMsg = isVip
+          ? `${FOUNDER_GAMER_TAG} aprobó tu comprobante por ${request.packageName}. Tu Suscripción VIP de 30 días ya está activa.`
+          : `${FOUNDER_GAMER_TAG} aprobó tu pago por ${request.packageName} y acreditó +${creditsText} Link Coins en tu monedero.`;
+
+        sendNotificationToRecipientsInSupabase({
+          recipientIds: [request.userId],
+          senderId: founderCheck.userId,
+          type: isVip ? 'vip_paid' : 'coins',
+          title: priorityTitle,
+          message: priorityMsg,
+        }).catch(() => {});
+
+        if (currentUser) {
+          sendDirectMessageInSupabase({
+            receiverId: request.userId,
+            currentUser,
+            playersById: {},
+            content: `⚡ [AVISO PRIORITARIO · COMPRA APROBADA]\n${priorityMsg}`,
+          }).catch(() => {});
         }
       }
       return {
@@ -679,13 +710,22 @@ export async function approvePurchaseRequestAsFounder(
     }
 
     if (request.userId !== founderCheck.userId) {
+      const vipMsg = `${FOUNDER_GAMER_TAG} aprobó tu comprobante por ${request.packageName}. Tu Suscripción VIP de 30 días ya está activa.`;
       sendNotificationToRecipientsInSupabase({
         recipientIds: [request.userId],
         senderId: founderCheck.userId,
         type: 'vip_paid',
-        title: '¡Compra VIP aprobada!',
-        message: `${FOUNDER_GAMER_TAG} aprobó tu comprobante por ${request.packageName}. Tu Suscripción VIP de 30 días ya está activa.`,
+        title: '⚡ ¡Compra VIP aprobada!',
+        message: vipMsg,
       }).catch(() => {});
+      if (currentUser) {
+        sendDirectMessageInSupabase({
+          receiverId: request.userId,
+          currentUser,
+          playersById: {},
+          content: `⚡ [AVISO PRIORITARIO · COMPRA VIP APROBADA]\n${vipMsg}`,
+        }).catch(() => {});
+      }
     }
 
     return {
@@ -736,15 +776,24 @@ export async function approvePurchaseRequestAsFounder(
   }
 
   if (!bundleNote && request.userId !== founderCheck.userId) {
+    const coinsMsg = `${FOUNDER_GAMER_TAG} aprobó tu pago por ${request.packageName} y acreditó +${coinsToCredit.toLocaleString(
+      'es-ES'
+    )} Link Coins en tu monedero.`;
     sendNotificationToRecipientsInSupabase({
       recipientIds: [request.userId],
       senderId: founderCheck.userId,
       type: 'coins',
-      title: `¡Compra aprobada! +${coinsToCredit.toLocaleString('es-ES')} LC`,
-      message: `${FOUNDER_GAMER_TAG} aprobó tu pago por ${request.packageName} y acreditó +${coinsToCredit.toLocaleString(
-        'es-ES'
-      )} Link Coins en tu monedero.`,
+      title: `⚡ ¡Compra aprobada! +${coinsToCredit.toLocaleString('es-ES')} LC`,
+      message: coinsMsg,
     }).catch(() => {});
+    if (currentUser) {
+      sendDirectMessageInSupabase({
+        receiverId: request.userId,
+        currentUser,
+        playersById: {},
+        content: `⚡ [AVISO PRIORITARIO · COMPRA APROBADA]\n${coinsMsg}`,
+      }).catch(() => {});
+    }
   }
 
   return {

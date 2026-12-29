@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Award,
   CheckCircle2,
@@ -10,10 +10,19 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  Ticket,
   UserCheck,
   Users,
   X,
 } from 'lucide-react';
+import { TACTICAL_GIFT_MIN_LC_RULE } from '../data/seedFeed';
+import {
+  BUNDLE_VOUCHERS_UPDATED_EVENT,
+  UserBundleVouchers,
+  getUserBundleVouchers,
+  redeemBundleVoucherGift,
+  refreshUserBundleVouchersFromSupabase,
+} from '../services/bundleFulfillmentService';
 import { formatGiftDisplayName } from '../services/giftStorageService';
 import {
   getGiftFinalPrice,
@@ -26,9 +35,11 @@ import {
 import {
   GiftItem,
   OtherPlayerProfile,
+  UserGiftUnitRecord,
   UserProfile,
 } from '../types/codlink';
 import { GiftArtwork } from './GiftArtwork';
+import { getGiftDescription } from './ReceivedGiftDetailModal';
 
 interface GiftPreviewModalProps {
   gift: GiftItem;
@@ -37,12 +48,19 @@ interface GiftPreviewModalProps {
   availableRecipients?: OtherPlayerProfile[];
   initialMode?: 'other' | 'self';
   sending?: boolean;
+  isOwnedInVitrina?: boolean;
   onSelectRecipient?: (recipient: OtherPlayerProfile) => void;
   onSendToRecipient: (
     recipient: OtherPlayerProfile,
     gift: GiftItem
   ) => Promise<void> | void;
   onSaveToMyVitrina: (gift: GiftItem) => Promise<void> | void;
+  onVoucherRedeemed?: (payload: {
+    gift: GiftItem;
+    unit: UserGiftUnitRecord;
+    vouchers: UserBundleVouchers;
+  }) => void;
+  onOpenVitrina?: () => void;
   onOpenEconomy: (focus?: 'coins' | 'vip') => void;
   onOpenFounderChat?: () => void;
   onClose: () => void;
@@ -55,9 +73,12 @@ export const GiftPreviewModal: React.FC<GiftPreviewModalProps> = ({
   availableRecipients = [],
   initialMode,
   sending = false,
+  isOwnedInVitrina,
   onSelectRecipient,
   onSendToRecipient,
   onSaveToMyVitrina,
+  onVoucherRedeemed,
+  onOpenVitrina,
   onOpenEconomy,
   onOpenFounderChat,
   onClose,
@@ -68,6 +89,37 @@ export const GiftPreviewModal: React.FC<GiftPreviewModalProps> = ({
   const [localRecipientId, setLocalRecipientId] = useState<string>(
     selectedRecipient?.id ?? availableRecipients[0]?.id ?? ''
   );
+  const [vouchers, setVouchers] = useState<UserBundleVouchers>(() =>
+    getUserBundleVouchers(profile.id)
+  );
+  const [redeemingVoucher, setRedeemingVoucher] = useState(false);
+  const [voucherFeedback, setVoucherFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+
+  useEffect(() => {
+    setVouchers(getUserBundleVouchers(profile.id));
+    let cancelled = false;
+    refreshUserBundleVouchersFromSupabase(profile.id)
+      .then((next) => {
+        if (!cancelled) setVouchers(next);
+      })
+      .catch(() => {});
+    const onUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<UserBundleVouchers>).detail;
+      if (detail && detail.userId === profile.id) {
+        setVouchers(detail);
+      } else {
+        setVouchers(getUserBundleVouchers(profile.id));
+      }
+    };
+    window.addEventListener(BUNDLE_VOUCHERS_UPDATED_EVENT, onUpdated);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(BUNDLE_VOUCHERS_UPDATED_EVENT, onUpdated);
+    };
+  }, [profile.id]);
 
   const isFounderAccount = isStrictFounderAccount(profile);
   const hasVipAccess = isVipActive(
@@ -79,6 +131,50 @@ export const GiftPreviewModal: React.FC<GiftPreviewModalProps> = ({
   const isVipGift = Boolean(gift.isVipExclusive) || gift.tier === 'vip';
   const isFreeGift = gift.coinCost === 0 && !isVipGift;
   const displayName = formatGiftDisplayName(gift.name) || gift.name;
+  const ownedInVitrina =
+    typeof isOwnedInVitrina === 'boolean'
+      ? isOwnedInVitrina
+      : profile.receivedGifts.some((g) => g.giftId === gift.id && g.count > 0);
+  const eligibleVoucherKind: 'tactical' | 'vip' | null = isVipGift
+    ? 'vip'
+    : !isFreeGift && gift.coinCost >= TACTICAL_GIFT_MIN_LC_RULE
+    ? 'tactical'
+    : null;
+  const availableVoucherCount =
+    eligibleVoucherKind === 'vip'
+      ? vouchers.vip_picks_remaining
+      : eligibleVoucherKind === 'tactical'
+      ? vouchers.tactical_picks_remaining
+      : 0;
+  const canRedeemWithVoucher =
+    Boolean(eligibleVoucherKind) &&
+    availableVoucherCount > 0 &&
+    !redeemingVoucher &&
+    !sending;
+
+  const handleRedeemVoucher = async () => {
+    if (!eligibleVoucherKind || !canRedeemWithVoucher) return;
+    setVoucherFeedback(null);
+    setRedeemingVoucher(true);
+    try {
+      const res = await redeemBundleVoucherGift({
+        profile,
+        kind: eligibleVoucherKind,
+        gift,
+      });
+      setVouchers(res.vouchers);
+      setVoucherFeedback({ ok: res.ok, message: res.message });
+      if (res.ok && res.unit && onVoucherRedeemed) {
+        onVoucherRedeemed({
+          gift,
+          unit: res.unit,
+          vouchers: res.vouchers,
+        });
+      }
+    } finally {
+      setRedeemingVoucher(false);
+    }
+  };
 
   const finalPrice = getGiftFinalPrice(
     gift.coinCost,
@@ -220,12 +316,8 @@ export const GiftPreviewModal: React.FC<GiftPreviewModalProps> = ({
               {displayName}
             </h2>
 
-            <p className="text-xs sm:text-sm text-[#9CA3AF] max-w-md mx-auto leading-relaxed">
-              {isVipGift
-                ? 'Artículo VIP Premium disponible para compra y envío directo con Link Coins.'
-                : isFreeGift
-                ? 'Regalo Táctico gratuito para reconocer a otros operadores o exhibir en tu perfil.'
-                : 'Regalo Táctico oficial para enviar a otro operador o exhibir en tu vitrina.'}
+            <p className="text-xs sm:text-sm text-[#D1D5DB] max-w-md mx-auto leading-relaxed">
+              {getGiftDescription(gift)}
             </p>
 
             <div className="pt-1 flex items-center justify-center gap-2.5 flex-wrap font-mono-tabular">
@@ -399,6 +491,42 @@ export const GiftPreviewModal: React.FC<GiftPreviewModalProps> = ({
             </div>
           )}
 
+          {/* Feedback de canje con vale */}
+          {voucherFeedback && (
+            <div
+              role={voucherFeedback.ok ? 'status' : 'alert'}
+              className={`p-3 rounded-xl border text-xs font-semibold flex items-start gap-2 ${
+                voucherFeedback.ok
+                  ? 'bg-[#12261C] border-emerald-500/50 text-[#A7F3D0]'
+                  : 'bg-[#2C1618] border-[#7F2932] text-[#FCA5A5]'
+              }`}
+            >
+              {voucherFeedback.ok && (
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#34D399]" />
+              )}
+              <span>{voucherFeedback.message}</span>
+            </div>
+          )}
+
+          {/* Canje directo con vale de lote (si tiene vales disponibles) */}
+          {eligibleVoucherKind && availableVoucherCount > 0 && (
+            <button
+              type="button"
+              disabled={!canRedeemWithVoucher}
+              onClick={handleRedeemVoucher}
+              className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#F5C451] to-[#E2A43B] hover:brightness-105 disabled:opacity-50 text-[#0A0D12] text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-all shadow-[0_0_20px_rgba(245,196,81,0.22)]"
+            >
+              <Ticket className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>
+                {redeemingVoucher
+                  ? 'Canjeando vale...'
+                  : `Canjear con vale de lote (${availableVoucherCount} disponible${
+                      availableVoucherCount === 1 ? '' : 's'
+                    })`}
+              </span>
+            </button>
+          )}
+
           {/* Botones de acción principales */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
             <button
@@ -416,7 +544,9 @@ export const GiftPreviewModal: React.FC<GiftPreviewModalProps> = ({
                 {sending && targetMode === 'other'
                   ? 'Enviando...'
                   : activeRecipient
-                  ? `Enviar regalo`
+                  ? isFreeGift
+                    ? 'Enviar GRATIS'
+                    : `Enviar con LC`
                   : 'Elige destinatario'}
               </span>
             </button>
@@ -427,16 +557,32 @@ export const GiftPreviewModal: React.FC<GiftPreviewModalProps> = ({
               onClick={() => {
                 void onSaveToMyVitrina(gift);
               }}
-              className="min-h-[46px] px-4 py-2.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-45 text-[#0B0D10] text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed transition-colors"
+              className="min-h-[46px] px-4 py-2.5 rounded-xl bg-[#1A2433] hover:bg-[#233146] border border-[#F5C451]/55 disabled:opacity-45 text-[#FDE68A] text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed transition-colors"
             >
-              <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <ShieldCheck className="w-4 h-4 shrink-0 text-[#F5C451]" aria-hidden="true" />
               <span>
                 {sending && targetMode === 'self'
                   ? 'Guardando...'
-                  : 'Guardar en mi vitrina'}
+                  : ownedInVitrina
+                  ? 'Agregar otro a mi Vitrina'
+                  : 'Agregar a mi Vitrina'}
               </span>
             </button>
           </div>
+
+          {ownedInVitrina && onOpenVitrina && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenVitrina();
+              }}
+              className="w-full min-h-[40px] px-4 py-2 rounded-xl bg-[#12261C] hover:bg-[#193527] border border-emerald-500/45 text-[#6EE7B7] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Gift className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Ver en mi Vitrina</span>
+            </button>
+          )}
         </div>
       </div>
     </div>
