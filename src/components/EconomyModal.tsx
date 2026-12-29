@@ -24,6 +24,7 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  Ticket,
   Trash2,
   Wallet,
   X,
@@ -38,8 +39,12 @@ import {
   OFFICIAL_BINANCE_PAY_URL,
   OFFICIAL_PAYPAL_EMAIL,
   OFFICIAL_PAYPAL_URL,
+  PROMOTIONAL_COMBO_BUNDLES,
+  TACTICAL_GIFT_MIN_LC_RULE,
+  VIP_GIFT_BONUS_MIN_LC,
   VIP_SUBSCRIPTION_PRICE_USD,
   VIP_SUBSCRIPTION_PRICE_USDT,
+  formatPackageSummaryLabel,
 } from '../data/seedFeed';
 import {
   formatGiftDisplayName,
@@ -67,6 +72,7 @@ import {
 } from '../services/walletService';
 import {
   GiftItem,
+  LinkCoinBundleItem,
   LinkCoinPackage,
   OtherPlayerProfile,
   PurchaseRequestRecord,
@@ -331,9 +337,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
   const checkoutTitle = !checkout
     ? ''
     : checkout.kind === 'coins'
-    ? `${checkout.pkg.label} (${(
-        checkout.pkg.coins + checkout.pkg.bonusCoins
-      ).toLocaleString('es-ES')} LC)`
+    ? formatPackageSummaryLabel(checkout.pkg)
     : 'Suscripción VIP COD LINK (1 mes)';
 
   const checkoutUsd = !checkout
@@ -421,7 +425,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
         checkout.kind === 'coins' ? checkout.pkg.id : 'vip-monthly';
       const packageName =
         checkout.kind === 'coins'
-          ? `${checkout.pkg.label} (${totalCoins.toLocaleString('es-ES')} LC)`
+          ? formatPackageSummaryLabel(checkout.pkg)
           : 'Suscripción VIP COD LINK (1 mes)';
       const usdAmount =
         checkout.kind === 'coins'
@@ -442,9 +446,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
         checkout.kind === 'coins'
           ? `Solicitud enviada vía ${methodLabel} ($${usdAmount.toFixed(
               2
-            )} USD) por +${totalCoins.toLocaleString(
-              'es-ES'
-            )} LC con tu comprobante adjunto. Eddyboom28 recibió la captura. Estado: Pendiente.\n\n${FOUNDER_ACTIVATION_SCHEDULE_NOTICE}`
+            )} USD) por ${packageName} con tu comprobante adjunto. Eddyboom28 recibió la captura. Estado: Pendiente.\n\n${FOUNDER_ACTIVATION_SCHEDULE_NOTICE}`
           : `Solicitud VIP enviada vía ${methodLabel} ($${usdAmount.toFixed(
               2
             )} USD) con tu comprobante adjunto. Eddyboom28 recibió la captura. Estado: Pendiente.\n\n${FOUNDER_ACTIVATION_SCHEDULE_NOTICE}`
@@ -721,19 +723,63 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
         {checkout ? (
           <div className="mt-5 space-y-4">
             {/* Resumen del monto exacto */}
-            <div className="p-4 rounded-xl bg-[#0F1216] border border-[#2A3342] space-y-2">
+            <div className="p-4 rounded-xl bg-[#0F1216] border border-[#2A3342] space-y-2.5">
               <div className="flex items-center justify-between text-xs text-[#9CA3AF]">
                 <span>Concepto seleccionado</span>
                 <span>Monto exacto</span>
               </div>
-              <div className="flex items-center justify-between gap-3">
-                <p className="text-sm font-semibold text-[#F1F3F5]">
-                  {checkoutTitle}
+              <div className="flex items-start justify-between gap-3">
+                <p className="text-sm font-semibold text-[#F1F3F5] leading-snug">
+                  {checkout.kind === 'coins'
+                    ? checkout.pkg.isCombo
+                      ? `${checkout.pkg.label} · Combo Promocional`
+                      : checkoutTitle
+                    : checkoutTitle}
                 </p>
-                <span className="text-lg font-bold font-mono-tabular text-[#E2A43B] whitespace-nowrap">
+                <span className="text-lg font-bold font-mono-tabular text-[#E2A43B] whitespace-nowrap shrink-0">
                   ${checkoutUsd.toFixed(2)} USD / USDT
                 </span>
               </div>
+              {checkout.kind === 'coins' &&
+                checkout.pkg.bundleBreakdown &&
+                checkout.pkg.bundleBreakdown.length > 0 && (
+                  <div className="pt-2 border-t border-[#1F2530] grid grid-cols-2 gap-1.5">
+                    {checkout.pkg.bundleBreakdown.map((item) => {
+                      const accentClass =
+                        item.kind === 'lc'
+                          ? 'text-[#F5C451] border-[#F5C451]/30 bg-[#F5C451]/10'
+                          : item.kind === 'vip_gift'
+                          ? 'text-[#FDE68A] border-[#E2A43B]/35 bg-[#E2A43B]/10'
+                          : item.kind === 'wheel_ticket'
+                          ? 'text-[#67E8F9] border-[#00E5FF]/30 bg-[#00E5FF]/10'
+                          : item.kind === 'medal'
+                          ? 'text-[#C4B5FD] border-[#A78BFA]/30 bg-[#A78BFA]/10'
+                          : 'text-[#6EE7B7] border-emerald-500/30 bg-emerald-500/10';
+                      const IconComp =
+                        item.kind === 'lc'
+                          ? Coins
+                          : item.kind === 'vip_gift'
+                          ? Crown
+                          : item.kind === 'wheel_ticket'
+                          ? Ticket
+                          : item.kind === 'medal'
+                          ? Award
+                          : Gift;
+                      return (
+                        <div
+                          key={`${checkout.pkg.id}-${item.kind}`}
+                          className={`px-2 py-1.5 rounded-lg border flex items-center gap-1.5 text-[11px] font-semibold ${accentClass}`}
+                        >
+                          <IconComp className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span className="font-mono-tabular">
+                            {item.quantity.toLocaleString('es-ES')}
+                          </span>
+                          <span className="truncate">{item.label}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
             </div>
 
             {/* Selector de método de pago: PayPal o Binance Pay (QR) */}
@@ -1020,6 +1066,22 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
 
             <FounderScheduleNotice compact />
 
+            {!isFounderAccount && onOpenFounderChat && (
+              <div className="p-3 rounded-xl bg-[#19150E] border border-[#E2A43B]/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <p className="text-[11px] text-[#E5E7EB] leading-relaxed">
+                  ¿Dudas con los métodos de pago disponibles? Escribe al privado al fundador para coordinar tu compra.
+                </p>
+                <button
+                  type="button"
+                  onClick={onOpenFounderChat}
+                  className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-[11px] font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Escribir al privado</span>
+                </button>
+              </div>
+            )}
+
             {/* Acciones finales del comprobante */}
             <div className="space-y-2 pt-1">
               <div className="flex items-center gap-2.5">
@@ -1059,26 +1121,23 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
             <div ref={coinsSectionRef} className="mt-5">
               <div className="flex items-center justify-between gap-2 flex-wrap mb-2.5">
                 <h3 className="text-sm font-semibold text-[#F1F3F5]">
-                  Paquetes escalonados de Link Coins
+                  Paquetes de Link Coins
                 </h3>
-                <span className="text-xs text-[#9CA3AF]">
-                  100 LC = $1 USD/USDT · PayPal / Binance
+                <span className="text-xs font-mono-tabular text-[#9CA3AF]">
+                  500 LC = $7.50 USD/USDT · PayPal / Binance
                 </span>
               </div>
 
               <div className="space-y-2.5">
                 {LINK_COIN_PACKAGES.map((pkg) => {
-                  const bonusPct =
-                    pkg.coins > 0 && pkg.bonusCoins > 0
-                      ? Math.round((pkg.bonusCoins / pkg.coins) * 100)
-                      : 0;
+                  const hasBonus = pkg.bonusCoins > 0;
                   const totalLc = pkg.coins + pkg.bonusCoins;
                   return (
                     <div
                       key={pkg.id}
-                      className={`p-3.5 rounded-xl bg-[#0F1216] border flex items-center justify-between gap-3 ${
-                        bonusPct >= 10
-                          ? 'border-[#E2A43B]/55'
+                      className={`p-3.5 hud-bevel-sm bg-[#0F1216] border flex items-center justify-between gap-3 ${
+                        hasBonus
+                          ? 'border-[#F5C451]/60 bg-gradient-to-r from-[#17130B] to-[#0F1216]'
                           : 'border-[#242A34]'
                       }`}
                     >
@@ -1091,19 +1150,19 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                         />
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <p className="text-sm font-semibold text-[#F1F3F5] font-mono-tabular">
+                            <p className="text-sm font-bold text-[#F1F3F5] font-mono-tabular">
                               {pkg.coins.toLocaleString('es-ES')} LC
                             </p>
-                            {bonusPct > 0 && (
-                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/45 text-[10px] font-bold text-[#6EE7B7]">
-                                +{bonusPct}% bonus (+{pkg.bonusCoins} LC)
+                            {hasBonus && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/45 text-[10px] font-bold text-[#6EE7B7] font-mono-tabular">
+                                + Bono {pkg.bonusCoins.toLocaleString('es-ES')} LC
                               </span>
                             )}
                           </div>
                           <p className="text-xs text-[#8B93A1] truncate">
                             {pkg.label}
-                            {bonusPct > 0
-                              ? ` · Recibes ${totalLc.toLocaleString('es-ES')} LC`
+                            {hasBonus
+                              ? ` · Total ${totalLc.toLocaleString('es-ES')} LC`
                               : ''}
                           </p>
                         </div>
@@ -1117,9 +1176,9 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                           clearSelectedReceipt();
                           setCheckout({ kind: 'coins', pkg });
                         }}
-                        className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#1D2430] hover:bg-[#252E3D] border border-[#333D4E] text-[11px] sm:text-xs font-semibold text-[#F1F3F5] whitespace-nowrap cursor-pointer transition-colors shrink-0"
+                        className="min-h-[44px] px-3.5 py-2 hud-bevel-btn bg-[#1D2430] hover:bg-[#252E3D] border border-[#F5C451]/35 text-[11px] sm:text-xs font-bold font-mono-tabular text-[#F5C451] whitespace-nowrap cursor-pointer transition-colors shrink-0"
                       >
-                        ${pkg.usdPrice.toFixed(2)} USD / USDT
+                        ${pkg.usdPrice.toFixed(2)} USD
                       </button>
                     </div>
                   );
@@ -1127,6 +1186,126 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
               </div>
 
               <FounderScheduleNotice compact className="mt-3" />
+            </div>
+
+            {/* 1B. Lotes Promocionales (Combos con desglose visual) */}
+            <div className="mt-6 pt-5 border-t border-[#222731] space-y-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <h3 className="text-sm font-bold text-[#F5C451] flex items-center gap-1.5 uppercase tracking-wider">
+                  <Sparkles className="w-4 h-4 text-[#F5C451]" aria-hidden="true" />
+                  <span>Lotes Promocionales</span>
+                </h3>
+                <span className="text-[11px] font-semibold text-[#9CA3AF]">
+                  Combos con desglose completo
+                </span>
+              </div>
+
+              <div className="space-y-3">
+                {PROMOTIONAL_COMBO_BUNDLES.map((combo, idx) => {
+                  const isTopCombo = idx === PROMOTIONAL_COMBO_BUNDLES.length - 1;
+                  const breakdown: LinkCoinBundleItem[] =
+                    combo.bundleBreakdown ?? [];
+                  return (
+                    <div
+                      key={combo.id}
+                      className={`p-3.5 sm:p-4 hud-bevel-sm border space-y-3 ${
+                        isTopCombo
+                          ? 'hud-panel-gold border-[#F5C451]/70'
+                          : 'bg-[#10141C] border-[#F5C451]/40'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <img
+                            src={combo.imageUrl || CODLINK_ASSETS.lcTorvellino}
+                            alt={combo.label}
+                            referrerPolicy="no-referrer"
+                            className="w-11 h-11 rounded-xl object-contain shrink-0 bg-[#0A0D12] border border-[#F5C451]/40 p-1"
+                          />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <p className="text-base font-extrabold text-[#F1F3F5] font-display tracking-wide">
+                                {combo.label}
+                              </p>
+                              {combo.badgeLabel && (
+                                <span className="px-1.5 py-0.5 rounded bg-[#F5C451]/15 border border-[#F5C451]/45 text-[10px] font-bold uppercase tracking-wider text-[#FDE68A]">
+                                  {combo.badgeLabel}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-[#9CA3AF]">
+                              Incluye {breakdown.length} recompensas tácticas
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="text-right shrink-0">
+                          <p className="text-lg font-extrabold font-mono-tabular text-[#F5C451]">
+                            ${combo.usdPrice.toFixed(2)}
+                          </p>
+                          <p className="text-[10px] uppercase tracking-wider text-[#9CA3AF]">
+                            USD / USDT
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {breakdown.map((item) => {
+                          const styleClass =
+                            item.kind === 'lc'
+                              ? 'bg-[#1A160B] border-[#F5C451]/40 text-[#FDE68A]'
+                              : item.kind === 'vip_gift'
+                              ? 'bg-[#1B140C] border-[#E2A43B]/45 text-[#FBBF24]'
+                              : item.kind === 'wheel_ticket'
+                              ? 'bg-[#091820] border-[#00E5FF]/35 text-[#67E8F9]'
+                              : item.kind === 'medal'
+                              ? 'bg-[#151122] border-[#A78BFA]/40 text-[#DDD6FE]'
+                              : 'bg-[#0D1A15] border-emerald-500/35 text-[#6EE7B7]';
+                          const IconComp =
+                            item.kind === 'lc'
+                              ? Coins
+                              : item.kind === 'vip_gift'
+                              ? Crown
+                              : item.kind === 'wheel_ticket'
+                              ? Ticket
+                              : item.kind === 'medal'
+                              ? Award
+                              : Gift;
+                          return (
+                            <div
+                              key={`${combo.id}-${item.kind}`}
+                              className={`px-2.5 py-2 rounded-lg border flex items-center gap-2 min-w-0 ${styleClass}`}
+                            >
+                              <IconComp className="w-4 h-4 shrink-0" aria-hidden="true" />
+                              <div className="min-w-0 leading-tight">
+                                <p className="text-xs font-extrabold font-mono-tabular text-[#F1F3F5]">
+                                  {item.quantity.toLocaleString('es-ES')}
+                                </p>
+                                <p className="text-[10px] font-semibold truncate opacity-95">
+                                  {item.label}
+                                </p>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFeedback('');
+                          setSubmitError('');
+                          clearSelectedReceipt();
+                          setCheckout({ kind: 'coins', pkg: combo });
+                        }}
+                        className="w-full min-h-[44px] px-4 py-2 hud-bevel-btn bg-[#F5C451] hover:bg-[#FFD166] text-[#0A0D12] text-xs font-extrabold uppercase tracking-wider cursor-pointer transition-colors"
+                      >
+                        Elegir {combo.label} · ${combo.usdPrice.toFixed(2)} USD
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
             {/* 2. Opción: Recarga asistida / Comprobante */}
@@ -1259,7 +1438,39 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
               </div>
             </div>
 
-            {/* Suscripción VIP ($5) */}
+            {/* 3B. Reglas de Regalos y Bonos */}
+            <div className="mt-5 p-3.5 rounded-xl bg-[#0E131B] border border-[#243044] space-y-2">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-[#00E5FF] shrink-0" aria-hidden="true" />
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#F1F3F5]">
+                  Reglas de Regalos y Bonos
+                </h3>
+              </div>
+              <ul className="space-y-1.5 text-[11px] text-[#C5CDD8] leading-relaxed">
+                <li className="flex items-start gap-2">
+                  <Gift className="w-3.5 h-3.5 text-[#6EE7B7] shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>
+                    <strong className="text-[#F1F3F5]">Regalos Tácticos:</strong> regla de referencia desde{' '}
+                    <span className="font-mono-tabular font-bold text-[#6EE7B7]">
+                      {TACTICAL_GIFT_MIN_LC_RULE.toLocaleString('es-ES')} LC
+                    </span>{' '}
+                    en adelante.
+                  </span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <Crown className="w-3.5 h-3.5 text-[#F5C451] shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>
+                    <strong className="text-[#F1F3F5]">Regalos VIP:</strong> mantienen bono a partir de{' '}
+                    <span className="font-mono-tabular font-bold text-[#F5C451]">
+                      {VIP_GIFT_BONUS_MIN_LC.toLocaleString('es-ES')} LC
+                    </span>{' '}
+                    y son exclusivos de compra en tienda (no en la Ruleta Táctica).
+                  </span>
+                </li>
+              </ul>
+            </div>
+
+            {/* Suscripción VIP ($10) */}
             <div
               ref={vipSectionRef}
               className="mt-6 pt-5 border-t border-[#222731]"
@@ -2120,9 +2331,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
           checkout?.kind === 'vip'
             ? 'Suscripción VIP COD LINK (1 mes)'
             : checkout
-            ? `${checkout.pkg.label} (${(
-                checkout.pkg.coins + checkout.pkg.bonusCoins
-              ).toLocaleString('es-ES')} LC)`
+            ? formatPackageSummaryLabel(checkout.pkg)
             : ''
         }
         description="Se enviará tu solicitud con el comprobante adjunto para verificación y activación."

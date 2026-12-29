@@ -382,7 +382,7 @@ export const TacticalGiftsCollapsible: React.FC<TacticalGiftsCollapsibleProps> =
                   className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#FACC15] hover:bg-[#EAB308] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <Crown className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Activar VIP ($5/mes)</span>
+                  <span>Activar VIP ($10/mes)</span>
                 </button>
               )}
             </div>

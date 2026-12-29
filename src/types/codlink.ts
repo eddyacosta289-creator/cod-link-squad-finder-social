@@ -310,6 +310,12 @@ export interface AnnouncementItem {
   createdAtLabel: string;
 }
 
+export interface LinkCoinBundleItem {
+  kind: 'lc' | 'tactical_gift' | 'vip_gift' | 'wheel_ticket' | 'medal';
+  label: string;
+  quantity: number;
+}
+
 export interface LinkCoinPackage {
   id: string;
   coins: number;
@@ -317,6 +323,9 @@ export interface LinkCoinPackage {
   usdPrice: number;
   label: string;
   imageUrl?: string;
+  isCombo?: boolean;
+  badgeLabel?: string;
+  bundleBreakdown?: LinkCoinBundleItem[];
 }
 
 export interface SquadInviteMeta {

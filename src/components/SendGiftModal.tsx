@@ -511,7 +511,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                 {isVipActive(profile.isVip, profile.vipExpiresAt) &&
                   !isFounderAccount && (
                     <span className="inline-flex items-center gap-1 text-[#FBBF24] font-semibold">
-                      · <Crown className="w-3 h-3" /> VIP activo ($5/mes)
+                      · <Crown className="w-3 h-3" /> VIP activo ($10/mes)
                     </span>
                   )}
                 {!hasVipAccess && !isFounderAccount && (
@@ -523,7 +523,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                     }}
                     className="inline-flex items-center gap-1 text-[#FBBF24] hover:underline font-semibold cursor-pointer"
                   >
-                    · Activar VIP ($5/mes)
+                    · Activar VIP ($10/mes)
                   </button>
                 )}
                 {isFounderAccount && (

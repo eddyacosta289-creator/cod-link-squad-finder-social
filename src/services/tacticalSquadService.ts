@@ -1338,8 +1338,8 @@ export async function reportVipPaymentToFounderInSupabase(input: {
 
   const methodLabel =
     input.paymentMethod === 'paypal'
-      ? 'PayPal ($5 USD)'
-      : 'Binance Pay (5 USDT)';
+      ? 'PayPal ($10 USD)'
+      : 'Binance Pay (10 USDT)';
   const playerIdLabel = input.currentUser.codUid || 'Sin UID';
 
   if (founderId && founderId !== input.currentUser.id) {

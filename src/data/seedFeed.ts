@@ -32,56 +32,123 @@ export const OFFICIAL_BINANCE_PAY_ID =
   import.meta.env.VITE_BINANCE_PAY_ID?.trim() || '';
 export const OFFICIAL_BINANCE_PAY_URL =
   import.meta.env.VITE_BINANCE_PAY_URL?.trim() || 'https://pay.binance.com';
-export const VIP_SUBSCRIPTION_PRICE_USD = 5;
-export const VIP_SUBSCRIPTION_PRICE_USDT = 5;
+export const VIP_SUBSCRIPTION_PRICE_USD = 10;
+export const VIP_SUBSCRIPTION_PRICE_USDT = 10;
+
+// Reglas económicas de regalos y bonos
+export const TACTICAL_GIFT_MIN_LC_RULE = 350;
+export const VIP_GIFT_BONUS_MIN_LC = 2000;
 
 /**
  * Cálculo oficial de precios de Link Coins (USD / USDT):
- * - Base: 100 LC = $1.00 USD / 1 USDT
- * - Paquetes < 500 LC: tarifa base (coins / 100)
- * - Paquetes >= 500 LC: tarifa base + 30% (coins / 100 * 1.30)
+ * - Tarifa base: 500 LC = $7.50 USD/USDT ($0.015 por LC)
  */
 export function calculateLinkCoinPackageUsd(coins: number): number {
   const safeCoins = Math.max(0, Number(coins) || 0);
-  const baseUsd = safeCoins / 100;
-  const finalUsd = safeCoins >= 500 ? baseUsd * 1.3 : baseUsd;
+  const finalUsd = safeCoins * 0.015;
   return Math.round(finalUsd * 100) / 100;
 }
 
 export const LINK_COIN_PACKAGES: LinkCoinPackage[] = [
   {
     id: 'lc-pack-1',
-    coins: 100,
+    coins: 500,
     bonusCoins: 0,
-    usdPrice: 1.0,
+    usdPrice: 7.5,
     label: 'Paquete Recon',
     imageUrl: CODLINK_ASSETS.monedaLc,
   },
   {
     id: 'lc-pack-2',
-    coins: 500,
+    coins: 1000,
     bonusCoins: 0,
-    usdPrice: 6.5,
+    usdPrice: 15.0,
     label: 'Paquete Táctico',
     imageUrl: CODLINK_ASSETS.monedaCalavera,
   },
   {
     id: 'lc-pack-3',
-    coins: 1200,
-    bonusCoins: 60,
-    usdPrice: 15.6,
-    label: 'Paquete Élite (+5% bonus)',
+    coins: 1500,
+    bonusCoins: 300,
+    usdPrice: 22.5,
+    label: 'Paquete Élite (+Bono 300 LC)',
+    badgeLabel: 'Bono +300 LC',
     imageUrl: CODLINK_ASSETS.linkCoin6,
   },
   {
     id: 'lc-pack-4',
-    coins: 2500,
-    bonusCoins: 300,
-    usdPrice: 32.5,
-    label: 'Paquete Comandante (+12% bonus)',
+    coins: 2000,
+    bonusCoins: 600,
+    usdPrice: 30.0,
+    label: 'Paquete Comandante (+Bono 600 LC)',
+    badgeLabel: 'Bono +600 LC',
     imageUrl: CODLINK_ASSETS.lcTorvellino,
   },
 ];
+
+export const PROMOTIONAL_COMBO_BUNDLES: LinkCoinPackage[] = [
+  {
+    id: 'combo-lote-1',
+    coins: 850,
+    bonusCoins: 0,
+    usdPrice: 10.5,
+    label: 'Lote 1',
+    badgeLabel: 'Combo Inicial',
+    isCombo: true,
+    imageUrl: CODLINK_ASSETS.monedaCalavera,
+    bundleBreakdown: [
+      { kind: 'lc', label: 'Link Coins', quantity: 850 },
+      { kind: 'tactical_gift', label: 'Regalos Tácticos', quantity: 3 },
+      { kind: 'vip_gift', label: 'Regalos VIP', quantity: 2 },
+      { kind: 'wheel_ticket', label: 'Tickets de Ruleta', quantity: 3 },
+    ],
+  },
+  {
+    id: 'combo-lote-2',
+    coins: 1700,
+    bonusCoins: 0,
+    usdPrice: 18.5,
+    label: 'Lote 2',
+    badgeLabel: 'Más Elegido',
+    isCombo: true,
+    imageUrl: CODLINK_ASSETS.linkCoin6,
+    bundleBreakdown: [
+      { kind: 'lc', label: 'Link Coins', quantity: 1700 },
+      { kind: 'tactical_gift', label: 'Regalos Tácticos', quantity: 5 },
+      { kind: 'vip_gift', label: 'Regalos VIP', quantity: 3 },
+      { kind: 'wheel_ticket', label: 'Tickets de Ruleta', quantity: 5 },
+    ],
+  },
+  {
+    id: 'combo-lote-3',
+    coins: 2700,
+    bonusCoins: 0,
+    usdPrice: 35.0,
+    label: 'Lote 3',
+    badgeLabel: 'Élite Total',
+    isCombo: true,
+    imageUrl: CODLINK_ASSETS.lcTorvellino,
+    bundleBreakdown: [
+      { kind: 'lc', label: 'Link Coins', quantity: 2700 },
+      { kind: 'tactical_gift', label: 'Regalos Tácticos', quantity: 7 },
+      { kind: 'vip_gift', label: 'Regalos VIP', quantity: 5 },
+      { kind: 'wheel_ticket', label: 'Tickets de Ruleta', quantity: 7 },
+      { kind: 'medal', label: 'Medallas', quantity: 3 },
+    ],
+  },
+];
+
+export function formatPackageSummaryLabel(pkg: LinkCoinPackage): string {
+  if (pkg.bundleBreakdown && pkg.bundleBreakdown.length > 0) {
+    const parts = pkg.bundleBreakdown.map((item) => {
+      const qty = item.quantity.toLocaleString('es-ES');
+      return item.kind === 'lc' ? `${qty} LC` : `${qty} ${item.label}`;
+    });
+    return `${pkg.label} · ${parts.join(' + ')}`;
+  }
+  const totalCoins = pkg.coins + pkg.bonusCoins;
+  return `${pkg.label} (${totalCoins.toLocaleString('es-ES')} LC)`;
+}
 
 export const LINK_COIN_PASS_CHESTS: LinkCoinPackage[] = [
   {
@@ -107,24 +174,32 @@ export const ASSISTED_RECHARGE_PRESETS: LinkCoinPackage[] = [
     id: 'lc-assisted-500',
     coins: 500,
     bonusCoins: 0,
-    usdPrice: 6.5,
+    usdPrice: 7.5,
     label: 'Recarga asistida · 500 LC',
+    imageUrl: CODLINK_ASSETS.monedaLc,
+  },
+  {
+    id: 'lc-assisted-1000',
+    coins: 1000,
+    bonusCoins: 0,
+    usdPrice: 15.0,
+    label: 'Recarga asistida · 1.000 LC',
     imageUrl: CODLINK_ASSETS.monedaCalavera,
   },
   {
-    id: 'lc-assisted-1200',
-    coins: 1200,
-    bonusCoins: 60,
-    usdPrice: 15.6,
-    label: 'Recarga asistida · 1,260 LC',
+    id: 'lc-assisted-1500',
+    coins: 1500,
+    bonusCoins: 300,
+    usdPrice: 22.5,
+    label: 'Recarga asistida · 1.800 LC (1.500 + 300 bono)',
     imageUrl: CODLINK_ASSETS.linkCoin6,
   },
   {
-    id: 'lc-assisted-2500',
-    coins: 2500,
-    bonusCoins: 300,
-    usdPrice: 32.5,
-    label: 'Recarga asistida · 2,800 LC',
+    id: 'lc-assisted-2000',
+    coins: 2000,
+    bonusCoins: 600,
+    usdPrice: 30.0,
+    label: 'Recarga asistida · 2.600 LC (2.000 + 600 bono)',
     imageUrl: CODLINK_ASSETS.lcTorvellino,
   },
 ];
@@ -247,9 +322,9 @@ export const SEED_ANNOUNCEMENTS: AnnouncementItem[] = [
   FOUNDER_OFFICIAL_NEWS_ANNOUNCEMENT,
   {
     id: 'ann-1',
-    title: 'Economía Link Coins y Membresía VIP ($5/mes) Activa',
+    title: 'Economía Link Coins y Membresía VIP ($10/mes) Activa',
     category: 'Novedad',
-    body: 'Cualquier operador (VIP o estándar) puede adquirir Link Coins mediante PayPal o Binance Pay QR y enviar regalos virtuales en tiempo real. Los miembros VIP ($5) obtienen marco VIP resplandeciente animado según su género y 10 regalos exclusivos VIP.',
+    body: 'Cualquier operador (VIP o estándar) puede adquirir Link Coins mediante PayPal o Binance Pay QR y enviar regalos virtuales en tiempo real. Los miembros VIP ($10) obtienen marco VIP resplandeciente animado según su género y descuento en regalos exclusivos VIP de tienda.',
     authorName: 'Eddyboom28',
     authorIsFounder: true,
     pinnedToFeed: false,

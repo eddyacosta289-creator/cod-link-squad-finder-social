@@ -492,7 +492,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             ) : (
               <>
                 <Crown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>VIP $5</span>
+                <span>VIP $10</span>
               </>
             )}
           </button>

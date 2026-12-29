@@ -1493,7 +1493,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           </div>
         </div>
 
-        {/* Resumen de Economía Virtual: Monedero Link Coins + VIP $5 */}
+        {/* Resumen de Economía Virtual: Monedero Link Coins + VIP $10 */}
         <div className="mt-5 pt-4 border-t border-[#20252E] grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="p-3.5 rounded-xl bg-[#0F1216] border border-[#222731] flex items-center justify-between gap-3">
             <div>
@@ -1564,7 +1564,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
               onClick={() => onOpenEconomy('vip')}
               className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#1D222B] hover:bg-[#262C37] border border-[#313846] text-[#F1F3F5] text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors shrink-0"
             >
-              {effectiveVip ? 'Ver VIP' : 'VIP $5'}
+              {effectiveVip ? 'Ver VIP' : 'VIP $10'}
             </button>
           </div>
         </div>

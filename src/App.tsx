@@ -6053,7 +6053,7 @@ export default function App() {
         senderId: profile.id,
         type: 'vip_paid',
         title: 'Suscripción VIP activada por 1 mes',
-        message: `Tu Suscripción VIP pagada ($5/mes) fue activada hasta el ${expiryLabel}. Ya tienes activo tu marco VIP animado y distintivo dorado.`,
+        message: `Tu Suscripción VIP pagada ($10/mes) fue activada hasta el ${expiryLabel}. Ya tienes activo tu marco VIP animado y distintivo dorado.`,
       }).catch(() => {});
       showXpFeedback(res.message);
     }
@@ -9425,7 +9425,7 @@ export default function App() {
                       ? 'Suscripción VIP activa'
                       : 'VIP Comunitario'}
                   </p>
-                  <p className="text-[11px] text-[#8B93A1]">$5 / mes · PayPal / QR</p>
+                  <p className="text-[11px] text-[#8B93A1]">$10 / mes · PayPal / QR</p>
                 </div>
                 <button
                   type="button"

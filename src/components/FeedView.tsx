@@ -639,7 +639,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
             <span className="text-xs font-bold text-[#FDE68A] leading-tight">
               {profile.isVip || profile.isFounder
                 ? 'VIP y LC'
-                : 'VIP ($5/mes)'}
+                : 'VIP ($10/mes)'}
             </span>
           </button>
 
@@ -1493,7 +1493,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                       className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#1E1A11] hover:bg-[#2A2315] border border-[#E2A43B]/45 text-xs font-semibold text-[#FBBF24] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                     >
                       <Crown className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Ver Suscripción VIP ($5/mes)</span>
+                      <span>Ver Suscripción VIP ($10/mes)</span>
                     </button>
                   </div>
                 </>
