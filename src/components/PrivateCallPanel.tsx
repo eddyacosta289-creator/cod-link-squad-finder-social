@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Award,
   Camera,
@@ -7,12 +7,15 @@ import {
   ChevronUp,
   Headphones,
   HeadphoneOff,
+  Maximize2,
   Mic,
   MicOff,
+  Minimize2,
   Phone,
   PhoneIncoming,
   PhoneOff,
   Video,
+  Volume2,
 } from 'lucide-react';
 import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
 import {
@@ -102,34 +105,57 @@ const CallVideoSurface: React.FC<{
 const CallRemoteAudio: React.FC<{
   stream: MediaStream | null;
   muted: boolean;
-}> = ({ stream, muted }) => {
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-
+  audioRef: React.MutableRefObject<HTMLAudioElement | null>;
+  onAutoplayBlocked: (blocked: boolean) => void;
+}> = ({ stream, muted, audioRef, onAutoplayBlocked }) => {
   useEffect(() => {
     const el = audioRef.current;
     if (!el) return;
-    el.srcObject = stream;
-    el.muted = muted;
-    if (stream && !muted) {
-      el.play().catch(() => {});
+
+    const tryAttachAndPlay = () => {
+      if (el.srcObject !== stream) {
+        el.srcObject = stream;
+      }
+      el.muted = muted;
+      if (stream && !muted) {
+        const playPromise = el.play();
+        if (playPromise && typeof playPromise.then === 'function') {
+          playPromise
+            .then(() => onAutoplayBlocked(false))
+            .catch(() => onAutoplayBlocked(true));
+        }
+      } else {
+        onAutoplayBlocked(false);
+      }
+    };
+
+    tryAttachAndPlay();
+
+    if (stream) {
+      stream.addEventListener('addtrack', tryAttachAndPlay);
+      stream.addEventListener('removetrack', tryAttachAndPlay);
     }
+
     return () => {
+      if (stream) {
+        stream.removeEventListener('addtrack', tryAttachAndPlay);
+        stream.removeEventListener('removetrack', tryAttachAndPlay);
+      }
       if (el.srcObject === stream) {
         el.srcObject = null;
       }
     };
-  }, [stream, muted]);
+  }, [stream, muted, audioRef, onAutoplayBlocked]);
 
-  useEffect(() => {
-    const el = audioRef.current;
-    if (!el) return;
-    el.muted = muted;
-    if (!muted && stream) {
-      el.play().catch(() => {});
-    }
-  }, [muted, stream]);
-
-  return <audio ref={audioRef} autoPlay playsInline className="hidden" />;
+  return (
+    <audio
+      ref={audioRef}
+      autoPlay
+      playsInline
+      muted={muted}
+      className="hidden"
+    />
+  );
 };
 
 export const PrivateCallPanel: React.FC<PrivateCallPanelProps> = ({
@@ -158,6 +184,19 @@ export const PrivateCallPanel: React.FC<PrivateCallPanelProps> = ({
   onHangup,
 }) => {
   const { openPhotoViewer } = useProfilePhotoViewer();
+  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+
+  const handleEnableAudio = useCallback(() => {
+    const el = remoteAudioRef.current;
+    if (!el) return;
+    el.muted = false;
+    el.play()
+      .then(() => setAutoplayBlocked(false))
+      .catch(() => setAutoplayBlocked(true));
+  }, []);
+
   if (status === 'idle') return null;
 
   const targetIsFounder = Boolean(
@@ -194,12 +233,23 @@ export const PrivateCallPanel: React.FC<PrivateCallPanelProps> = ({
         )}`;
 
   return (
-    <div className="border-b border-[#252D3A] bg-[#0D1117]">
+    <div
+      className={
+        expanded
+          ? 'fixed inset-2 sm:inset-5 z-[115] rounded-2xl border border-[#E2A43B]/55 bg-[#090C11] shadow-[0_24px_80px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden'
+          : 'border-b border-[#252D3A] bg-[#0D1117]'
+      }
+    >
       {/* Audio remoto siempre montado mientras la llamada esté activa o conectando */}
-      <CallRemoteAudio stream={remoteStream} muted={!audioOn} />
+      <CallRemoteAudio
+        stream={remoteStream}
+        muted={!audioOn}
+        audioRef={remoteAudioRef}
+        onAutoplayBlocked={setAutoplayBlocked}
+      />
 
       {/* Barra superior compacta del recuadro desplegable */}
-      <div className="px-4 py-2 flex items-center justify-between gap-2 bg-[#11161F]">
+      <div className="px-4 py-2 flex items-center justify-between gap-2 bg-[#11161F] shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           {status === 'incoming' ? (
             <PhoneIncoming className="w-4 h-4 text-emerald-400 animate-bounce shrink-0" />
@@ -219,19 +269,41 @@ export const PrivateCallPanel: React.FC<PrivateCallPanelProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={onToggleCollapse}
-            aria-label={collapsed ? 'Expandir panel de llamada' : 'Contraer panel de llamada'}
-            className="min-h-[30px] px-2 py-1 rounded-lg bg-[#1A202B] hover:bg-[#232B39] border border-[#2C3545] text-[11px] font-medium text-[#D1D5DB] inline-flex items-center gap-1 cursor-pointer"
-          >
-            <span>{collapsed ? 'Mostrar' : 'Ocultar'}</span>
-            {collapsed ? (
-              <ChevronDown className="w-3.5 h-3.5" />
-            ) : (
-              <ChevronUp className="w-3.5 h-3.5" />
-            )}
-          </button>
+          {status !== 'incoming' && (
+            <button
+              type="button"
+              onClick={() => setExpanded((v) => !v)}
+              aria-label={
+                expanded ? 'Reducir pantalla de llamada' : 'Ampliar pantalla de llamada'
+              }
+              className="min-h-[30px] px-2 py-1 rounded-lg bg-[#1A202B] hover:bg-[#232B39] border border-[#2C3545] text-[11px] font-medium text-[#D1D5DB] inline-flex items-center gap-1 cursor-pointer"
+            >
+              {expanded ? (
+                <Minimize2 className="w-3.5 h-3.5" />
+              ) : (
+                <Maximize2 className="w-3.5 h-3.5" />
+              )}
+              <span className="hidden sm:inline">
+                {expanded ? 'Reducir' : 'Ampliar'}
+              </span>
+            </button>
+          )}
+
+          {!expanded && (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              aria-label={collapsed ? 'Expandir panel de llamada' : 'Contraer panel de llamada'}
+              className="min-h-[30px] px-2 py-1 rounded-lg bg-[#1A202B] hover:bg-[#232B39] border border-[#2C3545] text-[11px] font-medium text-[#D1D5DB] inline-flex items-center gap-1 cursor-pointer"
+            >
+              <span>{collapsed ? 'Mostrar' : 'Ocultar'}</span>
+              {collapsed ? (
+                <ChevronDown className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronUp className="w-3.5 h-3.5" />
+              )}
+            </button>
+          )}
 
           {status !== 'incoming' && (
             <button
@@ -248,8 +320,22 @@ export const PrivateCallPanel: React.FC<PrivateCallPanelProps> = ({
       </div>
 
       {/* Cuerpo desplegable con video/avatar y controles independientes */}
-      {!collapsed && (
-        <div className="px-4 py-3 space-y-2.5">
+      {(!collapsed || expanded) && (
+        <div
+          className={`px-4 py-3 space-y-2.5 ${
+            expanded ? 'flex-1 flex flex-col min-h-0' : ''
+          }`}
+        >
+          {autoplayBlocked && audioOn && remoteStream && (
+            <button
+              type="button"
+              onClick={handleEnableAudio}
+              className="w-full min-h-[38px] px-3 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#F5C451] text-[#0B0D10] text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer animate-pulse shrink-0"
+            >
+              <Volume2 className="w-4 h-4" />
+              <span>Activar audio remoto</span>
+            </button>
+          )}
           {status === 'incoming' ? (
             <div className="p-3 rounded-xl bg-[#131922] border border-emerald-500/35 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -324,9 +410,11 @@ export const PrivateCallPanel: React.FC<PrivateCallPanelProps> = ({
                     ? 'border-emerald-400 shadow-[0_0_16px_rgba(34,197,94,0.4)]'
                     : 'border-[#252D3A]'
                 } ${
-                  hasRemoteLiveVideo || hasLocalLiveVideo
-                    ? 'h-48 sm:h-56 bg-black'
-                    : 'py-3 px-3.5 bg-[#121720]'
+                  expanded
+                    ? 'flex-1 min-h-[70vh] bg-black'
+                    : hasRemoteLiveVideo || hasLocalLiveVideo
+                    ? 'h-[62vh] max-h-[520px] min-h-[320px] bg-black'
+                    : 'py-4 px-3.5 bg-[#121720]'
                 }`}
               >
                 {hasRemoteLiveVideo ? (
@@ -396,10 +484,14 @@ export const PrivateCallPanel: React.FC<PrivateCallPanelProps> = ({
                   </div>
                 )}
 
-                {/* Mini vista de cámara propia */}
+                {/* Mini vista de cámara propia (PIP, siempre silenciada para evitar eco) */}
                 {hasLocalLiveVideo && (
                   <div
-                    className={`absolute bottom-2 right-2 w-24 h-16 rounded-lg overflow-hidden border bg-black shadow-lg ${
+                    className={`absolute bottom-3 right-3 rounded-xl overflow-hidden border-2 bg-black shadow-2xl ${
+                      expanded
+                        ? 'w-32 h-24 sm:w-44 sm:h-32'
+                        : 'w-28 h-20 sm:w-36 sm:h-24'
+                    } ${
                       localSpeaking && micOn
                         ? 'border-emerald-400'
                         : 'border-[#334155]'

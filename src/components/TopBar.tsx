@@ -7,6 +7,7 @@ import {
   Coins,
   Crown,
   Globe,
+  LifeBuoy,
   LogOut,
   Megaphone,
   Menu,
@@ -50,6 +51,7 @@ interface TopBarProps {
   onOpenPlayerSearch: () => void;
   onOpenWheel?: () => void;
   onOpenTutorial?: () => void;
+  onOpenSupport?: () => void;
   onOpenSettings?: () => void;
   onRequestSignOut?: () => void;
   onRequestDeleteAccount?: () => void;
@@ -75,6 +77,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenPlayerSearch,
   onOpenWheel,
   onOpenTutorial,
+  onOpenSupport,
   onOpenSettings,
   onRequestSignOut,
   onRequestDeleteAccount,
@@ -253,6 +256,20 @@ export const TopBar: React.FC<TopBarProps> = ({
                 >
                   <BookOpen className="w-4 h-4 text-[#60A5FA] shrink-0" aria-hidden="true" />
                   <span>{t('guideTutorial')}</span>
+                </button>
+              )}
+
+              {onOpenSupport && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenSupport();
+                  }}
+                  className="w-full min-h-[40px] px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-[#E5E7EB] hover:bg-[#1A2029] cursor-pointer"
+                >
+                  <LifeBuoy className="w-4 h-4 text-[#F5C451] shrink-0" aria-hidden="true" />
+                  <span>Soporte / Reclamos</span>
                 </button>
               )}
 

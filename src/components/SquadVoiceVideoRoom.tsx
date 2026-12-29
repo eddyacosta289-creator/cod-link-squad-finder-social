@@ -6,11 +6,14 @@ import {
   Crown,
   Headphones,
   HeadphoneOff,
+  Maximize2,
   Mic,
   MicOff,
+  Minimize2,
   Radio,
   UserMinus,
   Users,
+  Volume2,
 } from 'lucide-react';
 import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
 import { CODLINK_ASSETS } from '../data/assetRegistry';
@@ -88,36 +91,68 @@ const RtcVideoElement: React.FC<{
 };
 
 const RtcRemoteAudioElement: React.FC<{
+  peerId: string;
   stream: MediaStream | null;
   muted: boolean;
-}> = ({ stream, muted }) => {
+  onRegisterRef: (peerId: string, el: HTMLAudioElement | null) => void;
+  onAutoplayState: (peerId: string, blocked: boolean) => void;
+}> = ({ peerId, stream, muted, onRegisterRef, onAutoplayState }) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     const el = audioRef.current;
-    if (!el) return;
-    el.srcObject = stream;
-    el.muted = muted;
-    if (stream && !muted) {
-      el.play().catch(() => {});
-    }
-    return () => {
-      if (el.srcObject === stream) {
-        el.srcObject = null;
-      }
-    };
-  }, [stream, muted]);
+    onRegisterRef(peerId, el);
+    return () => onRegisterRef(peerId, null);
+  }, [peerId, onRegisterRef]);
 
   useEffect(() => {
     const el = audioRef.current;
     if (!el) return;
-    el.muted = muted;
-    if (!muted && stream) {
-      el.play().catch(() => {});
-    }
-  }, [muted, stream]);
 
-  return <audio ref={audioRef} autoPlay playsInline className="hidden" />;
+    const tryAttachAndPlay = () => {
+      if (el.srcObject !== stream) {
+        el.srcObject = stream;
+      }
+      el.muted = muted;
+      if (stream && !muted) {
+        const playPromise = el.play();
+        if (playPromise && typeof playPromise.then === 'function') {
+          playPromise
+            .then(() => onAutoplayState(peerId, false))
+            .catch(() => onAutoplayState(peerId, true));
+        }
+      } else {
+        onAutoplayState(peerId, false);
+      }
+    };
+
+    tryAttachAndPlay();
+
+    if (stream) {
+      stream.addEventListener('addtrack', tryAttachAndPlay);
+      stream.addEventListener('removetrack', tryAttachAndPlay);
+    }
+
+    return () => {
+      if (stream) {
+        stream.removeEventListener('addtrack', tryAttachAndPlay);
+        stream.removeEventListener('removetrack', tryAttachAndPlay);
+      }
+      if (el.srcObject === stream) {
+        el.srcObject = null;
+      }
+    };
+  }, [peerId, stream, muted, onAutoplayState]);
+
+  return (
+    <audio
+      ref={audioRef}
+      autoPlay
+      playsInline
+      muted={muted}
+      className="hidden"
+    />
+  );
 };
 
 export const SquadVoiceVideoRoom: React.FC<SquadVoiceVideoRoomProps> = ({
@@ -149,6 +184,41 @@ export const SquadVoiceVideoRoom: React.FC<SquadVoiceVideoRoomProps> = ({
     Record<string, RtcPeerMediaState>
   >({});
   const [speakingByUserId, setSpeakingByUserId] = useState<Record<string, boolean>>({});
+  const [stageExpanded, setStageExpanded] = useState(false);
+  const [blockedAudioPeers, setBlockedAudioPeers] = useState<
+    Record<string, boolean>
+  >({});
+
+  const remoteAudioRefs = useRef<Record<string, HTMLAudioElement | null>>({});
+  const registerRemoteAudioRef = useCallback(
+    (peerId: string, el: HTMLAudioElement | null) => {
+      remoteAudioRefs.current[peerId] = el;
+    },
+    []
+  );
+  const handleAutoplayState = useCallback(
+    (peerId: string, blocked: boolean) => {
+      setBlockedAudioPeers((prev) =>
+        Boolean(prev[peerId]) === blocked
+          ? prev
+          : { ...prev, [peerId]: blocked }
+      );
+    },
+    []
+  );
+  const hasBlockedAudio = useMemo(
+    () => Object.values(blockedAudioPeers).some(Boolean),
+    [blockedAudioPeers]
+  );
+  const handleUnlockAllRemoteAudio = useCallback(() => {
+    Object.entries(remoteAudioRefs.current).forEach(([peerId, el]) => {
+      if (!el) return;
+      el.muted = false;
+      el.play()
+        .then(() => handleAutoplayState(peerId, false))
+        .catch(() => handleAutoplayState(peerId, true));
+    });
+  }, [handleAutoplayState]);
 
   const localAudioTrackRef = useRef<MediaStreamTrack | null>(null);
   const localVideoTrackRef = useRef<MediaStreamTrack | null>(null);
@@ -811,9 +881,15 @@ export const SquadVoiceVideoRoom: React.FC<SquadVoiceVideoRoomProps> = ({
   );
 
   return (
-    <div className="rounded-xl bg-[#0D1015] border border-[#232A36] overflow-hidden">
+    <div
+      className={
+        stageExpanded
+          ? 'fixed inset-2 sm:inset-5 z-[115] rounded-2xl bg-[#090C11] border border-[#E2A43B]/55 shadow-[0_24px_80px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden'
+          : 'rounded-xl bg-[#0D1015] border border-[#232A36] overflow-hidden'
+      }
+    >
       {/* Cabecera de sala táctica */}
-      <div className="px-3.5 py-2.5 border-b border-[#1E2430] bg-[#10141B] flex flex-wrap items-center justify-between gap-2">
+      <div className="px-3.5 py-2.5 border-b border-[#1E2430] bg-[#10141B] flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2">
           <Radio
             className={`w-4 h-4 ${
@@ -829,15 +905,32 @@ export const SquadVoiceVideoRoom: React.FC<SquadVoiceVideoRoomProps> = ({
           </span>
         </div>
 
-        {isMemberOfSquad && (
-          <span className="text-[11px] font-medium text-[#9CA3AF]">
-            {rtcConnectedCount > 0
-              ? `${rtcConnectedCount} ${
-                  rtcConnectedCount === 1 ? 'compañero en vivo' : 'compañeros en vivo'
-                }`
-              : 'Canal WebRTC en espera'}
-          </span>
-        )}
+        <div className="flex items-center gap-2">
+          {isMemberOfSquad && (
+            <span className="text-[11px] font-medium text-[#9CA3AF]">
+              {rtcConnectedCount > 0
+                ? `${rtcConnectedCount} ${
+                    rtcConnectedCount === 1 ? 'compañero en vivo' : 'compañeros en vivo'
+                  }`
+                : 'Canal WebRTC en espera'}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => setStageExpanded((v) => !v)}
+            aria-label={stageExpanded ? 'Reducir sala' : 'Ampliar sala'}
+            className="min-h-[28px] px-2 py-1 rounded-lg bg-[#1A202B] hover:bg-[#232B39] border border-[#2C3545] text-[11px] font-semibold text-[#D1D5DB] inline-flex items-center gap-1 cursor-pointer"
+          >
+            {stageExpanded ? (
+              <Minimize2 className="w-3.5 h-3.5" />
+            ) : (
+              <Maximize2 className="w-3.5 h-3.5" />
+            )}
+            <span className="hidden sm:inline">
+              {stageExpanded ? 'Reducir' : 'Ampliar'}
+            </span>
+          </button>
+        </div>
       </div>
 
       {/* Audio remoto oculto controlado por botón Audio */}
@@ -845,13 +938,35 @@ export const SquadVoiceVideoRoom: React.FC<SquadVoiceVideoRoomProps> = ({
         Object.entries(remoteStreams).map(([peerId, stream]) => (
           <RtcRemoteAudioElement
             key={`audio-${peerId}`}
+            peerId={peerId}
             stream={stream}
             muted={!audioOn}
+            onRegisterRef={registerRemoteAudioRef}
+            onAutoplayState={handleAutoplayState}
           />
         ))}
 
+      {isMemberOfSquad && hasBlockedAudio && audioOn && (
+        <div className="px-3 pt-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleUnlockAllRemoteAudio}
+            className="w-full min-h-[38px] px-3 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#F5C451] text-[#0B0D10] text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer animate-pulse"
+          >
+            <Volume2 className="w-4 h-4" />
+            <span>Activar audio de la sala</span>
+          </button>
+        </div>
+      )}
+
       {/* Cuadrícula de 5 espacios de integrantes */}
-      <div className="p-3 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+      <div
+        className={`p-3 grid gap-2.5 ${
+          stageExpanded
+            ? 'flex-1 min-h-[65vh] overflow-y-auto grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+            : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5'
+        }`}
+      >
         {slotIndices.map((slotIndex) => {
           const member = squad.members[slotIndex];
           const slotLocked = !member && slotIndex >= maxAllowedSlots;
@@ -952,7 +1067,11 @@ export const SquadVoiceVideoRoom: React.FC<SquadVoiceVideoRoomProps> = ({
             >
               {/* Video en vivo o Avatar + Marco VIP/Creador */}
               {hasActiveRemoteVideo && memberVideoStream ? (
-                <div className="relative w-full h-[106px] bg-black overflow-hidden">
+                <div
+                  className={`relative w-full bg-black overflow-hidden ${
+                    stageExpanded ? 'min-h-[220px] flex-1' : 'h-[120px]'
+                  }`}
+                >
                   <RtcVideoElement stream={memberVideoStream} mirror={isSelf} />
                   {isSpeaking && (
                     <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-emerald-500/90 text-[#051B0E] text-[9px] font-bold inline-flex items-center gap-1 animate-pulse">

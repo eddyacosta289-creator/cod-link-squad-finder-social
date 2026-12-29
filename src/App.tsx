@@ -58,6 +58,11 @@ import { TopBar } from './components/TopBar';
 import { VerifiedCreatorBadge } from './components/VerifiedCreatorBadge';
 import { VisitedProfileView } from './components/VisitedProfileView';
 import { WelcomeTutorialModal } from './components/WelcomeTutorialModal';
+import { SupportTicketModal } from './components/SupportTicketModal';
+import {
+  hasLimitedSupportRole,
+  initSupportErrorCapture,
+} from './services/supportTicketsService';
 import { useProfilePhotoViewer } from './context/ProfilePhotoViewerContext';
 import { useRewardCelebration } from './context/RewardCelebrationContext';
 import { findTacticalMedalBySlugOrId } from './data/tacticalMedals';
@@ -614,6 +619,7 @@ export default function App() {
   );
   const [passwordRecoveryModalOpen, setPasswordRecoveryModalOpen] =
     useState(false);
+  const [supportModalOpen, setSupportModalOpen] = useState(false);
   const [wheelModalOpen, setWheelModalOpen] = useState(false);
   const [medalsCatalogOpen, setMedalsCatalogOpen] = useState(false);
   const [wheelPrizes, setWheelPrizes] = useState<WheelPrize[]>(
@@ -688,6 +694,11 @@ export default function App() {
 
   const activeNavRef = useRef<NavDestination>(activeNav);
   activeNavRef.current = activeNav;
+
+  // Captura pasiva de errores de cliente para adjuntar evidencia real en tickets de soporte
+  useEffect(() => {
+    initSupportErrorCapture();
+  }, []);
 
   // Carga de estado, premios e historial de la Ruleta Táctica
   useEffect(() => {
@@ -3122,12 +3133,11 @@ export default function App() {
                 if (reqId) celebratedPurchaseIdsRef.current.add(reqId);
                 enqueueCelebration({
                   id: reqId ? `lc-purchase-${reqId}` : `lc-purchase-${coinsAmt}-${Date.now()}`,
-                  mode: 'linkcoin_purchase',
+                  mode: 'spin',
+                  prizeType: 'lc',
                   amount: coinsAmt,
-                  packageName: change?.newRow?.package_name
-                    ? String(change.newRow.package_name)
-                    : undefined,
-                  statusLabel: 'Acreditado en tu monedero privado',
+                  prizeLabel: `+${coinsAmt.toLocaleString('es-ES')} Link Coins`,
+                  ctaLabel: '¡Reclamar!',
                 });
               }
               refreshOwnWalletAndProfileFromDb(supabaseUserId).catch(() => {});
@@ -3193,10 +3203,11 @@ export default function App() {
                   if (mapped.txType === 'received' && mapped.amount > 0) {
                     enqueueCelebration({
                       id: `lc-gift-in-${mapped.id}`,
-                      mode: 'linkcoin_gift',
-                      direction: 'received',
+                      mode: 'spin',
+                      prizeType: 'lc',
                       amount: mapped.amount,
-                      counterpartyName: notifItem.actorName || 'Un operador',
+                      prizeLabel: `+${mapped.amount.toLocaleString('es-ES')} LC de ${notifItem.actorName || 'un operador'}`,
+                      ctaLabel: '¡Genial!',
                     });
                   }
                 }
@@ -4081,6 +4092,18 @@ export default function App() {
       );
     } else if (deltaXp > 0) {
       showXpFeedback(`+${deltaXp} XP · ${reasonLabel}`);
+    }
+    if (deltaXp > 0) {
+      enqueueCelebration({
+        id: `xp-reward-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        mode: 'spin',
+        prizeType: 'xp',
+        amount: deltaXp,
+        prizeLabel: `+${deltaXp.toLocaleString('es-ES')} XP · ${reasonLabel}`,
+        rankedUp: applied.rankedUp,
+        newRankName: applied.rankedUp ? applied.newRank.name : undefined,
+        ctaLabel: 'Continuar',
+      });
     }
     return applied.profile;
   };
@@ -6514,10 +6537,11 @@ export default function App() {
         celebratedPurchaseIdsRef.current.add(req.id);
         enqueueCelebration({
           id: `lc-purchase-${req.id}`,
-          mode: 'linkcoin_purchase',
+          mode: 'spin',
+          prizeType: 'lc',
           amount: req.coinsAmount,
-          packageName: req.packageName,
-          statusLabel: 'Acreditado en tu monedero privado',
+          prizeLabel: `+${req.coinsAmount.toLocaleString('es-ES')} Link Coins`,
+          ctaLabel: '¡Genial!',
         });
       }
     } else {
@@ -8774,6 +8798,7 @@ export default function App() {
         onOpenPlayerSearch={() => setPlayerSearchOpen(true)}
         onOpenWheel={() => setWheelModalOpen(true)}
         onOpenTutorial={() => setTutorialModalOpen(true)}
+        onOpenSupport={() => setSupportModalOpen(true)}
         onOpenSettings={handleOpenSettings}
         onRequestSignOut={() => setSignOutConfirmOpen(true)}
         onRequestDeleteAccount={() => setDeleteAccountConfirmOpen(true)}
@@ -9506,7 +9531,8 @@ export default function App() {
                   />
                 )}
 
-                {activeNav === 'founder' && isFounderAccount && (
+                {activeNav === 'founder' &&
+                  (isFounderAccount || hasLimitedSupportRole(profile)) && (
                   <FounderPanelView
                     profile={profile}
                     extraPlayersById={socialSnapshot.playersById}
@@ -10291,6 +10317,15 @@ export default function App() {
               meritResult,
             };
           }}
+        />
+      )}
+
+      {supportModalOpen && (
+        <SupportTicketModal
+          open={supportModalOpen}
+          profile={profile}
+          routeHint={`/${activeNav}`}
+          onClose={() => setSupportModalOpen(false)}
         />
       )}
 

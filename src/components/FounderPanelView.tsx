@@ -13,6 +13,7 @@ import {
   Flag,
   Gift,
   History,
+  LifeBuoy,
   Lock,
   MessageCircle,
   Receipt,
@@ -116,6 +117,9 @@ import { OperatorAvatar } from './OperatorAvatar';
 import { SocialShortcutChips } from './SocialShortcutChips';
 import { VerifiedCreatorBadge } from './VerifiedCreatorBadge';
 import { FounderGiftBundleCard } from './FounderGiftBundleCard';
+import { FounderCommunityPanel } from './FounderCommunityPanel';
+import { FounderSupportTabPanel } from './FounderSupportTabPanel';
+import { hasLimitedSupportRole } from '../services/supportTicketsService';
 import { ChatImageLightbox } from './VoiceChatControls';
 
 interface FounderPanelViewProps {
@@ -193,9 +197,10 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
   onBackToFeed,
 }) => {
   const isStrictFounder = isStrictFounderAccount(profile);
+  const canAccessSupport = hasLimitedSupportRole(profile);
   const [founderSectionTab, setFounderSectionTab] = useState<
-    'finanzas' | 'vip' | 'medallas'
-  >('finanzas');
+    'finanzas' | 'vip' | 'medallas' | 'comunidad' | 'soporte'
+  >(isStrictFounder ? 'finanzas' : 'soporte');
   const [directoryModalMode, setDirectoryModalMode] =
     useState<FounderDirectoryMode | null>(null);
   const [vipListFilter, setVipListFilter] = useState<
@@ -1047,6 +1052,40 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
     }
   };
 
+  if (!isStrictFounder && canAccessSupport) {
+    return (
+      <div className="space-y-4 max-w-full overflow-x-hidden">
+        <div className="bg-[#14171C] border border-[#E2A43B]/35 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#E2A43B]/15 border border-[#E2A43B]/40 text-[10px] font-bold text-[#FBBF24]">
+              <LifeBuoy className="w-3 h-3" aria-hidden="true" />
+              <span>Acceso limitado · Rol Soporte</span>
+            </div>
+            <h1 className="font-display text-xl sm:text-2xl font-bold text-[#F1F3F5]">
+              Centro de Soporte COD LINK
+            </h1>
+            <p className="text-xs text-[#9CA3AF]">
+              Puedes leer y responder tickets con verificación real. Sin acceso a Comunidad, Regalar Lote ni aprobaciones financieras.
+            </p>
+          </div>
+          {onBackToFeed && (
+            <button
+              type="button"
+              onClick={onBackToFeed}
+              className="min-h-[38px] px-3.5 py-2 rounded-xl bg-[#1D232D] border border-[#323B4A] text-xs font-semibold text-[#F1F3F5] cursor-pointer"
+            >
+              Volver al inicio
+            </button>
+          )}
+        </div>
+        <FounderSupportTabPanel
+          currentUser={profile}
+          extraPlayersById={extraPlayersById}
+        />
+      </div>
+    );
+  }
+
   if (!isStrictFounder) {
     return (
       <div className="bg-[#14171C] border border-[#2B2225] rounded-2xl p-6 text-center space-y-3 max-w-full overflow-x-hidden">
@@ -1216,11 +1255,11 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
         </div>
       </section>
 
-      {/* 3 Pestañas limpias de una sola fila para móvil (< 420px) */}
+      {/* Pestañas principales del Panel Fundador (incluye Comunidad exclusivo y Soporte) */}
       <div
         role="tablist"
         aria-label="Secciones del Panel Fundador"
-        className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-[#101318] border border-[#252B36]"
+        className="grid grid-cols-3 sm:grid-cols-5 gap-1 p-1 rounded-2xl bg-[#101318] border border-[#252B36]"
       >
         {(
           [
@@ -1250,6 +1289,24 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                   (r.packageId ?? '').toLowerCase().startsWith('medal:') &&
                   r.status === 'pendiente'
               ).length,
+            },
+            ...(isStrictFounder
+              ? [
+                  {
+                    id: 'comunidad' as const,
+                    label: 'Comunidad',
+                    shortLabel: 'Comunidad',
+                    icon: Users,
+                    badge: 0,
+                  },
+                ]
+              : []),
+            {
+              id: 'soporte' as const,
+              label: 'Soporte',
+              shortLabel: 'Soporte',
+              icon: LifeBuoy,
+              badge: 0,
             },
           ] as const
         ).map((tab) => {
@@ -1286,6 +1343,24 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
           );
         })}
       </div>
+
+      {/* Comunidad Exclusiva del Director Fundador (Eddyboom28 / eddy.acosta289@gmail.com) */}
+      {isStrictFounder && founderSectionTab === 'comunidad' && (
+        <FounderCommunityPanel
+          profile={profile}
+          extraPlayersById={extraPlayersById}
+          onVisitPlayer={onVisitPlayer}
+          onOpenPrivateChat={onOpenPrivateChat}
+        />
+      )}
+
+      {/* Bandeja de Soporte con verificación real */}
+      {(isStrictFounder || canAccessSupport) && founderSectionTab === 'soporte' && (
+        <FounderSupportTabPanel
+          currentUser={profile}
+          extraPlayersById={extraPlayersById}
+        />
+      )}
 
       {/* Regalo de Lotes Exclusivo del Director Fundador */}
       {isStrictFounder && founderSectionTab === 'finanzas' && (
