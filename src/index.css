@@ -14,6 +14,8 @@
     --hud-gold-deep: #E5B83B;
     --hud-cyan: #00E5FF;
     --hud-cyan-deep: #00B4D8;
+    --hud-grid-blue: rgba(56, 189, 248, 0.17);
+    --hud-grid-blue-v: rgba(59, 130, 246, 0.16);
     --hud-danger: #FF4D4D;
   }
 
@@ -33,9 +35,9 @@
     background-color: #0A0D12;
     background-image:
       radial-gradient(ellipse 80% 45% at 50% -10%, rgba(245, 196, 81, 0.06), transparent 60%),
-      radial-gradient(ellipse 65% 40% at 100% 0%, rgba(0, 229, 255, 0.045), transparent 55%),
-      linear-gradient(rgba(255, 255, 255, 0.014) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(255, 255, 255, 0.014) 1px, transparent 1px);
+      radial-gradient(ellipse 70% 45% at 100% 0%, rgba(56, 189, 248, 0.085), transparent 58%),
+      linear-gradient(var(--hud-grid-blue) 1px, transparent 1px),
+      linear-gradient(90deg, var(--hud-grid-blue-v) 1px, transparent 1px);
     background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
     background-attachment: fixed;
   }

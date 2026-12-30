@@ -899,18 +899,6 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
               <div className="absolute -bottom-2 -right-2 z-20 pointer-events-none">
                 <RankEmblem rank={equippedRank} size="md" />
               </div>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleOpenPhotoPicker(false);
-                }}
-                aria-label="Cambiar foto de perfil"
-                title="Cambiar foto de perfil"
-                className="absolute -top-2 -right-2 z-20 w-8 h-8 hud-bevel-sm bg-[#131822] hover:bg-[#1E2738] border border-[#F5C451]/55 text-[#F5C451] flex items-center justify-center shadow-lg cursor-pointer transition-colors"
-              >
-                <Camera className="w-4 h-4" />
-              </button>
             </div>
 
             <div className="min-w-0 pt-0.5 flex-1">
