@@ -344,7 +344,7 @@ export interface SupabasePurchaseRequestRow {
   username?: string | null;
   gamer_tag?: string | null;
   game_id?: string | null;
-  request_type?: 'link_coins' | 'vip' | string | null;
+  request_type?: 'link_coins' | 'vip' | 'creator_event_lot' | string | null;
   package_id?: string | null;
   package_name?: string | null;
   coins_amount?: number | null;

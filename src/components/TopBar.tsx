@@ -12,7 +12,6 @@ import {
   Megaphone,
   Menu,
   RefreshCw,
-  Search,
   Settings,
   Sparkles,
   Trash2,
@@ -30,6 +29,7 @@ import { NavDestination, UserProfile } from '../types/codlink';
 import { CodLinkLogo } from './CodLinkLogo';
 import { OperatorAvatar } from './OperatorAvatar';
 import { PWAInstallButton } from './PWAInstallButton';
+import { TacticalReticleIcon } from './TacticalIcons';
 
 interface TopBarProps {
   profile: UserProfile;
@@ -456,7 +456,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               title={t('searchPlayersTitle')}
               className="w-8 h-8 sm:w-[34px] sm:h-[34px] hud-bevel-sm bg-[#131822] hover:bg-[#1B2332] border border-[#2B374C] hover:border-[#00E5FF]/60 flex items-center justify-center text-[#E5E7EB] hover:text-[#00E5FF] transition-colors shrink-0 cursor-pointer"
             >
-              <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4" aria-hidden="true" />
+              <TacticalReticleIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4" aria-hidden={true} />
             </button>
 
             <button

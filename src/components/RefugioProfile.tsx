@@ -89,6 +89,7 @@ import {
 } from '../types/codlink';
 import { AccountSettingsPanel } from './AccountSettingsPanel';
 import { PostInteractionSnapshot } from './ArmeriaView';
+import { AvatarCropModal } from './AvatarCropModal';
 import { FounderVipConfirmModal } from './FounderVipConfirmModal';
 import { GiftArtwork } from './GiftArtwork';
 import { OperatorAvatar } from './OperatorAvatar';
@@ -344,6 +345,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   const [frameSavedHint, setFrameSavedHint] = useState(false);
   const [avatarUploading, setAvatarUploading] = useState(false);
   const [avatarUploadError, setAvatarUploadError] = useState('');
+  const [pendingAvatarFile, setPendingAvatarFile] = useState<File | null>(null);
   const [vipSearchQuery, setVipSearchQuery] = useState('');
   const [selectedVipTarget, setSelectedVipTarget] =
     useState<OtherPlayerProfile | null>(null);
@@ -676,15 +678,21 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     });
   };
 
-  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     setAvatarUploadError('');
+    setPendingAvatarFile(file);
+  };
+
+  const handleConfirmCroppedAvatar = async (croppedFile: File) => {
+    setAvatarUploadError('');
     setAvatarUploading(true);
     try {
-      const publicUrl = await uploadAvatarMedia(file);
+      const publicUrl = await uploadAvatarMedia(croppedFile);
       onUpdateProfile({ ...profile, avatarUrl: publicUrl });
+      setPendingAvatarFile(null);
       setPhotoPickerOpen(false);
       setPhotoSavedHint(true);
       setTimeout(() => setPhotoSavedHint(false), 2800);
@@ -694,6 +702,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           ? err.message
           : 'No se pudo subir la imagen a Supabase Storage.'
       );
+      setPendingAvatarFile(null);
     } finally {
       setAvatarUploading(false);
     }
@@ -1445,7 +1454,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                     src={preset.url}
                     alt={preset.label}
                     referrerPolicy="no-referrer"
-                    className="w-6 h-6 rounded object-cover"
+                    className="w-6 h-6 rounded object-cover object-center"
                   />
                   <span>{preset.label}</span>
                 </button>
@@ -4034,6 +4043,25 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
             onOpenEconomy(focus);
           }}
           onClose={() => setInspectedCatalogGift(null)}
+        />
+      )}
+
+      {pendingAvatarFile && (
+        <AvatarCropModal
+          file={pendingAvatarFile}
+          gamerTag={profile.gamerTag}
+          isVip={effectiveVip}
+          vipExpiresAt={profile.vipExpiresAt}
+          isFounder={isFounder}
+          founderFrameStyle={profile.founderFrameStyle}
+          gender={profile.gender}
+          busy={avatarUploading}
+          onCancel={() => {
+            if (!avatarUploading) {
+              setPendingAvatarFile(null);
+            }
+          }}
+          onConfirm={handleConfirmCroppedAvatar}
         />
       )}
     </div>

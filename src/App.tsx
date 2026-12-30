@@ -63,6 +63,7 @@ import {
   hasLimitedSupportRole,
   initSupportErrorCapture,
 } from './services/supportTicketsService';
+import { SupportTicketPrefill } from './services/creatorEventLotsService';
 import { useProfilePhotoViewer } from './context/ProfilePhotoViewerContext';
 import { useRewardCelebration } from './context/RewardCelebrationContext';
 import { findTacticalMedalBySlugOrId } from './data/tacticalMedals';
@@ -620,6 +621,8 @@ export default function App() {
   const [passwordRecoveryModalOpen, setPasswordRecoveryModalOpen] =
     useState(false);
   const [supportModalOpen, setSupportModalOpen] = useState(false);
+  const [supportPrefill, setSupportPrefill] =
+    useState<SupportTicketPrefill | null>(null);
   const [wheelModalOpen, setWheelModalOpen] = useState(false);
   const [medalsCatalogOpen, setMedalsCatalogOpen] = useState(false);
   const [wheelPrizes, setWheelPrizes] = useState<WheelPrize[]>(
@@ -3127,6 +3130,7 @@ export default function App() {
               );
               if (
                 reqType !== 'vip' &&
+                reqType !== 'creator_event_lot' &&
                 coinsAmt > 0 &&
                 (!reqId || !celebratedPurchaseIdsRef.current.has(reqId))
               ) {
@@ -8798,7 +8802,10 @@ export default function App() {
         onOpenPlayerSearch={() => setPlayerSearchOpen(true)}
         onOpenWheel={() => setWheelModalOpen(true)}
         onOpenTutorial={() => setTutorialModalOpen(true)}
-        onOpenSupport={() => setSupportModalOpen(true)}
+        onOpenSupport={() => {
+          setSupportPrefill(null);
+          setSupportModalOpen(true);
+        }}
         onOpenSettings={handleOpenSettings}
         onRequestSignOut={() => setSignOutConfirmOpen(true)}
         onRequestDeleteAccount={() => setDeleteAccountConfirmOpen(true)}
@@ -9394,6 +9401,10 @@ export default function App() {
                           linkCoins: newBalance,
                         });
                       }
+                    }}
+                    onReportDeliveryIssue={(prefill) => {
+                      setSupportPrefill(prefill);
+                      setSupportModalOpen(true);
                     }}
                   />
                 )}
@@ -10325,7 +10336,11 @@ export default function App() {
           open={supportModalOpen}
           profile={profile}
           routeHint={`/${activeNav}`}
-          onClose={() => setSupportModalOpen(false)}
+          prefill={supportPrefill}
+          onClose={() => {
+            setSupportModalOpen(false);
+            setSupportPrefill(null);
+          }}
         />
       )}
 

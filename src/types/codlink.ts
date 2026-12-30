@@ -351,7 +351,7 @@ export interface PurchaseRequestRecord {
   username: string;
   gamerTag: string;
   gameId: string;
-  requestType: 'link_coins' | 'vip';
+  requestType: 'link_coins' | 'vip' | 'creator_event_lot';
   packageId?: string;
   packageName: string;
   coinsAmount: number;

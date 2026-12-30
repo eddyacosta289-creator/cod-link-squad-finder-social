@@ -212,7 +212,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
   const [errorMsg, setErrorMsg] = useState('');
   const [metrics, setMetrics] = useState<FounderPanelMetrics | null>(null);
   const [requestCategoryTab, setRequestCategoryTab] = useState<
-    'link_coins' | 'vip' | 'creator'
+    'link_coins' | 'vip' | 'creator_lots' | 'creator'
   >('link_coins');
   const [purchaseFilter, setPurchaseFilter] = useState<
     'pendientes' | 'aprobadas' | 'canceladas' | 'todas'
@@ -1471,10 +1471,16 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
               const vipRequests = allFinanceRequests.filter(
                 (r) => r.requestType === 'vip'
               );
+              const creatorLotRequests = allFinanceRequests.filter(
+                (r) => r.requestType === 'creator_event_lot'
+              );
               const lcPendingCount = lcRequests.filter(
                 (r) => r.status === 'pendiente'
               ).length;
               const vipPendingCount = vipRequests.filter(
+                (r) => r.status === 'pendiente'
+              ).length;
+              const creatorLotPendingCount = creatorLotRequests.filter(
                 (r) => r.status === 'pendiente'
               ).length;
               const creatorPendingCount = creatorRequests.filter(
@@ -1535,7 +1541,11 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
               };
 
               const activePurchaseItems = (
-                requestCategoryTab === 'vip' ? vipRequests : lcRequests
+                requestCategoryTab === 'vip'
+                  ? vipRequests
+                  : requestCategoryTab === 'creator_lots'
+                  ? creatorLotRequests
+                  : lcRequests
               ).filter(matchesPurchaseStatus);
               const activeCreatorItems = creatorRequests.filter(
                 matchesCreatorStatus
@@ -1661,7 +1671,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                     </div>
 
                     {/* Pestañas de categoría */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                       <button
                         type="button"
                         onClick={() => setRequestCategoryTab('link_coins')}
@@ -1676,7 +1686,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                             className="w-3.5 h-3.5 shrink-0 text-[#FACC15]"
                             aria-hidden="true"
                           />
-                          <span className="truncate">Compra de Link Coins</span>
+                          <span className="truncate">Link Coins</span>
                         </span>
                         <span
                           className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-tabular font-bold shrink-0 ${
@@ -1713,6 +1723,33 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                           }`}
                         >
                           {vipPendingCount}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setRequestCategoryTab('creator_lots')}
+                        className={`min-h-[40px] px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                          requestCategoryTab === 'creator_lots'
+                            ? 'bg-[#1F2918] border-emerald-400/70 text-emerald-200'
+                            : 'bg-[#12161E] border-[#252B36] text-[#9CA3AF] hover:text-[#F1F3F5]'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1.5 min-w-0">
+                          <Gift
+                            className="w-3.5 h-3.5 shrink-0 text-emerald-400"
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">Lotes Creador (20%)</span>
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-tabular font-bold shrink-0 ${
+                            creatorLotPendingCount > 0
+                              ? 'bg-[#EF4444] text-white'
+                              : 'bg-[#1B222E] text-[#9CA3AF]'
+                          }`}
+                        >
+                          {creatorLotPendingCount}
                         </span>
                       </button>
 
@@ -1861,6 +1898,8 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                                       <p className="text-[11px] font-mono-tabular text-[#9CA3AF] truncate">
                                         {req.requestType === 'vip'
                                           ? 'VIP 30 días'
+                                          : req.requestType === 'creator_event_lot'
+                                          ? 'Bolsa Eventos · 20% OFF'
                                           : `+${req.coinsAmount.toLocaleString(
                                               'es-ES'
                                             )} LC`}{' '}

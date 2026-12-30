@@ -63,7 +63,7 @@ export const OperatorAvatar: React.FC<OperatorAvatarProps> = ({
             src={src}
             alt={alt}
             referrerPolicy="no-referrer"
-            className="w-full h-full object-cover"
+            className="w-full h-full object-cover object-center"
           />
         </div>
       );
@@ -80,7 +80,7 @@ export const OperatorAvatar: React.FC<OperatorAvatarProps> = ({
                 src={src}
                 alt={alt}
                 referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
+                className="w-full h-full object-cover object-center"
               />
             </div>
           </div>
@@ -97,7 +97,7 @@ export const OperatorAvatar: React.FC<OperatorAvatarProps> = ({
             src={src}
             alt={alt}
             referrerPolicy="no-referrer"
-            className="w-full h-full object-cover"
+            className="w-full h-full object-cover object-center"
           />
         </div>
         <img
@@ -122,7 +122,7 @@ export const OperatorAvatar: React.FC<OperatorAvatarProps> = ({
             src={src}
             alt={alt}
             referrerPolicy="no-referrer"
-            className="w-full h-full object-cover"
+            className="w-full h-full object-cover object-center"
           />
         </div>
         <span
@@ -168,7 +168,7 @@ export const OperatorAvatar: React.FC<OperatorAvatarProps> = ({
             src={src}
             alt={alt}
             referrerPolicy="no-referrer"
-            className="w-full h-full object-cover"
+            className="w-full h-full object-cover object-center"
           />
         </div>
         {!frameOverlayFailed && (
@@ -194,7 +194,7 @@ export const OperatorAvatar: React.FC<OperatorAvatarProps> = ({
         src={src}
         alt={alt}
         referrerPolicy="no-referrer"
-        className="w-full h-full object-cover"
+        className="w-full h-full object-cover object-center"
       />
     </div>
   );

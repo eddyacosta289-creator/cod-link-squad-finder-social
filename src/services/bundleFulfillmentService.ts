@@ -262,7 +262,7 @@ function isMissingSchemaOrTableError(
   );
 }
 
-async function syncVouchersDeltaToSupabase(params: {
+export async function syncVouchersDeltaToSupabase(params: {
   userId: string;
   tacticalDelta: number;
   vipDelta: number;
@@ -365,7 +365,7 @@ export async function refreshUserBundleVouchersFromSupabase(
 /**
  * Acredita únicamente paid_tickets / extra_tickets en wheel_user_spins sin alterar free_used ni spin_date.
  */
-async function creditWheelTicketsForUser(
+export async function creditWheelTicketsForUser(
   userId: string,
   ticketsToAdd: number
 ): Promise<boolean> {
@@ -437,7 +437,7 @@ async function creditWheelTicketsForUser(
   return false;
 }
 
-async function grantBundleMedalsToUser(params: {
+export async function grantBundleMedalsToUser(params: {
   founderProfile: UserProfile;
   targetUserId: string;
   targetGamerTag: string;
@@ -478,7 +478,7 @@ async function grantBundleMedalsToUser(params: {
   return granted;
 }
 
-function addVouchersLocally(params: {
+export function addVouchersLocally(params: {
   userId: string;
   tacticalDelta: number;
   vipDelta: number;

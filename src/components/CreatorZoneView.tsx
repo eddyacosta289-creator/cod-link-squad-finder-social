@@ -8,6 +8,7 @@ import {
   Clock,
   Copy,
   Crosshair,
+  Dice5,
   Edit3,
   ExternalLink,
   Film,
@@ -66,6 +67,8 @@ import {
 import { FounderScheduleNotice } from './FounderScheduleNotice';
 import { CreatorActivationConfirmModal } from './CreatorActivationConfirmModal';
 import { CreatorMedalBatchesPanel } from './CreatorMedalBatchesPanel';
+import { CreatorEventLotsPanel } from './CreatorEventLotsPanel';
+import { SupportTicketPrefill } from '../services/creatorEventLotsService';
 import { ActionConfirmModal } from './ActionConfirmModal';
 import { EventPackageTierPicker } from './EventPackageTierPicker';
 import { TacticalMedalArtwork } from './TacticalMedalArtwork';
@@ -228,6 +231,7 @@ interface CreatorZoneViewProps {
   onOpenPrivateChat: (player: OtherPlayerProfile) => void;
   onOpenSendGift: (player: OtherPlayerProfile | null) => void;
   onLinkCoinsChanged?: (newBalance: number) => void;
+  onReportDeliveryIssue?: (prefill: SupportTicketPrefill) => void;
 }
 
 export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
@@ -266,6 +270,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
   onOpenPrivateChat,
   onOpenSendGift,
   onLinkCoinsChanged,
+  onReportDeliveryIssue,
 }) => {
   const { openPhotoViewer } = useProfilePhotoViewer();
   const isFounder = isStrictFounderAccount(profile);
@@ -277,7 +282,7 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
 
   const eventsManagerSectionRef = useRef<HTMLElement | null>(null);
   const eventCoverInputRef = useRef<HTMLInputElement | null>(null);
-  type CreatorZoneTab = 'guia' | 'eventos' | 'lotes' | 'premiar';
+  type CreatorZoneTab = 'guia' | 'eventos' | 'lotes' | 'sortear' | 'premiar';
   const [zoneTab, setZoneTab] = useState<CreatorZoneTab>(
     canUploadVideo ? 'eventos' : 'guia'
   );
@@ -1939,6 +1944,15 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
               { id: 'guia', label: 'Guía / Tutorial', icon: BookOpen },
               { id: 'eventos', label: 'Eventos (USD)', icon: Trophy },
               { id: 'lotes', label: 'Lotes y Pagos', icon: Wallet },
+              ...(canUploadVideo
+                ? [
+                    {
+                      id: 'sortear' as const,
+                      label: 'Sortear / Entregar Lotes',
+                      icon: Dice5,
+                    },
+                  ]
+                : []),
               { id: 'premiar', label: 'Premiar Ganadores', icon: Award },
             ] as {
               id: CreatorZoneTab;
@@ -3939,18 +3953,39 @@ export const CreatorZoneView: React.FC<CreatorZoneViewProps> = ({
           </div>
 
           {canUploadVideo ? (
-            <CreatorMedalBatchesPanel
-              profile={profile}
-              extraPlayersById={extraPlayersById}
-              onLinkCoinsChanged={onLinkCoinsChanged}
-              viewMode="batches"
-            />
+            <>
+              <CreatorEventLotsPanel
+                viewMode="buy"
+                profile={profile}
+                events={events}
+                extraPlayersById={extraPlayersById}
+                onReportDeliveryIssue={onReportDeliveryIssue}
+              />
+              <CreatorMedalBatchesPanel
+                profile={profile}
+                extraPlayersById={extraPlayersById}
+                onLinkCoinsChanged={onLinkCoinsChanged}
+                viewMode="batches"
+              />
+            </>
           ) : (
             <div className="p-4 rounded-2xl bg-[#14171C] border border-[#232832] text-xs text-[#9CA3AF]">
               Esta sección es para Creadores Verificados. Solicita tu verificación en la pestaña <strong className="text-[#F1F3F5]">Guía / Tutorial</strong>.
             </div>
           )}
         </div>
+      )}
+
+      {/* SUB-PESTAÑA: SORTEAR / ENTREGAR LOTES (Exclusivo Creadores Verificados y Fundador) */}
+      {zoneTab === 'sortear' && canUploadVideo && (
+        <CreatorEventLotsPanel
+          viewMode="draw"
+          profile={profile}
+          events={events}
+          extraPlayersById={extraPlayersById}
+          onGoToBuy={() => switchZoneTab('lotes')}
+          onReportDeliveryIssue={onReportDeliveryIssue}
+        />
       )}
 
       {/* SUB-PESTAÑA: PREMIAR GANADORES (Descuento de remaining_qty + registro real de evento y fecha) */}

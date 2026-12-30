@@ -22,10 +22,13 @@ import {
 } from '../services/supportTicketsService';
 import { UserProfile } from '../types/codlink';
 
+import { SupportTicketPrefill } from '../services/creatorEventLotsService';
+
 interface SupportTicketModalProps {
   open: boolean;
   profile: UserProfile;
   routeHint?: string;
+  prefill?: SupportTicketPrefill | null;
   onClose: () => void;
 }
 
@@ -52,11 +55,14 @@ export const SupportTicketModal: React.FC<SupportTicketModalProps> = ({
   open,
   profile,
   routeHint,
+  prefill = null,
   onClose,
 }) => {
   const [tab, setTab] = useState<'new' | 'mine'>('new');
-  const [category, setCategory] = useState<SupportTicketCategory>('app_bug');
-  const [description, setDescription] = useState('');
+  const [category, setCategory] = useState<SupportTicketCategory>(
+    prefill?.category ?? 'app_bug'
+  );
+  const [description, setDescription] = useState(prefill?.description ?? '');
   const [screenshotFile, setScreenshotFile] = useState<File | null>(null);
   const [screenshotPreview, setScreenshotPreview] = useState<string | null>(
     null
@@ -83,8 +89,13 @@ export const SupportTicketModal: React.FC<SupportTicketModalProps> = ({
   useEffect(() => {
     if (!open) return;
     setFeedback(null);
+    if (prefill) {
+      setTab('new');
+      setCategory(prefill.category);
+      setDescription(prefill.description);
+    }
     loadMyTickets().catch(() => {});
-  }, [open, loadMyTickets]);
+  }, [open, prefill, loadMyTickets]);
 
   useEffect(() => {
     if (!open) return;

@@ -1,8 +1,13 @@
 import React from 'react';
-import { Crosshair, MessageCircle, Shield, Users } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { NavDestination } from '../types/codlink';
 import { CodLinkLogo } from './CodLinkLogo';
+import {
+  TacticalArmoryIcon,
+  TacticalMessagesIcon,
+  TacticalRefugioIcon,
+  TacticalSquadIcon,
+} from './TacticalIcons';
 
 interface BottomNavProps {
   activeNav: NavDestination;
@@ -30,15 +35,15 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     icon?: React.ComponentType<{ className?: string }>;
   }[] = [
     { id: 'feed', label: t('navFeed') },
-    { id: 'armeria', label: t('navArmeria'), icon: Crosshair },
-    { id: 'escuadra', label: t('navEscuadra'), icon: Users },
+    { id: 'armeria', label: t('navArmeria'), icon: TacticalArmoryIcon },
+    { id: 'escuadra', label: t('navEscuadra'), icon: TacticalSquadIcon },
     {
       id: 'privados',
       label: t('navPrivados'),
       ariaLabel: t('navPrivados'),
-      icon: MessageCircle,
+      icon: TacticalMessagesIcon,
     },
-    { id: 'refugio', label: t('navRefugio'), icon: Shield },
+    { id: 'refugio', label: t('navRefugio'), icon: TacticalRefugioIcon },
   ];
 
   const getTabBadge = (id: NavDestination): number => {

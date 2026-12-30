@@ -24,6 +24,11 @@ import {
   verifyCurrentSessionIsStrictFounder,
 } from './walletService';
 import { fulfillBundleExtrasForApprovedRequest } from './bundleFulfillmentService';
+import {
+  CREATOR_EVENT_LOT_PACKAGE_PREFIX,
+  addLotToCreatorBagOnApproval,
+  isCreatorEventLotRequest,
+} from './creatorEventLotsService';
 
 const PURCHASE_REQ_MARKER_REGEX = /\[\[purchase_req:([a-zA-Z0-9-]+)\]\]/i;
 
@@ -110,8 +115,13 @@ export function mapPurchaseRequestRow(
   row: SupabasePurchaseRequestRow
 ): PurchaseRequestRecord | null {
   if (!row?.id) return null;
-  const reqType =
-    String(row.request_type ?? '').toLowerCase() === 'vip'
+  const rawType = String(row.request_type ?? '').toLowerCase();
+  const rawPkgId = String(row.package_id ?? '').trim().toLowerCase();
+  const reqType: PurchaseRequestRecord['requestType'] =
+    rawType === 'creator_event_lot' ||
+    rawPkgId.startsWith(CREATOR_EVENT_LOT_PACKAGE_PREFIX)
+      ? 'creator_event_lot'
+      : rawType === 'vip'
       ? 'vip'
       : 'link_coins';
   const rawMethod = String(row.payment_method ?? '').toLowerCase();
@@ -195,7 +205,7 @@ export async function resolveFounderUserId(
 
 export async function createPurchaseRequestInSupabase(input: {
   currentUser: UserProfile;
-  requestType: 'link_coins' | 'vip';
+  requestType: 'link_coins' | 'vip' | 'creator_event_lot';
   packageId: string;
   packageName: string;
   coinsAmount: number;
@@ -607,6 +617,40 @@ export async function approvePurchaseRequestAsFounder(
     return {
       ok: false,
       message: 'Esta solicitud ya fue aprobada y acreditada.',
+    };
+  }
+
+  // Opción A: Lotes prepagados para Eventos de Creadores Verificados (20% OFF)
+  // Se suman EXCLUSIVAMENTE a la Bolsa de Lotes de Eventos del creador, NO a su inventario personal.
+  if (isCreatorEventLotRequest(request)) {
+    const updateRes = await updatePurchaseStatusRow(request.id, 'aprobado', true);
+    if (!updateRes.ok) {
+      return {
+        ok: false,
+        message:
+          updateRes.errorMessage ||
+          'No se pudo aprobar la compra de lote para evento.',
+      };
+    }
+    if (!currentUser) {
+      return {
+        ok: true,
+        message: `Solicitud ${request.packageName} aprobada para ${request.gamerTag}.`,
+      };
+    }
+    const bagRes = await addLotToCreatorBagOnApproval({
+      founderProfile: currentUser,
+      request,
+    });
+    if (!bagRes.ok) {
+      return {
+        ok: false,
+        message: bagRes.message,
+      };
+    }
+    return {
+      ok: true,
+      message: bagRes.message,
     };
   }
 
