@@ -223,12 +223,14 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
   const [selectedRecipient, setSelectedRecipient] =
     useState<OtherPlayerProfile | null>(initialRecipient);
   const [amountInput, setAmountInput] = useState<string>('100');
-  const [selectedGift, setSelectedGift] = useState<GiftItem>(
-    () =>
-      ALL_GIFTS_CATALOG.find((g) => g.id === 'gift-05') ??
-      ALL_GIFTS_CATALOG.find((g) => g.coinCost > 0) ??
-      ALL_GIFTS_CATALOG[0]
-  );
+  const [selectedGift, setSelectedGift] = useState<GiftItem>(() => {
+    const completeCatalog = getCompleteStorageGiftsCatalog(ALL_GIFTS_CATALOG);
+    return (
+      completeCatalog.find((g) => g.id === 'gift-05') ??
+      completeCatalog.find((g) => g.coinCost > 0) ??
+      completeCatalog[0]
+    );
+  });
   const [sendingTransfer, setSendingTransfer] = useState(false);
   const [confirmGiftOpen, setConfirmGiftOpen] = useState(false);
   const [confirmCheckoutOpen, setConfirmCheckoutOpen] = useState(false);

@@ -8,6 +8,34 @@ export const GIFT_STORAGE_BUCKETS = {
 
 export type GiftTier = keyof typeof GIFT_STORAGE_BUCKETS;
 
+/**
+ * Fuente única de verdad de precios del catálogo de regalos (COD LINK).
+ * Escalones de 5 regalos con incremento del 30% por bloque (redondeado a múltiplos de 5):
+ * - Puños de Alianza (`gift-02`): 0 LC
+ * - Tácticos Bloque 1 (5): 350 LC
+ * - Tácticos Bloque 2 (5): 455 LC
+ * - Tácticos Bloque 3 (5): 590 LC
+ * - Tácticos Bloque 4 (5): 770 LC
+ * - Tácticos Bloque 5 (5): 1000 LC
+ * - Tácticos Bloque 6 (5): 1300 LC
+ * - Tácticos Bloque 7 (5): 1690 LC
+ * - Tácticos Bloque 8 (3 restantes): 2195 LC
+ * - VIP continúa la misma progresión de bloques de 5 (+30% c/u):
+ *   2855 LC, 3710 LC, 4825 LC, 6270 LC, 8150 LC
+ */
+export const GIFT_PRICE_CATALOG_VERSION = '2026-12-29-blocks-30pct-v1';
+export const GIFT_CATALOG_CACHE_KEY = 'codlink:gifts_catalog_cache:v1';
+export const GIFT_PRICE_BLOCK_SIZE = 5;
+export const FREE_GIFT_ID = 'gift-02';
+
+export const TACTICAL_GIFT_PRICE_BLOCKS = [
+  350, 455, 590, 770, 1000, 1300, 1690, 2195,
+] as const;
+
+export const VIP_GIFT_PRICE_BLOCKS = [
+  2855, 3710, 4825, 6270, 8150,
+] as const;
+
 export interface SupabaseGiftRow {
   code: string;
   name: string;
@@ -978,6 +1006,61 @@ export const VIP_GIFT_STORAGE_ENTRIES: GiftStorageCatalogEntry[] = [
   },
 ];
 
+function applyBlockPricingToEntries(
+  tacticalEntries: GiftStorageCatalogEntry[],
+  vipEntries: GiftStorageCatalogEntry[]
+): Record<string, number> {
+  const priceById: Record<string, number> = {};
+
+  const sortedTactical = [...tacticalEntries].sort((a, b) => a.order - b.order);
+  let paidTacticalIndex = 0;
+  for (const entry of sortedTactical) {
+    if (entry.id === FREE_GIFT_ID) {
+      entry.coinCost = 0;
+      priceById[entry.id] = 0;
+      continue;
+    }
+    const blockIdx = Math.min(
+      TACTICAL_GIFT_PRICE_BLOCKS.length - 1,
+      Math.floor(paidTacticalIndex / GIFT_PRICE_BLOCK_SIZE)
+    );
+    const price = TACTICAL_GIFT_PRICE_BLOCKS[blockIdx];
+    entry.coinCost = price;
+    priceById[entry.id] = price;
+    paidTacticalIndex += 1;
+  }
+
+  const sortedVip = [...vipEntries].sort((a, b) => a.order - b.order);
+  sortedVip.forEach((entry, vipIndex) => {
+    const blockIdx = Math.min(
+      VIP_GIFT_PRICE_BLOCKS.length - 1,
+      Math.floor(vipIndex / GIFT_PRICE_BLOCK_SIZE)
+    );
+    const price = VIP_GIFT_PRICE_BLOCKS[blockIdx];
+    entry.coinCost = price;
+    priceById[entry.id] = price;
+  });
+
+  return priceById;
+}
+
+export const AUTHORITATIVE_GIFT_PRICE_BY_ID: Record<string, number> =
+  applyBlockPricingToEntries(
+    TACTICAL_GIFT_STORAGE_ENTRIES,
+    VIP_GIFT_STORAGE_ENTRIES
+  );
+
+export function getAuthoritativeGiftPrice(
+  giftId: string | undefined | null,
+  fallbackPrice = 0
+): number {
+  const key = String(giftId || '').trim();
+  if (key && Object.prototype.hasOwnProperty.call(AUTHORITATIVE_GIFT_PRICE_BY_ID, key)) {
+    return AUTHORITATIVE_GIFT_PRICE_BY_ID[key];
+  }
+  return Math.max(0, Math.floor(Number(fallbackPrice) || 0));
+}
+
 export const ALL_GIFT_STORAGE_ENTRIES: GiftStorageCatalogEntry[] = [
   ...TACTICAL_GIFT_STORAGE_ENTRIES,
   ...VIP_GIFT_STORAGE_ENTRIES,
@@ -1355,10 +1438,7 @@ function buildGiftItemFromStorageEntry(
 ): GiftItem {
   const isVip = entry.tier === 'vip';
   const publicUrl = resolveGiftStoragePublicUrl(entry.bucket, entry.fileName);
-  const coinCost =
-    existing && typeof existing.coinCost === 'number'
-      ? existing.coinCost
-      : entry.coinCost;
+  const coinCost = getAuthoritativeGiftPrice(entry.id, entry.coinCost);
 
   return {
     id: entry.id,
@@ -1395,14 +1475,102 @@ export function getCompleteStorageGiftsCatalog(
   );
 }
 
+let cachedSyncedCatalog: GiftItem[] | null = null;
+
+interface GiftCatalogCachePayload {
+  version: string;
+  items: GiftItem[];
+  updatedAt: number;
+}
+
+function writeCachedGiftsCatalog(items: GiftItem[]): void {
+  cachedSyncedCatalog = items;
+  if (typeof window === 'undefined') return;
+  try {
+    const payload: GiftCatalogCachePayload = {
+      version: GIFT_PRICE_CATALOG_VERSION,
+      items,
+      updatedAt: Date.now(),
+    };
+    window.localStorage.setItem(GIFT_CATALOG_CACHE_KEY, JSON.stringify(payload));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function readCachedGiftsCatalog(): GiftItem[] | null {
+  if (cachedSyncedCatalog && cachedSyncedCatalog.length > 0) {
+    return cachedSyncedCatalog;
+  }
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(GIFT_CATALOG_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<GiftCatalogCachePayload>;
+    if (
+      parsed.version !== GIFT_PRICE_CATALOG_VERSION ||
+      !Array.isArray(parsed.items) ||
+      parsed.items.length === 0
+    ) {
+      window.localStorage.removeItem(GIFT_CATALOG_CACHE_KEY);
+      return null;
+    }
+    const normalized = parsed.items.map((item) => {
+      const coinCost = getAuthoritativeGiftPrice(item.id, item.coinCost);
+      const isVip = Boolean(item.isVipExclusive) || item.tier === 'vip';
+      return {
+        ...item,
+        coinCost,
+        acquisition: coinCost === 0 && !isVip ? ('Gratis' as const) : ('Link Coins' as const),
+      };
+    });
+    cachedSyncedCatalog = normalized;
+    return normalized;
+  } catch {
+    try {
+      window.localStorage.removeItem(GIFT_CATALOG_CACHE_KEY);
+    } catch {
+      // ignore
+    }
+    return null;
+  }
+}
+
+/**
+ * Limpia la caché local y en memoria del catálogo de regalos (usado por "Actualizar aplicación").
+ */
+export function clearGiftCatalogCache(): void {
+  cachedSyncedCatalog = null;
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(GIFT_CATALOG_CACHE_KEY);
+    const keyMatcher = /gift.*catalog|catalog.*gift|codlink:gifts/i;
+    for (const storage of [window.localStorage, window.sessionStorage]) {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < storage.length; i += 1) {
+        const key = storage.key(i);
+        if (key && keyMatcher.test(key)) {
+          keysToRemove.push(key);
+        }
+      }
+      keysToRemove.forEach((key) => storage.removeItem(key));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 /**
  * Consulta la tabla `public.gifts` en Supabase (si existe y tiene filas activas)
- * y sincroniza sobre el catálogo completo de 39 Regalos Tácticos + 25 Regalos VIP Premium.
+ * y sincroniza sobre el catálogo completo de 39 Regalos Tácticos + 25 Regalos VIP Premium,
+ * manteniendo SIEMPRE los precios autoritativos de bloques (fuente única de verdad).
  */
 export async function fetchSyncedGiftsCatalogFromSupabase(
   baseCatalog: GiftItem[]
 ): Promise<GiftItem[]> {
   const completeBase = getCompleteStorageGiftsCatalog(baseCatalog);
+  // Descartar caché si pertenece a una versión anterior de precios
+  readCachedGiftsCatalog();
 
   try {
     const { data, error } = await supabase
@@ -1414,6 +1582,7 @@ export async function fetchSyncedGiftsCatalogFromSupabase(
       .order('sort_order', { ascending: true });
 
     if (error || !Array.isArray(data) || data.length === 0) {
+      writeCachedGiftsCatalog(completeBase);
       return completeBase;
     }
 
@@ -1457,10 +1626,8 @@ export async function fetchSyncedGiftsCatalogFromSupabase(
         existing?.originalAssetSlot ||
         '';
       const dbPrice = Math.max(0, Math.floor(Number(row.price_coins ?? 0)));
-      const price =
-        existing && existing.coinCost > 0
-          ? Math.max(dbPrice, existing.coinCost)
-          : dbPrice;
+      const targetId = existing?.id ?? code;
+      const price = getAuthoritativeGiftPrice(targetId, dbPrice);
       const rawDisplayName = String(
         matchedEntry?.displayName || row.name || existing?.name || code
       );
@@ -1468,7 +1635,7 @@ export async function fetchSyncedGiftsCatalogFromSupabase(
         formatGiftDisplayName(rawDisplayName) || rawDisplayName;
 
       const updated: GiftItem = {
-        id: existing?.id ?? code,
+        id: targetId,
         order: Number(row.sort_order ?? existing?.order ?? byKey.size + 1),
         name: cleanDisplayName,
         tier: isVip ? 'vip' : 'normal',
@@ -1505,7 +1672,9 @@ export async function fetchSyncedGiftsCatalogFromSupabase(
       }
     }
 
-    return Array.from(mergedUnique.values());
+    const finalCatalog = Array.from(mergedUnique.values());
+    writeCachedGiftsCatalog(finalCatalog);
+    return finalCatalog;
   } catch {
     return completeBase;
   }

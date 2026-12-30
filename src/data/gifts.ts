@@ -1,11 +1,12 @@
 import {
   GIFT_STORAGE_BUCKETS,
+  getAuthoritativeGiftPrice,
   resolveNormalGiftImageUrl,
   resolveVipGiftImageUrl,
 } from '../services/giftStorageService';
 import { GiftItem } from '../types/codlink';
 
-export const GIFTS_CATALOG: GiftItem[] = [
+const RAW_GIFTS_CATALOG: GiftItem[] = [
   {
     id: 'gift-02',
     order: 1,
@@ -290,7 +291,16 @@ export const GIFTS_CATALOG: GiftItem[] = [
   },
 ];
 
-export const VIP_GIFTS_CATALOG: GiftItem[] = [
+export const GIFTS_CATALOG: GiftItem[] = RAW_GIFTS_CATALOG.map((gift) => {
+  const coinCost = getAuthoritativeGiftPrice(gift.id, gift.coinCost);
+  return {
+    ...gift,
+    coinCost,
+    acquisition: coinCost === 0 ? 'Gratis' : 'Link Coins',
+  };
+});
+
+const RAW_VIP_GIFTS_CATALOG: GiftItem[] = [
   {
     id: 'vip-01',
     order: 1,
@@ -517,6 +527,14 @@ export const VIP_GIFTS_CATALOG: GiftItem[] = [
     originalAssetSlot: resolveVipGiftImageUrl('15_arsenal_supremo.jpg'),
   },
 ];
+
+export const VIP_GIFTS_CATALOG: GiftItem[] = RAW_VIP_GIFTS_CATALOG.map(
+  (gift) => ({
+    ...gift,
+    coinCost: getAuthoritativeGiftPrice(gift.id, gift.coinCost),
+    acquisition: 'Link Coins',
+  })
+);
 
 export const ALL_GIFTS_CATALOG: GiftItem[] = [
   ...GIFTS_CATALOG,

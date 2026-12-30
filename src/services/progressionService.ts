@@ -11,6 +11,7 @@ import {
   UserGiftUnitRecord,
   UserProfile,
 } from '../types/codlink';
+import { getAuthoritativeGiftPrice } from './giftStorageService';
 import { FOUNDER_EMAIL, FOUNDER_GAMER_TAG, isVipActive } from './sessionService';
 
 /**
@@ -304,8 +305,12 @@ export async function verifyAndSyncGiftTransactionInSupabase(input: {
   }
 
   const isVipGift = Boolean(gift.isVipExclusive) || gift.tier === 'vip';
+  const authoritativeBasePrice = getAuthoritativeGiftPrice(
+    gift.id,
+    gift.coinCost
+  );
   const finalCoinCost = getGiftFinalPrice(
-    gift.coinCost,
+    authoritativeBasePrice,
     isVipGift ? 'vip' : 'tacticos',
     effectiveHasVip,
     verifiedFounder

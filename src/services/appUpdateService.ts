@@ -1,3 +1,5 @@
+import { clearGiftCatalogCache } from './giftStorageService';
+
 type AppUpdateListener = (hasUpdate: boolean) => void;
 
 const listeners = new Set<AppUpdateListener>();
@@ -142,6 +144,7 @@ export async function applyAppUpdateAndClearCaches(): Promise<void> {
     // proceed to reload cleanly even if cache API is partially unavailable
   }
 
+  clearGiftCatalogCache();
   setAppUpdateAvailable(false);
   window.location.reload();
 }

@@ -152,6 +152,7 @@ import {
   founderSetBan,
   founderSetVip,
 } from './services/founderModerationService';
+import { getAuthoritativeGiftPrice } from './services/giftStorageService';
 import {
   ModerationFeedRecord,
   fetchModerationFeed,
@@ -5821,8 +5822,12 @@ export default function App() {
       isFounderAccount
     );
     const isVipGift = Boolean(gift.isVipExclusive) || gift.tier === 'vip';
+    const authoritativeBasePrice = getAuthoritativeGiftPrice(
+      gift.id,
+      gift.coinCost
+    );
     const finalCoinCost = getGiftFinalPrice(
-      gift.coinCost,
+      authoritativeBasePrice,
       isVipGift ? 'vip' : 'tacticos',
       hasActiveVip,
       isFounderAccount
@@ -5831,7 +5836,7 @@ export default function App() {
       !isFounderAccount &&
       hasActiveVip &&
       isVipGift &&
-      finalCoinCost < gift.coinCost;
+      finalCoinCost < authoritativeBasePrice;
     const usesLinkCoins = !isFounderAccount && finalCoinCost > 0;
 
     if (usesLinkCoins && profile.linkCoins < finalCoinCost) {

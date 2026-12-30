@@ -23,7 +23,10 @@ import {
   redeemBundleVoucherGift,
   refreshUserBundleVouchersFromSupabase,
 } from '../services/bundleFulfillmentService';
-import { formatGiftDisplayName } from '../services/giftStorageService';
+import {
+  formatGiftDisplayName,
+  getAuthoritativeGiftPrice,
+} from '../services/giftStorageService';
 import {
   getGiftFinalPrice,
   resolveGiftXpSummary,
@@ -129,7 +132,8 @@ export const GiftPreviewModal: React.FC<GiftPreviewModalProps> = ({
   );
 
   const isVipGift = Boolean(gift.isVipExclusive) || gift.tier === 'vip';
-  const isFreeGift = gift.coinCost === 0 && !isVipGift;
+  const baseCoinCost = getAuthoritativeGiftPrice(gift.id, gift.coinCost);
+  const isFreeGift = baseCoinCost === 0 && !isVipGift;
   const displayName = formatGiftDisplayName(gift.name) || gift.name;
   const ownedInVitrina =
     typeof isOwnedInVitrina === 'boolean'
@@ -137,7 +141,7 @@ export const GiftPreviewModal: React.FC<GiftPreviewModalProps> = ({
       : profile.receivedGifts.some((g) => g.giftId === gift.id && g.count > 0);
   const eligibleVoucherKind: 'tactical' | 'vip' | null = isVipGift
     ? 'vip'
-    : !isFreeGift && gift.coinCost >= TACTICAL_GIFT_MIN_LC_RULE
+    : !isFreeGift && baseCoinCost >= TACTICAL_GIFT_MIN_LC_RULE
     ? 'tactical'
     : null;
   const availableVoucherCount =
@@ -177,13 +181,13 @@ export const GiftPreviewModal: React.FC<GiftPreviewModalProps> = ({
   };
 
   const finalPrice = getGiftFinalPrice(
-    gift.coinCost,
+    baseCoinCost,
     isVipGift ? 'vip' : 'tacticos',
     hasVipAccess,
     isFounderAccount
   );
   const hasVipDiscount =
-    !isFounderAccount && hasVipAccess && isVipGift && finalPrice < gift.coinCost;
+    !isFounderAccount && hasVipAccess && isVipGift && finalPrice < baseCoinCost;
   const insufficientCoins =
     !isFounderAccount && finalPrice > 0 && profile.linkCoins < finalPrice;
 
@@ -336,7 +340,7 @@ export const GiftPreviewModal: React.FC<GiftPreviewModalProps> = ({
                 <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-[#1F1A10] border border-[#FACC15]/55">
                   <Coins className="w-4 h-4 text-[#FACC15]" aria-hidden="true" />
                   <span className="text-sm text-[#9CA3AF] line-through">
-                    {gift.coinCost.toLocaleString('es-ES')} LC
+                    {baseCoinCost.toLocaleString('es-ES')} LC
                   </span>
                   <span className="text-lg font-bold text-[#FACC15]">
                     {finalPrice.toLocaleString('es-ES')} LC
