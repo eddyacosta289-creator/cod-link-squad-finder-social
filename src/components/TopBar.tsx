@@ -583,7 +583,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="button"
             onClick={() => onNavigate('refugio')}
             aria-label={t('openRefugioAria')}
-            className="rounded-xl hover:opacity-90 transition-opacity shrink-0 cursor-pointer"
+            className="hover:opacity-90 transition-opacity shrink-0 cursor-pointer focus:outline-none focus-visible:drop-shadow-[0_0_6px_rgba(245,196,81,0.85)]"
           >
             <OperatorAvatar
               src={profile.avatarUrl}
@@ -594,6 +594,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               founderFrameStyle={profile.founderFrameStyle}
               gender={profile.gender}
               size="sm"
+              shape="hex"
             />
           </button>
         </div>

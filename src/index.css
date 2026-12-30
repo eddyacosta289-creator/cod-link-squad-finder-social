@@ -714,33 +714,36 @@
     bottom right, bottom right;
 }
 
-/* Hexagonal tactical shield halo behind player avatar (never crops PNG crowns) */
+/* Hexagonal clip utility applied directly to avatar <img> containers */
+.hud-hex-clip {
+  clip-path: polygon(50% 0%, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%);
+  -webkit-clip-path: polygon(50% 0%, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%);
+  overflow: hidden;
+}
+
+/* Hexagonal tactical shield glow wrapper (no opaque overlay over the photo) */
 .hud-hex-shield {
   position: relative;
-  padding: 5px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  filter: drop-shadow(0 0 10px rgba(245, 196, 81, 0.22));
 }
 
 .hud-hex-shield::before {
   content: '';
   position: absolute;
   inset: -4px;
-  clip-path: polygon(50% 0%, 96% 24%, 96% 76%, 50% 100%, 4% 76%, 4% 24%);
-  background: linear-gradient(145deg, rgba(245, 196, 81, 0.85) 0%, rgba(0, 229, 255, 0.55) 52%, rgba(229, 184, 59, 0.78) 100%);
-  opacity: 0.75;
+  clip-path: polygon(50% 0%, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%);
+  -webkit-clip-path: polygon(50% 0%, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%);
+  background: linear-gradient(
+    145deg,
+    rgba(245, 196, 81, 0.35) 0%,
+    rgba(0, 229, 255, 0.2) 52%,
+    rgba(229, 184, 59, 0.32) 100%
+  );
+  opacity: 0.7;
   z-index: 0;
-  pointer-events: none;
-}
-
-.hud-hex-shield::after {
-  content: '';
-  position: absolute;
-  inset: -1px;
-  clip-path: polygon(50% 0%, 96% 24%, 96% 76%, 50% 100%, 4% 76%, 4% 24%);
-  background: linear-gradient(160deg, #131822 0%, #0A0D12 100%);
-  z-index: 1;
   pointer-events: none;
 }
 

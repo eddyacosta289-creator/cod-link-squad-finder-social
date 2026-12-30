@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Check, Move, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { isVipActive } from '../services/sessionService';
 import { FounderFrameStyle, PlayerGender } from '../types/codlink';
@@ -78,6 +78,7 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
   onCancel,
   onConfirm,
 }) => {
+  const hexMaskId = useId();
   const [imageUrl, setImageUrl] = useState<string>('');
   const [naturalSize, setNaturalSize] = useState<{ w: number; h: number } | null>(
     null
@@ -481,13 +482,40 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
                 />
               )}
 
-              {/* Subtle circular & tactical crosshair guide overlay */}
+              {/* Subtle hexagonal & tactical crosshair guide overlay */}
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0"
               >
-                {/* Circular silhouette mask guide */}
-                <div className="absolute inset-0 rounded-full ring-2 ring-[#F5C451]/75 shadow-[0_0_0_999px_rgba(6,8,11,0.48)]" />
+                <svg
+                  viewBox="0 0 100 100"
+                  preserveAspectRatio="none"
+                  className="absolute inset-0 w-full h-full"
+                >
+                  <defs>
+                    <mask id={hexMaskId}>
+                      <rect width="100" height="100" fill="white" />
+                      <polygon
+                        points="50,0 95,25 95,75 50,100 5,75 5,25"
+                        fill="black"
+                      />
+                    </mask>
+                  </defs>
+                  <rect
+                    width="100"
+                    height="100"
+                    fill="rgba(6,8,11,0.52)"
+                    mask={`url(#${hexMaskId})`}
+                  />
+                  <polygon
+                    points="50,0.8 94.5,25 94.5,75 50,99.2 5.5,75 5.5,25"
+                    fill="none"
+                    stroke="rgba(245,196,81,0.82)"
+                    strokeWidth="2"
+                    strokeLinejoin="round"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                </svg>
                 {/* Rule-of-thirds / center crosshairs */}
                 <div className="absolute inset-x-0 top-1/2 h-[1px] bg-[#F5C451]/25" />
                 <div className="absolute inset-y-0 left-1/2 w-[1px] bg-[#F5C451]/25" />
@@ -507,7 +535,7 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
 
             <div className="flex items-center gap-1.5 text-[11px] text-[#9CA3AF]">
               <Move className="w-3.5 h-3.5 text-[#F5C451]" aria-hidden="true" />
-              <span>Arrastra para encuadrar el rostro dentro del círculo</span>
+              <span>Arrastra para encuadrar el rostro dentro del hexágono</span>
             </div>
           </div>
 
@@ -587,6 +615,8 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
                     founderFrameStyle={founderFrameStyle}
                     gender={gender}
                     size="xl"
+                    shape="hex"
+                    className="relative z-10"
                   />
                 </div>
                 <span className="text-[11px] font-medium text-[#D1D5DB]">
@@ -606,6 +636,7 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
                     founderFrameStyle={founderFrameStyle}
                     gender={gender}
                     size="sm"
+                    shape="hex"
                   />
                   <span className="text-xs font-semibold text-[#F1F3F5] max-w-[96px] truncate">
                     {gamerTag || 'Operador'}

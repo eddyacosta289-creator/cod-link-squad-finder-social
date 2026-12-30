@@ -881,7 +881,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                 }
                 aria-label="Ver foto de perfil en tamaño completo"
                 title="Ver foto de perfil"
-                className="relative z-10 block rounded-xl cursor-zoom-in hover:opacity-95 transition-opacity focus:outline-none focus:ring-2 focus:ring-[#F5C451]/70"
+                className="relative z-10 block cursor-zoom-in hover:opacity-95 transition-opacity focus:outline-none focus-visible:drop-shadow-[0_0_8px_rgba(245,196,81,0.85)]"
               >
                 <OperatorAvatar
                   src={profile.avatarUrl}
@@ -892,6 +892,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                   founderFrameStyle={profile.founderFrameStyle}
                   gender={profile.gender}
                   size="profile"
+                  shape="hex"
                 />
               </button>
               {/* Rango equipado sin fondo */}
