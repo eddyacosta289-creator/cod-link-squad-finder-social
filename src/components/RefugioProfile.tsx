@@ -1063,6 +1063,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                       <input
                         type="text"
                         inputMode="numeric"
+                        required={false}
                         value={uidDraft}
                         onChange={(e) => setUidDraft(e.target.value)}
                         placeholder={t('idPlaceholderOptional')}
@@ -1095,6 +1096,15 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                         {t('cancel')}
                       </button>
                     </div>
+                    <p className="flex items-start gap-1.5 text-[11px] text-[#34D399] font-medium leading-snug">
+                      <Lock
+                        className="w-3.5 h-3.5 shrink-0 text-[#34D399] mt-0.5"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        Opcional y privado — puedes registrarte solo con tu apodo/alias.
+                      </span>
+                    </p>
                     <div className="flex items-center justify-between gap-3 pt-1 border-t border-[#1E232D]">
                       <div className="min-w-0">
                         <p

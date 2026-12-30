@@ -414,6 +414,19 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
             </p>
           </div>
 
+          <div
+            role="note"
+            className="mb-4 flex items-start gap-2.5 rounded-xl bg-[#0D2118] border border-emerald-500/35 px-3.5 py-2.5 text-xs text-[#D1FAE5]"
+          >
+            <ShieldCheck
+              className="w-4 h-4 shrink-0 text-[#34D399] mt-0.5"
+              aria-hidden="true"
+            />
+            <span className="leading-snug font-medium">
+              Tu cuenta de juego está segura: nunca pedimos contraseñas, códigos ni tu ID obligatorio de Call of Duty.
+            </span>
+          </div>
+
           <form
             onSubmit={handleCompleteOneTimeProfile}
             className="bg-[#14171C] border border-[#242932] rounded-2xl p-5 sm:p-6 space-y-4"
@@ -485,13 +498,23 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
                 id="complete-cod-uid"
                 type="text"
                 inputMode="numeric"
+                required={false}
                 value={codUid}
                 onChange={(e) => setCodUid(e.target.value)}
                 placeholder={t('idPlaceholderOptional')}
                 maxLength={24}
                 className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#0B0D10] border border-[#262C36] text-sm font-mono-tabular text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B] transition-colors"
               />
-              <p className="mt-1.5 flex items-start gap-1.5 text-[11px] text-[#9CA3AF] leading-snug">
+              <p className="mt-1.5 flex items-start gap-1.5 text-[11px] text-[#34D399] font-medium leading-snug">
+                <ShieldCheck
+                  className="w-3.5 h-3.5 shrink-0 text-[#34D399] mt-0.5"
+                  aria-hidden="true"
+                />
+                <span>
+                  Opcional y privado — puedes registrarte solo con tu apodo/alias.
+                </span>
+              </p>
+              <p className="mt-1 flex items-start gap-1.5 text-[11px] text-[#9CA3AF] leading-snug">
                 <Shield
                   className="w-3.5 h-3.5 shrink-0 text-[#E2A43B] mt-0.5"
                   aria-hidden="true"
@@ -659,6 +682,19 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
                   <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Crear cuenta</span>
                 </button>
+              </div>
+
+              <div
+                role="note"
+                className="flex items-start gap-2.5 rounded-xl bg-[#0D2118] border border-emerald-500/35 px-3.5 py-2.5 text-xs text-[#D1FAE5]"
+              >
+                <ShieldCheck
+                  className="w-4 h-4 shrink-0 text-[#34D399] mt-0.5"
+                  aria-hidden="true"
+                />
+                <span className="leading-snug font-medium">
+                  Tu cuenta de juego está segura: nunca pedimos contraseñas, códigos ni tu ID obligatorio de Call of Duty.
+                </span>
               </div>
 
               {/* Botón rápido de Google */}
@@ -930,13 +966,23 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
                         id="cod-uid"
                         type="text"
                         inputMode="numeric"
+                        required={false}
                         value={codUid}
                         onChange={(e) => setCodUid(e.target.value)}
                         placeholder={t('idPlaceholderOptional')}
                         maxLength={24}
                         className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#0B0D10] border border-[#262C36] text-sm font-mono-tabular text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B] transition-colors"
                       />
-                      <p className="mt-1.5 flex items-start gap-1.5 text-[11px] text-[#9CA3AF] leading-snug">
+                      <p className="mt-1.5 flex items-start gap-1.5 text-[11px] text-[#34D399] font-medium leading-snug">
+                        <ShieldCheck
+                          className="w-3.5 h-3.5 shrink-0 text-[#34D399] mt-0.5"
+                          aria-hidden="true"
+                        />
+                        <span>
+                          Opcional y privado — puedes registrarte solo con tu apodo/alias.
+                        </span>
+                      </p>
+                      <p className="mt-1 flex items-start gap-1.5 text-[11px] text-[#9CA3AF] leading-snug">
                         <Shield
                           className="w-3.5 h-3.5 shrink-0 text-[#E2A43B] mt-0.5"
                           aria-hidden="true"
