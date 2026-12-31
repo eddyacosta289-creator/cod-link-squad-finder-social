@@ -200,6 +200,9 @@ function readLocalTickets(): SupportTicketRecord[] {
   }
 }
 
+export const SUPPORT_TICKETS_UPDATED_EVENT =
+  'codlink:support-tickets-updated';
+
 function writeLocalTickets(list: SupportTicketRecord[]): void {
   try {
     if (typeof window === 'undefined') return;
@@ -207,6 +210,7 @@ function writeLocalTickets(list: SupportTicketRecord[]): void {
       LOCAL_TICKETS_KEY,
       JSON.stringify(list.slice(0, 120))
     );
+    window.dispatchEvent(new Event(SUPPORT_TICKETS_UPDATED_EVENT));
   } catch {
     // ignore quota errors
   }

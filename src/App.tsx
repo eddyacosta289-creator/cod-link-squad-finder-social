@@ -60,6 +60,8 @@ import { VisitedProfileView } from './components/VisitedProfileView';
 import { WelcomeTutorialModal } from './components/WelcomeTutorialModal';
 import { SupportTicketModal } from './components/SupportTicketModal';
 import {
+  SUPPORT_TICKETS_UPDATED_EVENT,
+  fetchSupportTicketsForStaff,
   hasLimitedSupportRole,
   initSupportErrorCapture,
 } from './services/supportTicketsService';
@@ -251,6 +253,7 @@ import {
   initNotificationPermissionOnFirstAction,
   playTacticalMessageChime,
   requestSystemNotificationPermission,
+  syncAppBadge,
   unlockTacticalAudio,
 } from './services/systemNotificationsService';
 import {
@@ -555,6 +558,8 @@ export default function App() {
     PurchaseRequestRecord[]
   >([]);
   const [founderPendingPurchaseCount, setFounderPendingPurchaseCount] =
+    useState<number>(0);
+  const [founderOpenSupportTicketsCount, setFounderOpenSupportTicketsCount] =
     useState<number>(0);
   const [walletTransactions, setWalletTransactions] = useState<
     WalletTransactionRecord[]
@@ -8551,6 +8556,8 @@ export default function App() {
     setChatMessageReactions({});
     setPurchaseRequests([]);
     setFounderPendingPurchaseCount(0);
+    setFounderOpenSupportTicketsCount(0);
+    syncAppBadge(0).catch(() => {});
     setWalletTransactions([]);
     setVisitedReceivedGifts([]);
     setCoinTransfers([]);
@@ -8585,6 +8592,102 @@ export default function App() {
     setTutorialModalOpen(false);
     setActiveNav('feed');
   };
+
+  // Cargar contador de tickets de soporte abiertos para Fundador / rol de soporte
+  const canReviewSupportTickets = Boolean(
+    profile && (isFounderAccount || hasLimitedSupportRole(profile))
+  );
+  useEffect(() => {
+    if (!profile || !canReviewSupportTickets) {
+      setFounderOpenSupportTicketsCount(0);
+      return;
+    }
+
+    let cancelled = false;
+    const refreshSupportBadge = () => {
+      fetchSupportTicketsForStaff(profile)
+        .then((tickets) => {
+          if (cancelled) return;
+          const openCount = tickets.filter(
+            (t) => t.status === 'abierto' || t.status === 'en_revision'
+          ).length;
+          setFounderOpenSupportTicketsCount(openCount);
+        })
+        .catch(() => {});
+    };
+
+    refreshSupportBadge();
+    const intervalId = window.setInterval(refreshSupportBadge, 60_000);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        refreshSupportBadge();
+      }
+    };
+    window.addEventListener(SUPPORT_TICKETS_UPDATED_EVENT, refreshSupportBadge);
+    window.addEventListener('focus', refreshSupportBadge);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+      window.removeEventListener(
+        SUPPORT_TICKETS_UPDATED_EVENT,
+        refreshSupportBadge
+      );
+      window.removeEventListener('focus', refreshSupportBadge);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [profile?.id, profile?.email, canReviewSupportTickets]);
+
+  // Calcular total de pendientes y sincronizar App Badge de la PWA (Badging API)
+  const totalUnreadAppBadgeCount = (() => {
+    if (!profile) return 0;
+    const visibleNotifsForBadge =
+      dismissedNotifVersion >= 0
+        ? notifications.filter(
+            (n) =>
+              !mutuallyBlockedIds.includes(n.actorId) &&
+              !dismissedNotifIdsRef.current.has(n.id)
+          )
+        : [];
+    const pendingReqExtra = incomingPendingPlayers.filter(
+      (p) =>
+        !visibleNotifsForBadge.some(
+          (n) => n.subtype === 'friend_request' && n.actorId === p.id
+        ) &&
+        !readNotifIdsRef.current.has(`notif-fr-${p.id}`) &&
+        !dismissedNotifIdsRef.current.has(`notif-fr-${p.id}`)
+    ).length;
+    const unreadBellTotal =
+      visibleNotifsForBadge.filter(
+        (n) =>
+          !n.read &&
+          !(
+            n.subtype === 'friend_request' &&
+            (n.requestStatus === 'accepted' || n.requestStatus === 'rejected')
+          )
+      ).length + pendingReqExtra;
+    const unreadDmTotal = Object.entries(privateChats).reduce(
+      (sum, [peerId, thread]) => {
+        if (mutuallyBlockedIds.includes(peerId)) return sum;
+        return (
+          sum +
+          thread.filter(
+            (m) => !m.isOptimistic && m.senderId !== profile.id && !m.readAt
+          ).length
+        );
+      },
+      0
+    );
+    const supportPendingTotal = canReviewSupportTickets
+      ? founderOpenSupportTicketsCount
+      : 0;
+    return unreadBellTotal + unreadDmTotal + supportPendingTotal;
+  })();
+
+  useEffect(() => {
+    syncAppBadge(totalUnreadAppBadgeCount).catch(() => {});
+  }, [totalUnreadAppBadgeCount]);
 
   if (authRestoring) {
     return (

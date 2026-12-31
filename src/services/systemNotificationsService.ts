@@ -128,6 +128,57 @@ export async function dispatchSystemNotification(input: {
   }
 }
 
+interface BadgingApiTarget {
+  setAppBadge?: (contents?: number) => Promise<void>;
+  clearAppBadge?: () => Promise<void>;
+}
+
+/**
+ * Sincroniza el punto / número rojo sobre el ícono de la PWA instalada usando
+ * Badging API (`navigator.setAppBadge` / `navigator.clearAppBadge`) y el Service Worker.
+ * Falla de forma silenciosa en navegadores sin soporte.
+ */
+export async function syncAppBadge(totalUnread: number): Promise<void> {
+  if (typeof navigator === 'undefined') return;
+  const safeCount = Math.max(0, Math.floor(Number(totalUnread) || 0));
+  const nav = navigator as unknown as BadgingApiTarget;
+
+  try {
+    if (safeCount > 0) {
+      if (typeof nav.setAppBadge === 'function') {
+        await nav.setAppBadge(safeCount);
+      }
+    } else if (typeof nav.clearAppBadge === 'function') {
+      await nav.clearAppBadge();
+    }
+  } catch {
+    // Fallback silencioso si el navegador/SO bloquea o no soporta Badging API
+  }
+
+  if ('serviceWorker' in navigator) {
+    try {
+      const registration = await navigator.serviceWorker.getRegistration();
+      if (registration) {
+        const regBadging = registration as unknown as BadgingApiTarget;
+        if (safeCount > 0 && typeof regBadging.setAppBadge === 'function') {
+          await regBadging.setAppBadge(safeCount).catch(() => {});
+        } else if (
+          safeCount === 0 &&
+          typeof regBadging.clearAppBadge === 'function'
+        ) {
+          await regBadging.clearAppBadge().catch(() => {});
+        }
+        registration.active?.postMessage({
+          type: 'SET_APP_BADGE',
+          count: safeCount,
+        });
+      }
+    } catch {
+      // ignore SW messaging failure
+    }
+  }
+}
+
 export function initNotificationPermissionOnFirstAction(
   onResolved?: (permission: SystemNotificationPermission) => void
 ): () => void {

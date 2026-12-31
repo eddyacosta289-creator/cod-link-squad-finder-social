@@ -1,4 +1,4 @@
-const CACHE_NAME = 'codlink-pwa-v4';
+const CACHE_NAME = 'codlink-pwa-v5';
 const STATIC_ICON_SHELL = [
   '/manifest.json',
   '/manifest.webmanifest',
@@ -59,6 +59,20 @@ self.addEventListener('message', (event) => {
           if (event.ports && event.ports[0]) {
             event.ports[0].postMessage({ cleared: true });
           }
+        })
+        .catch(() => {})
+    );
+  }
+  if (type === 'SET_APP_BADGE') {
+    const rawCount = Number(event.data && event.data.count);
+    const count = Number.isFinite(rawCount) && rawCount > 0 ? Math.floor(rawCount) : 0;
+    event.waitUntil(
+      Promise.resolve()
+        .then(() => {
+          if (count > 0) {
+            return self.registration.setAppBadge?.(count);
+          }
+          return self.registration.clearAppBadge?.();
         })
         .catch(() => {})
     );
@@ -139,6 +153,81 @@ self.addEventListener('fetch', (event) => {
       })
     );
   }
+});
+
+self.addEventListener('push', (event) => {
+  let payload = {};
+  if (event.data) {
+    try {
+      payload = event.data.json() || {};
+    } catch {
+      try {
+        const text = event.data.text();
+        payload = text ? { body: text } : {};
+      } catch {
+        payload = {};
+      }
+    }
+  }
+
+  const dataObj =
+    payload && typeof payload.data === 'object' && payload.data !== null
+      ? payload.data
+      : {};
+  const rawUnread =
+    payload.unreadCount ??
+    payload.badgeCount ??
+    payload.badge ??
+    payload.count ??
+    dataObj.unreadCount ??
+    dataObj.badgeCount;
+  const parsedUnread = Number(rawUnread);
+  const unreadCount =
+    rawUnread === 0 || parsedUnread === 0
+      ? 0
+      : Number.isFinite(parsedUnread) && parsedUnread > 0
+      ? Math.floor(parsedUnread)
+      : 1;
+
+  const title =
+    typeof payload.title === 'string' && payload.title.trim()
+      ? payload.title.trim()
+      : 'COD LINK';
+  const body =
+    typeof payload.body === 'string' && payload.body.trim()
+      ? payload.body.trim()
+      : 'Tienes nuevas notificaciones pendientes.';
+  const tag =
+    typeof payload.tag === 'string' && payload.tag.trim()
+      ? payload.tag.trim()
+      : 'codlink-push';
+
+  const badgeTask = Promise.resolve()
+    .then(() => {
+      if (unreadCount > 0) {
+        return self.registration.setAppBadge?.(unreadCount);
+      }
+      return self.registration.clearAppBadge?.();
+    })
+    .catch(() => {});
+
+  const notifTask = self.registration
+    .showNotification(title, {
+      body,
+      icon: '/icon-192.png',
+      badge: '/icon-192.png',
+      vibrate: [200, 100, 200],
+      tag,
+      renotify: true,
+      data: {
+        ...dataObj,
+        url: payload.url || dataObj.url || '/',
+        unreadCount,
+      },
+    })
+    .catch(() => {});
+
+  event.waitUntil(Promise.all([badgeTask, notifTask]));
 });
 
 self.addEventListener('notificationclick', (event) => {
