@@ -828,11 +828,65 @@
   will-change: transform, opacity;
 }
 
+@keyframes codlinkSpin {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+.codlink-spin-rays {
+  animation: codlinkSpin 12s linear infinite;
+  will-change: transform;
+}
+
+.codlink-spin-rays-slow {
+  animation: codlinkSpin 18s linear infinite;
+  will-change: transform;
+}
+
+@keyframes codlinkShockwavePing {
+  0% {
+    transform: translate(-50%, -50%) scale(0.92);
+    opacity: 0.9;
+  }
+  75%,
+  100% {
+    transform: translate(-50%, -50%) scale(1.95);
+    opacity: 0;
+  }
+}
+
+.codlink-shockwave-ring {
+  animation: codlinkShockwavePing 1.5s cubic-bezier(0, 0, 0.2, 1) infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes codlink-fallback-confetti {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--fb-dx, 0px), var(--fb-dy, 420px), 0) rotate(var(--fb-rot, 540deg)) scale(0.8);
+  }
+}
+
+.codlink-fallback-confetti-piece {
+  animation: codlink-fallback-confetti var(--fb-dur, 2.4s) cubic-bezier(0.16, 0.84, 0.44, 1) var(--fb-delay, 0s) forwards;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .codlink-btn-shimmer::after,
   .codlink-gold-headline,
-  .codlink-sparkle-twinkle {
+  .codlink-sparkle-twinkle,
+  .codlink-shockwave-ring {
     animation: none;
   }
 }
+
 

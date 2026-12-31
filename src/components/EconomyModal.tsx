@@ -69,6 +69,9 @@ import {
   sendLcOrGiftViaRpc,
 } from '../services/walletService';
 import {
+  BUNDLE_VOUCHERS_UPDATED_EVENT,
+  getUserBundleVouchers,
+  refreshUserBundleVouchersFromSupabase,
   resolveBundleSpecFromPurchaseRequest,
   UserBundleVouchers,
 } from '../services/bundleFulfillmentService';
@@ -197,6 +200,37 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
   const [voucherOpenKind, setVoucherOpenKind] = useState<
     'tactical' | 'vip' | undefined
   >(undefined);
+  const [bundleVouchers, setBundleVouchers] = useState<UserBundleVouchers>(() =>
+    getUserBundleVouchers(profile.id)
+  );
+  const hasPendingBundleVouchers =
+    bundleVouchers.tactical_picks_remaining > 0 ||
+    bundleVouchers.vip_picks_remaining > 0;
+
+  useEffect(() => {
+    setBundleVouchers(getUserBundleVouchers(profile.id));
+    let cancelled = false;
+    refreshUserBundleVouchersFromSupabase(profile.id)
+      .then((fresh) => {
+        if (!cancelled) setBundleVouchers(fresh);
+      })
+      .catch(() => {});
+
+    const handleUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<UserBundleVouchers>).detail;
+      if (detail && detail.userId === profile.id) {
+        setBundleVouchers(detail);
+      } else {
+        setBundleVouchers(getUserBundleVouchers(profile.id));
+      }
+    };
+    window.addEventListener(BUNDLE_VOUCHERS_UPDATED_EVENT, handleUpdated);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(BUNDLE_VOUCHERS_UPDATED_EVENT, handleUpdated);
+    };
+  }, [profile.id]);
+
   const uploadedReceiptCacheRef = useRef<{ file: File; url: string } | null>(
     null
   );
@@ -655,56 +689,34 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
           </div>
         </div>
 
-        {/* Banner prioritario de vales pendientes / aprobación de lote */}
+        {/* Banner prioritario de vales pendientes / aprobación de lote (se oculta automáticamente cuando 0 tácticos y 0 VIP) */}
         <div className="mt-3 space-y-2.5">
-          <BundleVoucherBanner
-            profile={profile}
-            compact
-            highlightLabel="¡Lote aprobado! Tienes vales listos para canjear"
-            externalOpenToken={voucherOpenToken}
-            externalOpenKind={voucherOpenKind}
-            onGiftRedeemed={(payload) => {
-              onBundleGiftRedeemed?.(payload);
-            }}
-          />
-          {!checkout &&
-            (() => {
-              const latestApproved = purchaseRequests.find(
-                (r) =>
-                  r.status === 'aprobado' && r.userId === profile.id
-              );
-              if (!latestApproved) return null;
-              const approvedBundle =
-                resolveBundleSpecFromPurchaseRequest(latestApproved);
-              if (approvedBundle) {
-                return (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setVoucherOpenKind('tactical');
-                      setVoucherOpenToken((n) => n + 1);
-                    }}
-                    className="w-full p-3 rounded-xl bg-[#10261A] hover:bg-[#163323] border border-emerald-500/60 flex items-center justify-between gap-2.5 text-left cursor-pointer transition-colors"
-                  >
-                    <div className="flex items-start gap-2 min-w-0">
-                      <CheckCircle2 className="w-4 h-4 text-[#34D399] shrink-0 mt-0.5" />
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-[#6EE7B7]">
-                          ¡{approvedBundle.label} aprobado!
-                        </p>
-                        <p className="text-[11px] text-[#D1FAE5] leading-snug">
-                          Toca aquí para abrir el canje de tus vales tácticos y VIP sin desplazarte.
-                        </p>
-                      </div>
-                    </div>
-                    <span className="px-2.5 py-1 rounded-lg bg-emerald-500/25 border border-emerald-400/60 text-[11px] font-bold text-[#6EE7B7] shrink-0">
-                      Canjear
-                    </span>
-                  </button>
-                );
-              }
-              return null;
-            })()}
+          {(() => {
+            const latestApproved = purchaseRequests.find(
+              (r) => r.status === 'aprobado' && r.userId === profile.id
+            );
+            const approvedBundle = latestApproved
+              ? resolveBundleSpecFromPurchaseRequest(latestApproved)
+              : null;
+            return (
+              <BundleVoucherBanner
+                profile={profile}
+                compact
+                highlightLabel={
+                  approvedBundle
+                    ? `¡${approvedBundle.label} aprobado! Tienes vales listos para canjear`
+                    : '¡Lote aprobado! Tienes vales listos para canjear'
+                }
+                externalOpenToken={voucherOpenToken}
+                externalOpenKind={voucherOpenKind}
+                onVouchersChanged={setBundleVouchers}
+                onGiftRedeemed={(payload) => {
+                  setBundleVouchers(payload.vouchers);
+                  onBundleGiftRedeemed?.(payload);
+                }}
+              />
+            );
+          })()}
         </div>
 
         {feedback && (
@@ -1710,18 +1722,37 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                               · ${req.usdAmount.toFixed(2)} USD · {req.createdAtLabel}
                             </p>
                             {isApproved && bundleSpec && (
-                              <p className="mt-0.5 text-[10px] font-semibold text-[#6EE7B7]">
-                                Toca &quot;Aprobado&quot; para canjear tus vales
+                              <p
+                                className={`mt-0.5 text-[10px] font-semibold ${
+                                  hasPendingBundleVouchers
+                                    ? 'text-[#6EE7B7]'
+                                    : 'text-[#8B93A1]'
+                                }`}
+                              >
+                                {hasPendingBundleVouchers
+                                  ? 'Toca "Aprobado" para canjear tus vales'
+                                  : 'Vales de este lote ya canjeados'}
                               </p>
                             )}
                           </div>
                         </div>
-                        {isApproved ? (
+                        {isApproved && bundleSpec && !hasPendingBundleVouchers ? (
+                          <span
+                            className={`px-2.5 py-1.5 rounded-md border text-[11px] font-bold shrink-0 inline-flex items-center gap-1 opacity-85 ${badge.className}`}
+                          >
+                            <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            <span>Aprobado · Canjeado</span>
+                          </span>
+                        ) : isApproved ? (
                           <button
                             type="button"
                             onClick={() => {
-                              if (bundleSpec) {
-                                setVoucherOpenKind('tactical');
+                              if (bundleSpec && hasPendingBundleVouchers) {
+                                setVoucherOpenKind(
+                                  bundleVouchers.tactical_picks_remaining > 0
+                                    ? 'tactical'
+                                    : 'vip'
+                                );
                                 setVoucherOpenToken((n) => n + 1);
                               } else if (onOpenVitrina) {
                                 onClose();
@@ -1733,14 +1764,18 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                               }
                             }}
                             title={
-                              bundleSpec
+                              bundleSpec && hasPendingBundleVouchers
                                 ? `Abrir canje de vales de ${bundleSpec.label}`
                                 : 'Solicitud aprobada'
                             }
                             className={`px-2.5 py-1.5 rounded-md border text-[11px] font-bold shrink-0 cursor-pointer inline-flex items-center gap-1 hover:brightness-110 transition-all ${badge.className}`}
                           >
                             <Ticket className="w-3 h-3 shrink-0" aria-hidden="true" />
-                            <span>{bundleSpec ? 'Aprobado · Canjear' : badge.label}</span>
+                            <span>
+                              {bundleSpec && hasPendingBundleVouchers
+                                ? 'Aprobado · Canjear'
+                                : badge.label}
+                            </span>
                           </button>
                         ) : (
                           <span

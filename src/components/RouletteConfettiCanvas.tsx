@@ -118,13 +118,49 @@ export const RouletteConfettiCanvas: React.FC<RouletteConfettiCanvasProps> = ({
   accentType = 'vip_gift',
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [useFallback, setUseFallback] = React.useState(false);
+
+  const fallbackPieces = React.useMemo(() => {
+    const colors = ['#FACC15', '#F59E0B', '#FDE68A', '#E2A43B', '#FFFBEB', '#D97706'];
+    return Array.from({ length: 42 }, (_, idx) => {
+      const spreadX = (Math.sin(idx * 12.9898) * 0.5) * 900;
+      const burstY = 180 + (idx % 7) * 65;
+      const isSpark = idx % 3 === 0;
+      return {
+        key: idx,
+        left: `${12 + ((idx * 19) % 76)}%`,
+        top: isSpark ? `${22 + ((idx * 11) % 34)}%` : '-14px',
+        dx: `${Math.round(spreadX)}px`,
+        dy: `${isSpark ? Math.round((idx % 2 === 0 ? -1 : 1) * (120 + (idx % 5) * 55)) : burstY}px`,
+        rot: `${idx % 2 === 0 ? '' : '-'}${320 + (idx % 6) * 90}deg`,
+        dur: `${(1.8 + (idx % 6) * 0.28).toFixed(2)}s`,
+        delay: `${((idx % 8) * 0.06).toFixed(2)}s`,
+        color: colors[idx % colors.length],
+        w: isSpark ? 6 : 8 + (idx % 5),
+        h: isSpark ? 6 : 12 + (idx % 6),
+        isSpark,
+      };
+    });
+  }, []);
 
   useEffect(() => {
     if (!active || reducedMotion) return;
+    setUseFallback(false);
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d', { alpha: true });
-    if (!ctx) return;
+    if (!canvas) {
+      setUseFallback(true);
+      return;
+    }
+    let ctx: CanvasRenderingContext2D | null = null;
+    try {
+      ctx = canvas.getContext('2d', { alpha: true });
+    } catch {
+      ctx = null;
+    }
+    if (!ctx) {
+      setUseFallback(true);
+      return;
+    }
 
     let width = window.innerWidth;
     let height = window.innerHeight;
@@ -450,6 +486,39 @@ export const RouletteConfettiCanvas: React.FC<RouletteConfettiCanvasProps> = ({
   }, [active, triggerKey, reducedMotion, accentType]);
 
   if (!active || reducedMotion) return null;
+
+  if (useFallback) {
+    return (
+      <div
+        key={`fb-${triggerKey}`}
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-20 overflow-hidden"
+      >
+        {fallbackPieces.map((p) => (
+          <span
+            key={p.key}
+            className="codlink-fallback-confetti-piece absolute"
+            style={
+              {
+                left: p.left,
+                top: p.top,
+                width: `${p.w}px`,
+                height: `${p.h}px`,
+                backgroundColor: p.color,
+                borderRadius: p.isSpark ? '9999px' : '2px',
+                boxShadow: p.isSpark ? `0 0 10px ${p.color}` : 'none',
+                '--fb-dx': p.dx,
+                '--fb-dy': p.dy,
+                '--fb-rot': p.rot,
+                '--fb-dur': p.dur,
+                '--fb-delay': p.delay,
+              } as React.CSSProperties
+            }
+          />
+        ))}
+      </div>
+    );
+  }
 
   return (
     <canvas

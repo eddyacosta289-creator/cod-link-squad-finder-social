@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Crown,
@@ -36,6 +36,7 @@ interface BundleVoucherBannerProps {
     unit: UserGiftUnitRecord;
     vouchers: UserBundleVouchers;
   }) => void;
+  onVouchersChanged?: (vouchers: UserBundleVouchers) => void;
 }
 
 export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
@@ -45,6 +46,7 @@ export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
   highlightLabel,
   compact = false,
   onGiftRedeemed,
+  onVouchersChanged,
 }) => {
   const [vouchers, setVouchers] = useState<UserBundleVouchers>(() =>
     getUserBundleVouchers(profile.id)
@@ -58,22 +60,31 @@ export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
     message: string;
   } | null>(null);
 
+  const onVouchersChangedRef = useRef(onVouchersChanged);
+  onVouchersChangedRef.current = onVouchersChanged;
+
   useEffect(() => {
-    setVouchers(getUserBundleVouchers(profile.id));
+    const initial = getUserBundleVouchers(profile.id);
+    setVouchers(initial);
+    onVouchersChangedRef.current?.(initial);
     let cancelled = false;
     refreshUserBundleVouchersFromSupabase(profile.id)
       .then((next) => {
-        if (!cancelled) setVouchers(next);
+        if (!cancelled) {
+          setVouchers(next);
+          onVouchersChangedRef.current?.(next);
+        }
       })
       .catch(() => {});
 
     const handleUpdated = (ev: Event) => {
       const detail = (ev as CustomEvent<UserBundleVouchers>).detail;
-      if (detail && detail.userId === profile.id) {
-        setVouchers(detail);
-      } else {
-        setVouchers(getUserBundleVouchers(profile.id));
-      }
+      const next =
+        detail && detail.userId === profile.id
+          ? detail
+          : getUserBundleVouchers(profile.id);
+      setVouchers(next);
+      onVouchersChangedRef.current?.(next);
     };
     window.addEventListener(BUNDLE_VOUCHERS_UPDATED_EVENT, handleUpdated);
     return () => {
@@ -133,6 +144,21 @@ export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
     return null;
   }
 
+  const closePicker = () => {
+    if (redeemingGiftId) return;
+    setPickerOpen(false);
+    setInspectedGift(null);
+    const current = getUserBundleVouchers(profile.id);
+    setVouchers(current);
+    onVouchersChanged?.(current);
+    refreshUserBundleVouchersFromSupabase(profile.id)
+      .then((fresh) => {
+        setVouchers(fresh);
+        onVouchersChanged?.(fresh);
+      })
+      .catch(() => {});
+  };
+
   const openPicker = (kind: 'tactical' | 'vip') => {
     setFeedback(null);
     setPickerKind(kind);
@@ -158,6 +184,7 @@ export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
         gift,
       });
       setVouchers(res.vouchers);
+      onVouchersChanged?.(res.vouchers);
       setFeedback({ ok: res.ok, message: res.message });
       if (res.ok && res.unit && onGiftRedeemed) {
         onGiftRedeemed({
@@ -239,7 +266,7 @@ export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
           aria-label="Canjear regalos de tu lote"
           className="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4"
           onClick={() => {
-            if (!redeemingGiftId && !inspectedGift) setPickerOpen(false);
+            if (!redeemingGiftId && !inspectedGift) closePicker();
           }}
         >
           <div
@@ -267,7 +294,7 @@ export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    if (!redeemingGiftId) setPickerOpen(false);
+                    closePicker();
                   }}
                   aria-label="Cerrar selector de canjes"
                   className="min-w-[40px] min-h-[40px] rounded-xl bg-[#1A202B] text-[#9CA3AF] hover:text-[#F1F3F5] flex items-center justify-center cursor-pointer"

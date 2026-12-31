@@ -215,10 +215,14 @@ export const RewardCelebrationModal: React.FC<RewardCelebrationModalProps> = ({
   );
   const shakeTimerRef = useRef<number | null>(null);
 
-  const eventKey = useMemo(
-    () => `${event.mode}-${event.id ?? 'ev'}-${queueTotal}`,
-    [event.mode, event.id, queueTotal]
-  );
+  const eventKey = useMemo(() => {
+    const uniquePart =
+      event.id ??
+      (event.mode === 'spin'
+        ? `${event.prizeType}-${event.prizeLabel}-${event.amount ?? 0}`
+        : 'ev');
+    return `${event.mode}-${uniquePart}-${queueTotal}`;
+  }, [event, queueTotal]);
 
   useEffect(() => {
     if (shakeTimerRef.current !== null) {
@@ -336,25 +340,18 @@ export const RewardCelebrationModal: React.FC<RewardCelebrationModalProps> = ({
           {/* Halo de rayos atmosféricos suaves por detrás del modal en toda la pantalla */}
           <div
             aria-hidden="true"
-            className="pointer-events-none fixed left-1/2 top-1/2 z-[5] -translate-x-1/2 -translate-y-1/2 h-[min(96vmin,680px)] w-[min(96vmin,680px)] rounded-full opacity-55 transform-gpu will-change-transform"
+            className="codlink-spin-rays-slow pointer-events-none fixed left-1/2 top-1/2 z-[5] h-[min(96vmin,680px)] w-[min(96vmin,680px)] rounded-full opacity-55"
             style={{
+              background:
+                'repeating-conic-gradient(from 0deg, rgba(245, 197, 66, 0.24) 0deg 10deg, transparent 10deg 25deg)',
               maskImage: 'radial-gradient(circle, black 22%, transparent 72%)',
               WebkitMaskImage: 'radial-gradient(circle, black 22%, transparent 72%)',
             }}
-          >
-            <div
-              className={`h-full w-full rounded-full transform-gpu will-change-transform ${
-                reducedMotion ? '' : 'animate-[spin_18s_linear_infinite]'
-              }`}
-              style={{
-                background:
-                  'repeating-conic-gradient(from 0deg, rgba(245, 197, 66, 0.24) 0deg 10deg, transparent 10deg 25deg)',
-              }}
-            />
-          </div>
+          />
 
           {/* Explosión de confeti dorado, chispas y lluvia festiva por toda la pantalla */}
           <RouletteConfettiCanvas
+            key={eventKey}
             active
             triggerKey={eventKey}
             reducedMotion={reducedMotion}
@@ -419,25 +416,17 @@ export const RewardCelebrationModal: React.FC<RewardCelebrationModalProps> = ({
             </div>
 
             <div className="relative mx-auto flex items-center justify-center w-24 h-24 my-2">
-              {/* Rayos dorados giratorios continuos (conic-gradient) detrás de la caja del premio */}
+              {/* Rayos dorados giratorios continuos (codlinkSpin) detrás de la caja del premio */}
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute left-1/2 top-1/2 z-0 -translate-x-1/2 -translate-y-1/2 w-[380px] h-[380px] rounded-full transform-gpu will-change-transform"
+                className="codlink-spin-rays pointer-events-none absolute left-1/2 top-1/2 z-0 w-[380px] h-[380px] rounded-full"
                 style={{
+                  background:
+                    'repeating-conic-gradient(from 0deg, rgba(245, 197, 66, 0.45) 0deg 12deg, transparent 12deg 25deg)',
                   maskImage: 'radial-gradient(circle, black 30%, transparent 75%)',
                   WebkitMaskImage: 'radial-gradient(circle, black 30%, transparent 75%)',
                 }}
-              >
-                <div
-                  className={`w-full h-full rounded-full transform-gpu will-change-transform ${
-                    reducedMotion ? '' : 'animate-[spin_12s_linear_infinite]'
-                  }`}
-                  style={{
-                    background:
-                      'repeating-conic-gradient(from 0deg, rgba(245, 197, 66, 0.45) 0deg 12deg, transparent 12deg 25deg)',
-                  }}
-                />
-              </div>
+              />
 
               {/* Resplandor radial dorado centrado */}
               <div
@@ -454,11 +443,12 @@ export const RewardCelebrationModal: React.FC<RewardCelebrationModalProps> = ({
                 <>
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute left-1/2 top-1/2 z-0 h-28 w-28 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#FACC15]/75 animate-[ping_1.5s_ease-out_infinite] transform-gpu will-change-transform"
+                    className="codlink-shockwave-ring pointer-events-none absolute left-1/2 top-1/2 z-0 h-28 w-28 rounded-full border-2 border-[#FACC15]/75"
                   />
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute left-1/2 top-1/2 z-0 h-28 w-28 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#FDE68A]/55 animate-[ping_1.5s_ease-out_0.55s_infinite] transform-gpu will-change-transform"
+                    className="codlink-shockwave-ring pointer-events-none absolute left-1/2 top-1/2 z-0 h-28 w-28 rounded-full border border-[#FDE68A]/55"
+                    style={{ animationDelay: '0.55s' }}
                   />
                 </>
               )}
