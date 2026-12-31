@@ -338,44 +338,11 @@ export const RewardCelebrationModal: React.FC<RewardCelebrationModalProps> = ({
         {/* ===================== MODO 1: RULETA GRATIS (spin) ===================== */}
         {event.mode === 'spin' && (
           <div className="relative space-y-4">
-            {/* Resplandor radial dorado + halo sunburst rotatorio */}
-            <div
-              aria-hidden="true"
-              className="celeb-radial-glow pointer-events-none absolute left-1/2 top-24 w-64 h-64 rounded-full"
-              style={{
-                background:
-                  'radial-gradient(circle, rgba(250,204,21,0.38) 0%, rgba(226,164,59,0.16) 44%, transparent 74%)',
-              }}
-            />
-            {!reducedMotion && (
-              <svg
-                viewBox="0 0 220 220"
-                aria-hidden="true"
-                className="celeb-sunburst-spin pointer-events-none absolute left-1/2 top-24 w-64 h-64 opacity-30"
-              >
-                <defs>
-                  <linearGradient id="codlinkSpinRayGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#FACC15" stopOpacity="0" />
-                    <stop offset="50%" stopColor="#FDE68A" stopOpacity="0.9" />
-                    <stop offset="100%" stopColor="#FACC15" stopOpacity="0" />
-                  </linearGradient>
-                </defs>
-                {Array.from({ length: 12 }, (_, idx) => (
-                  <polygon
-                    key={idx}
-                    points="110,110 100,4 120,4"
-                    fill="url(#codlinkSpinRayGrad)"
-                    transform={`rotate(${idx * 30} 110 110)`}
-                  />
-                ))}
-              </svg>
-            )}
-
             {/* Confeti / chispas ligeras */}
             {!reducedMotion && (
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-0 overflow-hidden"
+                className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
               >
                 {CONFETTI_PIECES.map((piece, idx) => (
                   <span
@@ -409,14 +376,45 @@ export const RewardCelebrationModal: React.FC<RewardCelebrationModalProps> = ({
               </span>
             </div>
 
-            <div className="relative z-10 mx-auto w-24 h-24 rounded-2xl bg-gradient-to-br from-[#2B2210] to-[#12161E] border-2 border-[#FACC15]/75 flex items-center justify-center shadow-[0_0_34px_rgba(250,204,21,0.42)]">
-              {event.gift ? (
-                <GiftArtwork gift={event.gift} size="xl" hideVipBadge />
-              ) : event.prizeType === 'lc' ? (
-                <Coins className="w-11 h-11 text-[#FACC15]" aria-hidden="true" />
-              ) : (
-                <Zap className="w-11 h-11 text-[#60A5FA]" aria-hidden="true" />
-              )}
+            <div className="relative mx-auto flex items-center justify-center w-24 h-24">
+              {/* Resplandor radial dorado centrado detrás del premio */}
+              <div
+                aria-hidden="true"
+                className="celeb-radial-glow pointer-events-none absolute left-1/2 top-1/2 z-0 w-64 h-64 rounded-full"
+                style={{
+                  background:
+                    'radial-gradient(circle, rgba(250,204,21,0.38) 0%, rgba(226,164,59,0.16) 44%, transparent 74%)',
+                }}
+              />
+              {/* Rayos dorados giratorios (sunburst conic-gradient) detrás de la caja del premio */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute left-1/2 top-1/2 z-0 -translate-x-1/2 -translate-y-1/2 w-[360px] h-[360px] rounded-full"
+                style={{
+                  maskImage: 'radial-gradient(circle, black 25%, transparent 70%)',
+                  WebkitMaskImage: 'radial-gradient(circle, black 25%, transparent 70%)',
+                }}
+              >
+                <div
+                  className={`w-full h-full rounded-full ${
+                    reducedMotion ? '' : 'animate-[spin_10s_linear_infinite]'
+                  }`}
+                  style={{
+                    background:
+                      'repeating-conic-gradient(from 0deg, rgba(245, 197, 66, 0.35) 0deg 10deg, transparent 10deg 25deg)',
+                  }}
+                />
+              </div>
+
+              <div className="relative z-10 w-24 h-24 rounded-2xl bg-gradient-to-br from-[#2B2210] to-[#12161E] border-2 border-[#FACC15]/75 flex items-center justify-center shadow-[0_0_34px_rgba(250,204,21,0.42)]">
+                {event.gift ? (
+                  <GiftArtwork gift={event.gift} size="xl" hideVipBadge />
+                ) : event.prizeType === 'lc' ? (
+                  <Coins className="w-11 h-11 text-[#FACC15]" aria-hidden="true" />
+                ) : (
+                  <Zap className="w-11 h-11 text-[#60A5FA]" aria-hidden="true" />
+                )}
+              </div>
             </div>
 
             <div className="relative z-10 space-y-1.5">
