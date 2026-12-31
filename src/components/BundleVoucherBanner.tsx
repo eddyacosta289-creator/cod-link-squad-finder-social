@@ -27,6 +27,7 @@ import {
   UserGiftUnitRecord,
   UserProfile,
 } from '../types/codlink';
+import { BundleMedalRedeemModal } from './BundleMedalRedeemModal';
 import { GiftArtwork } from './GiftArtwork';
 import { getGiftDescription } from './ReceivedGiftDetailModal';
 
@@ -65,6 +66,7 @@ export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
     getUserBundleVouchers(profile.id)
   );
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [medalPickerOpen, setMedalPickerOpen] = useState(false);
   const [pickerKind, setPickerKind] = useState<'tactical' | 'vip'>('tactical');
   const [redeemingGiftId, setRedeemingGiftId] = useState<string | null>(null);
   const [inspectedGift, setInspectedGift] = useState<GiftItem | null>(null);
@@ -162,7 +164,7 @@ export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
   const pendingMedals = pendingCounts.medals;
   const hasExtraTickets = pendingCounts.wheelTickets > 0;
 
-  if (!hasPending && !hasExtraTickets && !pickerOpen) {
+  if (!hasPending && !hasExtraTickets && !pickerOpen && !medalPickerOpen) {
     return null;
   }
 
@@ -297,10 +299,16 @@ export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
                   <span>Elegir VIP ({vouchers.vip_picks_remaining})</span>
                 </button>
               )}
-              {pendingMedals > 0 && onOpenMedals && (
+              {pendingMedals > 0 && (
                 <button
                   type="button"
-                  onClick={onOpenMedals}
+                  onClick={() => {
+                    if (onOpenMedals) {
+                      onOpenMedals();
+                    } else {
+                      setMedalPickerOpen(true);
+                    }
+                  }}
                   className="min-h-[38px] px-3 py-1.5 hud-bevel-btn bg-[#2B1D0E] hover:bg-[#3A2713] border border-[#FDBA74]/55 text-[#FDBA74] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   <Medal className="w-3.5 h-3.5" aria-hidden="true" />
@@ -586,6 +594,22 @@ export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {medalPickerOpen && (
+        <BundleMedalRedeemModal
+          profile={profile}
+          onVouchersChanged={(next) => {
+            setVouchers(next);
+            onVouchersChanged?.(next);
+          }}
+          onClose={() => {
+            setMedalPickerOpen(false);
+            const current = getUserBundleVouchers(profile.id);
+            setVouchers(current);
+            onVouchersChanged?.(current);
+          }}
+        />
       )}
     </>
   );

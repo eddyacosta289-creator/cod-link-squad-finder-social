@@ -22,6 +22,7 @@ import { AccountSuspendedScreen } from './components/AccountSuspendedScreen';
 import { AnnouncementsView } from './components/AnnouncementsView';
 import { ArmeriaView, PostInteractionSnapshot } from './components/ArmeriaView';
 import { BottomNav } from './components/BottomNav';
+import { BundleMedalRedeemModal } from './components/BundleMedalRedeemModal';
 import { CodLinkLogo } from './components/CodLinkLogo';
 import { ConnectedPlayersModal } from './components/ConnectedPlayersModal';
 import { CreateSquadModal } from './components/CreateSquadModal';
@@ -31,6 +32,7 @@ import { EconomyModal, EconomyModalFocus } from './components/EconomyModal';
 import { EscuadraView } from './components/EscuadraView';
 import { FeedView } from './components/FeedView';
 import { FounderCoinTransferModal } from './components/FounderCoinTransferModal';
+import { FounderGiftBundleModal } from './components/FounderGiftBundleModal';
 import { FounderPanelView } from './components/FounderPanelView';
 import { NotificationsModal } from './components/NotificationsModal';
 import { OnboardingScreen } from './components/OnboardingScreen';
@@ -620,6 +622,10 @@ export default function App() {
     open: boolean;
     recipientId?: string;
   }>({ open: false });
+  const [founderGiftBundleModal, setFounderGiftBundleModal] = useState<{
+    open: boolean;
+    recipient: OtherPlayerProfile | null;
+  }>({ open: false, recipient: null });
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
   const [deleteAccountConfirmOpen, setDeleteAccountConfirmOpen] =
@@ -640,6 +646,7 @@ export default function App() {
   const [supportPrefill, setSupportPrefill] =
     useState<SupportTicketPrefill | null>(null);
   const [wheelModalOpen, setWheelModalOpen] = useState(false);
+  const [bundleMedalModalOpen, setBundleMedalModalOpen] = useState(false);
   const [medalsCatalogOpen, setMedalsCatalogOpen] = useState(false);
   const [medalsCatalogBundleMode, setMedalsCatalogBundleMode] = useState(false);
   const [wheelPrizes, setWheelPrizes] = useState<WheelPrize[]>(
@@ -9383,6 +9390,15 @@ export default function App() {
                     recipientId: player.id,
                   })
                 }
+                onOpenFounderGiftBundle={
+                  isFounderAccount
+                    ? (player) =>
+                        setFounderGiftBundleModal({
+                          open: true,
+                          recipient: player,
+                        })
+                    : undefined
+                }
                 onActivatePaidVip={
                   isFounderAccount ? handleActivatePaidVip : undefined
                 }
@@ -10006,8 +10022,7 @@ export default function App() {
           }}
           onOpenMedals={() => {
             setEconomyModalState({ open: false });
-            setMedalsCatalogBundleMode(true);
-            setMedalsCatalogOpen(true);
+            setBundleMedalModalOpen(true);
           }}
           onWalletTransferCompleted={({ recipient, amount, gift, result }) => {
             if (
@@ -10081,6 +10096,31 @@ export default function App() {
           transfers={coinTransfers}
           onTransferCoins={handleGrantLinkCoins}
           onClose={() => setFounderTransferModal({ open: false })}
+        />
+      )}
+
+      {founderGiftBundleModal.open && isFounderAccount && (
+        <FounderGiftBundleModal
+          profile={profile}
+          initialRecipient={founderGiftBundleModal.recipient}
+          extraPlayersById={socialSnapshot.playersById}
+          onBundleDelivered={async () => {
+            await refreshPurchaseRequestsNow();
+          }}
+          onClose={() =>
+            setFounderGiftBundleModal({ open: false, recipient: null })
+          }
+        />
+      )}
+
+      {bundleMedalModalOpen && (
+        <BundleMedalRedeemModal
+          profile={profile}
+          onVouchersChanged={(next) => setWalletBundleVouchers(next)}
+          onClose={() => {
+            setBundleMedalModalOpen(false);
+            setWalletBundleVouchers(getUserBundleVouchers(profile.id));
+          }}
         />
       )}
 

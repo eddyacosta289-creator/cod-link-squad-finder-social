@@ -1120,6 +1120,146 @@ export async function searchPlayersInSupabase(
   }
 }
 
+/**
+ * Búsqueda dedicada para "Regalar Lote" (exclusiva Fundador):
+ * - Consulta public.profiles con select('*') para conservar avatar, nombre, badges VIP y Creador.
+ * - Coincidencia insensible a mayúsculas (ilike) sobre gamer tag / username / creator_display_name / cod_uid / id.
+ * - Cuando query está vacío devuelve operadores recientes de public.profiles para selección rápida.
+ */
+export async function searchFounderGiftRecipients(
+  query: string,
+  currentUserId: string
+): Promise<OtherPlayerProfile[]> {
+  const raw = query.trim();
+  const safeQ = raw.replace(/[,()%*_\\]/g, '').slice(0, 64);
+  const lower = raw.toLowerCase();
+  const isUuidQuery =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw);
+
+  const mapAndDedupe = (rows: unknown[]): OtherPlayerProfile[] => {
+    const byId = new Map<string, OtherPlayerProfile>();
+    for (const r of rows) {
+      const mapped = mapSupabaseRowToOtherPlayer(r as SupabaseProfileRow);
+      if (!mapped || !mapped.id || mapped.id === currentUserId) continue;
+      if (!byId.has(mapped.id)) {
+        byId.set(mapped.id, mapped);
+      }
+    }
+    return Array.from(byId.values());
+  };
+
+  try {
+    if (!safeQ) {
+      const recentFull = await supabase
+        .from('profiles')
+        .select('*')
+        .order('updated_at', { ascending: false, nullsFirst: false })
+        .limit(20);
+      if (!recentFull.error && Array.isArray(recentFull.data)) {
+        return mapAndDedupe(recentFull.data);
+      }
+      const recentBase = await supabase
+        .from('profiles')
+        .select(PUBLIC_PROFILE_REAL_COLUMNS)
+        .order('updated_at', { ascending: false, nullsFirst: false })
+        .limit(20);
+      if (!recentBase.error && Array.isArray(recentBase.data)) {
+        return mapAndDedupe(recentBase.data);
+      }
+      return [];
+    }
+
+    const orClauses = [
+      `username.ilike.%${safeQ}%`,
+      `cod_uid.ilike.%${safeQ}%`,
+      `creator_display_name.ilike.%${safeQ}%`,
+    ];
+    if (isUuidQuery) {
+      orClauses.push(`id.eq.${raw}`);
+    }
+
+    let fullRes = await supabase
+      .from('profiles')
+      .select('*')
+      .or(orClauses.join(','))
+      .limit(30);
+
+    if (fullRes.error) {
+      // Fallback si creator_display_name no existe en el esquema
+      const baseOr = [
+        `username.ilike.%${safeQ}%`,
+        `cod_uid.ilike.%${safeQ}%`,
+      ];
+      if (isUuidQuery) {
+        baseOr.push(`id.eq.${raw}`);
+      }
+      fullRes = await supabase
+        .from('profiles')
+        .select('*')
+        .or(baseOr.join(','))
+        .limit(30);
+    }
+
+    const foundRows: unknown[] =
+      !fullRes.error && Array.isArray(fullRes.data) ? fullRes.data : [];
+
+    // Fallback adicional a columnas base o public_profiles si no trajo resultados
+    if (foundRows.length === 0) {
+      const baseOr = [
+        `username.ilike.%${safeQ}%`,
+        `cod_uid.ilike.%${safeQ}%`,
+      ];
+      if (isUuidQuery) {
+        baseOr.push(`id.eq.${raw}`);
+      }
+      const baseRes = await supabase
+        .from('profiles')
+        .select(PUBLIC_PROFILE_REAL_COLUMNS)
+        .or(baseOr.join(','))
+        .limit(30);
+      if (!baseRes.error && Array.isArray(baseRes.data) && baseRes.data.length > 0) {
+        return mapAndDedupe(baseRes.data);
+      }
+
+      const pubRes = await supabase
+        .from('public_profiles')
+        .select('*')
+        .or(`username.ilike.%${safeQ}%,cod_uid.ilike.%${safeQ}%`)
+        .limit(30);
+      if (!pubRes.error && Array.isArray(pubRes.data) && pubRes.data.length > 0) {
+        return mapAndDedupe(pubRes.data);
+      }
+
+      // Último respaldo: filtrar directorio reciente insensible a mayúsculas incluyendo id parcial y email
+      const dirRes = await fetchPublicProfileDirectoryRows();
+      if (Array.isArray(dirRes.data)) {
+        const filtered = dirRes.data.filter((row) => {
+          const extra = row as unknown as Record<string, unknown>;
+          const hay = [
+            row.id,
+            row.username,
+            row.cod_uid,
+            row.creator_display_name,
+            row.email,
+            extra.gamer_tag,
+            extra.full_name,
+            extra.display_name,
+          ]
+            .filter(Boolean)
+            .map((v) => String(v).toLowerCase())
+            .join(' ');
+          return hay.includes(lower);
+        });
+        return mapAndDedupe(filtered).slice(0, 30);
+      }
+    }
+
+    return mapAndDedupe(foundRows);
+  } catch {
+    return [];
+  }
+}
+
 export function subscribeToOnlineUsersPresence(
   currentUser: OnlinePresenceUser,
   onPresenceSync: (usersById: Record<string, OnlinePresenceUser>) => void

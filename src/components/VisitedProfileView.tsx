@@ -96,6 +96,7 @@ interface VisitedProfileViewProps {
   onOpenSendGift: (player: OtherPlayerProfile) => void;
   onOpenSendLinkCoins?: (player: OtherPlayerProfile) => void;
   onOpenFounderCoinTransfer?: (player: OtherPlayerProfile) => void;
+  onOpenFounderGiftBundle?: (player: OtherPlayerProfile) => void;
   onActivatePaidVip?: (
     player: OtherPlayerProfile
   ) => Promise<{ ok: boolean; message: string; vipExpiresAt?: string }>;
@@ -184,6 +185,7 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
   onOpenSendGift,
   onOpenSendLinkCoins,
   onOpenFounderCoinTransfer,
+  onOpenFounderGiftBundle,
   onActivatePaidVip,
   onGrantFounderVip,
   onToggleCreatorStatus,
@@ -367,6 +369,10 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
     canGrantCoins &&
     !playerIsFounder &&
     Boolean(onOpenFounderCoinTransfer);
+  const showFounderGiftBundleBtn =
+    strictCurrentUserIsFounder &&
+    !playerIsFounder &&
+    Boolean(onOpenFounderGiftBundle);
   const showFounderPaidVipBtn =
     strictCurrentUserIsFounder &&
     canGrantVip &&
@@ -705,6 +711,17 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
             >
               <Coins className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>Regalar Link Coins</span>
+            </button>
+          )}
+
+          {showFounderGiftBundleBtn && onOpenFounderGiftBundle && (
+            <button
+              type="button"
+              onClick={() => onOpenFounderGiftBundle(player)}
+              className="h-9 px-2.5 py-1 rounded-lg bg-[#2B200B] hover:bg-[#3A2B0E] border border-[#F5C451]/70 text-[#FDE68A] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shadow-[0_0_12px_rgba(245,196,81,0.15)]"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#F5C451] shrink-0" aria-hidden="true" />
+              <span>Regalar Lote</span>
             </button>
           )}
 

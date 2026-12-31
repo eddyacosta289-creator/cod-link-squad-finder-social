@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Award,
   CheckCircle2,
@@ -6,6 +6,7 @@ import {
   Crown,
   Gift,
   History,
+  Loader2,
   Search,
   Sparkles,
   Ticket,
@@ -19,35 +20,42 @@ import {
   getBundleAuditLog,
   giftBundleAsFounder,
 } from '../services/bundleFulfillmentService';
-import { searchPlayersInSupabase } from '../services/presenceService';
+import { searchFounderGiftRecipients } from '../services/presenceService';
 import { creditLinkCoinsDirectAsFounder } from '../services/purchaseRequestsService';
 import {
   FOUNDER_EMAIL,
   FOUNDER_GAMER_TAG,
   isStrictFounderAccount,
+  isVipActive,
 } from '../services/sessionService';
 import { OtherPlayerProfile, UserProfile } from '../types/codlink';
 import { ActionConfirmModal } from './ActionConfirmModal';
 import { OperatorAvatar } from './OperatorAvatar';
+import { VerifiedCreatorBadge } from './VerifiedCreatorBadge';
 
 interface FounderGiftBundleCardProps {
   profile: UserProfile;
+  initialRecipient?: OtherPlayerProfile | null;
   extraPlayersById?: Record<string, OtherPlayerProfile>;
   onBundleDelivered?: () => Promise<void> | void;
 }
 
 export const FounderGiftBundleCard: React.FC<FounderGiftBundleCardProps> = ({
   profile,
+  initialRecipient = null,
   extraPlayersById = {},
   onBundleDelivered,
 }) => {
   const isStrictFounder = isStrictFounderAccount(profile);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const latestSearchSeqRef = useRef(0);
 
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
   const [results, setResults] = useState<OtherPlayerProfile[]>([]);
   const [selectedRecipient, setSelectedRecipient] =
-    useState<OtherPlayerProfile | null>(null);
+    useState<OtherPlayerProfile | null>(initialRecipient ?? null);
   const [selectedBundleId, setSelectedBundleId] =
     useState<BundleSpec['id']>('combo-lote-1');
   const [reasonLabel, setReasonLabel] = useState<string>(
@@ -64,6 +72,10 @@ export const FounderGiftBundleCard: React.FC<FounderGiftBundleCardProps> = ({
   );
 
   useEffect(() => {
+    setSelectedRecipient(initialRecipient ?? null);
+  }, [initialRecipient?.id]);
+
+  useEffect(() => {
     const handleAuditUpdate = (ev: Event) => {
       const detail = (ev as CustomEvent<BundleAuditEntry[]>).detail;
       if (Array.isArray(detail)) {
@@ -78,6 +90,73 @@ export const FounderGiftBundleCard: React.FC<FounderGiftBundleCardProps> = ({
     };
   }, []);
 
+  const mergeWithLocalPlayers = useCallback(
+    (remote: OtherPlayerProfile[], rawQuery: string): OtherPlayerProfile[] => {
+      const lower = rawQuery.trim().toLowerCase();
+      const byId = new Map<string, OtherPlayerProfile>();
+      for (const p of remote) {
+        if (!p?.id || p.id === profile.id) continue;
+        byId.set(p.id, p);
+      }
+      for (const p of Object.values(extraPlayersById)) {
+        if (!p?.id || p.id === profile.id || byId.has(p.id)) continue;
+        if (!lower) {
+          byId.set(p.id, p);
+          continue;
+        }
+        const hay = [p.gamerTag, p.codUid, p.creatorDisplayName, p.id]
+          .filter(Boolean)
+          .map((v) => String(v).toLowerCase())
+          .join(' ');
+        if (hay.includes(lower)) {
+          byId.set(p.id, p);
+        }
+      }
+      return Array.from(byId.values()).slice(0, 25);
+    },
+    [extraPlayersById, profile.id]
+  );
+
+  const runSearch = useCallback(
+    async (rawQuery: string) => {
+      const seq = ++latestSearchSeqRef.current;
+      const clean = rawQuery.trim();
+      setSearching(true);
+      setHasSearched(true);
+      try {
+        const found = await searchFounderGiftRecipients(clean, profile.id);
+        if (latestSearchSeqRef.current !== seq) return;
+        setResults(mergeWithLocalPlayers(found, clean));
+      } catch {
+        if (latestSearchSeqRef.current !== seq) return;
+        setResults(mergeWithLocalPlayers([], clean));
+      } finally {
+        if (latestSearchSeqRef.current === seq) {
+          setSearching(false);
+        }
+      }
+    },
+    [profile.id, mergeWithLocalPlayers]
+  );
+
+  // Filtrado en vivo al escribir (debounce corto) mientras no haya un destinatario fijado
+  useEffect(() => {
+    if (!isStrictFounder || selectedRecipient) return;
+    const clean = query.trim();
+    if (!clean) {
+      // Si ya se abrió sin preselección y borran el texto, mostrar coincidencias locales/recientes
+      setResults(mergeWithLocalPlayers([], '').slice(0, 10));
+      setSearching(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      runSearch(clean);
+    }, 220);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [query, isStrictFounder, selectedRecipient, runSearch, mergeWithLocalPlayers]);
+
   // Ocultar por completo a cualquier usuario que no sea la cuenta fundadora
   if (!isStrictFounder) {
     return null;
@@ -88,30 +167,14 @@ export const FounderGiftBundleCard: React.FC<FounderGiftBundleCardProps> = ({
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    const clean = query.trim();
-    if (!clean) {
-      setResults(Object.values(extraPlayersById).slice(0, 8));
-      return;
-    }
-    setSearching(true);
-    try {
-      const found = await searchPlayersInSupabase(clean, profile.id);
-      setResults(found);
-      if (found.length === 1) {
-        setSelectedRecipient(found[0]);
-      }
-    } catch {
-      const lower = clean.toLowerCase();
-      setResults(
-        Object.values(extraPlayersById).filter(
-          (p) =>
-            p.gamerTag.toLowerCase().includes(lower) ||
-            p.codUid.toLowerCase().includes(lower)
-        )
-      );
-    } finally {
-      setSearching(false);
-    }
+    await runSearch(query);
+  };
+
+  const handleClearSelection = () => {
+    setSelectedRecipient(null);
+    window.setTimeout(() => {
+      searchInputRef.current?.focus();
+    }, 30);
   };
 
   const handleConfirmSend = async () => {
@@ -158,91 +221,172 @@ export const FounderGiftBundleCard: React.FC<FounderGiftBundleCardProps> = ({
         </span>
       </div>
 
-      {/* 1. Buscador de destinatario */}
-      <form
-        onSubmit={handleSearch}
-        className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
-      >
-        <div className="relative flex-1">
-          <Search
-            className="w-4 h-4 text-[#9CA3AF] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-            aria-hidden="true"
-          />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar destinatario por Gamer Tag o ID..."
-            className="w-full min-h-[42px] pl-9 pr-3 rounded-xl bg-[#0A0D12] border border-[#2A3342] focus:border-[#F5C451] text-xs sm:text-sm text-[#F1F3F5] outline-none"
-          />
-        </div>
-        <button
-          type="submit"
-          disabled={searching}
-          className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1D2430] hover:bg-[#263040] border border-[#333D4E] text-xs font-bold text-[#F1F3F5] cursor-pointer disabled:opacity-50"
-        >
-          {searching ? 'Buscando...' : 'Buscar'}
-        </button>
-      </form>
-
-      {results.length > 0 && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-44 overflow-y-auto pr-1">
-          {results.map((player) => {
-            const selected = selectedRecipient?.id === player.id;
-            return (
-              <button
-                key={player.id}
-                type="button"
-                onClick={() => setSelectedRecipient(player)}
-                className={`p-2 rounded-xl border flex items-center gap-2.5 text-left cursor-pointer transition-colors ${
-                  selected
-                    ? 'bg-[#F5C451]/15 border-[#F5C451]'
-                    : 'bg-[#0A0D12] border-[#222A38] hover:border-[#3A4558]'
-                }`}
-              >
-                <OperatorAvatar
-                  src={player.avatarUrl}
-                  alt={player.gamerTag}
-                  size="sm"
-                />
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-[#F1F3F5] truncate">
-                    {player.gamerTag}
-                  </p>
-                  <p className="text-[10px] font-mono-tabular text-[#9CA3AF] truncate">
-                    {player.codUid || 'Sin UID'}
-                  </p>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {selectedRecipient && (
-        <div className="p-2.5 rounded-xl bg-[#0D1A15] border border-emerald-500/40 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+      {/* 1. Destinatario seleccionado o buscador en vivo en public.profiles */}
+      {selectedRecipient ? (
+        <div className="p-3 rounded-xl bg-[#0D1A15] border border-emerald-500/50 flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
             <OperatorAvatar
               src={selectedRecipient.avatarUrl}
               alt={selectedRecipient.gamerTag}
+              isVip={selectedRecipient.isVip}
+              vipExpiresAt={selectedRecipient.vipExpiresAt}
+              isFounder={selectedRecipient.isFounder}
+              founderFrameStyle={selectedRecipient.founderFrameStyle}
+              gender={selectedRecipient.gender}
+              shape="hex"
               size="sm"
             />
-            <div className="min-w-0">
+            <div className="min-w-0 space-y-0.5">
               <p className="text-[10px] uppercase tracking-wider font-bold text-[#6EE7B7]">
                 Destinatario seleccionado
               </p>
-              <p className="text-xs font-bold text-[#F1F3F5] truncate">
-                {selectedRecipient.gamerTag}
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <p className="text-xs sm:text-sm font-bold text-[#F1F3F5] truncate">
+                  {selectedRecipient.gamerTag}
+                </p>
+                {isVipActive(
+                  selectedRecipient.isVip,
+                  selectedRecipient.vipExpiresAt,
+                  selectedRecipient.isFounder
+                ) && (
+                  <span className="px-1.5 py-0.5 rounded bg-[#F5C451]/20 border border-[#F5C451]/55 text-[9px] font-bold uppercase text-[#FDE68A] inline-flex items-center gap-0.5">
+                    <Crown className="w-2.5 h-2.5" aria-hidden="true" />
+                    VIP
+                  </span>
+                )}
+                {(selectedRecipient.isCreator ||
+                  selectedRecipient.isVerifiedCreator) && (
+                  <VerifiedCreatorBadge size="xs" compact />
+                )}
+              </div>
+              <p className="text-[10px] font-mono-tabular text-[#9CA3AF] truncate">
+                {selectedRecipient.creatorDisplayName &&
+                selectedRecipient.creatorDisplayName !== selectedRecipient.gamerTag
+                  ? `${selectedRecipient.creatorDisplayName} · `
+                  : ''}
+                {selectedRecipient.codUid || `ID: ${selectedRecipient.id.slice(0, 8)}…`}
               </p>
             </div>
           </div>
           <button
             type="button"
-            onClick={() => setSelectedRecipient(null)}
-            className="text-[11px] font-semibold text-[#9CA3AF] hover:text-[#F1F3F5] cursor-pointer px-2 py-1"
+            onClick={handleClearSelection}
+            className="min-h-[34px] px-3 py-1 rounded-lg bg-[#1A2420] hover:bg-[#23322B] border border-emerald-500/40 text-[11px] font-bold text-[#D1FAE5] cursor-pointer shrink-0 transition-colors"
           >
             Cambiar
           </button>
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          <form
+            onSubmit={handleSearch}
+            className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
+          >
+            <div className="relative flex-1">
+              <Search
+                className="w-4 h-4 text-[#9CA3AF] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Buscar destinatario por Gamer Tag o ID..."
+                className="w-full min-h-[42px] pl-9 pr-3 rounded-xl bg-[#0A0D12] border border-[#2A3342] focus:border-[#F5C451] text-xs sm:text-sm text-[#F1F3F5] outline-none"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={searching}
+              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1D2430] hover:bg-[#263040] border border-[#333D4E] text-xs font-bold text-[#F1F3F5] inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              {searching ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                  <span>Buscando...</span>
+                </>
+              ) : (
+                <span>Buscar</span>
+              )}
+            </button>
+          </form>
+
+          {searching && results.length === 0 ? (
+            <div className="p-3 rounded-xl bg-[#0A0D12] border border-[#222A38] text-xs text-[#9CA3AF] flex items-center gap-2">
+              <Loader2 className="w-4 h-4 animate-spin text-[#F5C451]" aria-hidden="true" />
+              <span>Buscando operadores en public.profiles...</span>
+            </div>
+          ) : results.length > 0 ? (
+            <div
+              role="listbox"
+              aria-label="Resultados de destinatarios"
+              className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-56 overflow-y-auto pr-1"
+            >
+              {results.map((player) => {
+                const activeVip = isVipActive(
+                  player.isVip,
+                  player.vipExpiresAt,
+                  player.isFounder
+                );
+                const isCreator = Boolean(
+                  player.isCreator || player.isVerifiedCreator
+                );
+                const displayName =
+                  player.creatorDisplayName &&
+                  player.creatorDisplayName !== player.gamerTag
+                    ? player.creatorDisplayName
+                    : '';
+                return (
+                  <button
+                    key={player.id}
+                    type="button"
+                    role="option"
+                    aria-selected={false}
+                    onClick={() => {
+                      setSelectedRecipient(player);
+                      setFeedback(null);
+                    }}
+                    className="p-2.5 rounded-xl border bg-[#0A0D12] border-[#222A38] hover:border-[#F5C451]/70 hover:bg-[#16130B] flex items-center gap-2.5 text-left cursor-pointer transition-colors"
+                  >
+                    <OperatorAvatar
+                      src={player.avatarUrl}
+                      alt={player.gamerTag}
+                      isVip={activeVip}
+                      vipExpiresAt={player.vipExpiresAt}
+                      isFounder={player.isFounder}
+                      founderFrameStyle={player.founderFrameStyle}
+                      gender={player.gender}
+                      shape="hex"
+                      size="sm"
+                    />
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <p className="text-xs font-bold text-[#F1F3F5] truncate">
+                          {player.gamerTag}
+                        </p>
+                        {activeVip && (
+                          <span className="px-1.5 py-0.5 rounded bg-[#F5C451]/20 border border-[#F5C451]/55 text-[9px] font-bold uppercase text-[#FDE68A] inline-flex items-center gap-0.5 shrink-0">
+                            <Crown className="w-2.5 h-2.5" aria-hidden="true" />
+                            VIP
+                          </span>
+                        )}
+                        {isCreator && <VerifiedCreatorBadge size="xs" compact />}
+                      </div>
+                      <p className="text-[10px] font-mono-tabular text-[#9CA3AF] truncate">
+                        {displayName ? `${displayName} · ` : ''}
+                        {player.codUid || `ID: ${player.id.slice(0, 8)}…`}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          ) : hasSearched && query.trim().length > 0 ? (
+            <p className="p-3 rounded-xl bg-[#0A0D12] border border-[#222A38] text-xs text-[#9CA3AF]">
+              No se encontraron operadores para "{query.trim()}". Intenta con otro Gamer Tag, nombre o ID.
+            </p>
+          ) : null}
         </div>
       )}
 
