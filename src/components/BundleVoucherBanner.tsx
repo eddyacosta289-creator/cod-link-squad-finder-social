@@ -12,6 +12,7 @@ import { TACTICAL_GIFT_MIN_LC_RULE } from '../data/seedFeed';
 import {
   BUNDLE_VOUCHERS_UPDATED_EVENT,
   UserBundleVouchers,
+  computeWalletPendingBadgeBreakdown,
   getEligibleVoucherGifts,
   getUserBundleVouchers,
   hasPendingUserBundleVouchers,
@@ -43,6 +44,7 @@ interface BundleVoucherBannerProps {
   onVouchersChanged?: (vouchers: UserBundleVouchers) => void;
   wheelExtraTickets?: number;
   onOpenWheel?: () => void;
+  onOpenMedals?: () => void;
   approvedRequests?: PurchaseRequestRecord[];
 }
 
@@ -56,6 +58,7 @@ export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
   onVouchersChanged,
   wheelExtraTickets = 0,
   onOpenWheel,
+  onOpenMedals,
   approvedRequests,
 }) => {
   const [vouchers, setVouchers] = useState<UserBundleVouchers>(() =>
@@ -151,9 +154,13 @@ export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
   );
   const vipEligible = useMemo(() => getEligibleVoucherGifts('vip'), []);
 
+  const pendingCounts = computeWalletPendingBadgeBreakdown(
+    vouchers,
+    wheelExtraTickets
+  );
   const hasPending = hasPendingUserBundleVouchers(vouchers);
-  const pendingMedals = Math.max(0, vouchers.medals_picks_remaining ?? 0);
-  const hasExtraTickets = wheelExtraTickets > 0;
+  const pendingMedals = pendingCounts.medals;
+  const hasExtraTickets = pendingCounts.wheelTickets > 0;
 
   if (!hasPending && !hasExtraTickets && !pickerOpen) {
     return null;
@@ -290,6 +297,16 @@ export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
                   <span>Elegir VIP ({vouchers.vip_picks_remaining})</span>
                 </button>
               )}
+              {pendingMedals > 0 && onOpenMedals && (
+                <button
+                  type="button"
+                  onClick={onOpenMedals}
+                  className="min-h-[38px] px-3 py-1.5 hud-bevel-btn bg-[#2B1D0E] hover:bg-[#3A2713] border border-[#FDBA74]/55 text-[#FDBA74] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <Medal className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Medallas ({pendingMedals})</span>
+                </button>
+              )}
               {hasExtraTickets && onOpenWheel && (
                 <button
                   type="button"
@@ -297,7 +314,7 @@ export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
                   className="min-h-[38px] px-3 py-1.5 hud-bevel-btn bg-[#0B2230] hover:bg-[#103044] border border-[#00E5FF]/55 text-[#67E8F9] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Ruleta ({wheelExtraTickets})</span>
+                  <span>Ruleta ({pendingCounts.wheelTickets})</span>
                 </button>
               )}
             </div>

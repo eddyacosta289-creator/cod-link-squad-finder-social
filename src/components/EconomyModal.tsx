@@ -128,6 +128,7 @@ interface EconomyModalProps {
   }) => void;
   onOpenVitrina?: () => void;
   onOpenWheel?: () => void;
+  onOpenMedals?: () => void;
   wheelExtraTickets?: number;
   onOpenFounderChat?: () => void;
   onOpenFounderPanel?: () => void;
@@ -176,6 +177,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
   onBundleGiftRedeemed,
   onOpenVitrina,
   onOpenWheel,
+  onOpenMedals,
   wheelExtraTickets = 0,
   onOpenFounderChat,
   onOpenFounderPanel,
@@ -721,6 +723,14 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                     ? () => {
                         onClose();
                         onOpenWheel();
+                      }
+                    : undefined
+                }
+                onOpenMedals={
+                  onOpenMedals
+                    ? () => {
+                        onClose();
+                        onOpenMedals();
                       }
                     : undefined
                 }

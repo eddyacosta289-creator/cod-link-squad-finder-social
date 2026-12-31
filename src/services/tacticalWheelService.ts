@@ -280,27 +280,33 @@ function clampPaidTickets(val: unknown): number {
   return Math.max(0, n);
 }
 
-function readLocalWheelState(userId: string): WheelState {
+interface LocalWheelSnapshot extends WheelState {
+  pendingBundleTickets: number;
+}
+
+function readLocalWheelSnapshot(userId: string): LocalWheelSnapshot {
   const now = new Date();
   const cycleKey = getTodayWheelDateKey(now);
   const cycleStartMs = getCurrentWheelCycleStart(now).getTime();
   if (typeof window === 'undefined') {
-    return createEmptyWheelState();
+    return { ...createEmptyWheelState(), pendingBundleTickets: 0 };
   }
   try {
     const raw = window.localStorage.getItem(getLocalStorageKey(userId));
-    if (!raw) return createEmptyWheelState();
+    if (!raw) return { ...createEmptyWheelState(), pendingBundleTickets: 0 };
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const savedDate = String(parsed.spinDate || '');
     const savedUpdatedAt = parsed.updatedAt ? Date.parse(String(parsed.updatedAt)) : NaN;
     const rawFree = parsed.freeUsed ?? parsed.freeSpinsUsed ?? 0;
     const rawPaid = parsed.paidTickets ?? parsed.extraTickets ?? 0;
+    const rawPending = parsed.pendingBundleTickets ?? 0;
     const isSameCycle =
       Number.isFinite(savedUpdatedAt)
         ? savedUpdatedAt >= cycleStartMs
         : savedDate === cycleKey;
     const freeSpinsUsed = isSameCycle ? clampFreeUsed(rawFree) : 0;
     const extraTickets = clampPaidTickets(rawPaid);
+    const pendingBundleTickets = clampPaidTickets(rawPending);
     const history = Array.isArray(parsed.history)
       ? (parsed.history as WheelHistoryItem[]).slice(0, 20)
       : [];
@@ -310,15 +316,35 @@ function readLocalWheelState(userId: string): WheelState {
       extraTickets,
       history,
       source: 'local',
+      pendingBundleTickets,
     };
   } catch {
-    return createEmptyWheelState();
+    return { ...createEmptyWheelState(), pendingBundleTickets: 0 };
   }
 }
 
-function writeLocalWheelState(userId: string, state: WheelState): void {
+function readLocalWheelState(userId: string): WheelState {
+  const snap = readLocalWheelSnapshot(userId);
+  return {
+    spinDate: snap.spinDate,
+    freeSpinsUsed: snap.freeSpinsUsed,
+    extraTickets: snap.extraTickets,
+    history: snap.history,
+    source: snap.source,
+  };
+}
+
+function writeLocalWheelState(
+  userId: string,
+  state: WheelState,
+  pendingBundleTickets?: number
+): void {
   if (typeof window === 'undefined') return;
   try {
+    const existingPending =
+      typeof pendingBundleTickets === 'number'
+        ? clampPaidTickets(pendingBundleTickets)
+        : readLocalWheelSnapshot(userId).pendingBundleTickets;
     window.localStorage.setItem(
       getLocalStorageKey(userId),
       JSON.stringify({
@@ -327,6 +353,7 @@ function writeLocalWheelState(userId: string, state: WheelState): void {
         freeSpinsUsed: state.freeSpinsUsed,
         paidTickets: state.extraTickets,
         extraTickets: state.extraTickets,
+        pendingBundleTickets: existingPending,
         updatedAt: new Date().toISOString(),
         history: state.history.slice(0, 25),
       })
@@ -334,6 +361,37 @@ function writeLocalWheelState(userId: string, state: WheelState): void {
   } catch {
     // ignore storage quota errors
   }
+}
+
+/**
+ * Suma incrementalmente tickets de ruleta en caché local (current + ticketsToAdd)
+ * sin sobrescribir tiros gratis ni historial.
+ */
+export function incrementLocalWheelTickets(
+  userId: string,
+  ticketsToAdd: number,
+  options?: { markPendingSync?: boolean; exactTotalPaidTickets?: number }
+): WheelState {
+  const safeAdd = Math.max(0, Math.floor(ticketsToAdd));
+  const snap = readLocalWheelSnapshot(userId);
+  const nextExtra =
+    typeof options?.exactTotalPaidTickets === 'number'
+      ? Math.max(0, Math.floor(options.exactTotalPaidTickets))
+      : snap.extraTickets + safeAdd;
+  const nextPending = options?.markPendingSync
+    ? snap.pendingBundleTickets + safeAdd
+    : typeof options?.exactTotalPaidTickets === 'number'
+    ? 0
+    : snap.pendingBundleTickets;
+  const nextState: WheelState = {
+    spinDate: snap.spinDate,
+    freeSpinsUsed: snap.freeSpinsUsed,
+    extraTickets: nextExtra,
+    history: snap.history,
+    source: snap.source,
+  };
+  writeLocalWheelState(userId, nextState, nextPending);
+  return nextState;
 }
 
 function isMissingTableOrRpcError(
@@ -456,7 +514,14 @@ export async function fetchWheelStateAndPrizes(userId: string): Promise<{
   state: WheelState;
 }> {
   const today = getTodayWheelDateKey();
-  const localState = readLocalWheelState(userId);
+  const localSnap = readLocalWheelSnapshot(userId);
+  const localState: WheelState = {
+    spinDate: localSnap.spinDate,
+    freeSpinsUsed: localSnap.freeSpinsUsed,
+    extraTickets: localSnap.extraTickets,
+    history: localSnap.history,
+    source: localSnap.source,
+  };
   // Siempre garantiza la estructura exacta de 8 segmentos:
   // 2 premios mayores LC (500 LC y 1000 LC), 2 Táctico al azar, 2 LC base (40 y 120), 2 XP.
   const prizes = DEFAULT_WHEEL_PRIZES;
@@ -468,7 +533,9 @@ export async function fetchWheelStateAndPrizes(userId: string): Promise<{
   let dbConnected = false;
   let freeSpinsUsed = localState.freeSpinsUsed;
   let extraTickets = localState.extraTickets;
+  let pendingBundleTickets = localSnap.pendingBundleTickets;
   let history = localState.history;
+  const nowIso = new Date().toISOString();
 
   try {
     const spinsRes = await supabase
@@ -486,6 +553,74 @@ export async function fetchWheelStateAndPrizes(userId: string): Promise<{
         );
         freeSpinsUsed = parsed.freeUsed;
         extraTickets = parsed.paidTickets;
+
+        // Si había tickets pendientes acreditados de un lote aún sin subir a wheel_user_spins,
+        // los sumamos incrementalmente usando la sesión propia del usuario sin sobrescribir free_used.
+        if (pendingBundleTickets > 0) {
+          const targetPaid = parsed.paidTickets + pendingBundleTickets;
+          const updates: Record<string, unknown>[] = [
+            { paid_tickets: targetPaid, updated_at: nowIso },
+            { extra_tickets: targetPaid, updated_at: nowIso },
+            { extra_spins: targetPaid, updated_at: nowIso },
+            { paid_tickets: targetPaid },
+            { extra_tickets: targetPaid },
+            { extra_spins: targetPaid },
+          ];
+          let flushed = false;
+          for (const payload of updates) {
+            const upd = await supabase
+              .from('wheel_user_spins')
+              .update(payload)
+              .eq('user_id', userId);
+            if (!upd.error) {
+              flushed = true;
+              break;
+            }
+            if (!isMissingTableOrRpcError(upd.error)) break;
+          }
+          extraTickets = targetPaid;
+          if (flushed) pendingBundleTickets = 0;
+        }
+      } else if (pendingBundleTickets > 0 || localState.extraTickets > 0) {
+        // No existe fila aún en wheel_user_spins: no reiniciar EXTRA a 0, intentar crearla con la sesión propia
+        const seedPaid =
+          pendingBundleTickets > 0
+            ? Math.max(localState.extraTickets, pendingBundleTickets)
+            : localState.extraTickets;
+        const inserts: Record<string, unknown>[] = [
+          {
+            user_id: userId,
+            spin_date: today,
+            free_used: freeSpinsUsed,
+            paid_tickets: seedPaid,
+            updated_at: nowIso,
+          },
+          {
+            user_id: userId,
+            spin_date: today,
+            free_spins_used: freeSpinsUsed,
+            extra_tickets: seedPaid,
+            updated_at: nowIso,
+          },
+          {
+            user_id: userId,
+            spin_date: today,
+            free_used: freeSpinsUsed,
+            extra_spins: seedPaid,
+            updated_at: nowIso,
+          },
+        ];
+        let created = false;
+        for (const payload of inserts) {
+          const ins = await supabase.from('wheel_user_spins').insert(payload);
+          if (!ins.error) {
+            created = true;
+            break;
+          }
+          if (!isMissingTableOrRpcError(ins.error)) break;
+        }
+        extraTickets = seedPaid;
+        if (created) pendingBundleTickets = 0;
       }
     }
   } catch {
@@ -515,7 +650,7 @@ export async function fetchWheelStateAndPrizes(userId: string): Promise<{
     source: dbConnected ? 'supabase' : 'local',
   };
 
-  writeLocalWheelState(userId, nextState);
+  writeLocalWheelState(userId, nextState, pendingBundleTickets);
   return { prizes, state: nextState };
 }
 

@@ -26,7 +26,10 @@ import {
   fetchUserMedalsPublic,
   grantMedalAsFounder,
 } from './tacticalMedalsService';
-import { WHEEL_TICKETS_UPDATED_EVENT } from './tacticalWheelService';
+import {
+  WHEEL_TICKETS_UPDATED_EVENT,
+  incrementLocalWheelTickets,
+} from './tacticalWheelService';
 import { sendDirectMessageInSupabase } from './directMessagesService';
 import { sendNotificationToRecipientsInSupabase } from './tacticalSquadService';
 import { verifyCurrentSessionIsStrictFounder } from './walletService';
@@ -43,6 +46,30 @@ export interface BundleSpec {
   pkg: LinkCoinPackage;
 }
 
+export interface ApprovedBundleBreakdown {
+  requestId: string;
+  userId: string;
+  bundleId: BundleSpec['id'];
+  bundleLabel: string;
+  lc: number;
+  tactical_vouchers: number;
+  vip_vouchers: number;
+  medals: number;
+  wheel_tickets: number;
+  medals_granted: number;
+  medals_pending: number;
+  wheel_tickets_synced: boolean;
+  createdAt: string;
+}
+
+export interface WalletPendingBadgeBreakdown {
+  tactical: number;
+  vip: number;
+  medals: number;
+  wheelTickets: number;
+  total: number;
+}
+
 export interface UserBundleVouchers {
   userId: string;
   tactical_picks_remaining: number;
@@ -51,6 +78,7 @@ export interface UserBundleVouchers {
   vouchers_redeemed: boolean;
   claimedLogIds: string[];
   reconciledRequestIds: string[];
+  reconciledWheelRequestIds: string[];
   updatedAt: string;
 }
 
@@ -86,6 +114,7 @@ export const BUNDLE_AUDIT_UPDATED_EVENT = 'codlink:bundle-audit-updated';
 
 const LOCAL_VOUCHERS_PREFIX = 'codlink_bundle_vouchers_v1_';
 const LOCAL_GRANTED_REQUESTS_KEY = 'codlink_bundle_granted_requests_v1';
+const LOCAL_APPROVED_BREAKDOWN_KEY = 'codlink_approved_bundle_ledger_v1';
 const LOCAL_AUDIT_KEY = 'codlink_bundle_audit_v1';
 const MAX_AUDIT_ENTRIES = 120;
 
@@ -203,6 +232,15 @@ function normalizeVouchers(
         new Set(raw.reconciledRequestIds.map((v) => String(v)).filter(Boolean))
       ).slice(-400)
     : [];
+  const reconciledWheelRequestIds = Array.isArray(
+    raw?.reconciledWheelRequestIds
+  )
+    ? Array.from(
+        new Set(
+          raw.reconciledWheelRequestIds.map((v) => String(v)).filter(Boolean)
+        )
+      ).slice(-400)
+    : [];
   // Nunca marcar vouchers_redeemed=true si queda cualquier saldo pendiente > 0
   const explicitRedeemed =
     typeof raw?.vouchers_redeemed === 'boolean'
@@ -217,6 +255,7 @@ function normalizeVouchers(
     vouchers_redeemed: hasPending ? false : explicitRedeemed,
     claimedLogIds,
     reconciledRequestIds,
+    reconciledWheelRequestIds,
     updatedAt:
       typeof raw?.updatedAt === 'string' && raw.updatedAt
         ? raw.updatedAt
@@ -234,17 +273,68 @@ export function getUserBundleVouchers(userId: string): UserBundleVouchers {
   return normalizeVouchers(cleanId, stored);
 }
 
+/**
+ * Fuente única para el desglose completo de lotes aprobados (deduplicado por requestId).
+ */
+export function getApprovedBundleBreakdownMap(): Record<
+  string,
+  ApprovedBundleBreakdown
+> {
+  const stored = readJsonStorage<Record<string, ApprovedBundleBreakdown>>(
+    LOCAL_APPROVED_BREAKDOWN_KEY,
+    {}
+  );
+  return stored && typeof stored === 'object' ? stored : {};
+}
+
+export function saveApprovedBundleBreakdown(
+  entry: ApprovedBundleBreakdown
+): ApprovedBundleBreakdown {
+  const map = getApprovedBundleBreakdownMap();
+  const next: Record<string, ApprovedBundleBreakdown> = {
+    ...map,
+    [entry.requestId]: entry,
+  };
+  writeJsonStorage(LOCAL_APPROVED_BREAKDOWN_KEY, next);
+  return entry;
+}
+
+/**
+ * Calcula de forma deduplicada el badge/contador del Monedero sumando únicamente
+ * saldos restantes > 0 (tácticos, VIP, medallas pendientes y tickets extra de ruleta).
+ */
+export function computeWalletPendingBadgeBreakdown(
+  vouchers?: Partial<UserBundleVouchers> | null,
+  wheelExtraTickets?: number | null
+): WalletPendingBadgeBreakdown {
+  const tactical = Math.max(
+    0,
+    Math.floor(Number(vouchers?.tactical_picks_remaining ?? 0) || 0)
+  );
+  const vip = Math.max(
+    0,
+    Math.floor(Number(vouchers?.vip_picks_remaining ?? 0) || 0)
+  );
+  const medals = Math.max(
+    0,
+    Math.floor(Number(vouchers?.medals_picks_remaining ?? 0) || 0)
+  );
+  const wheelTickets = Math.max(0, Math.floor(Number(wheelExtraTickets ?? 0) || 0));
+  return {
+    tactical,
+    vip,
+    medals,
+    wheelTickets,
+    total: tactical + vip + medals + wheelTickets,
+  };
+}
+
 export function hasPendingUserBundleVouchers(
   vouchers?: Partial<UserBundleVouchers> | null
 ): boolean {
   if (!vouchers) return false;
-  return (
-    Math.max(0, Math.floor(Number(vouchers.tactical_picks_remaining ?? 0) || 0)) >
-      0 ||
-    Math.max(0, Math.floor(Number(vouchers.vip_picks_remaining ?? 0) || 0)) >
-      0 ||
-    Math.max(0, Math.floor(Number(vouchers.medals_picks_remaining ?? 0) || 0)) > 0
-  );
+  const counts = computeWalletPendingBadgeBreakdown(vouchers, 0);
+  return counts.tactical > 0 || counts.vip > 0 || counts.medals > 0;
 }
 
 function saveUserBundleVouchers(vouchers: UserBundleVouchers): void {
@@ -586,12 +676,19 @@ export async function reconcileApprovedBundleVouchersForUser(
   if (existing) return existing;
 
   const task = (async (): Promise<UserBundleVouchers> => {
-    const myApprovedBundles = purchaseRequests.filter(
-      (req) =>
+    // Deduplicar estrictamente por request.id para evitar inflar contadores
+    const dedupMap = new Map<string, PurchaseRequestRecord>();
+    for (const req of purchaseRequests) {
+      if (
         req.userId === cleanId &&
         req.status === 'aprobado' &&
-        Boolean(resolveBundleSpecFromPurchaseRequest(req))
-    );
+        resolveBundleSpecFromPurchaseRequest(req) &&
+        !dedupMap.has(req.id)
+      ) {
+        dedupMap.set(req.id, req);
+      }
+    }
+    const myApprovedBundles = Array.from(dedupMap.values());
 
     const remote = await fetchRemoteVoucherRow(cleanId);
     // Re-leer el estado local después del await para evitar condiciones de carrera
@@ -612,6 +709,7 @@ export async function reconcileApprovedBundleVouchersForUser(
             : local.vouchers_redeemed,
           claimedLogIds: local.claimedLogIds,
           reconciledRequestIds: local.reconciledRequestIds,
+          reconciledWheelRequestIds: local.reconciledWheelRequestIds,
           updatedAt: remote.updatedAt || local.updatedAt,
         });
         saveUserBundleVouchers(synced);
@@ -621,6 +719,25 @@ export async function reconcileApprovedBundleVouchersForUser(
     }
 
     const allApprovedIds = myApprovedBundles.map((r) => r.id);
+    const ledger = getApprovedBundleBreakdownMap();
+
+    // Asegurar que los tickets de ruleta de cualquier lote aprobado se sumen 1 sola vez en la cuenta del comprador
+    const nextWheelReconciledIds = new Set(local.reconciledWheelRequestIds);
+    let wheelTicketsToCreditNow = 0;
+    for (const req of myApprovedBundles) {
+      const spec = resolveBundleSpecFromPurchaseRequest(req);
+      if (!spec || spec.wheelTickets <= 0) continue;
+      const recorded = ledger[req.id];
+      if (
+        nextWheelReconciledIds.has(req.id) ||
+        recorded?.wheel_tickets_synced === true
+      ) {
+        nextWheelReconciledIds.add(req.id);
+        continue;
+      }
+      wheelTicketsToCreditNow += spec.wheelTickets;
+      nextWheelReconciledIds.add(req.id);
+    }
 
     // Caso 1: Supabase confirma explícitamente que los vales ya fueron canjeados (todos en 0 + true)
     if (
@@ -640,13 +757,19 @@ export async function reconcileApprovedBundleVouchersForUser(
         vouchers_redeemed: true,
         claimedLogIds: local.claimedLogIds,
         reconciledRequestIds: mergedIds,
+        reconciledWheelRequestIds: Array.from(nextWheelReconciledIds),
         updatedAt: remote.updatedAt || local.updatedAt,
       });
       saveUserBundleVouchers(synced);
       return synced;
     }
 
-    // Caso 2: Supabase tiene saldos pendientes activos -> fuente de verdad
+    // Si hay tickets de ruleta de lotes aprobados sin acreditar aún en esta cuenta, acreditarlos incrementalmente
+    if (wheelTicketsToCreditNow > 0) {
+      await creditWheelTicketsForUser(cleanId, wheelTicketsToCreditNow);
+    }
+
+    // Caso 2: Supabase tiene saldos pendientes activos -> fuente de verdad (no duplicar vales)
     if (
       remote.found &&
       (remote.tactical > 0 || remote.vip > 0 || remote.medals > 0)
@@ -661,6 +784,7 @@ export async function reconcileApprovedBundleVouchersForUser(
         vouchers_redeemed: false,
         claimedLogIds: local.claimedLogIds,
         reconciledRequestIds: mergedIds,
+        reconciledWheelRequestIds: Array.from(nextWheelReconciledIds),
         updatedAt: remote.updatedAt || local.updatedAt,
       });
       saveUserBundleVouchers(synced);
@@ -675,7 +799,60 @@ export async function reconcileApprovedBundleVouchersForUser(
     );
 
     if (unreconciled.length === 0) {
+      let nextMedalsRemaining = local.medals_picks_remaining;
+      if (nextMedalsRemaining > 0) {
+        try {
+          const ownedNow = await fetchUserMedalsPublic(cleanId);
+          if (ownedNow.length > 0) {
+            let expectedPendingMedals = 0;
+            for (const req of myApprovedBundles) {
+              const spec = resolveBundleSpecFromPurchaseRequest(req);
+              if (!spec || spec.medals <= 0) continue;
+              const needle = spec.label.toLowerCase();
+              const alreadyGranted = ownedNow.filter((m) =>
+                String(m.eventLabel ?? '')
+                  .toLowerCase()
+                  .includes(needle)
+              ).length;
+              expectedPendingMedals += Math.max(0, spec.medals - alreadyGranted);
+            }
+            nextMedalsRemaining = Math.min(
+              nextMedalsRemaining,
+              expectedPendingMedals
+            );
+          }
+        } catch {
+          // conservar conteo actual si falla consulta
+        }
+      }
+
+      if (
+        wheelTicketsToCreditNow > 0 ||
+        nextMedalsRemaining !== local.medals_picks_remaining
+      ) {
+        const updated = normalizeVouchers(cleanId, {
+          ...local,
+          medals_picks_remaining: nextMedalsRemaining,
+          reconciledWheelRequestIds: Array.from(nextWheelReconciledIds),
+          updatedAt: new Date().toISOString(),
+        });
+        saveUserBundleVouchers(updated);
+        return updated;
+      }
       return local;
+    }
+
+    // Consultar medallas ya entregadas para NO contar como pendientes medallas que ya recibió el jugador (caso Luisaura / Lote 3)
+    let ownedMedals: Array<{ eventLabel?: string | null; unlockedAt?: string | null }> = [];
+    const needsMedalCheck = unreconciled.some(
+      (req) => (resolveBundleSpecFromPurchaseRequest(req)?.medals ?? 0) > 0
+    );
+    if (needsMedalCheck) {
+      try {
+        ownedMedals = await fetchUserMedalsPublic(cleanId);
+      } catch {
+        ownedMedals = [];
+      }
     }
 
     let addTactical = 0;
@@ -686,10 +863,37 @@ export async function reconcileApprovedBundleVouchersForUser(
     for (const req of unreconciled) {
       const spec = resolveBundleSpecFromPurchaseRequest(req);
       if (!spec) continue;
+      let pendingMedalsForReq = spec.medals;
+      if (spec.medals > 0 && ownedMedals.length > 0) {
+        const labelNeedle = spec.label.toLowerCase();
+        const matchingByLabel = ownedMedals.filter((m) =>
+          String(m.eventLabel ?? '')
+            .toLowerCase()
+            .includes(labelNeedle)
+        ).length;
+        pendingMedalsForReq = Math.max(0, spec.medals - matchingByLabel);
+      }
+
       addTactical += spec.tacticalPicks;
       addVip += spec.vipPicks;
-      addMedals += spec.medals;
+      addMedals += pendingMedalsForReq;
       newlyReconciled.push(req.id);
+
+      saveApprovedBundleBreakdown({
+        requestId: req.id,
+        userId: cleanId,
+        bundleId: spec.id,
+        bundleLabel: spec.label,
+        lc: spec.coins,
+        tactical_vouchers: spec.tacticalPicks,
+        vip_vouchers: spec.vipPicks,
+        medals: spec.medals,
+        wheel_tickets: spec.wheelTickets,
+        medals_granted: Math.max(0, spec.medals - pendingMedalsForReq),
+        medals_pending: pendingMedalsForReq,
+        wheel_tickets_synced: nextWheelReconciledIds.has(req.id),
+        createdAt: new Date().toISOString(),
+      });
     }
 
     if (newlyReconciled.length === 0) {
@@ -709,6 +913,7 @@ export async function reconcileApprovedBundleVouchersForUser(
       reconciledRequestIds: Array.from(
         new Set([...local.reconciledRequestIds, ...newlyReconciled])
       ),
+      reconciledWheelRequestIds: Array.from(nextWheelReconciledIds),
       updatedAt: new Date().toISOString(),
     });
     saveUserBundleVouchers(reconciled);
@@ -735,107 +940,127 @@ export async function reconcileApprovedBundleVouchersForUser(
 
 /**
  * Acredita únicamente paid_tickets / extra_tickets / extra_spins en wheel_user_spins
- * sin alterar free_used ni spin_date. Emite evento para sincronizar el contador EXTRA en vivo.
+ * de forma incremental (current + ticketsToAdd), sin alterar free_used ni spin_date.
+ * También actualiza el caché local del jugador para que no vuelva a 0 tras recargar.
  */
 export async function creditWheelTicketsForUser(
   userId: string,
   ticketsToAdd: number
-): Promise<{ ok: boolean; nextPaidTickets?: number }> {
+): Promise<{ ok: boolean; nextPaidTickets?: number; syncedRemote?: boolean }> {
   const safeAdd = Math.max(0, Math.floor(ticketsToAdd));
-  if (safeAdd <= 0 || !isSupabaseUuid(userId)) return { ok: false };
+  if (safeAdd <= 0 || !userId) return { ok: false };
 
   const nowIso = new Date().toISOString();
   const todayKey = nowIso.slice(0, 10);
 
-  try {
-    const existingRes = await supabase
-      .from('wheel_user_spins')
-      .select('*')
-      .eq('user_id', userId)
-      .maybeSingle();
+  if (isSupabaseUuid(userId)) {
+    try {
+      const existingRes = await supabase
+        .from('wheel_user_spins')
+        .select('*')
+        .eq('user_id', userId)
+        .maybeSingle();
 
-    if (!existingRes.error && existingRes.data) {
-      const row = existingRes.data as Record<string, unknown>;
-      const currentPaid = Math.max(
-        0,
-        Math.floor(
-          Number(
-            row.paid_tickets ??
-              row.extra_tickets ??
-              row.extra_spins ??
-              row.tickets ??
-              0
-          ) || 0
-        )
-      );
-      const nextPaid = currentPaid + safeAdd;
-      const updates: Record<string, unknown>[] = [
-        { paid_tickets: nextPaid, updated_at: nowIso },
-        { extra_tickets: nextPaid, updated_at: nowIso },
-        { extra_spins: nextPaid, updated_at: nowIso },
-        { paid_tickets: nextPaid },
-        { extra_tickets: nextPaid },
-        { extra_spins: nextPaid },
-      ];
-      for (const payload of updates) {
-        const upd = await supabase
-          .from('wheel_user_spins')
-          .update(payload)
-          .eq('user_id', userId);
-        if (!upd.error) {
-          dispatchSafeEvent(WHEEL_TICKETS_UPDATED_EVENT, {
-            userId,
-            ticketsAdded: safeAdd,
-            totalPaidTickets: nextPaid,
-          });
-          return { ok: true, nextPaidTickets: nextPaid };
+      if (!existingRes.error && existingRes.data) {
+        const row = existingRes.data as Record<string, unknown>;
+        const currentPaid = Math.max(
+          0,
+          Math.floor(
+            Number(
+              row.paid_tickets ??
+                row.extra_tickets ??
+                row.extra_spins ??
+                row.tickets ??
+                0
+            ) || 0
+          )
+        );
+        const nextPaid = currentPaid + safeAdd;
+        const updates: Record<string, unknown>[] = [
+          { paid_tickets: nextPaid, updated_at: nowIso },
+          { extra_tickets: nextPaid, updated_at: nowIso },
+          { extra_spins: nextPaid, updated_at: nowIso },
+          { paid_tickets: nextPaid },
+          { extra_tickets: nextPaid },
+          { extra_spins: nextPaid },
+        ];
+        for (const payload of updates) {
+          const upd = await supabase
+            .from('wheel_user_spins')
+            .update(payload)
+            .eq('user_id', userId);
+          if (!upd.error) {
+            incrementLocalWheelTickets(userId, safeAdd, {
+              exactTotalPaidTickets: nextPaid,
+            });
+            dispatchSafeEvent(WHEEL_TICKETS_UPDATED_EVENT, {
+              userId,
+              ticketsAdded: safeAdd,
+              totalPaidTickets: nextPaid,
+            });
+            return { ok: true, nextPaidTickets: nextPaid, syncedRemote: true };
+          }
+          if (!isMissingSchemaOrTableError(upd.error)) break;
         }
-        if (!isMissingSchemaOrTableError(upd.error)) break;
-      }
-      return { ok: false };
-    }
-
-    if (!existingRes.error && !existingRes.data) {
-      const inserts: Record<string, unknown>[] = [
-        {
-          user_id: userId,
-          spin_date: todayKey,
-          free_used: 0,
-          paid_tickets: safeAdd,
-          updated_at: nowIso,
-        },
-        {
-          user_id: userId,
-          spin_date: todayKey,
-          free_spins_used: 0,
-          extra_tickets: safeAdd,
-          updated_at: nowIso,
-        },
-        {
-          user_id: userId,
-          spin_date: todayKey,
-          free_used: 0,
-          extra_spins: safeAdd,
-          updated_at: nowIso,
-        },
-      ];
-      for (const payload of inserts) {
-        const ins = await supabase.from('wheel_user_spins').insert(payload);
-        if (!ins.error) {
-          dispatchSafeEvent(WHEEL_TICKETS_UPDATED_EVENT, {
-            userId,
-            ticketsAdded: safeAdd,
-            totalPaidTickets: safeAdd,
-          });
-          return { ok: true, nextPaidTickets: safeAdd };
+      } else if (!existingRes.error && !existingRes.data) {
+        const inserts: Record<string, unknown>[] = [
+          {
+            user_id: userId,
+            spin_date: todayKey,
+            free_used: 0,
+            paid_tickets: safeAdd,
+            updated_at: nowIso,
+          },
+          {
+            user_id: userId,
+            spin_date: todayKey,
+            free_spins_used: 0,
+            extra_tickets: safeAdd,
+            updated_at: nowIso,
+          },
+          {
+            user_id: userId,
+            spin_date: todayKey,
+            free_used: 0,
+            extra_spins: safeAdd,
+            updated_at: nowIso,
+          },
+        ];
+        for (const payload of inserts) {
+          const ins = await supabase.from('wheel_user_spins').insert(payload);
+          if (!ins.error) {
+            incrementLocalWheelTickets(userId, safeAdd, {
+              exactTotalPaidTickets: safeAdd,
+            });
+            dispatchSafeEvent(WHEEL_TICKETS_UPDATED_EVENT, {
+              userId,
+              ticketsAdded: safeAdd,
+              totalPaidTickets: safeAdd,
+            });
+            return { ok: true, nextPaidTickets: safeAdd, syncedRemote: true };
+          }
+          if (!isMissingSchemaOrTableError(ins.error)) break;
         }
-        if (!isMissingSchemaOrTableError(ins.error)) break;
       }
+    } catch {
+      // Fallback local incremental pendiente de sincronización con la sesión propia del jugador
     }
-  } catch {
-    // ignore optional DB fallback
   }
-  return { ok: false };
+
+  // Persistir localmente como incremento pendiente para que nunca quede en 0 tras recargar
+  const updatedLocal = incrementLocalWheelTickets(userId, safeAdd, {
+    markPendingSync: true,
+  });
+  dispatchSafeEvent(WHEEL_TICKETS_UPDATED_EVENT, {
+    userId,
+    ticketsAdded: safeAdd,
+    totalPaidTickets: updatedLocal.extraTickets,
+  });
+  return {
+    ok: false,
+    nextPaidTickets: updatedLocal.extraTickets,
+    syncedRemote: false,
+  };
 }
 
 export async function grantBundleMedalsToUser(params: {
@@ -949,35 +1174,13 @@ export async function fulfillBundleExtrasForApprovedRequest(params: {
 
   inFlightBundleApprovals.add(request.id);
   try {
-    const ticketRes = await creditWheelTicketsForUser(request.userId, spec.wheelTickets);
-    const wheelTicketsCredited = ticketRes.ok ? spec.wheelTickets : 0;
-
-    const medalsGranted =
-      spec.medals > 0
-        ? await grantBundleMedalsToUser({
-            founderProfile,
-            targetUserId: request.userId,
-            targetGamerTag: request.gamerTag,
-            count: spec.medals,
-            eventLabel: `${spec.label} · Compra aprobada`,
-          })
-        : 0;
-
-    const pendingMedals = Math.max(0, spec.medals - medalsGranted);
-
-    addVouchersLocally({
-      userId: request.userId,
-      tacticalDelta: spec.tacticalPicks,
-      vipDelta: spec.vipPicks,
-      medalsDelta: pendingMedals,
-      requestId: request.id,
-    });
-    await syncVouchersDeltaToSupabase({
-      userId: request.userId,
-      tacticalDelta: spec.tacticalPicks,
-      vipDelta: spec.vipPicks,
-      medalsDelta: pendingMedals,
-      forceNotRedeemed: true,
+    const fulfillment = await applyBundleBreakdownShared({
+      founderProfile,
+      targetUserId: request.userId,
+      targetGamerTag: request.gamerTag,
+      spec,
+      eventLabel: `${spec.label} · Compra aprobada`,
+      breakdownKey: request.id,
     });
 
     markGrantedRequestId(request.id);
@@ -992,8 +1195,8 @@ export async function fulfillBundleExtrasForApprovedRequest(params: {
       source: 'purchase_approved',
       reasonLabel: 'Compra aprobada',
       coinsCredited: spec.coins,
-      wheelTicketsCredited: wheelTicketsCredited,
-      medalsCredited: medalsGranted,
+      wheelTicketsCredited: fulfillment.wheelTicketsCredited,
+      medalsCredited: fulfillment.medalsGranted,
       tacticalPicksGranted: spec.tacticalPicks,
       vipPicksGranted: spec.vipPicks,
       actorId: founderProfile.id,
@@ -1004,8 +1207,16 @@ export async function fulfillBundleExtrasForApprovedRequest(params: {
     });
 
     const summaryText = `+${spec.wheelTickets} tickets de ruleta${
-      ticketRes.ok ? ' (acreditados en EXTRA)' : ''
-    }${medalsGranted > 0 ? `, ${medalsGranted} medallas` : ''}, ${spec.tacticalPicks} vales tácticos y ${spec.vipPicks} vales VIP listos para canjear en Vitrina.`;
+      fulfillment.wheelTicketsSyncedRemote
+        ? ' (acreditados en EXTRA)'
+        : ' (sumados localmente y listos al sincronizar)'
+    }${
+      fulfillment.medalsGranted > 0
+        ? `, ${fulfillment.medalsGranted} medallas`
+        : fulfillment.pendingMedals > 0
+        ? `, ${fulfillment.pendingMedals} medallas pendientes`
+        : ''
+    }, ${spec.tacticalPicks} vales tácticos y ${spec.vipPicks} vales VIP listos para canjear en Vitrina.`;
 
     if (request.userId !== founderProfile.id && isSupabaseUuid(request.userId)) {
       const priorityTitle = `⚡ ¡${spec.label} Aprobado! Canjea tus vales`;
@@ -1028,8 +1239,12 @@ export async function fulfillBundleExtrasForApprovedRequest(params: {
         content: `⚡ [AVISO PRIORITARIO · ${spec.label.toUpperCase()} APROBADO]\nTu pago de ${spec.label} fue aprobado.\n• +${spec.coins.toLocaleString(
           'es-ES'
         )} LC acreditados\n• +${spec.wheelTickets} tickets de ruleta (sumados a tu contador EXTRA)${
-          medalsGranted > 0 ? `\n• +${medalsGranted} medallas tácticas` : ''
-        }\n• ${spec.tacticalPicks} vales tácticos y ${spec.vipPicks} vales VIP listos para canjear.\n\nAbre tu Monedero o Vitrina y toca "Aprobado" o "Elegir Tácticos / VIP" para reclamar tus regalos.`,
+          fulfillment.medalsGranted > 0
+            ? `\n• +${fulfillment.medalsGranted} medallas tácticas`
+            : fulfillment.pendingMedals > 0
+            ? `\n• +${fulfillment.pendingMedals} medallas pendientes`
+            : ''
+        }\n• ${spec.tacticalPicks} vales tácticos y ${spec.vipPicks} vales VIP listos para canjear.\n\nAbre tu Monedero o Vitrina y toca "Aprobado · Canjear" o "Elegir Tácticos / VIP" para reclamar tus regalos.`,
       }).catch(() => {});
     }
 
@@ -1041,20 +1256,123 @@ export async function fulfillBundleExtrasForApprovedRequest(params: {
       content: `📋 [RESUMEN PRIVADO · ${spec.label.toUpperCase()} APROBADO]\nDestinatario: ${request.gamerTag}\n• +${spec.coins.toLocaleString(
         'es-ES'
       )} LC\n• +${spec.tacticalPicks} vales tácticos\n• +${spec.vipPicks} vales VIP\n• +${spec.wheelTickets} tickets de ruleta${
-        ticketRes.ok ? ' ✅ acreditados en EXTRA' : ' ⚠️ revisar tabla wheel_user_spins'
-      }${medalsGranted > 0 ? `\n• +${medalsGranted} medallas` : ''}`,
+        fulfillment.wheelTicketsSyncedRemote
+          ? ' ✅ acreditados en EXTRA'
+          : ' ⏳ pendientes de sincronizar en la sesión del jugador'
+      }${
+        fulfillment.medalsGranted > 0
+          ? `\n• +${fulfillment.medalsGranted} medallas`
+          : fulfillment.pendingMedals > 0
+          ? `\n• +${fulfillment.pendingMedals} medallas pendientes`
+          : ''
+      }`,
     }).catch(() => {});
 
     return {
       applied: true,
       bundle: spec,
-      medalsGranted,
-      wheelTicketsCredited,
+      medalsGranted: fulfillment.medalsGranted,
+      wheelTicketsCredited: fulfillment.wheelTicketsCredited,
       summaryText,
     };
   } finally {
     inFlightBundleApprovals.delete(request.id);
   }
+}
+
+/**
+ * Función única compartida para TODAS las cuentas que guarda el desglose completo
+ * del lote (lc, tactical_vouchers, vip_vouchers, medals, wheel_tickets) y acredita
+ * incrementalmente los tickets de ruleta, medallas y vales pendientes sin duplicados.
+ */
+async function applyBundleBreakdownShared(params: {
+  founderProfile: UserProfile;
+  targetUserId: string;
+  targetGamerTag: string;
+  spec: BundleSpec;
+  eventLabel: string;
+  breakdownKey: string;
+}): Promise<{
+  medalsGranted: number;
+  pendingMedals: number;
+  wheelTicketsCredited: number;
+  wheelTicketsSyncedRemote: boolean;
+  breakdown: ApprovedBundleBreakdown;
+}> {
+  const { founderProfile, targetUserId, targetGamerTag, spec, eventLabel, breakdownKey } =
+    params;
+
+  const ticketRes = await creditWheelTicketsForUser(
+    targetUserId,
+    spec.wheelTickets
+  );
+  const wheelTicketsSyncedRemote = Boolean(ticketRes.syncedRemote);
+  const wheelTicketsCredited =
+    ticketRes.ok || typeof ticketRes.nextPaidTickets === 'number'
+      ? spec.wheelTickets
+      : 0;
+
+  const medalsGranted =
+    spec.medals > 0
+      ? await grantBundleMedalsToUser({
+          founderProfile,
+          targetUserId,
+          targetGamerTag,
+          count: spec.medals,
+          eventLabel,
+        })
+      : 0;
+
+  const pendingMedals = Math.max(0, spec.medals - medalsGranted);
+
+  const currentVouchers = getUserBundleVouchers(targetUserId);
+  const nextWheelIds = Array.from(
+    new Set([...currentVouchers.reconciledWheelRequestIds, breakdownKey])
+  );
+
+  const nextLocal = addVouchersLocally({
+    userId: targetUserId,
+    tacticalDelta: spec.tacticalPicks,
+    vipDelta: spec.vipPicks,
+    medalsDelta: pendingMedals,
+    requestId: breakdownKey,
+  });
+  saveUserBundleVouchers({
+    ...nextLocal,
+    reconciledWheelRequestIds: nextWheelIds,
+  });
+
+  await syncVouchersDeltaToSupabase({
+    userId: targetUserId,
+    tacticalDelta: spec.tacticalPicks,
+    vipDelta: spec.vipPicks,
+    medalsDelta: pendingMedals,
+    forceNotRedeemed: true,
+  });
+
+  const breakdown = saveApprovedBundleBreakdown({
+    requestId: breakdownKey,
+    userId: targetUserId,
+    bundleId: spec.id,
+    bundleLabel: spec.label,
+    lc: spec.coins,
+    tactical_vouchers: spec.tacticalPicks,
+    vip_vouchers: spec.vipPicks,
+    medals: spec.medals,
+    wheel_tickets: spec.wheelTickets,
+    medals_granted: medalsGranted,
+    medals_pending: pendingMedals,
+    wheel_tickets_synced: wheelTicketsSyncedRemote,
+    createdAt: new Date().toISOString(),
+  });
+
+  return {
+    medalsGranted,
+    pendingMedals,
+    wheelTicketsCredited,
+    wheelTicketsSyncedRemote,
+    breakdown,
+  };
 }
 
 /**
@@ -1128,36 +1446,17 @@ export async function giftBundleAsFounder(params: {
     }
   }
 
-  // 2) Acreditar tickets de ruleta extra
-  await creditWheelTicketsForUser(recipient.id, spec.wheelTickets);
-
-  // 3) Otorgar medallas si el lote las incluye (Lote 3 -> 3 medallas)
-  const medalsGranted =
-    spec.medals > 0
-      ? await grantBundleMedalsToUser({
-          founderProfile,
-          targetUserId: recipient.id,
-          targetGamerTag: recipient.gamerTag,
-          count: spec.medals,
-          eventLabel: `${spec.label} · ${cleanReason}`,
-        })
-      : 0;
-
-  // 4) Habilitar vales de canje tácticos, VIP y medallas pendientes si no pudieron auto-otorgarse
-  const pendingMedals = Math.max(0, spec.medals - medalsGranted);
-  addVouchersLocally({
-    userId: recipient.id,
-    tacticalDelta: spec.tacticalPicks,
-    vipDelta: spec.vipPicks,
-    medalsDelta: pendingMedals,
+  // 2-4) Acreditar tickets de ruleta, medallas y vales usando la misma función compartida
+  const giftKey = `gift-${recipient.id}-${spec.id}-${Date.now()}`;
+  const fulfillment = await applyBundleBreakdownShared({
+    founderProfile,
+    targetUserId: recipient.id,
+    targetGamerTag: recipient.gamerTag,
+    spec,
+    eventLabel: `${spec.label} · ${cleanReason}`,
+    breakdownKey: giftKey,
   });
-  await syncVouchersDeltaToSupabase({
-    userId: recipient.id,
-    tacticalDelta: spec.tacticalPicks,
-    vipDelta: spec.vipPicks,
-    medalsDelta: pendingMedals,
-    forceNotRedeemed: true,
-  });
+  const medalsGranted = fulfillment.medalsGranted;
 
   // 5) Auditoría en wallet_transactions (no bloqueante) y registro local de lotes
   const nowIso = new Date().toISOString();

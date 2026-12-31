@@ -287,6 +287,7 @@ import { trackMeritAction } from './services/tacticalMedalsService';
 import {
   BUNDLE_VOUCHERS_UPDATED_EVENT,
   UserBundleVouchers,
+  computeWalletPendingBadgeBreakdown,
   getUserBundleVouchers,
   reconcileApprovedBundleVouchersForUser,
   refreshUserBundleVouchersFromSupabase,
@@ -8968,11 +8969,10 @@ export default function App() {
     ? purchaseRequests.filter((r) => r.status === 'pendiente').length ||
       founderPendingPurchaseCount
     : 0;
-  const walletPendingBadgeCount =
-    (walletBundleVouchers?.tactical_picks_remaining ?? 0) +
-    (walletBundleVouchers?.vip_picks_remaining ?? 0) +
-    (walletBundleVouchers?.medals_picks_remaining ?? 0) +
-    Math.max(0, wheelState.extraTickets);
+  const walletPendingBadgeCount = computeWalletPendingBadgeBreakdown(
+    walletBundleVouchers,
+    wheelState.extraTickets
+  ).total;
 
   return (
     <div className="min-h-dvh w-full max-w-full overflow-x-hidden bg-transparent text-[#F1F3F5] flex flex-col">
@@ -9956,6 +9956,10 @@ export default function App() {
           onOpenWheel={() => {
             setEconomyModalState({ open: false });
             setWheelModalOpen(true);
+          }}
+          onOpenMedals={() => {
+            setEconomyModalState({ open: false });
+            setMedalsCatalogOpen(true);
           }}
           onWalletTransferCompleted={({ recipient, amount, gift, result }) => {
             if (
