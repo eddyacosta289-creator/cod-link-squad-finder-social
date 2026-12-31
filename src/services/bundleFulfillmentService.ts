@@ -47,7 +47,10 @@ export interface UserBundleVouchers {
   userId: string;
   tactical_picks_remaining: number;
   vip_picks_remaining: number;
+  medals_picks_remaining: number;
+  vouchers_redeemed: boolean;
   claimedLogIds: string[];
+  reconciledRequestIds: string[];
   updatedAt: string;
 }
 
@@ -177,21 +180,43 @@ function normalizeVouchers(
   userId: string,
   raw?: Partial<UserBundleVouchers> | null
 ): UserBundleVouchers {
+  const tactical = Math.max(
+    0,
+    Math.floor(Number(raw?.tactical_picks_remaining ?? 0) || 0)
+  );
+  const vip = Math.max(
+    0,
+    Math.floor(Number(raw?.vip_picks_remaining ?? 0) || 0)
+  );
+  const medals = Math.max(
+    0,
+    Math.floor(Number(raw?.medals_picks_remaining ?? 0) || 0)
+  );
+  const hasPending = tactical > 0 || vip > 0 || medals > 0;
+  const claimedLogIds = Array.isArray(raw?.claimedLogIds)
+    ? Array.from(
+        new Set(raw.claimedLogIds.map((v) => String(v)).filter(Boolean))
+      ).slice(-200)
+    : [];
+  const reconciledRequestIds = Array.isArray(raw?.reconciledRequestIds)
+    ? Array.from(
+        new Set(raw.reconciledRequestIds.map((v) => String(v)).filter(Boolean))
+      ).slice(-400)
+    : [];
+  // Nunca marcar vouchers_redeemed=true si queda cualquier saldo pendiente > 0
+  const explicitRedeemed =
+    typeof raw?.vouchers_redeemed === 'boolean'
+      ? raw.vouchers_redeemed
+      : !hasPending && claimedLogIds.length > 0;
+
   return {
     userId,
-    tactical_picks_remaining: Math.max(
-      0,
-      Math.floor(Number(raw?.tactical_picks_remaining ?? 0) || 0)
-    ),
-    vip_picks_remaining: Math.max(
-      0,
-      Math.floor(Number(raw?.vip_picks_remaining ?? 0) || 0)
-    ),
-    claimedLogIds: Array.isArray(raw?.claimedLogIds)
-      ? Array.from(
-          new Set(raw.claimedLogIds.map((v) => String(v)).filter(Boolean))
-        ).slice(-200)
-      : [],
+    tactical_picks_remaining: tactical,
+    vip_picks_remaining: vip,
+    medals_picks_remaining: medals,
+    vouchers_redeemed: hasPending ? false : explicitRedeemed,
+    claimedLogIds,
+    reconciledRequestIds,
     updatedAt:
       typeof raw?.updatedAt === 'string' && raw.updatedAt
         ? raw.updatedAt
@@ -207,6 +232,19 @@ export function getUserBundleVouchers(userId: string): UserBundleVouchers {
     null
   );
   return normalizeVouchers(cleanId, stored);
+}
+
+export function hasPendingUserBundleVouchers(
+  vouchers?: Partial<UserBundleVouchers> | null
+): boolean {
+  if (!vouchers) return false;
+  return (
+    Math.max(0, Math.floor(Number(vouchers.tactical_picks_remaining ?? 0) || 0)) >
+      0 ||
+    Math.max(0, Math.floor(Number(vouchers.vip_picks_remaining ?? 0) || 0)) >
+      0 ||
+    Math.max(0, Math.floor(Number(vouchers.medals_picks_remaining ?? 0) || 0)) > 0
+  );
 }
 
 function saveUserBundleVouchers(vouchers: UserBundleVouchers): void {
@@ -263,17 +301,137 @@ function isMissingSchemaOrTableError(
   );
 }
 
+function parseRemoteVoucherRow(row: Record<string, unknown>): {
+  tactical: number;
+  vip: number;
+  medals: number;
+  vouchersRedeemed?: boolean;
+  updatedAt?: string;
+} {
+  const tactical = Math.max(
+    0,
+    Math.floor(
+      Number(
+        row.tactical_picks_remaining ??
+          row.tactical_vouchers ??
+          row.tactical_remaining ??
+          0
+      ) || 0
+    )
+  );
+  const vip = Math.max(
+    0,
+    Math.floor(
+      Number(
+        row.vip_picks_remaining ??
+          row.vip_vouchers ??
+          row.vip_remaining ??
+          0
+      ) || 0
+    )
+  );
+  const medals = Math.max(
+    0,
+    Math.floor(
+      Number(
+        row.medals_picks_remaining ??
+          row.medals_remaining ??
+          row.medals ??
+          0
+      ) || 0
+    )
+  );
+  const hasPending = tactical > 0 || vip > 0 || medals > 0;
+  const vouchersRedeemed = hasPending
+    ? false
+    : typeof row.vouchers_redeemed === 'boolean'
+    ? row.vouchers_redeemed
+    : undefined;
+  const updatedAt =
+    typeof row.updated_at === 'string' && row.updated_at
+      ? row.updated_at
+      : undefined;
+  return { tactical, vip, medals, vouchersRedeemed, updatedAt };
+}
+
+function buildVoucherWritePayloads(params: {
+  userId?: string;
+  tactical: number;
+  vip: number;
+  medals: number;
+  vouchersRedeemed: boolean;
+  updatedAt: string;
+}): Record<string, unknown>[] {
+  const baseId = params.userId ? { user_id: params.userId } : {};
+  return [
+    {
+      ...baseId,
+      tactical_picks_remaining: params.tactical,
+      vip_picks_remaining: params.vip,
+      medals_picks_remaining: params.medals,
+      vouchers_redeemed: params.vouchersRedeemed,
+      updated_at: params.updatedAt,
+    },
+    {
+      ...baseId,
+      tactical_picks_remaining: params.tactical,
+      vip_picks_remaining: params.vip,
+      medals_remaining: params.medals,
+      vouchers_redeemed: params.vouchersRedeemed,
+      updated_at: params.updatedAt,
+    },
+    {
+      ...baseId,
+      tactical_picks_remaining: params.tactical,
+      vip_picks_remaining: params.vip,
+      vouchers_redeemed: params.vouchersRedeemed,
+      updated_at: params.updatedAt,
+    },
+    {
+      ...baseId,
+      tactical_picks_remaining: params.tactical,
+      vip_picks_remaining: params.vip,
+      updated_at: params.updatedAt,
+    },
+    {
+      ...baseId,
+      tactical_vouchers: params.tactical,
+      vip_vouchers: params.vip,
+      medals_remaining: params.medals,
+      vouchers_redeemed: params.vouchersRedeemed,
+      updated_at: params.updatedAt,
+    },
+    {
+      ...baseId,
+      tactical_vouchers: params.tactical,
+      vip_vouchers: params.vip,
+      vouchers_redeemed: params.vouchersRedeemed,
+      updated_at: params.updatedAt,
+    },
+    {
+      ...baseId,
+      tactical_vouchers: params.tactical,
+      vip_vouchers: params.vip,
+      updated_at: params.updatedAt,
+    },
+  ];
+}
+
 export async function syncVouchersDeltaToSupabase(params: {
   userId: string;
   tacticalDelta: number;
   vipDelta: number;
+  medalsDelta?: number;
+  forceNotRedeemed?: boolean;
 }): Promise<boolean> {
   if (!isSupabaseUuid(params.userId)) return false;
   const current = getUserBundleVouchers(params.userId);
+  const medalsDelta = Math.floor(Number(params.medalsDelta ?? 0) || 0);
+  const nowIso = new Date().toISOString();
   try {
     const existingRes = await supabase
       .from('user_bundle_vouchers')
-      .select('tactical_picks_remaining, vip_picks_remaining')
+      .select('*')
       .eq('user_id', params.userId)
       .maybeSingle();
 
@@ -282,34 +440,46 @@ export async function syncVouchersDeltaToSupabase(params: {
     }
 
     if (!existingRes.error && existingRes.data) {
-      const row = existingRes.data as {
-        tactical_picks_remaining?: number | null;
-        vip_picks_remaining?: number | null;
-      };
-      const nextTactical = Math.max(
-        0,
-        Math.floor(Number(row.tactical_picks_remaining ?? 0) || 0) +
-          params.tacticalDelta
+      const parsed = parseRemoteVoucherRow(
+        existingRes.data as Record<string, unknown>
       );
-      const nextVip = Math.max(
-        0,
-        Math.floor(Number(row.vip_picks_remaining ?? 0) || 0) + params.vipDelta
-      );
-      const upd = await supabase
-        .from('user_bundle_vouchers')
-        .update({
-          tactical_picks_remaining: nextTactical,
-          vip_picks_remaining: nextVip,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('user_id', params.userId);
-      if (!upd.error) {
-        saveUserBundleVouchers({
-          ...current,
-          tactical_picks_remaining: nextTactical,
-          vip_picks_remaining: nextVip,
-        });
-        return true;
+      const nextTactical = Math.max(0, parsed.tactical + params.tacticalDelta);
+      const nextVip = Math.max(0, parsed.vip + params.vipDelta);
+      const nextMedals = Math.max(0, parsed.medals + medalsDelta);
+      const isGranting =
+        params.forceNotRedeemed ||
+        params.tacticalDelta > 0 ||
+        params.vipDelta > 0 ||
+        medalsDelta > 0;
+      const nextRedeemed = isGranting
+        ? false
+        : nextTactical === 0 && nextVip === 0 && nextMedals === 0;
+
+      const payloads = buildVoucherWritePayloads({
+        tactical: nextTactical,
+        vip: nextVip,
+        medals: nextMedals,
+        vouchersRedeemed: nextRedeemed,
+        updatedAt: nowIso,
+      });
+
+      for (const payload of payloads) {
+        const upd = await supabase
+          .from('user_bundle_vouchers')
+          .update(payload)
+          .eq('user_id', params.userId);
+        if (!upd.error) {
+          saveUserBundleVouchers({
+            ...current,
+            tactical_picks_remaining: nextTactical,
+            vip_picks_remaining: nextVip,
+            medals_picks_remaining: nextMedals,
+            vouchers_redeemed: nextRedeemed,
+            updatedAt: nowIso,
+          });
+          return true;
+        }
+        if (!isMissingSchemaOrTableError(upd.error)) break;
       }
       return false;
     }
@@ -317,13 +487,23 @@ export async function syncVouchersDeltaToSupabase(params: {
     if (!existingRes.error && !existingRes.data) {
       const nextTactical = Math.max(0, params.tacticalDelta);
       const nextVip = Math.max(0, params.vipDelta);
-      const ins = await supabase.from('user_bundle_vouchers').insert({
-        user_id: params.userId,
-        tactical_picks_remaining: nextTactical,
-        vip_picks_remaining: nextVip,
-        updated_at: new Date().toISOString(),
+      const nextMedals = Math.max(0, medalsDelta);
+      const nextRedeemed = false;
+      const payloads = buildVoucherWritePayloads({
+        userId: params.userId,
+        tactical: nextTactical,
+        vip: nextVip,
+        medals: nextMedals,
+        vouchersRedeemed: nextRedeemed,
+        updatedAt: nowIso,
       });
-      return !ins.error;
+      for (const payload of payloads) {
+        const ins = await supabase.from('user_bundle_vouchers').insert(payload);
+        if (!ins.error) {
+          return true;
+        }
+        if (!isMissingSchemaOrTableError(ins.error)) break;
+      }
     }
   } catch {
     // Optional table may not be provisioned yet
@@ -331,36 +511,226 @@ export async function syncVouchersDeltaToSupabase(params: {
   return false;
 }
 
-export async function refreshUserBundleVouchersFromSupabase(
-  userId: string
-): Promise<UserBundleVouchers> {
-  const local = getUserBundleVouchers(userId);
-  if (!isSupabaseUuid(userId)) return local;
+async function fetchRemoteVoucherRow(userId: string): Promise<{
+  found: boolean;
+  tactical: number;
+  vip: number;
+  medals: number;
+  vouchersRedeemed?: boolean;
+  updatedAt?: string;
+}> {
+  if (!isSupabaseUuid(userId)) {
+    return { found: false, tactical: 0, vip: 0, medals: 0 };
+  }
   try {
     const { data, error } = await supabase
       .from('user_bundle_vouchers')
-      .select('tactical_picks_remaining, vip_picks_remaining, updated_at')
+      .select('*')
       .eq('user_id', userId)
       .maybeSingle();
     if (!error && data) {
-      const row = data as {
-        tactical_picks_remaining?: number | null;
-        vip_picks_remaining?: number | null;
-        updated_at?: string | null;
-      };
-      const synced = normalizeVouchers(userId, {
-        tactical_picks_remaining: Number(row.tactical_picks_remaining ?? 0),
-        vip_picks_remaining: Number(row.vip_picks_remaining ?? 0),
-        claimedLogIds: local.claimedLogIds,
-        updatedAt: row.updated_at || local.updatedAt,
-      });
-      saveUserBundleVouchers(synced);
-      return synced;
+      const parsed = parseRemoteVoucherRow(data as Record<string, unknown>);
+      return { found: true, ...parsed };
     }
   } catch {
     // keep local snapshot
   }
+  return { found: false, tactical: 0, vip: 0, medals: 0 };
+}
+
+export async function refreshUserBundleVouchersFromSupabase(
+  userId: string
+): Promise<UserBundleVouchers> {
+  const local = getUserBundleVouchers(userId);
+  const remote = await fetchRemoteVoucherRow(userId);
+  if (remote.found) {
+    const hasPendingRemote =
+      remote.tactical > 0 || remote.vip > 0 || remote.medals > 0;
+    const synced = normalizeVouchers(userId, {
+      tactical_picks_remaining: remote.tactical,
+      vip_picks_remaining: remote.vip,
+      medals_picks_remaining: remote.medals,
+      vouchers_redeemed: hasPendingRemote
+        ? false
+        : typeof remote.vouchersRedeemed === 'boolean'
+        ? remote.vouchersRedeemed
+        : local.vouchers_redeemed,
+      claimedLogIds: local.claimedLogIds,
+      reconciledRequestIds: local.reconciledRequestIds,
+      updatedAt: remote.updatedAt || local.updatedAt,
+    });
+    saveUserBundleVouchers(synced);
+    return synced;
+  }
   return local;
+}
+
+/**
+ * Reconcilia de forma segura los lotes aprobados del usuario en TODAS las cuentas:
+ * - Si Supabase ya tiene fila autoritativa con saldo > 0, la sincroniza sin duplicar.
+ * - Si Supabase ya marcó vouchers_redeemed = true con saldo 0, respeta "Canjeado" sin reactivar.
+ * - Si el fundador aprobó desde otro navegador y user_bundle_vouchers no guardó la fila (o faltan columnas),
+ *   acredita localmente los vales pendientes (tácticos, VIP y medallas) dejando vouchers_redeemed = false
+ *   e intenta sincronizar con Supabase sin duplicar nunca por request.id.
+ */
+const inFlightReconciliations = new Map<string, Promise<UserBundleVouchers>>();
+
+export async function reconcileApprovedBundleVouchersForUser(
+  userId: string,
+  purchaseRequests: PurchaseRequestRecord[]
+): Promise<UserBundleVouchers> {
+  const cleanId = (userId ?? '').trim();
+  if (!cleanId) return normalizeVouchers('');
+
+  const existing = inFlightReconciliations.get(cleanId);
+  if (existing) return existing;
+
+  const task = (async (): Promise<UserBundleVouchers> => {
+    const myApprovedBundles = purchaseRequests.filter(
+      (req) =>
+        req.userId === cleanId &&
+        req.status === 'aprobado' &&
+        Boolean(resolveBundleSpecFromPurchaseRequest(req))
+    );
+
+    const remote = await fetchRemoteVoucherRow(cleanId);
+    // Re-leer el estado local después del await para evitar condiciones de carrera
+    const local = getUserBundleVouchers(cleanId);
+
+    if (myApprovedBundles.length === 0) {
+      if (remote.found) {
+        const hasPendingRemote =
+          remote.tactical > 0 || remote.vip > 0 || remote.medals > 0;
+        const synced = normalizeVouchers(cleanId, {
+          tactical_picks_remaining: remote.tactical,
+          vip_picks_remaining: remote.vip,
+          medals_picks_remaining: remote.medals,
+          vouchers_redeemed: hasPendingRemote
+            ? false
+            : typeof remote.vouchersRedeemed === 'boolean'
+            ? remote.vouchersRedeemed
+            : local.vouchers_redeemed,
+          claimedLogIds: local.claimedLogIds,
+          reconciledRequestIds: local.reconciledRequestIds,
+          updatedAt: remote.updatedAt || local.updatedAt,
+        });
+        saveUserBundleVouchers(synced);
+        return synced;
+      }
+      return local;
+    }
+
+    const allApprovedIds = myApprovedBundles.map((r) => r.id);
+
+    // Caso 1: Supabase confirma explícitamente que los vales ya fueron canjeados (todos en 0 + true)
+    if (
+      remote.found &&
+      remote.tactical === 0 &&
+      remote.vip === 0 &&
+      remote.medals === 0 &&
+      remote.vouchersRedeemed === true
+    ) {
+      const mergedIds = Array.from(
+        new Set([...local.reconciledRequestIds, ...allApprovedIds])
+      );
+      const synced = normalizeVouchers(cleanId, {
+        tactical_picks_remaining: 0,
+        vip_picks_remaining: 0,
+        medals_picks_remaining: 0,
+        vouchers_redeemed: true,
+        claimedLogIds: local.claimedLogIds,
+        reconciledRequestIds: mergedIds,
+        updatedAt: remote.updatedAt || local.updatedAt,
+      });
+      saveUserBundleVouchers(synced);
+      return synced;
+    }
+
+    // Caso 2: Supabase tiene saldos pendientes activos -> fuente de verdad
+    if (
+      remote.found &&
+      (remote.tactical > 0 || remote.vip > 0 || remote.medals > 0)
+    ) {
+      const mergedIds = Array.from(
+        new Set([...local.reconciledRequestIds, ...allApprovedIds])
+      );
+      const synced = normalizeVouchers(cleanId, {
+        tactical_picks_remaining: remote.tactical,
+        vip_picks_remaining: remote.vip,
+        medals_picks_remaining: remote.medals,
+        vouchers_redeemed: false,
+        claimedLogIds: local.claimedLogIds,
+        reconciledRequestIds: mergedIds,
+        updatedAt: remote.updatedAt || local.updatedAt,
+      });
+      saveUserBundleVouchers(synced);
+      return synced;
+    }
+
+    // Caso 3: Hay lotes aprobados sin registrar/reconciliar todavía para este usuario
+    const unreconciled = myApprovedBundles.filter(
+      (req) =>
+        !local.reconciledRequestIds.includes(req.id) &&
+        !hasGrantedRequestId(req.id)
+    );
+
+    if (unreconciled.length === 0) {
+      return local;
+    }
+
+    let addTactical = 0;
+    let addVip = 0;
+    let addMedals = 0;
+    const newlyReconciled: string[] = [];
+
+    for (const req of unreconciled) {
+      const spec = resolveBundleSpecFromPurchaseRequest(req);
+      if (!spec) continue;
+      addTactical += spec.tacticalPicks;
+      addVip += spec.vipPicks;
+      addMedals += spec.medals;
+      newlyReconciled.push(req.id);
+    }
+
+    if (newlyReconciled.length === 0) {
+      return local;
+    }
+
+    const nextTactical = local.tactical_picks_remaining + addTactical;
+    const nextVip = local.vip_picks_remaining + addVip;
+    const nextMedals = local.medals_picks_remaining + addMedals;
+
+    const reconciled = normalizeVouchers(cleanId, {
+      tactical_picks_remaining: nextTactical,
+      vip_picks_remaining: nextVip,
+      medals_picks_remaining: nextMedals,
+      vouchers_redeemed: false,
+      claimedLogIds: local.claimedLogIds,
+      reconciledRequestIds: Array.from(
+        new Set([...local.reconciledRequestIds, ...newlyReconciled])
+      ),
+      updatedAt: new Date().toISOString(),
+    });
+    saveUserBundleVouchers(reconciled);
+
+    // Intento no bloqueante de persistir los saldos pendientes en Supabase si el usuario tiene permisos
+    syncVouchersDeltaToSupabase({
+      userId: cleanId,
+      tacticalDelta: addTactical,
+      vipDelta: addVip,
+      medalsDelta: addMedals,
+      forceNotRedeemed: true,
+    }).catch(() => {});
+
+    return reconciled;
+  })();
+
+  inFlightReconciliations.set(cleanId, task);
+  try {
+    return await task;
+  } finally {
+    inFlightReconciliations.delete(cleanId);
+  }
 }
 
 /**
@@ -513,18 +883,30 @@ export function addVouchersLocally(params: {
   userId: string;
   tacticalDelta: number;
   vipDelta: number;
+  medalsDelta?: number;
+  requestId?: string;
 }): UserBundleVouchers {
   const current = getUserBundleVouchers(params.userId);
+  const addTactical = Math.max(0, Math.floor(params.tacticalDelta));
+  const addVip = Math.max(0, Math.floor(params.vipDelta));
+  const addMedals = Math.max(0, Math.floor(params.medalsDelta ?? 0));
+  const nextReconciled = params.requestId
+    ? Array.from(new Set([...current.reconciledRequestIds, params.requestId]))
+    : current.reconciledRequestIds;
   const next: UserBundleVouchers = {
     ...current,
     tactical_picks_remaining: Math.max(
       0,
-      current.tactical_picks_remaining + Math.max(0, Math.floor(params.tacticalDelta))
+      current.tactical_picks_remaining + addTactical
     ),
-    vip_picks_remaining: Math.max(
+    vip_picks_remaining: Math.max(0, current.vip_picks_remaining + addVip),
+    medals_picks_remaining: Math.max(
       0,
-      current.vip_picks_remaining + Math.max(0, Math.floor(params.vipDelta))
+      current.medals_picks_remaining + addMedals
     ),
+    // Al acreditar un lote siempre queda en false hasta que el usuario canjee realmente
+    vouchers_redeemed: false,
+    reconciledRequestIds: nextReconciled,
     updatedAt: new Date().toISOString(),
   };
   saveUserBundleVouchers(next);
@@ -581,15 +963,21 @@ export async function fulfillBundleExtrasForApprovedRequest(params: {
           })
         : 0;
 
+    const pendingMedals = Math.max(0, spec.medals - medalsGranted);
+
     addVouchersLocally({
       userId: request.userId,
       tacticalDelta: spec.tacticalPicks,
       vipDelta: spec.vipPicks,
+      medalsDelta: pendingMedals,
+      requestId: request.id,
     });
     await syncVouchersDeltaToSupabase({
       userId: request.userId,
       tacticalDelta: spec.tacticalPicks,
       vipDelta: spec.vipPicks,
+      medalsDelta: pendingMedals,
+      forceNotRedeemed: true,
     });
 
     markGrantedRequestId(request.id);
@@ -755,16 +1143,20 @@ export async function giftBundleAsFounder(params: {
         })
       : 0;
 
-  // 4) Habilitar vales de canje tácticos y VIP
+  // 4) Habilitar vales de canje tácticos, VIP y medallas pendientes si no pudieron auto-otorgarse
+  const pendingMedals = Math.max(0, spec.medals - medalsGranted);
   addVouchersLocally({
     userId: recipient.id,
     tacticalDelta: spec.tacticalPicks,
     vipDelta: spec.vipPicks,
+    medalsDelta: pendingMedals,
   });
   await syncVouchersDeltaToSupabase({
     userId: recipient.id,
     tacticalDelta: spec.tacticalPicks,
     vipDelta: spec.vipPicks,
+    medalsDelta: pendingMedals,
+    forceNotRedeemed: true,
   });
 
   // 5) Auditoría en wallet_transactions (no bloqueante) y registro local de lotes
@@ -943,16 +1335,23 @@ export async function redeemBundleVoucherGift(params: {
       };
     }
 
+    const nextTactical =
+      kind === 'tactical'
+        ? Math.max(0, current.tactical_picks_remaining - 1)
+        : current.tactical_picks_remaining;
+    const nextVip =
+      kind === 'vip'
+        ? Math.max(0, current.vip_picks_remaining - 1)
+        : current.vip_picks_remaining;
+    const nextMedals = current.medals_picks_remaining;
+    const allRedeemed = nextTactical === 0 && nextVip === 0 && nextMedals === 0;
+
     const nextVouchers: UserBundleVouchers = {
       ...current,
-      tactical_picks_remaining:
-        kind === 'tactical'
-          ? Math.max(0, current.tactical_picks_remaining - 1)
-          : current.tactical_picks_remaining,
-      vip_picks_remaining:
-        kind === 'vip'
-          ? Math.max(0, current.vip_picks_remaining - 1)
-          : current.vip_picks_remaining,
+      tactical_picks_remaining: nextTactical,
+      vip_picks_remaining: nextVip,
+      medals_picks_remaining: nextMedals,
+      vouchers_redeemed: allRedeemed,
       claimedLogIds: [...current.claimedLogIds, claimId].slice(-200),
       updatedAt: new Date().toISOString(),
     };
@@ -965,6 +1364,7 @@ export async function redeemBundleVoucherGift(params: {
       userId: profile.id,
       tacticalDelta: kind === 'tactical' ? -1 : 0,
       vipDelta: kind === 'vip' ? -1 : 0,
+      medalsDelta: 0,
     }).catch(() => {});
 
     // Registrar regalo en gift_logs (0 LC, exhibición en Vitrina)

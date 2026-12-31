@@ -288,6 +288,7 @@ import {
   BUNDLE_VOUCHERS_UPDATED_EVENT,
   UserBundleVouchers,
   getUserBundleVouchers,
+  reconcileApprovedBundleVouchersForUser,
   refreshUserBundleVouchersFromSupabase,
 } from './services/bundleFulfillmentService';
 import {
@@ -748,7 +749,11 @@ export default function App() {
     }
     let cancelled = false;
     setWalletBundleVouchers(getUserBundleVouchers(uid));
-    refreshUserBundleVouchersFromSupabase(uid)
+    const initialSync =
+      purchaseRequests.length > 0
+        ? reconcileApprovedBundleVouchersForUser(uid, purchaseRequests)
+        : refreshUserBundleVouchersFromSupabase(uid);
+    initialSync
       .then((fresh) => {
         if (!cancelled) setWalletBundleVouchers(fresh);
       })
@@ -803,7 +808,7 @@ export default function App() {
         onWheelTicketsUpdated
       );
     };
-  }, [profile?.id]);
+  }, [profile?.id, purchaseRequests]);
 
   // Escucha global de llamadas entrantes 1 a 1 (WebRTC + Supabase Realtime)
   useEffect(() => {
@@ -8966,6 +8971,7 @@ export default function App() {
   const walletPendingBadgeCount =
     (walletBundleVouchers?.tactical_picks_remaining ?? 0) +
     (walletBundleVouchers?.vip_picks_remaining ?? 0) +
+    (walletBundleVouchers?.medals_picks_remaining ?? 0) +
     Math.max(0, wheelState.extraTickets);
 
   return (

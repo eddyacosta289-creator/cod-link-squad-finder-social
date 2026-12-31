@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Crown,
   Gift,
+  Medal,
   Sparkles,
   Ticket,
   X,
@@ -13,12 +14,15 @@ import {
   UserBundleVouchers,
   getEligibleVoucherGifts,
   getUserBundleVouchers,
+  hasPendingUserBundleVouchers,
+  reconcileApprovedBundleVouchersForUser,
   redeemBundleVoucherGift,
   refreshUserBundleVouchersFromSupabase,
 } from '../services/bundleFulfillmentService';
 import { formatGiftDisplayName } from '../services/giftStorageService';
 import {
   GiftItem,
+  PurchaseRequestRecord,
   UserGiftUnitRecord,
   UserProfile,
 } from '../types/codlink';
@@ -39,6 +43,7 @@ interface BundleVoucherBannerProps {
   onVouchersChanged?: (vouchers: UserBundleVouchers) => void;
   wheelExtraTickets?: number;
   onOpenWheel?: () => void;
+  approvedRequests?: PurchaseRequestRecord[];
 }
 
 export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
@@ -51,6 +56,7 @@ export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
   onVouchersChanged,
   wheelExtraTickets = 0,
   onOpenWheel,
+  approvedRequests,
 }) => {
   const [vouchers, setVouchers] = useState<UserBundleVouchers>(() =>
     getUserBundleVouchers(profile.id)
@@ -72,7 +78,11 @@ export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
     setVouchers(initial);
     onVouchersChangedRef.current?.(initial);
     let cancelled = false;
-    refreshUserBundleVouchersFromSupabase(profile.id)
+    const syncPromise =
+      approvedRequests && approvedRequests.length > 0
+        ? reconcileApprovedBundleVouchersForUser(profile.id, approvedRequests)
+        : refreshUserBundleVouchersFromSupabase(profile.id);
+    syncPromise
       .then((next) => {
         if (!cancelled) {
           setVouchers(next);
@@ -95,7 +105,7 @@ export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
       cancelled = true;
       window.removeEventListener(BUNDLE_VOUCHERS_UPDATED_EVENT, handleUpdated);
     };
-  }, [profile.id]);
+  }, [profile.id, approvedRequests]);
 
   useEffect(() => {
     if (!externalOpenToken) return;
@@ -141,8 +151,8 @@ export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
   );
   const vipEligible = useMemo(() => getEligibleVoucherGifts('vip'), []);
 
-  const hasPending =
-    vouchers.tactical_picks_remaining > 0 || vouchers.vip_picks_remaining > 0;
+  const hasPending = hasPendingUserBundleVouchers(vouchers);
+  const pendingMedals = Math.max(0, vouchers.medals_picks_remaining ?? 0);
   const hasExtraTickets = wheelExtraTickets > 0;
 
   if (!hasPending && !hasExtraTickets && !pickerOpen) {
@@ -226,17 +236,34 @@ export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
                   <span className="font-mono-tabular text-[#6EE7B7]">
                     {vouchers.tactical_picks_remaining}
                   </span>{' '}
-                  vale{vouchers.tactical_picks_remaining === 1 ? '' : 's'} táctico
-                  {vouchers.tactical_picks_remaining === 1 ? '' : 's'},{' '}
+                  táctico{vouchers.tactical_picks_remaining === 1 ? '' : 's'},{' '}
                   <span className="font-mono-tabular text-[#F5C451]">
                     {vouchers.vip_picks_remaining}
                   </span>{' '}
-                  vale{vouchers.vip_picks_remaining === 1 ? '' : 's'} VIP y{' '}
+                  VIP
+                  {pendingMedals > 0 ? (
+                    <>
+                      ,{' '}
+                      <span className="font-mono-tabular text-[#FDBA74]">
+                        {pendingMedals}
+                      </span>{' '}
+                      medalla{pendingMedals === 1 ? '' : 's'}
+                    </>
+                  ) : null}{' '}
+                  y{' '}
                   <span className="font-mono-tabular text-[#67E8F9]">
                     {wheelExtraTickets}
                   </span>{' '}
                   ticket{wheelExtraTickets === 1 ? '' : 's'} de ruleta pendientes.
                 </p>
+                {pendingMedals > 0 && (
+                  <p className="mt-1 text-[11px] font-medium text-[#FDBA74] inline-flex items-center gap-1">
+                    <Medal className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      {pendingMedals} medalla{pendingMedals === 1 ? '' : 's'} de tu lote pendiente{pendingMedals === 1 ? '' : 's'} de asignación.
+                    </span>
+                  </p>
+                )}
               </div>
             </div>
 

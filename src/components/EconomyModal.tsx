@@ -71,7 +71,8 @@ import {
 import {
   BUNDLE_VOUCHERS_UPDATED_EVENT,
   getUserBundleVouchers,
-  refreshUserBundleVouchersFromSupabase,
+  hasPendingUserBundleVouchers,
+  reconcileApprovedBundleVouchersForUser,
   resolveBundleSpecFromPurchaseRequest,
   UserBundleVouchers,
 } from '../services/bundleFulfillmentService';
@@ -207,14 +208,14 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
   const [bundleVouchers, setBundleVouchers] = useState<UserBundleVouchers>(() =>
     getUserBundleVouchers(profile.id)
   );
-  const hasPendingBundleVouchers =
-    bundleVouchers.tactical_picks_remaining > 0 ||
-    bundleVouchers.vip_picks_remaining > 0;
+  const hasPendingBundleVouchers = hasPendingUserBundleVouchers(bundleVouchers);
+  const areAllBundleVouchersRedeemed =
+    !hasPendingBundleVouchers && bundleVouchers.vouchers_redeemed === true;
 
   useEffect(() => {
     setBundleVouchers(getUserBundleVouchers(profile.id));
     let cancelled = false;
-    refreshUserBundleVouchersFromSupabase(profile.id)
+    reconcileApprovedBundleVouchersForUser(profile.id, purchaseRequests)
       .then((fresh) => {
         if (!cancelled) setBundleVouchers(fresh);
       })
@@ -233,7 +234,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
       cancelled = true;
       window.removeEventListener(BUNDLE_VOUCHERS_UPDATED_EVENT, handleUpdated);
     };
-  }, [profile.id]);
+  }, [profile.id, purchaseRequests]);
 
   const uploadedReceiptCacheRef = useRef<{ file: File; url: string } | null>(
     null
@@ -713,6 +714,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
               <BundleVoucherBanner
                 profile={profile}
                 compact
+                approvedRequests={purchaseRequests}
                 wheelExtraTickets={wheelExtraTickets}
                 onOpenWheel={
                   onOpenWheel
@@ -1737,13 +1739,15 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                                 }`}
                               >
                                 {hasPendingBundleVouchers
-                                  ? 'Toca "Aprobado" para canjear tus vales'
-                                  : 'Vales de este lote ya canjeados'}
+                                  ? 'Toca "Aprobado · Canjear" para reclamar tus vales'
+                                  : areAllBundleVouchersRedeemed
+                                  ? 'Vales de este lote ya canjeados'
+                                  : 'Aprobado · Revisa tus vales o tickets'}
                               </p>
                             )}
                           </div>
                         </div>
-                        {isApproved && bundleSpec && !hasPendingBundleVouchers ? (
+                        {isApproved && bundleSpec && areAllBundleVouchersRedeemed ? (
                           <span
                             className={`px-2.5 py-1.5 rounded-md border text-[11px] font-bold shrink-0 inline-flex items-center gap-1 opacity-85 ${badge.className}`}
                           >
@@ -1754,7 +1758,12 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                           <button
                             type="button"
                             onClick={() => {
-                              if (bundleSpec && hasPendingBundleVouchers) {
+                              if (
+                                bundleSpec &&
+                                hasPendingBundleVouchers &&
+                                (bundleVouchers.tactical_picks_remaining > 0 ||
+                                  bundleVouchers.vip_picks_remaining > 0)
+                              ) {
                                 setVoucherOpenKind(
                                   bundleVouchers.tactical_picks_remaining > 0
                                     ? 'tactical'
@@ -1779,8 +1788,13 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                           >
                             <Ticket className="w-3 h-3 shrink-0" aria-hidden="true" />
                             <span>
-                              {bundleSpec && hasPendingBundleVouchers
+                              {bundleSpec &&
+                              hasPendingBundleVouchers &&
+                              (bundleVouchers.tactical_picks_remaining > 0 ||
+                                bundleVouchers.vip_picks_remaining > 0)
                                 ? 'Aprobado · Canjear'
+                                : bundleSpec && hasPendingBundleVouchers
+                                ? 'Aprobado · Pendiente'
                                 : badge.label}
                             </span>
                           </button>
