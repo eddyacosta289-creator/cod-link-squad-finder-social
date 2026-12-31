@@ -6,6 +6,8 @@ import { TacticalMedalsShowcase } from './TacticalMedalsShowcase';
 interface TacticalMedalsCatalogModalProps {
   profile: UserProfile;
   extraPlayersById?: Record<string, OtherPlayerProfile>;
+  bundleMedalMode?: boolean;
+  onBundleMedalRedeemed?: (remaining: number) => void;
   onOwnLinkCoinsChanged?: (newBalance: number) => void;
   onOpenFounderChat?: () => void;
   onClose: () => void;
@@ -16,6 +18,8 @@ export const TacticalMedalsCatalogModal: React.FC<
 > = ({
   profile,
   extraPlayersById = {},
+  bundleMedalMode = false,
+  onBundleMedalRedeemed,
   onOwnLinkCoinsChanged,
   onOpenFounderChat,
   onClose,
@@ -49,6 +53,8 @@ export const TacticalMedalsCatalogModal: React.FC<
           targetUserName={profile.gamerTag}
           isOwnProfile={true}
           extraPlayersById={extraPlayersById}
+          bundleMedalMode={bundleMedalMode}
+          onBundleMedalRedeemed={onBundleMedalRedeemed}
           meritContext={{
             isCreator: Boolean(profile.isCreator || profile.isVerifiedCreator),
             isVip: Boolean(profile.isVip || profile.isFounder),

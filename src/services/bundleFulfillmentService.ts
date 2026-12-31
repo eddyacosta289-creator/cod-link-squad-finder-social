@@ -3,7 +3,10 @@ import {
   PROMOTIONAL_COMBO_BUNDLES,
   TACTICAL_GIFT_MIN_LC_RULE,
 } from '../data/seedFeed';
-import { TACTICAL_MEDALS_CATALOG } from '../data/tacticalMedals';
+import {
+  TACTICAL_MEDALS_CATALOG,
+  TacticalMedal,
+} from '../data/tacticalMedals';
 import { SupabaseWalletTransactionRow, supabase } from '../lib/supabase';
 import {
   GiftItem,
@@ -23,8 +26,10 @@ import {
   isStrictFounderAccount,
 } from './sessionService';
 import {
+  UserMedalRecord,
   fetchUserMedalsPublic,
   grantMedalAsFounder,
+  redeemBundleMedalForSelf,
 } from './tacticalMedalsService';
 import {
   WHEEL_TICKETS_UPDATED_EVENT,
@@ -119,6 +124,7 @@ const LOCAL_AUDIT_KEY = 'codlink_bundle_audit_v1';
 const MAX_AUDIT_ENTRIES = 120;
 
 const inFlightRedemptions = new Set<string>();
+const inFlightMedalRedemptions = new Set<string>();
 const inFlightBundleApprovals = new Set<string>();
 
 function getBundleQty(
@@ -1713,5 +1719,136 @@ export async function redeemBundleVoucherGift(params: {
     };
   } finally {
     inFlightRedemptions.delete(lockKey);
+  }
+}
+
+/**
+ * Canjea 1 vale de medalla de lote (0 LC) para la propia cuenta:
+ * - Descuenta 1 de medals_picks_remaining y del request_id correspondiente en el ledger local.
+ * - Registra la medalla en user_medals + caché local con coins_paid = 0 (sin tocar link_coins).
+ * - Actualiza el badge del Monedero inmediatamente vía BUNDLE_VOUCHERS_UPDATED_EVENT y sincroniza con Supabase.
+ */
+export async function redeemBundleMedalVoucher(params: {
+  profile: UserProfile;
+  medal: TacticalMedal;
+}): Promise<{
+  ok: boolean;
+  message: string;
+  vouchers: UserBundleVouchers;
+  record?: UserMedalRecord;
+  redeemedRequestId?: string;
+}> {
+  const { profile, medal } = params;
+  const userId = String(profile?.id ?? '').trim();
+  const current = getUserBundleVouchers(userId);
+  const lockKey = `${userId}:medal`;
+
+  if (!userId) {
+    return {
+      ok: false,
+      message: 'Inicia sesión para canjear tus medallas de lote.',
+      vouchers: current,
+    };
+  }
+
+  if (inFlightMedalRedemptions.has(lockKey)) {
+    return {
+      ok: false,
+      message: 'Ya hay un canje de medalla en proceso. Espera un momento.',
+      vouchers: current,
+    };
+  }
+
+  if (current.medals_picks_remaining <= 0) {
+    return {
+      ok: false,
+      message: 'No tienes medallas de lote pendientes por canjear.',
+      vouchers: current,
+    };
+  }
+
+  inFlightMedalRedemptions.add(lockKey);
+  try {
+    // Localizar el request_id más antiguo con medallas pendientes para este usuario
+    const ledger = getApprovedBundleBreakdownMap();
+    const matchingBreakdowns = Object.values(ledger)
+      .filter(
+        (entry) =>
+          entry &&
+          entry.userId === userId &&
+          Math.max(0, Math.floor(Number(entry.medals_pending) || 0)) > 0
+      )
+      .sort((a, b) => Date.parse(a.createdAt || '') - Date.parse(b.createdAt || ''));
+
+    const matchedBreakdown = matchingBreakdowns[0];
+    const eventLabel = matchedBreakdown
+      ? `${matchedBreakdown.bundleLabel} · Canje de lote (0 LC)`
+      : 'Canje de lote (0 LC)';
+
+    const grantRes = await redeemBundleMedalForSelf({
+      userId,
+      medal,
+      eventLabel,
+      grantedByName: 'Canje de lote',
+    });
+
+    if (!grantRes.ok || !grantRes.record) {
+      return {
+        ok: false,
+        message: grantRes.message || 'No se pudo registrar la medalla.',
+        vouchers: current,
+      };
+    }
+
+    // Descontar 1 del saldo de medallas pendientes (re-leyendo el estado más reciente)
+    const latest = getUserBundleVouchers(userId);
+    const nextMedals = Math.max(0, latest.medals_picks_remaining - 1);
+    const nextTactical = latest.tactical_picks_remaining;
+    const nextVip = latest.vip_picks_remaining;
+    const allRedeemed = nextTactical === 0 && nextVip === 0 && nextMedals === 0;
+    const claimId = `voucher-medal-${userId}-${medal.slug}-${Date.now()}`;
+
+    const nextVouchers: UserBundleVouchers = {
+      ...latest,
+      medals_picks_remaining: nextMedals,
+      vouchers_redeemed: allRedeemed,
+      claimedLogIds: [...latest.claimedLogIds, claimId].slice(-200),
+      updatedAt: new Date().toISOString(),
+    };
+
+    // Actualizar el ledger por request_id para mantener trazabilidad exacta
+    if (matchedBreakdown) {
+      saveApprovedBundleBreakdown({
+        ...matchedBreakdown,
+        medals_pending: Math.max(0, matchedBreakdown.medals_pending - 1),
+        medals_granted: Math.max(0, matchedBreakdown.medals_granted + 1),
+      });
+    }
+
+    // Guardar y notificar al Monedero (punto rojo + banner dorado) en tiempo real
+    saveUserBundleVouchers(nextVouchers);
+
+    // Sincronización no bloqueante con Supabase
+    syncVouchersDeltaToSupabase({
+      userId,
+      tacticalDelta: 0,
+      vipDelta: 0,
+      medalsDelta: -1,
+    }).catch(() => {});
+
+    return {
+      ok: true,
+      message:
+        nextMedals > 0
+          ? `¡Canjeaste "${medal.name}" gratis (0 LC)! Te ${
+              nextMedals === 1 ? 'queda 1 medalla' : `quedan ${nextMedals} medallas`
+            } por elegir.`
+          : `¡Canjeaste "${medal.name}" gratis (0 LC)! Ya completaste tus medallas de lote.`,
+      vouchers: nextVouchers,
+      record: grantRes.record,
+      redeemedRequestId: matchedBreakdown?.requestId,
+    };
+  } finally {
+    inFlightMedalRedemptions.delete(lockKey);
   }
 }

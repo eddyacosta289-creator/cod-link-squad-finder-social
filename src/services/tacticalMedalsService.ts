@@ -663,6 +663,58 @@ export async function purchaseMedalForSelf(input: {
 }
 
 /**
+ * Canje gratuito (0 LC) de 1 vale de medalla incluido en un lote aprobado.
+ * Registra la medalla en user_medals y caché local SIN descontar link_coins.
+ */
+export async function redeemBundleMedalForSelf(input: {
+  userId: string;
+  medal: TacticalMedal;
+  eventLabel?: string;
+  grantedByName?: string;
+}): Promise<{
+  ok: boolean;
+  record?: UserMedalRecord;
+  syncedRemote?: boolean;
+  message: string;
+}> {
+  const { userId, medal, eventLabel, grantedByName } = input;
+  const cleanUserId = String(userId ?? '').trim();
+  if (!cleanUserId) {
+    return {
+      ok: false,
+      message: 'Sesión inválida para canjear la medalla.',
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  const record: UserMedalRecord = {
+    id: createUniqueMedalRecordId(medal.slug),
+    userId: cleanUserId,
+    medalId: medal.id,
+    medalSlug: medal.slug,
+    unlockMethod: 'event_grant',
+    unlockedAt: nowIso,
+    grantedBy: null,
+    grantedByName: grantedByName?.trim() || 'Canje de lote',
+    eventLabel: eventLabel?.trim() || 'Canje de lote (0 LC)',
+    coinsPaid: 0,
+  };
+
+  const inserted = await insertUserMedalRow(record);
+  const finalRecord: UserMedalRecord = inserted.insertedId
+    ? { ...record, id: inserted.insertedId }
+    : record;
+  saveLocalMedalRecord(finalRecord);
+
+  return {
+    ok: true,
+    record: finalRecord,
+    syncedRemote: inserted.ok,
+    message: `¡Canjeaste "${medal.name}" gratis (0 LC) con tu vale de lote!`,
+  };
+}
+
+/**
  * Otorgamiento directo exclusivo del Director Fundador (Eddyboom28 / eddy.acosta289@gmail.com).
  */
 export async function grantMedalAsFounder(input: {

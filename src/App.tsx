@@ -641,6 +641,7 @@ export default function App() {
     useState<SupportTicketPrefill | null>(null);
   const [wheelModalOpen, setWheelModalOpen] = useState(false);
   const [medalsCatalogOpen, setMedalsCatalogOpen] = useState(false);
+  const [medalsCatalogBundleMode, setMedalsCatalogBundleMode] = useState(false);
   const [wheelPrizes, setWheelPrizes] = useState<WheelPrize[]>(
     DEFAULT_WHEEL_PRIZES
   );
@@ -5278,6 +5279,7 @@ export default function App() {
     setEconomyModalState({ open: false });
     setSendGiftModalState(null);
     setMedalsCatalogOpen(false);
+    setMedalsCatalogBundleMode(false);
     const cachedFounder =
       Object.values(socialSnapshot.playersById).find(
         (p) => Boolean(p.isFounder) || isFounderGamerTag(p.gamerTag)
@@ -9476,7 +9478,10 @@ export default function App() {
                     )}
                     wheelExtraTickets={wheelState.extraTickets}
                     onOpenWheel={() => setWheelModalOpen(true)}
-                    onOpenMedalsCatalog={() => setMedalsCatalogOpen(true)}
+                    onOpenMedalsCatalog={() => {
+                      setMedalsCatalogBundleMode(false);
+                      setMedalsCatalogOpen(true);
+                    }}
                   />
                 )}
 
@@ -10001,6 +10006,7 @@ export default function App() {
           }}
           onOpenMedals={() => {
             setEconomyModalState({ open: false });
+            setMedalsCatalogBundleMode(true);
             setMedalsCatalogOpen(true);
           }}
           onWalletTransferCompleted={({ recipient, amount, gift, result }) => {
@@ -10351,6 +10357,7 @@ export default function App() {
         <TacticalMedalsCatalogModal
           profile={profile}
           extraPlayersById={socialSnapshot.playersById}
+          bundleMedalMode={medalsCatalogBundleMode}
           onOwnLinkCoinsChanged={(newBalance) => {
             if (!isFounderAccount) {
               handleUpdateProfile({
@@ -10360,7 +10367,10 @@ export default function App() {
             }
           }}
           onOpenFounderChat={handleOpenFounderDirectChat}
-          onClose={() => setMedalsCatalogOpen(false)}
+          onClose={() => {
+            setMedalsCatalogOpen(false);
+            setMedalsCatalogBundleMode(false);
+          }}
         />
       )}
 

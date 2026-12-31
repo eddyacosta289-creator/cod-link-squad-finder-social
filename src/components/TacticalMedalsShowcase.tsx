@@ -37,6 +37,12 @@ import {
   purchaseMedalForSelf,
   unlockMedalByMerit,
 } from '../services/tacticalMedalsService';
+import {
+  BUNDLE_VOUCHERS_UPDATED_EVENT,
+  UserBundleVouchers,
+  getUserBundleVouchers,
+  redeemBundleMedalVoucher,
+} from '../services/bundleFulfillmentService';
 import { useRewardCelebration } from '../context/RewardCelebrationContext';
 import { OtherPlayerProfile, UserProfile } from '../types/codlink';
 import { ActionConfirmModal } from './ActionConfirmModal';
@@ -75,6 +81,8 @@ interface TacticalMedalsShowcaseProps {
   };
   onOwnLinkCoinsChanged?: (newBalance: number) => void;
   onOpenFounderChat?: () => void;
+  bundleMedalMode?: boolean;
+  onBundleMedalRedeemed?: (remaining: number) => void;
 }
 
 type MedalFilter = 'all' | 'unlocked' | 'roles' | 'special';
@@ -89,6 +97,8 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
   meritContext,
   onOwnLinkCoinsChanged,
   onOpenFounderChat,
+  bundleMedalMode = false,
+  onBundleMedalRedeemed,
 }) => {
   const { enqueueCelebration } = useRewardCelebration();
   const [catalog, setCatalog] = useState<TacticalMedal[]>(TACTICAL_MEDALS_CATALOG);
@@ -123,14 +133,51 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
     message: string;
   } | null>(null);
 
-  // Confirmación flotante reutilizable para compras/envíos/otorgamientos de medallas
+  // Confirmación flotante reutilizable para compras/envíos/otorgamientos/canjes de medallas
   const [confirmAction, setConfirmAction] = useState<
     | { kind: 'buy_self_card'; medal: TacticalMedal }
     | { kind: 'buy_self_modal'; medal: TacticalMedal }
+    | { kind: 'redeem_voucher_card'; medal: TacticalMedal }
+    | { kind: 'redeem_voucher_modal'; medal: TacticalMedal }
     | { kind: 'founder_grant'; medal: TacticalMedal }
     | { kind: 'send_friend'; medal: TacticalMedal; recipient: OtherPlayerProfile }
     | null
   >(null);
+
+  const [pendingMedalVouchers, setPendingMedalVouchers] = useState<number>(() =>
+    isOwnProfile && currentUser.id
+      ? getUserBundleVouchers(currentUser.id).medals_picks_remaining
+      : 0
+  );
+  const [redeemedInSession, setRedeemedInSession] = useState(0);
+
+  useEffect(() => {
+    if (!isOwnProfile || !currentUser.id) {
+      setPendingMedalVouchers(0);
+      return;
+    }
+    setPendingMedalVouchers(
+      getUserBundleVouchers(currentUser.id).medals_picks_remaining
+    );
+    const handleVouchersUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<UserBundleVouchers>).detail;
+      if (!detail || detail.userId !== currentUser.id) return;
+      setPendingMedalVouchers(
+        Math.max(0, Math.floor(Number(detail.medals_picks_remaining) || 0))
+      );
+    };
+    window.addEventListener(BUNDLE_VOUCHERS_UPDATED_EVENT, handleVouchersUpdated);
+    return () => {
+      window.removeEventListener(
+        BUNDLE_VOUCHERS_UPDATED_EVENT,
+        handleVouchersUpdated
+      );
+    };
+  }, [isOwnProfile, currentUser.id]);
+
+  const isBundleRedemptionActive = Boolean(
+    isOwnProfile && bundleMedalMode && pendingMedalVouchers > 0
+  );
 
   const isFounderViewer = isStrictFounderAccount(currentUser);
   const targetIsFounder = Boolean(
@@ -535,6 +582,64 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
     }
   };
 
+  const handleRedeemBundleMedal = async (
+    medal: TacticalMedal,
+    fromModal = false
+  ) => {
+    if (!isOwnProfile || pendingMedalVouchers <= 0) return;
+    if (fromModal) {
+      if (busy) return;
+      setBusy(true);
+      setModalFeedback(null);
+    } else {
+      if (busyCardSlug) return;
+      setBusyCardSlug(medal.slug);
+      setBannerFeedback(null);
+    }
+    try {
+      const res = await redeemBundleMedalVoucher({
+        profile: currentUser,
+        medal,
+      });
+      if (fromModal) {
+        setModalFeedback({ ok: res.ok, message: res.message });
+      }
+      setBannerFeedback({ ok: res.ok, message: res.message });
+      setPendingMedalVouchers(res.vouchers.medals_picks_remaining);
+      if (res.ok && res.record) {
+        setRedeemedInSession((prev) => prev + 1);
+        setUserMedals((prev) =>
+          prev.some((r) => r.id === res.record!.id) ? prev : [res.record!, ...prev]
+        );
+        const nextCopies =
+          userMedals.filter(
+            (r) => r.medalSlug.toLowerCase() === medal.slug.toLowerCase()
+          ).length + 1;
+        enqueueCelebration({
+          id: `medal-bundle-${res.record.id}`,
+          mode: 'medal',
+          medal,
+          acquisitionType: 'unlocked',
+          multiplier: nextCopies,
+        });
+        onBundleMedalRedeemed?.(res.vouchers.medals_picks_remaining);
+      }
+    } catch (err) {
+      const msg = formatSafeModerationError(
+        err,
+        'No se pudo canjear la medalla de lote. Intenta nuevamente.'
+      );
+      if (fromModal) setModalFeedback({ ok: false, message: msg });
+      setBannerFeedback({ ok: false, message: msg });
+    } finally {
+      if (fromModal) {
+        setBusy(false);
+      } else {
+        setBusyCardSlug(null);
+      }
+    }
+  };
+
   const handleFounderGrant = async () => {
     if (!selectedMedal || busy || isOwnProfile || !isFounderViewer) return;
     setBusy(true);
@@ -675,7 +780,52 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
         </span>
       </div>
 
-      {!isFounderViewer && onOpenFounderChat && (
+      {isBundleRedemptionActive && (
+        <div
+          role="status"
+          className="p-3.5 rounded-xl bg-gradient-to-r from-[#261E0D] via-[#1C160B] to-[#122118] border border-[#E2A43B]/65 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+        >
+          <div className="flex items-start gap-2.5 min-w-0">
+            <Sparkles
+              className="w-5 h-5 text-[#FBBF24] shrink-0 mt-0.5"
+              aria-hidden="true"
+            />
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-xs sm:text-sm font-bold text-[#FDE68A]">
+                Canje de lote: elige {pendingMedalVouchers}{' '}
+                {pendingMedalVouchers === 1 ? 'medalla gratis' : 'medallas gratis'}{' '}
+                (0 LC)
+              </p>
+              <p className="text-[11px] text-[#E5E7EB]/90 leading-snug">
+                Cada canje añade la medalla a tu vitrina sin descontar Link Coins y actualiza automáticamente el contador de tu Monedero.
+              </p>
+            </div>
+          </div>
+          <span className="px-2.5 py-1 rounded-lg bg-[#22C55E]/20 border border-[#22C55E]/55 text-[11px] font-mono-tabular font-bold text-[#6EE7B7] shrink-0 whitespace-nowrap self-start sm:self-center">
+            {pendingMedalVouchers} {pendingMedalVouchers === 1 ? 'vale' : 'vales'} · 0 LC
+          </span>
+        </div>
+      )}
+
+      {!isBundleRedemptionActive &&
+        isOwnProfile &&
+        bundleMedalMode &&
+        redeemedInSession > 0 && (
+          <div
+            role="status"
+            className="p-3 rounded-xl bg-[#12261C] border border-[#22C55E]/55 flex items-center gap-2 text-xs text-[#A7F3D0]"
+          >
+            <CheckCircle2
+              className="w-4 h-4 text-[#4ADE80] shrink-0"
+              aria-hidden="true"
+            />
+            <span>
+              ¡Canjeaste todas tus medallas de lote gratis (0 LC)! Ya aparecen en tu vitrina pública.
+            </span>
+          </div>
+        )}
+
+      {!isFounderViewer && onOpenFounderChat && !isBundleRedemptionActive && (
         <div className="p-3 rounded-xl bg-[#19150E] border border-[#E2A43B]/45 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div className="flex items-start gap-2 min-w-0">
             <MessageCircle
@@ -868,7 +1018,9 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
               medal.priceLc,
               isFounderViewer
             );
-            const unitCostLabel = isFounderViewer
+            const unitCostLabel = isBundleRedemptionActive
+              ? '0 LC · Vale de lote'
+              : isFounderViewer
               ? '0 LC'
               : `${effectivePriceLc.toLocaleString('es-ES')} LC`;
 
@@ -918,7 +1070,13 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
                   <span className="mt-2 text-xs font-bold leading-tight text-[#F1F3F5] line-clamp-2">
                     {medal.shortName}
                   </span>
-                  <span className="mt-0.5 text-[10px] font-mono-tabular font-semibold text-[#FBBF24]">
+                  <span
+                    className={`mt-0.5 text-[10px] font-mono-tabular font-semibold ${
+                      isBundleRedemptionActive
+                        ? 'text-[#4ADE80]'
+                        : 'text-[#FBBF24]'
+                    }`}
+                  >
                     {unitCostLabel}
                   </span>
                 </button>
@@ -954,36 +1112,69 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
 
                 {/* Dos botones cortos y legibles sin truncado en móvil */}
                 <div className="w-full space-y-1.5 mt-auto pt-1">
-                  <button
-                    type="button"
-                    disabled={isBuyingThis}
-                    onClick={() =>
-                      setConfirmAction({ kind: 'buy_self_card', medal })
-                    }
-                    className="w-full min-h-[34px] px-2 py-1.5 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-45 disabled:cursor-default text-[#0B0D10] text-[11px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
-                  >
-                    <ShoppingCart className="w-3 h-3 shrink-0" aria-hidden="true" />
-                    <span>
-                      {isBuyingThis
-                        ? 'Comprando...'
-                        : isFounderViewer
-                        ? isOwnProfile && unlocked
-                          ? 'Añadir +1'
-                          : 'Añadir'
-                        : isOwnProfile && unlocked
-                        ? 'Comprar +1'
-                        : 'Comprar'}
-                    </span>
-                  </button>
+                  {isBundleRedemptionActive ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={isBuyingThis}
+                        onClick={() =>
+                          setConfirmAction({
+                            kind: 'redeem_voucher_card',
+                            medal,
+                          })
+                        }
+                        className="w-full min-h-[34px] px-2 py-1.5 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-45 disabled:cursor-default text-[#05120A] text-[11px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
+                      >
+                        <Sparkles className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <span>
+                          {isBuyingThis ? 'Canjeando...' : 'Canjear vale (0 LC)'}
+                        </span>
+                      </button>
 
-                  <button
-                    type="button"
-                    onClick={() => openSendToFriendModal(medal)}
-                    className="w-full min-h-[34px] px-2 py-1.5 rounded-lg bg-[#1A2230] hover:bg-[#243044] border border-[#38BDF8]/45 text-[#BAE6FD] text-[11px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
-                  >
-                    <Send className="w-3 h-3 shrink-0" aria-hidden="true" />
-                    <span>{isFounderViewer ? 'Regalar (0 LC)' : 'Regalar'}</span>
-                  </button>
+                      <button
+                        type="button"
+                        disabled={true}
+                        title="Los vales de lote aplican únicamente para canje propio"
+                        className="w-full min-h-[34px] px-2 py-1.5 rounded-lg bg-[#141820] border border-[#2A313E] text-[#6B7280] text-[11px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-not-allowed opacity-70"
+                      >
+                        <Send className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <span>Solo canje propio</span>
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        disabled={isBuyingThis}
+                        onClick={() =>
+                          setConfirmAction({ kind: 'buy_self_card', medal })
+                        }
+                        className="w-full min-h-[34px] px-2 py-1.5 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-45 disabled:cursor-default text-[#0B0D10] text-[11px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
+                      >
+                        <ShoppingCart className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <span>
+                          {isBuyingThis
+                            ? 'Comprando...'
+                            : isFounderViewer
+                            ? isOwnProfile && unlocked
+                              ? 'Añadir +1'
+                              : 'Añadir'
+                            : isOwnProfile && unlocked
+                            ? 'Comprar +1'
+                            : 'Comprar'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => openSendToFriendModal(medal)}
+                        className="w-full min-h-[34px] px-2 py-1.5 rounded-lg bg-[#1A2230] hover:bg-[#243044] border border-[#38BDF8]/45 text-[#BAE6FD] text-[11px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
+                      >
+                        <Send className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <span>{isFounderViewer ? 'Regalar (0 LC)' : 'Regalar'}</span>
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
             );
@@ -1002,11 +1193,20 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
           isFounderViewer={isFounderViewer}
           canUnlockByMerit={isEligibleForMerit(selectedMedal)}
           currentUserLinkCoins={currentUser.linkCoins}
+          bundleVoucherRemaining={
+            isBundleRedemptionActive ? pendingMedalVouchers : 0
+          }
           busy={busy}
           feedback={modalFeedback}
           onUnlockMerit={handleUnlockMerit}
           onPurchaseForSelf={() =>
             setConfirmAction({ kind: 'buy_self_modal', medal: selectedMedal })
+          }
+          onRedeemBundleVoucher={() =>
+            setConfirmAction({
+              kind: 'redeem_voucher_modal',
+              medal: selectedMedal,
+            })
           }
           onFounderGrant={() =>
             setConfirmAction({ kind: 'founder_grant', medal: selectedMedal })
@@ -1168,11 +1368,14 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
         </div>
       )}
 
-      {/* Modal flotante de confirmación antes de ejecutar compra o regalo de medalla */}
+      {/* Modal flotante de confirmación antes de ejecutar compra, canje o regalo de medalla */}
       <ActionConfirmModal
         open={Boolean(confirmAction)}
         title={
-          confirmAction?.kind === 'send_friend'
+          confirmAction?.kind === 'redeem_voucher_card' ||
+          confirmAction?.kind === 'redeem_voucher_modal'
+            ? 'Canjear medalla de lote (0 LC)'
+            : confirmAction?.kind === 'send_friend'
             ? 'Confirmar regalo de medalla'
             : confirmAction?.kind === 'founder_grant'
             ? 'Confirmar otorgamiento (Fundador)'
@@ -1187,14 +1390,23 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
             : currentUser.gamerTag
         }
         description={
-          confirmAction?.kind === 'send_friend'
+          confirmAction?.kind === 'redeem_voucher_card' ||
+          confirmAction?.kind === 'redeem_voucher_modal'
+            ? `Se descontará 1 vale de medalla de tu lote (te quedarán ${Math.max(
+                0,
+                pendingMedalVouchers - 1
+              )}) y la medalla aparecerá en tu vitrina pública SIN descontar Link Coins.`
+            : confirmAction?.kind === 'send_friend'
             ? 'Se comprará una medalla nueva desde el catálogo y se enviará al perfil público del destinatario.'
             : confirmAction?.kind === 'founder_grant'
             ? 'Se otorgará esta medalla directamente desde tu cuenta de Director Fundador.'
             : 'La medalla quedará exhibida públicamente en tu sección "Mis medallas de honor" con fecha y origen.'
         }
         costLabel={
-          isFounderViewer || confirmAction?.kind === 'founder_grant'
+          confirmAction?.kind === 'redeem_voucher_card' ||
+          confirmAction?.kind === 'redeem_voucher_modal'
+            ? '0 LC (Vale de lote)'
+            : isFounderViewer || confirmAction?.kind === 'founder_grant'
             ? '0 LC (Fundador)'
             : confirmAction
             ? `${getEffectiveMedalPriceLc(
@@ -1203,17 +1415,38 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
               ).toLocaleString('es-ES')} LC`
             : '0 LC'
         }
+        badgeLabel={
+          confirmAction?.kind === 'redeem_voucher_card' ||
+          confirmAction?.kind === 'redeem_voucher_modal'
+            ? 'Canje de lote'
+            : undefined
+        }
         isFreeFounder={
-          isFounderViewer || confirmAction?.kind === 'founder_grant'
+          confirmAction?.kind === 'redeem_voucher_card' ||
+          confirmAction?.kind === 'redeem_voucher_modal' ||
+          isFounderViewer ||
+          confirmAction?.kind === 'founder_grant'
         }
         warningText="Las medallas en vitrina no se pueden reenviar ni revender."
         confirmLabel={
-          confirmAction?.kind === 'send_friend' ? 'Confirmar regalo' : 'Confirmar'
+          confirmAction?.kind === 'redeem_voucher_card' ||
+          confirmAction?.kind === 'redeem_voucher_modal'
+            ? 'Canjear vale (0 LC)'
+            : confirmAction?.kind === 'send_friend'
+            ? 'Confirmar regalo'
+            : 'Confirmar'
         }
         cancelLabel="Cancelar"
         busy={Boolean(busyCardSlug) || busy || sendingToFriend}
         busyLabel="Procesando..."
-        accent={confirmAction?.kind === 'send_friend' ? 'sky' : 'amber'}
+        accent={
+          confirmAction?.kind === 'redeem_voucher_card' ||
+          confirmAction?.kind === 'redeem_voucher_modal'
+            ? 'emerald'
+            : confirmAction?.kind === 'send_friend'
+            ? 'sky'
+            : 'amber'
+        }
         onCancel={() => {
           if (!busyCardSlug && !busy && !sendingToFriend) {
             setConfirmAction(null);
@@ -1222,7 +1455,11 @@ export const TacticalMedalsShowcase: React.FC<TacticalMedalsShowcaseProps> = ({
         onConfirm={async () => {
           if (!confirmAction) return;
           const pending = confirmAction;
-          if (pending.kind === 'buy_self_card') {
+          if (pending.kind === 'redeem_voucher_card') {
+            await handleRedeemBundleMedal(pending.medal, false);
+          } else if (pending.kind === 'redeem_voucher_modal') {
+            await handleRedeemBundleMedal(pending.medal, true);
+          } else if (pending.kind === 'buy_self_card') {
             await handleBuyForSelfCard(pending.medal);
           } else if (pending.kind === 'buy_self_modal') {
             await handlePurchaseSelfModal();

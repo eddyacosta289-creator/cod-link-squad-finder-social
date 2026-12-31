@@ -38,10 +38,12 @@ interface TacticalMedalViewerModalProps {
   isFounderViewer: boolean;
   canUnlockByMerit?: boolean;
   currentUserLinkCoins?: number;
+  bundleVoucherRemaining?: number;
   busy?: boolean;
   feedback?: { ok: boolean; message: string } | null;
   onUnlockMerit?: () => void;
   onPurchaseForSelf?: () => void;
+  onRedeemBundleVoucher?: () => void;
   onFounderGrant?: () => void;
   onClose: () => void;
 }
@@ -131,10 +133,12 @@ export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> =
   isFounderViewer,
   canUnlockByMerit = false,
   currentUserLinkCoins = 0,
+  bundleVoucherRemaining = 0,
   busy = false,
   feedback = null,
   onUnlockMerit,
   onPurchaseForSelf,
+  onRedeemBundleVoucher,
   onFounderGrant,
   onClose,
 }) => {
@@ -400,34 +404,52 @@ export const TacticalMedalViewerModal: React.FC<TacticalMedalViewerModalProps> =
               </button>
             )}
 
-            {onPurchaseForSelf && (
+            {bundleVoucherRemaining > 0 && onRedeemBundleVoucher ? (
               <button
                 type="button"
-                disabled={busy || (!isFounderViewer && !hasEnoughLc)}
-                onClick={onPurchaseForSelf}
-                className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-50 text-[#0B0D10] text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                disabled={busy}
+                onClick={onRedeemBundleVoucher}
+                className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-50 text-[#05120A] text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
-                <Coins className="w-4 h-4" aria-hidden="true" />
+                <Sparkles className="w-4 h-4" aria-hidden="true" />
                 <span>
                   {busy
-                    ? 'Procesando...'
-                    : isFounderViewer
-                    ? isUnlocked
-                      ? 'Añadir +1 (0 LC · Fundador)'
-                      : 'Añadir a mi perfil (0 LC · Fundador)'
-                    : isUnlocked
-                    ? `Comprar +1 · ${effectiveCost.toLocaleString('es-ES')} LC`
-                    : `Comprar para mí · ${effectiveCost.toLocaleString('es-ES')} LC`}
+                    ? 'Canjeando...'
+                    : `Canjear vale (0 LC) · quedan ${bundleVoucherRemaining}`}
                 </span>
               </button>
-            )}
+            ) : (
+              <>
+                {onPurchaseForSelf && (
+                  <button
+                    type="button"
+                    disabled={busy || (!isFounderViewer && !hasEnoughLc)}
+                    onClick={onPurchaseForSelf}
+                    className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-50 text-[#0B0D10] text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  >
+                    <Coins className="w-4 h-4" aria-hidden="true" />
+                    <span>
+                      {busy
+                        ? 'Procesando...'
+                        : isFounderViewer
+                        ? isUnlocked
+                          ? 'Añadir +1 (0 LC · Fundador)'
+                          : 'Añadir a mi perfil (0 LC · Fundador)'
+                        : isUnlocked
+                        ? `Comprar +1 · ${effectiveCost.toLocaleString('es-ES')} LC`
+                        : `Comprar para mí · ${effectiveCost.toLocaleString('es-ES')} LC`}
+                    </span>
+                  </button>
+                )}
 
-            {!isFounderViewer && !hasEnoughLc && (
-              <p className="text-[11px] text-center text-[#FCA5A5]">
-                Te faltan{' '}
-                {(effectiveCost - currentUserLinkCoins).toLocaleString('es-ES')}{' '}
-                LC para adquirirla.
-              </p>
+                {!isFounderViewer && !hasEnoughLc && (
+                  <p className="text-[11px] text-center text-[#FCA5A5]">
+                    Te faltan{' '}
+                    {(effectiveCost - currentUserLinkCoins).toLocaleString('es-ES')}{' '}
+                    LC para adquirirla.
+                  </p>
+                )}
+              </>
             )}
           </div>
         )}
