@@ -252,6 +252,20 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
   const [creatorRequestFeedbackById, setCreatorRequestFeedbackById] = useState<
     Record<string, { ok: boolean; message: string }>
   >({});
+  const [archivedTestIds, setArchivedTestIds] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem('codlink_archived_test_records_v1');
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed)
+        ? parsed.filter((id): id is string => typeof id === 'string')
+        : [];
+    } catch {
+      return [];
+    }
+  });
+  const [testResetStep, setTestResetStep] = useState<0 | 1 | 2>(0);
+  const [testResetFeedback, setTestResetFeedback] = useState('');
 
   const [manualSearchQuery, setManualSearchQuery] = useState('');
   const [manualSearchResults, setManualSearchResults] = useState<
@@ -1375,11 +1389,37 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
 
       {/* Panel de Control Financiero (Exclusivo Director Fundador) */}
       {isStrictFounder && founderSectionTab === 'finanzas' && (() => {
-        const allFinanceRequests = hasDirectSnapshot
+        const rawFinanceRequests = hasDirectSnapshot
           ? directRequests
           : directRequests.length > 0
           ? directRequests
           : purchaseRequests;
+        const archivedSet = new Set(archivedTestIds);
+        const allFinanceRequests = rawFinanceRequests.filter(
+          (r) => !archivedSet.has(r.id)
+        );
+        const testMatchRegex = /\b(test|prueba|sandbox|demo)\b|\[test\]/i;
+        const candidateTestRequests = allFinanceRequests.filter(
+          (r) =>
+            testMatchRegex.test(r.packageName || '') ||
+            testMatchRegex.test(r.packageId || '') ||
+            testMatchRegex.test(r.gamerTag || '') ||
+            testMatchRegex.test(r.username || '') ||
+            testMatchRegex.test(r.id || '')
+        );
+        const persistArchivedTestIds = (nextIds: string[]) => {
+          const unique = Array.from(new Set(nextIds));
+          setArchivedTestIds(unique);
+          try {
+            window.localStorage.setItem(
+              'codlink_archived_test_records_v1',
+              JSON.stringify(unique)
+            );
+          } catch {
+            // ignore storage quota errors
+          }
+        };
+
         const pendingReqs = allFinanceRequests.filter(
           (r) => r.status === 'pendiente'
         );
@@ -1429,6 +1469,23 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
           )
           .slice(0, 6);
 
+        const creatorLotsAll = allFinanceRequests.filter(
+          (r) => r.requestType === 'creator_event_lot'
+        );
+        const creatorLotsApproved = creatorLotsAll.filter(
+          (r) => r.status === 'aprobado'
+        );
+        const creatorLotsApprovedUsd = creatorLotsApproved.reduce(
+          (s, r) => s + r.usdAmount,
+          0
+        );
+        const creatorApprovedTotal = creatorRequests.filter(
+          (u) => u.creatorStatus === 'approved'
+        ).length;
+        const creatorPendingTotal = creatorRequests.filter(
+          (u) => u.creatorStatus === 'pending' || u.creatorStatus === 'in_review'
+        ).length;
+
         const wheelSummary = metrics?.wheelSummary;
         const wheelRecent = wheelSummary?.recentActivity ?? [];
 
@@ -1444,23 +1501,206 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                   </span>
                 </h2>
                 <p className="mt-0.5 text-xs text-[#9CA3AF]">
-                  Resumen exclusivo para {FOUNDER_GAMER_TAG} ({FOUNDER_EMAIL}) con recargas, paquetes LC, regalos y ruleta.
+                  Resumen exclusivo para {FOUNDER_GAMER_TAG} ({FOUNDER_EMAIL}) con recargas, paquetes LC, regalos, VIP, lotes creador (20%) y ruleta.
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={manualRefreshingMetrics || refreshingPurchases}
-                onClick={() => loadMetrics({ manual: true })}
-                className="min-h-[34px] px-3 py-1 rounded-lg bg-[#15241E] hover:bg-[#1B3128] border border-emerald-500/40 text-xs font-semibold text-[#6EE7B7] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55 transition-colors"
+              <div className="flex flex-wrap items-center gap-2">
+                {archivedTestIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      persistArchivedTestIds([]);
+                      setTestResetFeedback(
+                        'Vista completa restaurada con todos los registros.'
+                      );
+                    }}
+                    className="min-h-[34px] px-3 py-1 rounded-lg bg-[#1A202B] hover:bg-[#232B39] border border-[#38BDF8]/40 text-xs font-semibold text-[#7DD3FC] cursor-pointer transition-colors"
+                  >
+                    Restaurar ({archivedTestIds.length})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTestResetFeedback('');
+                    setTestResetStep(1);
+                  }}
+                  className="min-h-[34px] px-3 py-1 rounded-lg bg-[#241913] hover:bg-[#312119] border border-[#F59E0B]/45 text-xs font-semibold text-[#FDE68A] cursor-pointer transition-colors"
+                >
+                  Limpiar pruebas ({candidateTestRequests.length})
+                </button>
+                <button
+                  type="button"
+                  disabled={manualRefreshingMetrics || refreshingPurchases}
+                  onClick={() => loadMetrics({ manual: true })}
+                  className="min-h-[34px] px-3 py-1 rounded-lg bg-[#15241E] hover:bg-[#1B3128] border border-emerald-500/40 text-xs font-semibold text-[#6EE7B7] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55 transition-colors"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${
+                      manualRefreshingMetrics || refreshingPurchases ? 'animate-spin' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span>{manualRefreshingMetrics ? 'Sincronizando...' : 'Sincronizar'}</span>
+                </button>
+              </div>
+            </div>
+
+            {testResetFeedback && (
+              <div
+                role="status"
+                className="p-2.5 rounded-xl bg-[#11241B] border border-emerald-500/40 text-xs font-semibold text-[#A7F3D0]"
               >
-                <RefreshCw
-                  className={`w-3.5 h-3.5 ${
-                    manualRefreshingMetrics || refreshingPurchases ? 'animate-spin' : ''
-                  }`}
-                  aria-hidden="true"
-                />
-                <span>{manualRefreshingMetrics ? 'Sincronizando...' : 'Sincronizar'}</span>
-              </button>
+                {testResetFeedback}
+              </div>
+            )}
+
+            {/* Confirmación doble para archivar solo registros de prueba (no toca payment-receipts ni historial real) */}
+            {testResetStep > 0 && (
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-label="Confirmar limpieza de registros de prueba"
+                className="p-4 rounded-xl bg-[#1C1610] border border-[#F59E0B]/60 space-y-3"
+              >
+                <p className="text-xs sm:text-sm font-bold text-[#FDE68A]">
+                  {testResetStep === 1
+                    ? 'Paso 1 de 2 · Archivar solo registros de prueba'
+                    : 'Paso 2 de 2 · Confirmación final'}
+                </p>
+                <p className="text-xs text-[#E5E7EB] leading-relaxed">
+                  Se detectaron{' '}
+                  <strong className="font-mono-tabular text-[#FACC15]">
+                    {candidateTestRequests.length}
+                  </strong>{' '}
+                  solicitudes marcadas como prueba (<span className="text-[#9CA3AF]">test / prueba / demo / sandbox</span>). Esta acción solo las archiva en la vista del panel y recalcula los contadores.{' '}
+                  <strong className="text-[#6EE7B7]">
+                    No elimina comprobantes de payment-receipts ni altera el historial real de Supabase.
+                  </strong>
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  {testResetStep === 1 ? (
+                    <button
+                      type="button"
+                      disabled={candidateTestRequests.length === 0}
+                      onClick={() => setTestResetStep(2)}
+                      className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-[#F59E0B] hover:bg-[#FBBF24] disabled:opacity-45 text-[#0A0D12] text-xs font-extrabold cursor-pointer"
+                    >
+                      Continuar al paso 2
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const idsToArchive = candidateTestRequests.map((r) => r.id);
+                        persistArchivedTestIds([
+                          ...archivedTestIds,
+                          ...idsToArchive,
+                        ]);
+                        setTestResetStep(0);
+                        setTestResetFeedback(
+                          `Se archivaron ${idsToArchive.length} registros de prueba y se recalcularon los contadores sin tocar payment-receipts ni historial real.`
+                        );
+                      }}
+                      className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-[#EF4444] hover:bg-[#F87171] text-white text-xs font-extrabold cursor-pointer"
+                    >
+                      Confirmar archivado de pruebas
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setTestResetStep(0)}
+                    className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#1A202B] text-[#CBD5E1] text-xs font-semibold cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Resumen integral de la economía (Solo Fundador · sin contraseñas ni saldos privados) */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <div className="p-3 rounded-xl bg-[#0E1116] border border-[#232D3F]">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#6EE7B7]">
+                  Regalos Tácticos
+                </p>
+                <p className="mt-1 font-display text-xl font-bold font-mono-tabular text-[#F1F3F5]">
+                  {(metrics?.tacticalGiftsSentCount ?? 0).toLocaleString('es-ES')}
+                </p>
+                <p className="text-[10px] text-[#8B93A1]">enviados</p>
+              </div>
+              <div className="p-3 rounded-xl bg-[#0E1116] border border-[#F5C451]/35">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#FDE68A]">
+                  Regalos VIP
+                </p>
+                <p className="mt-1 font-display text-xl font-bold font-mono-tabular text-[#FACC15]">
+                  {(metrics?.vipGiftsSentCount ?? 0).toLocaleString('es-ES')}
+                </p>
+                <p className="text-[10px] text-[#8B93A1]">enviados</p>
+              </div>
+              <div className="p-3 rounded-xl bg-[#0E1116] border border-[#E2A43B]/40">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
+                  Emisiones Fundador
+                </p>
+                <p className="mt-1 font-display text-xl font-bold font-mono-tabular text-[#FDE68A]">
+                  {(metrics?.founderFreeGiftsCount ?? 0).toLocaleString('es-ES')}
+                </p>
+                <p className="text-[10px] text-[#8B93A1]">0 descuento a Eddyboom28</p>
+              </div>
+              <div className="p-3 rounded-xl bg-[#0E1116] border border-[#38BDF8]/35">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#7DD3FC]">
+                  Suscripciones VIP
+                </p>
+                <p className="mt-1 font-display text-xl font-bold font-mono-tabular text-[#E0F2FE]">
+                  {(metrics?.activeVipCount ?? 0).toLocaleString('es-ES')}
+                </p>
+                <p className="text-[10px] text-[#8B93A1]">
+                  {metrics?.giftedByFounderCount ?? 0} regaladas
+                </p>
+              </div>
+              <div className="p-3 rounded-xl bg-[#0E1116] border border-[#A78BFA]/35">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#DDD6FE]">
+                  Lotes Creador (20%)
+                </p>
+                <p className="mt-1 font-display text-xl font-bold font-mono-tabular text-[#F1F3F5]">
+                  {creatorLotsApproved.length.toLocaleString('es-ES')}
+                </p>
+                <p className="text-[10px] text-[#8B93A1] font-mono-tabular">
+                  ${creatorLotsApprovedUsd.toFixed(2)} USD · {creatorLotsAll.filter((r) => r.status === 'pendiente').length} pend.
+                </p>
+              </div>
+              <div className="p-3 rounded-xl bg-[#0E1116] border border-[#2B3548]">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#93C5FD]">
+                  Solicitudes Creadores
+                </p>
+                <p className="mt-1 font-display text-xl font-bold font-mono-tabular text-[#F1F3F5]">
+                  {creatorPendingTotal.toLocaleString('es-ES')}
+                </p>
+                <p className="text-[10px] text-[#8B93A1]">
+                  pend. · {creatorApprovedTotal} aprobados
+                </p>
+              </div>
+              <div className="p-3 rounded-xl bg-[#0E1116] border border-[#2B3548]">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#CBD5E1]">
+                  Usuarios Registrados
+                </p>
+                <p className="mt-1 font-display text-xl font-bold font-mono-tabular text-[#F1F3F5]">
+                  {(metrics?.totalRegisteredUsers ?? 0).toLocaleString('es-ES')}
+                </p>
+                <p className="text-[10px] text-[#8B93A1]">sin claves ni saldos privados</p>
+              </div>
+              <div className="p-3 rounded-xl bg-[#0E1116] border border-[#00E5FF]/35">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#67E8F9]">
+                  Ruleta & Tickets
+                </p>
+                <p className="mt-1 font-display text-xl font-bold font-mono-tabular text-[#F1F3F5]">
+                  {(wheelSummary?.totalSpins ?? 0).toLocaleString('es-ES')}
+                </p>
+                <p className="text-[10px] text-[#8B93A1]">
+                  {wheelSummary?.totalPaidTicketsHeld ?? 0} tickets activos
+                  {wheelSummary?.usedFallback ? ' · respaldo local' : ''}
+                </p>
+              </div>
             </div>
 
             {/* Tarjetas de resumen interactivas (filtran y enfocan la bandeja unificada) */}

@@ -580,10 +580,15 @@ export interface FounderWheelSummary {
   founderTestSpins: number;
   totalPaidTicketsHeld: number;
   recentActivity: FounderWheelActivityRecord[];
+  usedFallback?: boolean;
 }
 
 export interface FounderPanelMetrics {
   topGifts: FounderTopGiftStat[];
+  tacticalGiftsSentCount?: number;
+  vipGiftsSentCount?: number;
+  founderFreeGiftsCount?: number;
+  giftCoinsMovedTotal?: number;
   activeVipCount: number;
   giftedByFounderCount: number;
   totalVipRecordsCount: number;

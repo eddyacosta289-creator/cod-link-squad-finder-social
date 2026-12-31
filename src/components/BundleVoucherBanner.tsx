@@ -37,6 +37,8 @@ interface BundleVoucherBannerProps {
     vouchers: UserBundleVouchers;
   }) => void;
   onVouchersChanged?: (vouchers: UserBundleVouchers) => void;
+  wheelExtraTickets?: number;
+  onOpenWheel?: () => void;
 }
 
 export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
@@ -47,6 +49,8 @@ export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
   compact = false,
   onGiftRedeemed,
   onVouchersChanged,
+  wheelExtraTickets = 0,
+  onOpenWheel,
 }) => {
   const [vouchers, setVouchers] = useState<UserBundleVouchers>(() =>
     getUserBundleVouchers(profile.id)
@@ -139,8 +143,9 @@ export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
 
   const hasPending =
     vouchers.tactical_picks_remaining > 0 || vouchers.vip_picks_remaining > 0;
+  const hasExtraTickets = wheelExtraTickets > 0;
 
-  if (!hasPending && !pickerOpen) {
+  if (!hasPending && !hasExtraTickets && !pickerOpen) {
     return null;
   }
 
@@ -200,7 +205,7 @@ export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
 
   return (
     <>
-      {hasPending && (
+      {(hasPending || hasExtraTickets) && (
         <div
           className={`hud-panel-gold hud-bevel-sm border border-[#F5C451]/75 shadow-[0_0_24px_rgba(245,196,81,0.16)] ${
             compact ? 'p-3 space-y-2' : 'p-4 space-y-3'
@@ -214,7 +219,7 @@ export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
               <div className="min-w-0">
                 <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#F5C451] flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>{highlightLabel || 'Vales pendientes de tu lote'}</span>
+                  <span>{highlightLabel || 'Vales y tickets pendientes'}</span>
                 </p>
                 <p className="mt-0.5 text-xs sm:text-sm font-semibold text-[#F1F3F5] leading-snug">
                   Tienes{' '}
@@ -222,11 +227,15 @@ export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
                     {vouchers.tactical_picks_remaining}
                   </span>{' '}
                   vale{vouchers.tactical_picks_remaining === 1 ? '' : 's'} táctico
-                  {vouchers.tactical_picks_remaining === 1 ? '' : 's'} y{' '}
+                  {vouchers.tactical_picks_remaining === 1 ? '' : 's'},{' '}
                   <span className="font-mono-tabular text-[#F5C451]">
                     {vouchers.vip_picks_remaining}
                   </span>{' '}
-                  vale{vouchers.vip_picks_remaining === 1 ? '' : 's'} VIP pendientes por canjear.
+                  vale{vouchers.vip_picks_remaining === 1 ? '' : 's'} VIP y{' '}
+                  <span className="font-mono-tabular text-[#67E8F9]">
+                    {wheelExtraTickets}
+                  </span>{' '}
+                  ticket{wheelExtraTickets === 1 ? '' : 's'} de ruleta pendientes.
                 </p>
               </div>
             </div>
@@ -252,6 +261,16 @@ export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
                 >
                   <Crown className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Elegir VIP ({vouchers.vip_picks_remaining})</span>
+                </button>
+              )}
+              {hasExtraTickets && onOpenWheel && (
+                <button
+                  type="button"
+                  onClick={onOpenWheel}
+                  className="min-h-[38px] px-3 py-1.5 hud-bevel-btn bg-[#0B2230] hover:bg-[#103044] border border-[#00E5FF]/55 text-[#67E8F9] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Ruleta ({wheelExtraTickets})</span>
                 </button>
               )}
             </div>

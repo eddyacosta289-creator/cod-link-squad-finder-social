@@ -12,6 +12,8 @@ import {
   FounderWheelSummary,
   UserProfile,
 } from '../types/codlink';
+import { ALL_GIFTS_CATALOG } from '../data/gifts';
+import { getCompleteStorageGiftsCatalog } from './giftStorageService';
 import { verifyCurrentSessionIsStrictFounder } from './walletService';
 
 function toFiniteNumber(raw: unknown): number {
@@ -205,19 +207,96 @@ export async function fetchFounderPanelMetrics(
       }
     );
 
+    const catalog = getCompleteStorageGiftsCatalog(ALL_GIFTS_CATALOG);
+    let tacticalGiftsSentCount = 0;
+    let vipGiftsSentCount = 0;
+    let founderFreeGiftsCount = 0;
+    let giftCoinsMovedTotal = 0;
+    for (const stat of topGifts) {
+      const lowerName = stat.giftName.toLowerCase();
+      const matched = catalog.find(
+        (g) => g.name.trim().toLowerCase() === lowerName
+      );
+      const isVipGift = Boolean(matched?.isVipExclusive || matched?.tier === 'vip');
+      if (isVipGift) {
+        vipGiftsSentCount += stat.totalSent;
+      } else {
+        tacticalGiftsSentCount += stat.totalSent;
+      }
+      founderFreeGiftsCount += stat.founderFreeCount;
+      giftCoinsMovedTotal += stat.totalCoinsMoved;
+    }
+
+    let finalWheelActivity = wheelActivity;
+    let wheelUsedFallback = false;
+    if (finalWheelActivity.length === 0 && typeof window !== 'undefined') {
+      try {
+        const localEntries: FounderWheelActivityRecord[] = [];
+        for (let i = 0; i < window.localStorage.length; i++) {
+          const key = window.localStorage.key(i);
+          if (!key || !key.startsWith('codlink_wheel_state_')) continue;
+          const raw = window.localStorage.getItem(key);
+          if (!raw) continue;
+          const parsed = JSON.parse(raw) as {
+            history?: Array<{
+              id?: string;
+              prizeLabel?: string;
+              prizeType?: string;
+              prizeValue?: number;
+              giftId?: string;
+              source?: string;
+              createdAtIso?: string;
+            }>;
+          };
+          const userId = key.replace('codlink_wheel_state_', '');
+          if (Array.isArray(parsed.history)) {
+            for (const h of parsed.history) {
+              localEntries.push({
+                id: String(h.id ?? `local-${i}-${localEntries.length}`),
+                userId,
+                gamerTag: profileMap.get(userId)?.gamerTag,
+                avatarUrl: profileMap.get(userId)?.avatarUrl,
+                prizeLabel: String(h.prizeLabel ?? 'Premio táctico'),
+                prizeType: normalizeWheelPrizeType(h.prizeType),
+                prizeValue: Math.max(1, toFiniteNumber(h.prizeValue ?? 1)),
+                giftId: h.giftId ? String(h.giftId) : null,
+                source: normalizeWheelSpinSource(h.source),
+                createdAt: String(h.createdAtIso ?? new Date().toISOString()),
+              });
+            }
+          }
+        }
+        if (localEntries.length > 0) {
+          localEntries.sort(
+            (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
+          );
+          finalWheelActivity = localEntries.slice(0, 50);
+          wheelUsedFallback = true;
+        }
+      } catch {
+        // ignore localStorage read errors
+      }
+    }
+
     const totalPaidTicketsHeld = rawWheelSpins.reduce((sum, row) => {
-      return sum + toFiniteNumber(row.paid_tickets ?? row.extra_tickets ?? row.tickets ?? 0);
+      return (
+        sum +
+        toFiniteNumber(
+          row.paid_tickets ?? row.extra_tickets ?? row.extra_spins ?? row.tickets ?? 0
+        )
+      );
     }, 0);
 
     const wheelSummary: FounderWheelSummary = {
-      totalSpins: wheelActivity.length,
-      freeSpins: wheelActivity.filter((item) => item.source === 'free').length,
-      ticketSpins: wheelActivity.filter((item) => item.source === 'ticket').length,
-      founderTestSpins: wheelActivity.filter(
+      totalSpins: finalWheelActivity.length,
+      freeSpins: finalWheelActivity.filter((item) => item.source === 'free').length,
+      ticketSpins: finalWheelActivity.filter((item) => item.source === 'ticket').length,
+      founderTestSpins: finalWheelActivity.filter(
         (item) => item.source === 'founder_test'
       ).length,
       totalPaidTicketsHeld,
-      recentActivity: wheelActivity.slice(0, 25),
+      recentActivity: finalWheelActivity.slice(0, 25),
+      usedFallback: wheelUsedFallback,
     };
 
     const activeVipCount = vipSubscriptions.filter((v) => v.isVip).length;
@@ -232,6 +311,10 @@ export async function fetchFounderPanelMetrics(
       ok: true,
       metrics: {
         topGifts,
+        tacticalGiftsSentCount,
+        vipGiftsSentCount,
+        founderFreeGiftsCount,
+        giftCoinsMovedTotal,
         activeVipCount,
         giftedByFounderCount,
         totalVipRecordsCount: vipSubscriptions.length,

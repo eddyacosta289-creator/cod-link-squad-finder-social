@@ -6,6 +6,7 @@ import { formatGiftDateTimeLabel, isSupabaseUuid } from './progressionService';
 
 export const FREE_DAILY_WHEEL_SPINS = 3;
 export const WHEEL_RESET_HOUR_LOCAL = 19; // 7:00 PM
+export const WHEEL_TICKETS_UPDATED_EVENT = 'codlink:wheel-tickets-updated';
 
 export type WheelPrizeType = 'lc' | 'xp' | 'vip_gift' | 'tactical_gift';
 export type WheelSpinSource = 'free' | 'ticket' | 'founder_test';
@@ -400,7 +401,8 @@ function readCountersFromRow(
 ): { freeUsed: number; paidTickets: number; dbDate: string } {
   const dbDate = String(row.spin_date ?? row.last_spin_date ?? cycleKey);
   const rawFree = row.free_used ?? row.free_spins_used ?? 0;
-  const rawPaid = row.paid_tickets ?? row.extra_tickets ?? row.tickets ?? 0;
+  const rawPaid =
+    row.paid_tickets ?? row.extra_tickets ?? row.extra_spins ?? row.tickets ?? 0;
   const updatedAtRaw = row.updated_at ? String(row.updated_at) : '';
   const updatedAtMs = updatedAtRaw ? Date.parse(updatedAtRaw) : NaN;
 

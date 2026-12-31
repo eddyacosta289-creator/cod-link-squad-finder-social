@@ -126,6 +126,8 @@ interface EconomyModalProps {
     vouchers: UserBundleVouchers;
   }) => void;
   onOpenVitrina?: () => void;
+  onOpenWheel?: () => void;
+  wheelExtraTickets?: number;
   onOpenFounderChat?: () => void;
   onOpenFounderPanel?: () => void;
 }
@@ -172,6 +174,8 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
   onWalletTransferCompleted,
   onBundleGiftRedeemed,
   onOpenVitrina,
+  onOpenWheel,
+  wheelExtraTickets = 0,
   onOpenFounderChat,
   onOpenFounderPanel,
 }) => {
@@ -418,6 +422,13 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
     setReceiptFile(null);
     setReceiptPreviewUrl('');
     uploadedReceiptCacheRef.current = null;
+  };
+
+  const openCheckoutForPackage = (pkg: LinkCoinPackage) => {
+    setFeedback('');
+    setSubmitError('');
+    clearSelectedReceipt();
+    setCheckout({ kind: 'coins', pkg });
   };
 
   const handleReceiptFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -702,10 +713,19 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
               <BundleVoucherBanner
                 profile={profile}
                 compact
+                wheelExtraTickets={wheelExtraTickets}
+                onOpenWheel={
+                  onOpenWheel
+                    ? () => {
+                        onClose();
+                        onOpenWheel();
+                      }
+                    : undefined
+                }
                 highlightLabel={
                   approvedBundle
-                    ? `¡${approvedBundle.label} aprobado! Tienes vales listos para canjear`
-                    : '¡Lote aprobado! Tienes vales listos para canjear'
+                    ? `¡${approvedBundle.label} aprobado! Tienes vales y tickets listos`
+                    : '¡Lote aprobado! Tienes vales y tickets listos'
                 }
                 externalOpenToken={voucherOpenToken}
                 externalOpenKind={voucherOpenKind}
@@ -1102,7 +1122,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                         <span>Cambiar captura</span>
                         <input
                           type="file"
-                          accept="image/jpeg,image/png,image/webp,image/gif"
+                          accept="image/*"
                           disabled={submitting}
                           onChange={handleReceiptFileChange}
                           className="sr-only"
@@ -1124,11 +1144,11 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                 <label className="w-full min-h-[48px] px-4 py-3 rounded-xl border-2 border-dashed flex items-center justify-center gap-2 text-xs font-semibold transition-colors bg-[#0B0D10] hover:bg-[#141820] border-[#E2A43B]/55 text-[#FDE68A] cursor-pointer">
                   <ImagePlus className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
                   <span>
-                    Adjuntar captura del comprobante (JPG / PNG / WEBP)
+                    Adjuntar captura del comprobante (JPG / PNG / WEBP · galería Android)
                   </span>
                   <input
                     type="file"
-                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    accept="image/*"
                     disabled={submitting}
                     onChange={handleReceiptFileChange}
                     className="sr-only"
@@ -1252,12 +1272,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
 
                       <button
                         type="button"
-                        onClick={() => {
-                          setFeedback('');
-                          setSubmitError('');
-                          clearSelectedReceipt();
-                          setCheckout({ kind: 'coins', pkg });
-                        }}
+                        onClick={() => openCheckoutForPackage(pkg)}
                         className="min-h-[44px] px-3.5 py-2 hud-bevel-btn bg-[#1D2430] hover:bg-[#252E3D] border border-[#F5C451]/35 text-[11px] sm:text-xs font-bold font-mono-tabular text-[#F5C451] whitespace-nowrap cursor-pointer transition-colors shrink-0"
                       >
                         ${pkg.usdPrice.toFixed(2)} USD
@@ -1374,12 +1389,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
 
                       <button
                         type="button"
-                        onClick={() => {
-                          setFeedback('');
-                          setSubmitError('');
-                          clearSelectedReceipt();
-                          setCheckout({ kind: 'coins', pkg: combo });
-                        }}
+                        onClick={() => openCheckoutForPackage(combo)}
                         className="w-full min-h-[44px] px-4 py-2 hud-bevel-btn bg-[#F5C451] hover:bg-[#FFD166] text-[#0A0D12] text-xs font-extrabold uppercase tracking-wider cursor-pointer transition-colors"
                       >
                         Elegir {combo.label} · ${combo.usdPrice.toFixed(2)} USD
@@ -1494,10 +1504,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                   const chosen =
                     assistedOptions.find((p) => p.id === assistedPresetId) ??
                     ASSISTED_RECHARGE_PRESETS[0];
-                  setFeedback('');
-                  setSubmitError('');
-                  clearSelectedReceipt();
-                  setCheckout({ kind: 'coins', pkg: chosen });
+                  openCheckoutForPackage(chosen);
                 }}
                 className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-[#0EA5E9]/20 hover:bg-[#0EA5E9]/30 border border-[#38BDF8]/55 text-[#E0F2FE] text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >

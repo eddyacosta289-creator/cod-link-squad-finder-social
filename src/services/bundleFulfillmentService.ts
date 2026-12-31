@@ -26,6 +26,7 @@ import {
   fetchUserMedalsPublic,
   grantMedalAsFounder,
 } from './tacticalMedalsService';
+import { WHEEL_TICKETS_UPDATED_EVENT } from './tacticalWheelService';
 import { sendDirectMessageInSupabase } from './directMessagesService';
 import { sendNotificationToRecipientsInSupabase } from './tacticalSquadService';
 import { verifyCurrentSessionIsStrictFounder } from './walletService';
@@ -363,14 +364,15 @@ export async function refreshUserBundleVouchersFromSupabase(
 }
 
 /**
- * Acredita únicamente paid_tickets / extra_tickets en wheel_user_spins sin alterar free_used ni spin_date.
+ * Acredita únicamente paid_tickets / extra_tickets / extra_spins en wheel_user_spins
+ * sin alterar free_used ni spin_date. Emite evento para sincronizar el contador EXTRA en vivo.
  */
 export async function creditWheelTicketsForUser(
   userId: string,
   ticketsToAdd: number
-): Promise<boolean> {
+): Promise<{ ok: boolean; nextPaidTickets?: number }> {
   const safeAdd = Math.max(0, Math.floor(ticketsToAdd));
-  if (safeAdd <= 0 || !isSupabaseUuid(userId)) return false;
+  if (safeAdd <= 0 || !isSupabaseUuid(userId)) return { ok: false };
 
   const nowIso = new Date().toISOString();
   const todayKey = nowIso.slice(0, 10);
@@ -387,25 +389,40 @@ export async function creditWheelTicketsForUser(
       const currentPaid = Math.max(
         0,
         Math.floor(
-          Number(row.paid_tickets ?? row.extra_tickets ?? row.tickets ?? 0) || 0
+          Number(
+            row.paid_tickets ??
+              row.extra_tickets ??
+              row.extra_spins ??
+              row.tickets ??
+              0
+          ) || 0
         )
       );
       const nextPaid = currentPaid + safeAdd;
       const updates: Record<string, unknown>[] = [
         { paid_tickets: nextPaid, updated_at: nowIso },
         { extra_tickets: nextPaid, updated_at: nowIso },
+        { extra_spins: nextPaid, updated_at: nowIso },
         { paid_tickets: nextPaid },
         { extra_tickets: nextPaid },
+        { extra_spins: nextPaid },
       ];
       for (const payload of updates) {
         const upd = await supabase
           .from('wheel_user_spins')
           .update(payload)
           .eq('user_id', userId);
-        if (!upd.error) return true;
+        if (!upd.error) {
+          dispatchSafeEvent(WHEEL_TICKETS_UPDATED_EVENT, {
+            userId,
+            ticketsAdded: safeAdd,
+            totalPaidTickets: nextPaid,
+          });
+          return { ok: true, nextPaidTickets: nextPaid };
+        }
         if (!isMissingSchemaOrTableError(upd.error)) break;
       }
-      return false;
+      return { ok: false };
     }
 
     if (!existingRes.error && !existingRes.data) {
@@ -424,17 +441,31 @@ export async function creditWheelTicketsForUser(
           extra_tickets: safeAdd,
           updated_at: nowIso,
         },
+        {
+          user_id: userId,
+          spin_date: todayKey,
+          free_used: 0,
+          extra_spins: safeAdd,
+          updated_at: nowIso,
+        },
       ];
       for (const payload of inserts) {
         const ins = await supabase.from('wheel_user_spins').insert(payload);
-        if (!ins.error) return true;
+        if (!ins.error) {
+          dispatchSafeEvent(WHEEL_TICKETS_UPDATED_EVENT, {
+            userId,
+            ticketsAdded: safeAdd,
+            totalPaidTickets: safeAdd,
+          });
+          return { ok: true, nextPaidTickets: safeAdd };
+        }
         if (!isMissingSchemaOrTableError(ins.error)) break;
       }
     }
   } catch {
     // ignore optional DB fallback
   }
-  return false;
+  return { ok: false };
 }
 
 export async function grantBundleMedalsToUser(params: {
@@ -512,12 +543,13 @@ export async function fulfillBundleExtrasForApprovedRequest(params: {
   applied: boolean;
   bundle?: BundleSpec;
   medalsGranted: number;
+  wheelTicketsCredited: number;
   summaryText: string;
 }> {
   const { founderProfile, request } = params;
   const spec = resolveBundleSpecFromPurchaseRequest(request);
   if (!spec) {
-    return { applied: false, medalsGranted: 0, summaryText: '' };
+    return { applied: false, medalsGranted: 0, wheelTicketsCredited: 0, summaryText: '' };
   }
 
   if (
@@ -528,13 +560,15 @@ export async function fulfillBundleExtrasForApprovedRequest(params: {
       applied: false,
       bundle: spec,
       medalsGranted: 0,
+      wheelTicketsCredited: 0,
       summaryText: `Los vales de ${spec.label} ya fueron acreditados previamente.`,
     };
   }
 
   inFlightBundleApprovals.add(request.id);
   try {
-    await creditWheelTicketsForUser(request.userId, spec.wheelTickets);
+    const ticketRes = await creditWheelTicketsForUser(request.userId, spec.wheelTickets);
+    const wheelTicketsCredited = ticketRes.ok ? spec.wheelTickets : 0;
 
     const medalsGranted =
       spec.medals > 0
@@ -570,7 +604,7 @@ export async function fulfillBundleExtrasForApprovedRequest(params: {
       source: 'purchase_approved',
       reasonLabel: 'Compra aprobada',
       coinsCredited: spec.coins,
-      wheelTicketsCredited: spec.wheelTickets,
+      wheelTicketsCredited: wheelTicketsCredited,
       medalsCredited: medalsGranted,
       tacticalPicksGranted: spec.tacticalPicks,
       vipPicksGranted: spec.vipPicks,
@@ -582,8 +616,8 @@ export async function fulfillBundleExtrasForApprovedRequest(params: {
     });
 
     const summaryText = `+${spec.wheelTickets} tickets de ruleta${
-      medalsGranted > 0 ? `, ${medalsGranted} medallas` : ''
-    }, ${spec.tacticalPicks} vales tácticos y ${spec.vipPicks} vales VIP listos para canjear en Vitrina.`;
+      ticketRes.ok ? ' (acreditados en EXTRA)' : ''
+    }${medalsGranted > 0 ? `, ${medalsGranted} medallas` : ''}, ${spec.tacticalPicks} vales tácticos y ${spec.vipPicks} vales VIP listos para canjear en Vitrina.`;
 
     if (request.userId !== founderProfile.id && isSupabaseUuid(request.userId)) {
       const priorityTitle = `⚡ ¡${spec.label} Aprobado! Canjea tus vales`;
@@ -605,16 +639,29 @@ export async function fulfillBundleExtrasForApprovedRequest(params: {
         playersById: {},
         content: `⚡ [AVISO PRIORITARIO · ${spec.label.toUpperCase()} APROBADO]\nTu pago de ${spec.label} fue aprobado.\n• +${spec.coins.toLocaleString(
           'es-ES'
-        )} LC acreditados\n• +${spec.wheelTickets} tickets de ruleta${
+        )} LC acreditados\n• +${spec.wheelTickets} tickets de ruleta (sumados a tu contador EXTRA)${
           medalsGranted > 0 ? `\n• +${medalsGranted} medallas tácticas` : ''
         }\n• ${spec.tacticalPicks} vales tácticos y ${spec.vipPicks} vales VIP listos para canjear.\n\nAbre tu Monedero o Vitrina y toca "Aprobado" o "Elegir Tácticos / VIP" para reclamar tus regalos.`,
       }).catch(() => {});
     }
 
+    // Enviar aviso privado de confirmación/desglose exacto a Eddyboom28
+    sendDirectMessageInSupabase({
+      receiverId: founderProfile.id,
+      currentUser: founderProfile,
+      playersById: {},
+      content: `📋 [RESUMEN PRIVADO · ${spec.label.toUpperCase()} APROBADO]\nDestinatario: ${request.gamerTag}\n• +${spec.coins.toLocaleString(
+        'es-ES'
+      )} LC\n• +${spec.tacticalPicks} vales tácticos\n• +${spec.vipPicks} vales VIP\n• +${spec.wheelTickets} tickets de ruleta${
+        ticketRes.ok ? ' ✅ acreditados en EXTRA' : ' ⚠️ revisar tabla wheel_user_spins'
+      }${medalsGranted > 0 ? `\n• +${medalsGranted} medallas` : ''}`,
+    }).catch(() => {});
+
     return {
       applied: true,
       bundle: spec,
       medalsGranted,
+      wheelTicketsCredited,
       summaryText,
     };
   } finally {

@@ -285,8 +285,15 @@ import {
 } from './services/tacticalSquadService';
 import { trackMeritAction } from './services/tacticalMedalsService';
 import {
+  BUNDLE_VOUCHERS_UPDATED_EVENT,
+  UserBundleVouchers,
+  getUserBundleVouchers,
+  refreshUserBundleVouchersFromSupabase,
+} from './services/bundleFulfillmentService';
+import {
   DEFAULT_WHEEL_PRIZES,
   FREE_DAILY_WHEEL_SPINS,
+  WHEEL_TICKETS_UPDATED_EVENT,
   WheelPrize,
   WheelState,
   WheelTicketPack,
@@ -638,6 +645,8 @@ export default function App() {
     createEmptyWheelState()
   );
   const [wheelLoading, setWheelLoading] = useState(false);
+  const [walletBundleVouchers, setWalletBundleVouchers] =
+    useState<UserBundleVouchers | null>(null);
   const [socialSnapshot, setSocialSnapshot] = useState<SocialRealtimeSnapshot>({
     onlinePublicPlayers: [],
     onlineFriends: [],
@@ -727,6 +736,72 @@ export default function App() {
       });
     return () => {
       active = false;
+    };
+  }, [profile?.id]);
+
+  // Sincronización en vivo de vales de lote y tickets extra de ruleta (badge rojo del Monedero + EXTRA)
+  useEffect(() => {
+    const uid = profile?.id;
+    if (!uid) {
+      setWalletBundleVouchers(null);
+      return;
+    }
+    let cancelled = false;
+    setWalletBundleVouchers(getUserBundleVouchers(uid));
+    refreshUserBundleVouchersFromSupabase(uid)
+      .then((fresh) => {
+        if (!cancelled) setWalletBundleVouchers(fresh);
+      })
+      .catch(() => {});
+
+    const onVouchersUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<UserBundleVouchers>).detail;
+      if (detail && detail.userId === uid) {
+        setWalletBundleVouchers(detail);
+      } else {
+        setWalletBundleVouchers(getUserBundleVouchers(uid));
+      }
+    };
+
+    const onWheelTicketsUpdated = (ev: Event) => {
+      const detail = (
+        ev as CustomEvent<{
+          userId?: string;
+          ticketsAdded?: number;
+          totalPaidTickets?: number;
+        }>
+      ).detail;
+      if (detail?.userId === uid && typeof detail.totalPaidTickets === 'number') {
+        const nextTotal = Math.max(0, Math.floor(detail.totalPaidTickets));
+        setWheelState((prev) => ({
+          ...prev,
+          extraTickets: nextTotal,
+        }));
+      }
+      if (detail?.userId === uid) {
+        fetchWheelStateAndPrizes(uid)
+          .then((res) => {
+            if (!cancelled) {
+              setWheelPrizes(res.prizes);
+              setWheelState(res.state);
+            }
+          })
+          .catch(() => {});
+      }
+    };
+
+    window.addEventListener(BUNDLE_VOUCHERS_UPDATED_EVENT, onVouchersUpdated);
+    window.addEventListener(WHEEL_TICKETS_UPDATED_EVENT, onWheelTicketsUpdated);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(
+        BUNDLE_VOUCHERS_UPDATED_EVENT,
+        onVouchersUpdated
+      );
+      window.removeEventListener(
+        WHEEL_TICKETS_UPDATED_EVENT,
+        onWheelTicketsUpdated
+      );
     };
   }, [profile?.id]);
 
@@ -6539,6 +6614,15 @@ export default function App() {
         fetchWalletTransactions(profile.id, socialSnapshot.playersById)
           .then(setWalletTransactions)
           .catch(() => {});
+        fetchWheelStateAndPrizes(req.userId === profile.id ? profile.id : profile.id)
+          .then((w) => {
+            if (req.userId === profile.id) {
+              setWheelPrizes(w.prizes);
+              setWheelState(w.state);
+            }
+          })
+          .catch(() => {});
+        setWalletBundleVouchers(getUserBundleVouchers(profile.id));
       }
       showXpFeedback(res.message, true);
       if (
@@ -8876,11 +8960,13 @@ export default function App() {
   );
   const pendingFriendRequestsCount = incomingPendingPlayers.length;
   const pendingPurchaseRequestsCount = isFounderAccount
-    ? Math.max(
-        founderPendingPurchaseCount,
-        purchaseRequests.filter((r) => r.status === 'pendiente').length
-      )
+    ? purchaseRequests.filter((r) => r.status === 'pendiente').length ||
+      founderPendingPurchaseCount
     : 0;
+  const walletPendingBadgeCount =
+    (walletBundleVouchers?.tactical_picks_remaining ?? 0) +
+    (walletBundleVouchers?.vip_picks_remaining ?? 0) +
+    Math.max(0, wheelState.extraTickets);
 
   return (
     <div className="min-h-dvh w-full max-w-full overflow-x-hidden bg-transparent text-[#F1F3F5] flex flex-col">
@@ -8897,6 +8983,7 @@ export default function App() {
           FREE_DAILY_WHEEL_SPINS - wheelState.freeSpinsUsed
         )}
         wheelExtraTickets={wheelState.extraTickets}
+        walletPendingBadgeCount={walletPendingBadgeCount}
         hasAppUpdate={hasAppUpdate}
         isUpdatingApp={isUpdatingApp}
         onUpdateApp={handleUpdateApp}
@@ -9858,6 +9945,11 @@ export default function App() {
             setEconomyModalState({ open: false });
             setRefugioInitialTab('regalos');
             handleNavigate('refugio');
+          }}
+          wheelExtraTickets={wheelState.extraTickets}
+          onOpenWheel={() => {
+            setEconomyModalState({ open: false });
+            setWheelModalOpen(true);
           }}
           onWalletTransferCompleted={({ recipient, amount, gift, result }) => {
             if (

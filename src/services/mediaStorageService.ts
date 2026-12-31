@@ -1084,7 +1084,87 @@ export async function resolvePaymentReceiptDisplayUrl(
 }
 
 export function validatePaymentReceiptFile(file: File): void {
-  validateImageFile(file);
+  if (!file || file.size <= 0) {
+    throw new Error('La captura seleccionada está vacía.');
+  }
+  const mime = normalizeMime(file.type);
+  const fileExt = file.name.split('.').pop()?.trim().toLowerCase() ?? '';
+  const hasKnownExt = Boolean(IMAGE_EXT_MIME[fileExt]);
+  const hasKnownMime = Boolean(IMAGE_MIME_EXT[mime]);
+  if (!hasKnownMime && !hasKnownExt && !mime.startsWith('image/')) {
+    throw new Error('Formato de imagen no permitido. Usa JPG, PNG, WEBP o GIF.');
+  }
+  if (file.size > 20 * 1024 * 1024) {
+    throw new Error('La imagen seleccionada es demasiado pesada (máx. 20 MB antes de comprimir).');
+  }
+}
+
+async function prepareReceiptImageForUpload(file: File): Promise<{
+  blob: Blob;
+  mime: string;
+  ext: string;
+}> {
+  validatePaymentReceiptFile(file);
+  const rawMime = normalizeMime(file.type);
+  const fileExt = file.name.split('.').pop()?.trim().toLowerCase() ?? '';
+  const isGif = rawMime === 'image/gif' || fileExt === 'gif';
+  if (isGif && file.size <= MAX_MEDIA_BYTES) {
+    return { blob: file, mime: 'image/gif', ext: 'gif' };
+  }
+
+  // Optimiza capturas de galería Android (peso alto, resolución 4K o formato sin MIME estándar)
+  if (typeof document !== 'undefined' && typeof Image !== 'undefined') {
+    const objectUrl = URL.createObjectURL(file);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('decode_failed'));
+        el.src = objectUrl;
+      });
+      const maxDim = 1600;
+      const srcW = img.naturalWidth || img.width;
+      const srcH = img.naturalHeight || img.height;
+      const shouldCompress =
+        file.size > 1.6 * 1024 * 1024 ||
+        srcW > maxDim ||
+        srcH > maxDim ||
+        !IMAGE_MIME_EXT[rawMime];
+
+      if (shouldCompress && srcW > 0 && srcH > 0) {
+        const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
+        const targetW = Math.max(1, Math.round(srcW * scale));
+        const targetH = Math.max(1, Math.round(srcH * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          const compressed = await new Promise<Blob | null>((resolve) =>
+            canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.86)
+          );
+          if (compressed && compressed.size > 0 && compressed.size <= MAX_MEDIA_BYTES) {
+            return { blob: compressed, mime: 'image/jpeg', ext: 'jpg' };
+          }
+          // Segunda pasada si sigue muy pesada
+          const smaller = await new Promise<Blob | null>((resolve) =>
+            canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.72)
+          );
+          if (smaller && smaller.size > 0 && smaller.size <= MAX_MEDIA_BYTES) {
+            return { blob: smaller, mime: 'image/jpeg', ext: 'jpg' };
+          }
+        }
+      }
+    } catch {
+      // Fallback a validación estándar
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+
+  const { mime, ext } = validateImageFile(file);
+  return { blob: file, mime, ext };
 }
 
 function mapPrivateReceiptUploadError(rawMessage?: string | null): string {
@@ -1110,12 +1190,12 @@ function mapPrivateReceiptUploadError(rawMessage?: string | null): string {
 
 export async function uploadPaymentReceiptMedia(file: File): Promise<string> {
   const authUid = await requireAuthenticatedUserId();
-  const { mime, ext } = validateImageFile(file);
+  const { blob, mime, ext } = await prepareReceiptImageForUpload(file);
   const objectName = `${authUid}/${Date.now()}-${randomSuffix()}.${ext}`;
 
   const { error } = await supabase.storage
     .from(PAYMENT_RECEIPTS_BUCKET)
-    .upload(objectName, file, {
+    .upload(objectName, blob, {
       contentType: mime,
       upsert: false,
       cacheControl: '3600',

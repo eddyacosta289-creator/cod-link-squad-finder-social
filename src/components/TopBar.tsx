@@ -41,6 +41,7 @@ interface TopBarProps {
   onlinePlayersCount: number;
   wheelFreeRemaining?: number;
   wheelExtraTickets?: number;
+  walletPendingBadgeCount?: number;
   hasAppUpdate?: boolean;
   isUpdatingApp?: boolean;
   onUpdateApp?: () => void;
@@ -67,6 +68,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onlinePlayersCount,
   wheelFreeRemaining = 0,
   wheelExtraTickets = 0,
+  walletPendingBadgeCount = 0,
   hasAppUpdate = false,
   isUpdatingApp = false,
   onUpdateApp,
@@ -462,11 +464,23 @@ export const TopBar: React.FC<TopBarProps> = ({
             <button
               type="button"
               onClick={() => onOpenEconomy('wallet')}
-              aria-label={t('myWallet')}
+              aria-label={
+                walletPendingBadgeCount > 0
+                  ? `${t('myWallet')} (${walletPendingBadgeCount})`
+                  : t('myWallet')
+              }
               title={t('myWallet')}
-              className="md:hidden w-8 h-8 sm:w-[34px] sm:h-[34px] hud-bevel-sm bg-[#0F2418] hover:bg-[#153322] border border-[#22C55E]/70 flex items-center justify-center text-[#4ADE80] shadow-[0_0_10px_rgba(34,197,94,0.2)] transition-colors shrink-0 cursor-pointer"
+              className="relative md:hidden w-8 h-8 sm:w-[34px] sm:h-[34px] hud-bevel-sm bg-[#0F2418] hover:bg-[#153322] border border-[#22C55E]/70 flex items-center justify-center text-[#4ADE80] shadow-[0_0_10px_rgba(34,197,94,0.2)] transition-colors shrink-0 cursor-pointer"
             >
               <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FACC15]" aria-hidden="true" />
+              {walletPendingBadgeCount > 0 && (
+                <span
+                  aria-label={`${walletPendingBadgeCount}`}
+                  className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#FF4D4D] text-[#FFFFFF] text-[9px] font-bold font-mono-tabular flex items-center justify-center shadow-[0_0_8px_rgba(255,77,77,0.85)] ring-2 ring-[#0A0D12]"
+                >
+                  {walletPendingBadgeCount > 99 ? '99+' : walletPendingBadgeCount}
+                </span>
+              )}
             </button>
           </div>
 
@@ -504,7 +518,12 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={() => onOpenEconomy('wallet')}
-            className="hidden md:flex min-h-[34px] px-2.5 sm:px-3 py-1 rounded-full bg-gradient-to-r from-[#0F2418] via-[#153322] to-[#0F2418] hover:from-[#153322] hover:to-[#1B422C] border border-[#22C55E]/70 shadow-[0_0_12px_rgba(34,197,94,0.2)] items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            aria-label={
+              walletPendingBadgeCount > 0
+                ? `${t('myWallet')} (${walletPendingBadgeCount})`
+                : t('myWallet')
+            }
+            className="relative hidden md:flex min-h-[34px] px-2.5 sm:px-3 py-1 rounded-full bg-gradient-to-r from-[#0F2418] via-[#153322] to-[#0F2418] hover:from-[#153322] hover:to-[#1B422C] border border-[#22C55E]/70 shadow-[0_0_12px_rgba(34,197,94,0.2)] items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             title={t('myWallet')}
           >
             <Coins
@@ -523,6 +542,14 @@ export const TopBar: React.FC<TopBarProps> = ({
                   )}
                   <span className="hidden sm:inline"> LC</span>
                 </span>
+              </span>
+            )}
+            {walletPendingBadgeCount > 0 && (
+              <span
+                aria-label={`${walletPendingBadgeCount}`}
+                className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#FF4D4D] text-[#FFFFFF] text-[9px] font-bold font-mono-tabular flex items-center justify-center shadow-[0_0_8px_rgba(255,77,77,0.85)] ring-2 ring-[#0A0D12]"
+              >
+                {walletPendingBadgeCount > 99 ? '99+' : walletPendingBadgeCount}
               </span>
             )}
           </button>

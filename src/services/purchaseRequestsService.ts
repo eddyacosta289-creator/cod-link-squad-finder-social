@@ -25,6 +25,10 @@ import {
 } from './walletService';
 import { fulfillBundleExtrasForApprovedRequest } from './bundleFulfillmentService';
 import {
+  PROMOTIONAL_COMBO_BUNDLES,
+  VIP_SUBSCRIPTION_PRICE_USD,
+} from '../data/seedFeed';
+import {
   CREATOR_EVENT_LOT_PACKAGE_PREFIX,
   addLotToCreatorBagOnApproval,
   isCreatorEventLotRequest,
@@ -128,6 +132,34 @@ export function mapPurchaseRequestRow(
   const paymentMethod: 'paypal' | 'binance_pay' =
     rawMethod.includes('binance') ? 'binance_pay' : 'paypal';
 
+  const rawPkgName = String(
+    row.package_name ||
+      (reqType === 'vip'
+        ? 'Suscripción VIP COD LINK (1 mes)'
+        : 'Paquete Link Coins')
+  ).trim();
+  const matchedCombo = PROMOTIONAL_COMBO_BUNDLES.find(
+    (b) =>
+      b.id.toLowerCase() === rawPkgId ||
+      rawPkgName.toLowerCase().includes(b.label.toLowerCase())
+  );
+  const rawCoins = Math.max(0, Math.floor(Number(row.coins_amount ?? 0) || 0));
+  const rawUsd = Math.max(0, Number(row.usd_amount ?? 0) || 0);
+  const resolvedCoins =
+    rawCoins > 0
+      ? rawCoins
+      : reqType === 'link_coins' && matchedCombo
+      ? matchedCombo.coins + matchedCombo.bonusCoins
+      : 0;
+  const resolvedUsd =
+    rawUsd > 0
+      ? rawUsd
+      : reqType === 'vip'
+      ? VIP_SUBSCRIPTION_PRICE_USD
+      : matchedCombo
+      ? matchedCombo.usdPrice
+      : 0;
+
   return {
     id: String(row.id),
     userId: String(row.user_id ?? '').trim(),
@@ -148,14 +180,9 @@ export function mapPurchaseRequestRow(
     gameId: String(row.game_id || '').trim(),
     requestType: reqType,
     packageId: row.package_id ? String(row.package_id).trim() : undefined,
-    packageName: String(
-      row.package_name ||
-        (reqType === 'vip'
-          ? 'Suscripción VIP COD LINK (1 mes)'
-          : 'Paquete Link Coins')
-    ).trim(),
-    coinsAmount: Math.max(0, Math.floor(Number(row.coins_amount ?? 0) || 0)),
-    usdAmount: Math.max(0, Number(row.usd_amount ?? 0) || 0),
+    packageName: rawPkgName,
+    coinsAmount: resolvedCoins,
+    usdAmount: resolvedUsd,
     paymentMethod,
     receiptUrl: sanitizeSafeUrl(row.receipt_url),
     status: normalizePurchaseStatus(row.status),
@@ -229,8 +256,28 @@ export async function createPurchaseRequestInSupabase(input: {
     throw new Error('Inicia sesión para enviar tu solicitud de compra.');
   }
 
-  const cleanCoins = Math.max(0, Math.floor(Number(input.coinsAmount) || 0));
-  const cleanUsd = Number(Math.max(0, input.usdAmount).toFixed(2));
+  const matchedInputCombo = PROMOTIONAL_COMBO_BUNDLES.find(
+    (b) =>
+      b.id.toLowerCase() === input.packageId.trim().toLowerCase() ||
+      input.packageName.toLowerCase().includes(b.label.toLowerCase())
+  );
+  const rawCleanCoins = Math.max(0, Math.floor(Number(input.coinsAmount) || 0));
+  const rawCleanUsd = Number(Math.max(0, Number(input.usdAmount) || 0).toFixed(2));
+  const cleanCoins =
+    rawCleanCoins > 0
+      ? rawCleanCoins
+      : input.requestType === 'link_coins' && matchedInputCombo
+      ? matchedInputCombo.coins + matchedInputCombo.bonusCoins
+      : 0;
+  const cleanUsd =
+    rawCleanUsd > 0
+      ? rawCleanUsd
+      : input.requestType === 'vip'
+      ? VIP_SUBSCRIPTION_PRICE_USD
+      : matchedInputCombo
+      ? matchedInputCombo.usdPrice
+      : 0;
+
   const payload = {
     user_id: authUid,
     username: input.currentUser.gamerTag,
