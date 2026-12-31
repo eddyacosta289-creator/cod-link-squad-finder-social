@@ -684,6 +684,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
     action: 'approve' | 'pending' | 'cancel'
   ) => {
     if (!isStrictFounder || purchaseBusyId) return;
+    if (action === 'approve' && req.status === 'aprobado') return;
     const handler =
       action === 'approve'
         ? onApprovePurchaseRequest

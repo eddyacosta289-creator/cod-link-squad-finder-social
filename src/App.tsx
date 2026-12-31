@@ -202,7 +202,8 @@ import {
   verifyAndSyncGiftTransactionInSupabase,
 } from './services/progressionService';
 import {
-  approvePurchaseRequestAsFounder,
+  PURCHASE_REQUEST_APPROVED_EVENT,
+  approvePurchaseRequest,
   cancelPurchaseRequestAsFounder,
   createPurchaseRequestInSupabase,
   deletePurchaseRequestAsFounder,
@@ -796,8 +797,30 @@ export default function App() {
       }
     };
 
+    const onPurchaseApproved = (ev: Event) => {
+      const detail = (
+        ev as CustomEvent<{
+          requestId?: string;
+          userId?: string;
+        }>
+      ).detail;
+      if (detail?.userId === uid) {
+        setWalletBundleVouchers(getUserBundleVouchers(uid));
+        refreshPurchaseRequestsNow().catch(() => {});
+        fetchWheelStateAndPrizes(uid)
+          .then((res) => {
+            if (!cancelled) {
+              setWheelPrizes(res.prizes);
+              setWheelState(res.state);
+            }
+          })
+          .catch(() => {});
+      }
+    };
+
     window.addEventListener(BUNDLE_VOUCHERS_UPDATED_EVENT, onVouchersUpdated);
     window.addEventListener(WHEEL_TICKETS_UPDATED_EVENT, onWheelTicketsUpdated);
+    window.addEventListener(PURCHASE_REQUEST_APPROVED_EVENT, onPurchaseApproved);
     return () => {
       cancelled = true;
       window.removeEventListener(
@@ -807,6 +830,10 @@ export default function App() {
       window.removeEventListener(
         WHEEL_TICKETS_UPDATED_EVENT,
         onWheelTicketsUpdated
+      );
+      window.removeEventListener(
+        PURCHASE_REQUEST_APPROVED_EVENT,
+        onPurchaseApproved
       );
     };
   }, [profile?.id, purchaseRequests]);
@@ -3232,6 +3259,12 @@ export default function App() {
                 });
               }
               refreshOwnWalletAndProfileFromDb(supabaseUserId).catch(() => {});
+              fetchWheelStateAndPrizes(supabaseUserId)
+                .then((w) => {
+                  setWheelPrizes(w.prizes);
+                  setWheelState(w.state);
+                })
+                .catch(() => {});
             }
             refreshPurchaseRequestsFromDb(
               supabaseUserId,
@@ -6603,12 +6636,14 @@ export default function App() {
   const handleApprovePurchaseRequest = async (
     req: PurchaseRequestRecord
   ): Promise<{ ok: boolean; message: string }> => {
-    const res = await approvePurchaseRequestAsFounder(req, profile);
+    const res = await approvePurchaseRequest(req, profile);
     if (res.ok) {
+      let nextListSnapshot: PurchaseRequestRecord[] = [];
       setPurchaseRequests((prev) => {
         const next = prev.map((item) =>
           item.id === req.id ? { ...item, status: 'aprobado' as const } : item
         );
+        nextListSnapshot = next;
         setFounderPendingPurchaseCount(
           next.filter((r) => r.status === 'pendiente').length
         );
@@ -6620,15 +6655,22 @@ export default function App() {
         fetchWalletTransactions(profile.id, socialSnapshot.playersById)
           .then(setWalletTransactions)
           .catch(() => {});
-        fetchWheelStateAndPrizes(req.userId === profile.id ? profile.id : profile.id)
-          .then((w) => {
-            if (req.userId === profile.id) {
+        if (req.userId === profile.id) {
+          reconcileApprovedBundleVouchersForUser(
+            profile.id,
+            nextListSnapshot.length > 0 ? nextListSnapshot : [req]
+          )
+            .then(setWalletBundleVouchers)
+            .catch(() => {
+              setWalletBundleVouchers(getUserBundleVouchers(profile.id));
+            });
+          fetchWheelStateAndPrizes(profile.id)
+            .then((w) => {
               setWheelPrizes(w.prizes);
               setWheelState(w.state);
-            }
-          })
-          .catch(() => {});
-        setWalletBundleVouchers(getUserBundleVouchers(profile.id));
+            })
+            .catch(() => {});
+        }
       }
       showXpFeedback(res.message, true);
       if (

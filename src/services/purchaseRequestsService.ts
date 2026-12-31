@@ -646,7 +646,91 @@ export async function creditLinkCoinsDirectAsFounder(params: {
   return { ok: true };
 }
 
-export async function approvePurchaseRequestAsFounder(
+export const PURCHASE_REQUEST_APPROVED_EVENT =
+  'codlink:purchase-request-approved';
+
+const inFlightPurchaseApprovals = new Set<string>();
+
+function dispatchPurchaseApprovedEvent(request: PurchaseRequestRecord): void {
+  try {
+    if (typeof window === 'undefined') return;
+    window.dispatchEvent(
+      new CustomEvent(PURCHASE_REQUEST_APPROVED_EVENT, {
+        detail: {
+          requestId: request.id,
+          userId: request.userId,
+          packageId: request.packageId,
+          requestType: request.requestType,
+          status: 'aprobado',
+        },
+      })
+    );
+  } catch {
+    // ignore
+  }
+}
+
+async function finalizeApprovedPurchaseExtras(params: {
+  request: PurchaseRequestRecord;
+  founderId: string;
+  currentUser?: UserProfile | null;
+}): Promise<{ bundleNote: string; bundleApplied: boolean }> {
+  const { request, founderId, currentUser } = params;
+  let bundleNote = '';
+  let bundleApplied = false;
+
+  if (request.requestType !== 'vip' && currentUser) {
+    const bundleRes = await fulfillBundleExtrasForApprovedRequest({
+      founderProfile: currentUser,
+      request,
+    }).catch(() => null);
+    if (bundleRes?.applied) {
+      bundleApplied = true;
+      if (bundleRes.summaryText) {
+        bundleNote = ` ${bundleRes.summaryText}`;
+      }
+    }
+  }
+
+  if (!bundleApplied && request.userId !== founderId) {
+    const isVip = request.requestType === 'vip';
+    const creditsText = Math.max(0, Math.floor(request.coinsAmount)).toLocaleString(
+      'es-ES'
+    );
+    const priorityTitle = isVip
+      ? '⚡ ¡Compra VIP aprobada!'
+      : `⚡ ¡Compra aprobada! +${creditsText} LC`;
+    const priorityMsg = isVip
+      ? `${FOUNDER_GAMER_TAG} aprobó tu comprobante por ${request.packageName}. Tu Suscripción VIP de 30 días ya está activa.`
+      : `${FOUNDER_GAMER_TAG} aprobó tu pago por ${request.packageName} y acreditó +${creditsText} Link Coins en tu monedero.`;
+
+    sendNotificationToRecipientsInSupabase({
+      recipientIds: [request.userId],
+      senderId: founderId,
+      type: isVip ? 'vip_paid' : 'coins',
+      title: priorityTitle,
+      message: priorityMsg,
+    }).catch(() => {});
+
+    if (currentUser) {
+      sendDirectMessageInSupabase({
+        receiverId: request.userId,
+        currentUser,
+        playersById: {},
+        content: `⚡ [AVISO PRIORITARIO · COMPRA APROBADA]\n${priorityMsg}`,
+      }).catch(() => {});
+    }
+  }
+
+  dispatchPurchaseApprovedEvent(request);
+  return { bundleNote, bundleApplied };
+}
+
+/**
+ * Función única compartida e idempotente por request.id para aprobar compras y lotes
+ * desde el Chat Privado o desde el Panel del Fundador en TODAS las cuentas.
+ */
+export async function approvePurchaseRequest(
   request: PurchaseRequestRecord,
   currentUser?: UserProfile | null
 ): Promise<{ ok: boolean; message: string }> {
@@ -667,233 +751,180 @@ export async function approvePurchaseRequestAsFounder(
     };
   }
 
-  // Opción A: Lotes prepagados para Eventos de Creadores Verificados (20% OFF)
-  // Se suman EXCLUSIVAMENTE a la Bolsa de Lotes de Eventos del creador, NO a su inventario personal.
-  if (isCreatorEventLotRequest(request)) {
+  if (inFlightPurchaseApprovals.has(request.id)) {
+    return {
+      ok: false,
+      message: 'Esta solicitud ya se está aprobando. Espera un momento.',
+    };
+  }
+
+  inFlightPurchaseApprovals.add(request.id);
+  try {
+    // Opción A: Lotes prepagados para Eventos de Creadores Verificados (20% OFF)
+    // Se suman EXCLUSIVAMENTE a la Bolsa de Lotes de Eventos del creador, NO a su inventario personal.
+    if (isCreatorEventLotRequest(request)) {
+      const updateRes = await updatePurchaseStatusRow(request.id, 'aprobado', true);
+      if (!updateRes.ok) {
+        return {
+          ok: false,
+          message:
+            updateRes.errorMessage ||
+            'No se pudo aprobar la compra de lote para evento.',
+        };
+      }
+      if (!currentUser) {
+        dispatchPurchaseApprovedEvent(request);
+        return {
+          ok: true,
+          message: `Solicitud ${request.packageName} aprobada para ${request.gamerTag}.`,
+        };
+      }
+      const bagRes = await addLotToCreatorBagOnApproval({
+        founderProfile: currentUser,
+        request,
+      });
+      if (!bagRes.ok) {
+        return {
+          ok: false,
+          message: bagRes.message,
+        };
+      }
+      dispatchPurchaseApprovedEvent(request);
+      return {
+        ok: true,
+        message: bagRes.message,
+      };
+    }
+
+    // Preferir RPC atómico SECURITY DEFINER en Supabase cuando esté desplegado
+    try {
+      const { data: rpcData, error: rpcErr } = await supabase.rpc(
+        'founder_approve_purchase_request',
+        { p_request_id: request.id }
+      );
+      if (!rpcErr) {
+        const obj = (rpcData ?? {}) as {
+          ok?: boolean;
+          error?: string;
+          message?: string;
+        };
+        if (obj.ok === false) {
+          return {
+            ok: false,
+            message: obj.error || obj.message || 'No se pudo aprobar la solicitud.',
+          };
+        }
+
+        const { bundleNote } = await finalizeApprovedPurchaseExtras({
+          request,
+          founderId: founderCheck.userId,
+          currentUser,
+        });
+
+        return {
+          ok: true,
+          message:
+            (obj.message ||
+              (request.requestType === 'vip'
+                ? `Compra VIP aprobada para ${request.gamerTag}. Membresía activa por 30 días.`
+                : `Pago aprobado: se acreditaron +${Math.max(
+                    0,
+                    Math.floor(request.coinsAmount)
+                  ).toLocaleString('es-ES')} LC a ${request.gamerTag}.`)) +
+            bundleNote,
+        };
+      }
+      if (!isRpcMissingError(rpcErr)) {
+        return {
+          ok: false,
+          message: rpcErr.message || 'No se pudo aprobar la solicitud en Supabase.',
+        };
+      }
+    } catch {
+      // Respaldo a flujo RLS-protected si el RPC aún no está desplegado
+    }
+
     const updateRes = await updatePurchaseStatusRow(request.id, 'aprobado', true);
     if (!updateRes.ok) {
       return {
         ok: false,
         message:
-          updateRes.errorMessage ||
-          'No se pudo aprobar la compra de lote para evento.',
+          updateRes.errorMessage || 'No se pudo aprobar la solicitud.',
       };
     }
-    if (!currentUser) {
-      return {
-        ok: true,
-        message: `Solicitud ${request.packageName} aprobada para ${request.gamerTag}.`,
-      };
-    }
-    const bagRes = await addLotToCreatorBagOnApproval({
-      founderProfile: currentUser,
-      request,
-    });
-    if (!bagRes.ok) {
-      return {
-        ok: false,
-        message: bagRes.message,
-      };
-    }
-    return {
-      ok: true,
-      message: bagRes.message,
-    };
-  }
 
-  // Preferir RPC atómico SECURITY DEFINER en Supabase cuando esté desplegado
-  try {
-    const { data: rpcData, error: rpcErr } = await supabase.rpc(
-      'founder_approve_purchase_request',
-      { p_request_id: request.id }
-    );
-    if (!rpcErr) {
-      const obj = (rpcData ?? {}) as { ok?: boolean; error?: string; message?: string };
-      if (obj.ok === false) {
+    if (request.requestType === 'vip') {
+      const vipRes = await activatePaidVipViaRpc(request.userId);
+      if (!vipRes.ok) {
+        await updatePurchaseStatusRow(request.id, 'pendiente', false).catch(
+          () => {}
+        );
         return {
           ok: false,
-          message: obj.error || obj.message || 'No se pudo aprobar la solicitud.',
+          message: vipRes.message || 'No se pudo activar la membresía VIP.',
         };
       }
-      let bundleNote = '';
-      let bundleApplied = false;
-      if (request.requestType !== 'vip' && currentUser) {
-        const bundleRes = await fulfillBundleExtrasForApprovedRequest({
-          founderProfile: currentUser,
-          request,
-        }).catch(() => null);
-        if (bundleRes?.applied) {
-          bundleApplied = true;
-          if (bundleRes.summaryText) {
-            bundleNote = ` ${bundleRes.summaryText}`;
-          }
-        }
-      }
-      if (!bundleApplied && request.userId !== founderCheck.userId) {
-        const isVip = request.requestType === 'vip';
-        const creditsText = Math.max(0, Math.floor(request.coinsAmount)).toLocaleString('es-ES');
-        const priorityTitle = isVip
-          ? '⚡ ¡Compra VIP aprobada!'
-          : `⚡ ¡Compra aprobada! +${creditsText} LC`;
-        const priorityMsg = isVip
-          ? `${FOUNDER_GAMER_TAG} aprobó tu comprobante por ${request.packageName}. Tu Suscripción VIP de 30 días ya está activa.`
-          : `${FOUNDER_GAMER_TAG} aprobó tu pago por ${request.packageName} y acreditó +${creditsText} Link Coins en tu monedero.`;
 
-        sendNotificationToRecipientsInSupabase({
-          recipientIds: [request.userId],
-          senderId: founderCheck.userId,
-          type: isVip ? 'vip_paid' : 'coins',
-          title: priorityTitle,
-          message: priorityMsg,
-        }).catch(() => {});
+      await finalizeApprovedPurchaseExtras({
+        request,
+        founderId: founderCheck.userId,
+        currentUser,
+      });
 
-        if (currentUser) {
-          sendDirectMessageInSupabase({
-            receiverId: request.userId,
-            currentUser,
-            playersById: {},
-            content: `⚡ [AVISO PRIORITARIO · COMPRA APROBADA]\n${priorityMsg}`,
-          }).catch(() => {});
-        }
-      }
       return {
         ok: true,
-        message:
-          (obj.message ||
-            (request.requestType === 'vip'
-              ? `Compra VIP aprobada para ${request.gamerTag}. Membresía activa por 30 días.`
-              : `Pago aprobado: se acreditaron +${Math.max(
-                  0,
-                  Math.floor(request.coinsAmount)
-                ).toLocaleString('es-ES')} LC a ${request.gamerTag}.`)) +
-          bundleNote,
+        message: `Compra VIP aprobada para ${request.gamerTag}. Membresía activa por 30 días.`,
       };
     }
-    if (!isRpcMissingError(rpcErr)) {
-      return {
-        ok: false,
-        message: rpcErr.message || 'No se pudo aprobar la solicitud en Supabase.',
-      };
-    }
-  } catch {
-    // Respaldo a flujo RLS-protected si el RPC aún no está desplegado
-  }
 
-  const updateRes = await updatePurchaseStatusRow(request.id, 'aprobado', true);
-  if (!updateRes.ok) {
-    return {
-      ok: false,
-      message:
-        updateRes.errorMessage || 'No se pudo aprobar la solicitud.',
-    };
-  }
-
-  if (request.requestType === 'vip') {
-    const vipRes = await activatePaidVipViaRpc(request.userId);
-    if (!vipRes.ok) {
+    const coinsToCredit = Math.max(0, Math.floor(request.coinsAmount));
+    if (coinsToCredit <= 0) {
       await updatePurchaseStatusRow(request.id, 'pendiente', false).catch(
         () => {}
       );
       return {
         ok: false,
-        message: vipRes.message || 'No se pudo activar la membresía VIP.',
+        message: 'El paquete seleccionado no tiene una cantidad válida de Link Coins.',
       };
     }
 
-    if (request.userId !== founderCheck.userId) {
-      const vipMsg = `${FOUNDER_GAMER_TAG} aprobó tu comprobante por ${request.packageName}. Tu Suscripción VIP de 30 días ya está activa.`;
-      sendNotificationToRecipientsInSupabase({
-        recipientIds: [request.userId],
-        senderId: founderCheck.userId,
-        type: 'vip_paid',
-        title: '⚡ ¡Compra VIP aprobada!',
-        message: vipMsg,
-      }).catch(() => {});
-      if (currentUser) {
-        sendDirectMessageInSupabase({
-          receiverId: request.userId,
-          currentUser,
-          playersById: {},
-          content: `⚡ [AVISO PRIORITARIO · COMPRA VIP APROBADA]\n${vipMsg}`,
-        }).catch(() => {});
-      }
+    const creditRes = await creditLinkCoinsDirectAsFounder({
+      founderId: founderCheck.userId,
+      targetUserId: request.userId,
+      coinsAmount: coinsToCredit,
+      packageName: request.packageName,
+    });
+
+    if (!creditRes.ok) {
+      await updatePurchaseStatusRow(request.id, 'pendiente', false).catch(
+        () => {}
+      );
+      return {
+        ok: false,
+        message:
+          creditRes.errorMessage ||
+          'No se pudieron acreditar los Link Coins al jugador.',
+      };
     }
+
+    const { bundleNote } = await finalizeApprovedPurchaseExtras({
+      request,
+      founderId: founderCheck.userId,
+      currentUser,
+    });
 
     return {
       ok: true,
-      message: `Compra VIP aprobada para ${request.gamerTag}. Membresía activa por 30 días.`,
+      message: `Pago aprobado: se acreditaron +${coinsToCredit.toLocaleString(
+        'es-ES'
+      )} LC a ${request.gamerTag}.${bundleNote}`,
     };
+  } finally {
+    inFlightPurchaseApprovals.delete(request.id);
   }
-
-  const coinsToCredit = Math.max(0, Math.floor(request.coinsAmount));
-  if (coinsToCredit <= 0) {
-    await updatePurchaseStatusRow(request.id, 'pendiente', false).catch(
-      () => {}
-    );
-    return {
-      ok: false,
-      message: 'El paquete seleccionado no tiene una cantidad válida de Link Coins.',
-    };
-  }
-
-  const creditRes = await creditLinkCoinsDirectAsFounder({
-    founderId: founderCheck.userId,
-    targetUserId: request.userId,
-    coinsAmount: coinsToCredit,
-    packageName: request.packageName,
-  });
-
-  if (!creditRes.ok) {
-    await updatePurchaseStatusRow(request.id, 'pendiente', false).catch(
-      () => {}
-    );
-    return {
-      ok: false,
-      message:
-        creditRes.errorMessage ||
-        'No se pudieron acreditar los Link Coins al jugador.',
-    };
-  }
-
-  let bundleNote = '';
-  if (currentUser) {
-    const bundleRes = await fulfillBundleExtrasForApprovedRequest({
-      founderProfile: currentUser,
-      request,
-    }).catch(() => null);
-    if (bundleRes?.applied && bundleRes.summaryText) {
-      bundleNote = ` ${bundleRes.summaryText}`;
-    }
-  }
-
-  if (!bundleNote && request.userId !== founderCheck.userId) {
-    const coinsMsg = `${FOUNDER_GAMER_TAG} aprobó tu pago por ${request.packageName} y acreditó +${coinsToCredit.toLocaleString(
-      'es-ES'
-    )} Link Coins en tu monedero.`;
-    sendNotificationToRecipientsInSupabase({
-      recipientIds: [request.userId],
-      senderId: founderCheck.userId,
-      type: 'coins',
-      title: `⚡ ¡Compra aprobada! +${coinsToCredit.toLocaleString('es-ES')} LC`,
-      message: coinsMsg,
-    }).catch(() => {});
-    if (currentUser) {
-      sendDirectMessageInSupabase({
-        receiverId: request.userId,
-        currentUser,
-        playersById: {},
-        content: `⚡ [AVISO PRIORITARIO · COMPRA APROBADA]\n${coinsMsg}`,
-      }).catch(() => {});
-    }
-  }
-
-  return {
-    ok: true,
-    message: `Pago aprobado: se acreditaron +${coinsToCredit.toLocaleString(
-      'es-ES'
-    )} LC a ${request.gamerTag}.${bundleNote}`,
-  };
 }
+
+export const approvePurchaseRequestAsFounder = approvePurchaseRequest;
 
 export async function markPurchaseRequestPendingAsFounder(
   request: PurchaseRequestRecord,

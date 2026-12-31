@@ -1131,6 +1131,7 @@ export const PrivateChatModal: React.FC<PrivateChatModalProps> = ({
     decision: 'approve' | 'pending' | 'cancel'
   ) => {
     if (!strictCurrentIsFounder || purchaseActionBusyId) return;
+    if (decision === 'approve' && req.status === 'aprobado') return;
     const handler =
       decision === 'approve'
         ? onApprovePurchaseRequest
