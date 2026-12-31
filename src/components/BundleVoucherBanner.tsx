@@ -600,14 +600,22 @@ export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
         <BundleMedalRedeemModal
           profile={profile}
           onVouchersChanged={(next) => {
-            setVouchers(next);
-            onVouchersChanged?.(next);
+            setVouchers((prev) =>
+              prev.userId === next.userId &&
+              prev.tactical_picks_remaining === next.tactical_picks_remaining &&
+              prev.vip_picks_remaining === next.vip_picks_remaining &&
+              prev.medals_picks_remaining === next.medals_picks_remaining &&
+              prev.vouchers_redeemed === next.vouchers_redeemed
+                ? prev
+                : next
+            );
+            onVouchersChangedRef.current?.(next);
           }}
           onClose={() => {
             setMedalPickerOpen(false);
             const current = getUserBundleVouchers(profile.id);
             setVouchers(current);
-            onVouchersChanged?.(current);
+            onVouchersChangedRef.current?.(current);
           }}
         />
       )}

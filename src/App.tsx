@@ -10116,7 +10116,18 @@ export default function App() {
       {bundleMedalModalOpen && (
         <BundleMedalRedeemModal
           profile={profile}
-          onVouchersChanged={(next) => setWalletBundleVouchers(next)}
+          onVouchersChanged={(next) =>
+            setWalletBundleVouchers((prev) =>
+              prev &&
+              prev.userId === next.userId &&
+              prev.tactical_picks_remaining === next.tactical_picks_remaining &&
+              prev.vip_picks_remaining === next.vip_picks_remaining &&
+              prev.medals_picks_remaining === next.medals_picks_remaining &&
+              prev.vouchers_redeemed === next.vouchers_redeemed
+                ? prev
+                : next
+            )
+          }
           onClose={() => {
             setBundleMedalModalOpen(false);
             setWalletBundleVouchers(getUserBundleVouchers(profile.id));

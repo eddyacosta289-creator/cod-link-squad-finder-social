@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   CheckCircle2,
@@ -43,6 +43,19 @@ interface BundleMedalRedeemModalProps {
 
 type BundleMedalFilter = 'all' | 'roles' | 'special';
 
+function areVouchersEqual(
+  a: UserBundleVouchers,
+  b: UserBundleVouchers
+): boolean {
+  return (
+    a.userId === b.userId &&
+    a.tactical_picks_remaining === b.tactical_picks_remaining &&
+    a.vip_picks_remaining === b.vip_picks_remaining &&
+    a.medals_picks_remaining === b.medals_picks_remaining &&
+    a.vouchers_redeemed === b.vouchers_redeemed
+  );
+}
+
 export const BundleMedalRedeemModal: React.FC<BundleMedalRedeemModalProps> = ({
   profile,
   onVouchersChanged,
@@ -51,12 +64,24 @@ export const BundleMedalRedeemModal: React.FC<BundleMedalRedeemModalProps> = ({
 }) => {
   const { enqueueCelebration } = useRewardCelebration();
 
+  const onVouchersChangedRef = useRef(onVouchersChanged);
+  onVouchersChangedRef.current = onVouchersChanged;
+
+  const onMedalRedeemedRef = useRef(onMedalRedeemed);
+  onMedalRedeemedRef.current = onMedalRedeemed;
+
+  // Guardia para ejecutar la carga inicial exactamente UNA vez por usuario al abrir el modal
+  const loadedForUserRef = useRef<string | null>(null);
+  const isMountedRef = useRef(true);
+  const isSyncingRef = useRef(false);
+  const isRedeemingRef = useRef(false);
+
   const [vouchers, setVouchers] = useState<UserBundleVouchers>(() =>
     getUserBundleVouchers(profile.id)
   );
   const [catalog, setCatalog] = useState<TacticalMedal[]>(TACTICAL_MEDALS_CATALOG);
   const [ownedMedals, setOwnedMedals] = useState<UserMedalRecord[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [filter, setFilter] = useState<BundleMedalFilter>('all');
   const [redeemingSlug, setRedeemingSlug] = useState<string | null>(null);
@@ -67,49 +92,89 @@ export const BundleMedalRedeemModal: React.FC<BundleMedalRedeemModalProps> = ({
     message: string;
   } | null>(null);
 
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   const pendingCount = Math.max(
     0,
     Math.floor(Number(vouchers.medals_picks_remaining) || 0)
   );
 
-  const syncData = useCallback(async () => {
-    setLoading(true);
-    setLoadError('');
-    try {
-      const [loadedCatalog, remoteMedals, freshVouchers] = await Promise.all([
-        fetchTacticalMedalsCatalog(),
-        fetchUserMedalsPublic(profile.id),
-        refreshUserBundleVouchersFromSupabase(profile.id),
-      ]);
-      setCatalog(loadedCatalog);
-      setOwnedMedals(remoteMedals);
-      setVouchers(freshVouchers);
-      onVouchersChanged?.(freshVouchers);
-    } catch (err) {
-      setLoadError(
-        formatSafeModerationError(
-          err,
-          'No se pudieron cargar las medallas disponibles.'
-        )
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [profile.id, onVouchersChanged]);
+  const performInitialLoad = useCallback(
+    async (userId: string, forceRetry = false) => {
+      if (!userId) return;
+      if (!forceRetry && loadedForUserRef.current === userId) return;
+      if (isSyncingRef.current) return;
 
-  useEffect(() => {
-    syncData();
-  }, [syncData]);
+      loadedForUserRef.current = userId;
+      isSyncingRef.current = true;
+      setLoadError('');
+      // Solo mostrar skeleton si aún no hay catálogo en memoria para evitar parpadeos
+      if (catalog.length === 0) {
+        setLoading(true);
+      }
 
+      try {
+        const [loadedCatalog, remoteMedals, freshVouchers] = await Promise.all([
+          fetchTacticalMedalsCatalog(),
+          fetchUserMedalsPublic(userId),
+          refreshUserBundleVouchersFromSupabase(userId),
+        ]);
+        if (!isMountedRef.current) return;
+
+        if (Array.isArray(loadedCatalog) && loadedCatalog.length > 0) {
+          setCatalog(loadedCatalog);
+        }
+        if (Array.isArray(remoteMedals)) {
+          setOwnedMedals(remoteMedals);
+        }
+        setVouchers((prev) => {
+          if (areVouchersEqual(prev, freshVouchers)) return prev;
+          onVouchersChangedRef.current?.(freshVouchers);
+          return freshVouchers;
+        });
+      } catch (err) {
+        if (!isMountedRef.current) return;
+        setLoadError(
+          formatSafeModerationError(
+            err,
+            'No se pudieron cargar las medallas disponibles.'
+          )
+        );
+      } finally {
+        isSyncingRef.current = false;
+        if (isMountedRef.current) {
+          setLoading(false);
+        }
+      }
+    },
+    // Dependencia estable: solo se dispara al cambiar userId o al reintentar manualmente
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+
+  // Carga única por userId al abrir el modal (inmune a re-renders del padre o cambios de badge)
   useEffect(() => {
+    const userId = profile.id;
+    if (!userId || loadedForUserRef.current === userId) return;
+    performInitialLoad(userId, false);
+  }, [profile.id, performInitialLoad]);
+
+  // Escucha pasiva de cambios externos de vales sin disparar fetch ni loading
+  useEffect(() => {
+    const userId = profile.id;
     const handleVouchersUpdated = (ev: Event) => {
+      if (isSyncingRef.current || isRedeemingRef.current) return;
       const detail = (ev as CustomEvent<UserBundleVouchers>).detail;
       const next =
-        detail && detail.userId === profile.id
+        detail && detail.userId === userId
           ? detail
-          : getUserBundleVouchers(profile.id);
-      setVouchers(next);
-      onVouchersChanged?.(next);
+          : getUserBundleVouchers(userId);
+      setVouchers((prev) => (areVouchersEqual(prev, next) ? prev : next));
     };
     window.addEventListener(BUNDLE_VOUCHERS_UPDATED_EVENT, handleVouchersUpdated);
     return () => {
@@ -118,7 +183,7 @@ export const BundleMedalRedeemModal: React.FC<BundleMedalRedeemModalProps> = ({
         handleVouchersUpdated
       );
     };
-  }, [profile.id, onVouchersChanged]);
+  }, [profile.id]);
 
   const ownedCountBySlug = useMemo(() => {
     const map = new Map<string, number>();
@@ -143,40 +208,91 @@ export const BundleMedalRedeemModal: React.FC<BundleMedalRedeemModalProps> = ({
   }, [catalog, filter]);
 
   const handleConfirmRedeem = async () => {
-    if (!confirmMedal || redeemingSlug || pendingCount <= 0) return;
+    if (!confirmMedal || isRedeemingRef.current || pendingCount <= 0) return;
     const targetMedal = confirmMedal;
+    const previousVouchers = vouchers;
+    const previousOwned = ownedMedals;
+    const optimisticId = `optimistic-bundle-${targetMedal.id}-${Date.now()}`;
+    const optimisticRecord: UserMedalRecord = {
+      id: optimisticId,
+      userId: profile.id,
+      medalId: targetMedal.id,
+      medalSlug: targetMedal.slug,
+      unlockMethod: 'event_grant',
+      unlockedAt: new Date().toISOString(),
+      grantedBy: null,
+      grantedByName: 'Canje de lote',
+      eventLabel: 'Canje de lote (0 LC)',
+      coinsPaid: 0,
+    };
+    const nextOptimisticCount = Math.max(0, pendingCount - 1);
+    const optimisticVouchers: UserBundleVouchers = {
+      ...previousVouchers,
+      medals_picks_remaining: nextOptimisticCount,
+      vouchers_redeemed:
+        previousVouchers.tactical_picks_remaining === 0 &&
+        previousVouchers.vip_picks_remaining === 0 &&
+        nextOptimisticCount === 0,
+      updatedAt: new Date().toISOString(),
+    };
+
+    // Actualización optimista instantánea sin desmontar ni re-animar la grilla
+    isRedeemingRef.current = true;
+    setConfirmMedal(null);
     setRedeemingSlug(targetMedal.slug);
     setFeedback(null);
+    setVouchers(optimisticVouchers);
+    setOwnedMedals((prev) => [optimisticRecord, ...prev]);
+    onVouchersChangedRef.current?.(optimisticVouchers);
+
     try {
       const res = await redeemBundleMedalVoucher({
         profile,
         medal: targetMedal,
       });
-      setVouchers(res.vouchers);
-      onVouchersChanged?.(res.vouchers);
-      setFeedback({ ok: res.ok, message: res.message });
+      if (!isMountedRef.current) return;
+
       if (res.ok && res.record) {
+        const finalRecord = res.record;
+        setVouchers((prev) =>
+          areVouchersEqual(prev, res.vouchers) ? prev : res.vouchers
+        );
+        onVouchersChangedRef.current?.(res.vouchers);
+        setOwnedMedals((prev) => {
+          const withoutOptimistic = prev.filter((r) => r.id !== optimisticId);
+          return withoutOptimistic.some((r) => r.id === finalRecord.id)
+            ? withoutOptimistic
+            : [finalRecord, ...withoutOptimistic];
+        });
+        setRedeemedInSession((prev) => prev + 1);
+        setFeedback({ ok: true, message: res.message });
+
         const nextOwnedCount =
           (ownedCountBySlug.get(targetMedal.slug.toLowerCase()) ?? 0) + 1;
-        setRedeemedInSession((prev) => prev + 1);
-        setOwnedMedals((prev) =>
-          prev.some((r) => r.id === res.record!.id) ? prev : [res.record!, ...prev]
-        );
         enqueueCelebration({
-          id: `bundle-medal-${res.record.id}`,
+          id: `bundle-medal-${finalRecord.id}`,
           mode: 'medal',
           medal: targetMedal,
           acquisitionType: 'unlocked',
           multiplier: nextOwnedCount,
         });
-        onMedalRedeemed?.({
+        onMedalRedeemedRef.current?.({
           medal: targetMedal,
-          record: res.record,
+          record: finalRecord,
           vouchers: res.vouchers,
         });
+      } else {
+        // Revertir actualización optimista si falló
+        setVouchers(previousVouchers);
+        setOwnedMedals(previousOwned);
+        onVouchersChangedRef.current?.(previousVouchers);
+        setFeedback({ ok: false, message: res.message });
       }
-      setConfirmMedal(null);
     } catch (err) {
+      if (!isMountedRef.current) return;
+      setVouchers(previousVouchers);
+      setOwnedMedals(previousOwned);
+      onVouchersChangedRef.current?.(previousVouchers);
       setFeedback({
         ok: false,
         message: formatSafeModerationError(
@@ -184,9 +300,11 @@ export const BundleMedalRedeemModal: React.FC<BundleMedalRedeemModalProps> = ({
           'No se pudo canjear la medalla. Intenta nuevamente.'
         ),
       });
-      setConfirmMedal(null);
     } finally {
-      setRedeemingSlug(null);
+      isRedeemingRef.current = false;
+      if (isMountedRef.current) {
+        setRedeemingSlug(null);
+      }
     }
   };
 
@@ -334,7 +452,7 @@ export const BundleMedalRedeemModal: React.FC<BundleMedalRedeemModalProps> = ({
               <span>{loadError}</span>
               <button
                 type="button"
-                onClick={() => syncData()}
+                onClick={() => performInitialLoad(profile.id, true)}
                 className="min-h-[30px] px-3 py-1 rounded-lg bg-[#3D1D20] hover:bg-[#4F2428] border border-[#EF4444]/45 text-[11px] font-bold text-[#FECACA] inline-flex items-center gap-1 cursor-pointer"
               >
                 <RefreshCw className="w-3 h-3" aria-hidden="true" />
@@ -343,7 +461,7 @@ export const BundleMedalRedeemModal: React.FC<BundleMedalRedeemModalProps> = ({
             </div>
           )}
 
-          {loading ? (
+          {loading && catalog.length === 0 ? (
             <MedalsGridSkeleton count={8} />
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 sm:gap-3">
@@ -354,7 +472,7 @@ export const BundleMedalRedeemModal: React.FC<BundleMedalRedeemModalProps> = ({
 
                 return (
                   <div
-                    key={medal.slug}
+                    key={medal.id || medal.slug}
                     className={`relative p-3 rounded-2xl border flex flex-col items-center text-center gap-2 transition-colors ${
                       ownedQty > 0
                         ? 'bg-[#121720] border-[#E2A43B]/45'
