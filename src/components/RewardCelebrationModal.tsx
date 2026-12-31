@@ -16,6 +16,7 @@ import { TacticalMedal } from '../data/tacticalMedals';
 import { formatGiftDisplayName } from '../services/giftStorageService';
 import { GiftItem } from '../types/codlink';
 import { GiftArtwork } from './GiftArtwork';
+import { RouletteConfettiCanvas } from './RouletteConfettiCanvas';
 import { TacticalMedalArtwork } from './TacticalMedalArtwork';
 
 export type SpinCelebrationEvent = {
@@ -117,6 +118,15 @@ const BURST_RAYS = Array.from({ length: 12 }, (_, idx) => ({
   dist: idx % 2 === 0 ? 112 : 84,
   delay: `${(idx % 3) * 0.04}s`,
 }));
+
+const PRIZE_MICRO_SPARKLES = [
+  { left: '-18px', top: '6px', size: 'w-3 h-3', color: '#FFFBEB', delay: '0s', dur: '1.5s' },
+  { left: '96px', top: '-4px', size: 'w-3.5 h-3.5', color: '#FACC15', delay: '0.35s', dur: '1.7s' },
+  { left: '-22px', top: '76px', size: 'w-2.5 h-2.5', color: '#FDE68A', delay: '0.7s', dur: '1.4s' },
+  { left: '100px', top: '72px', size: 'w-3 h-3', color: '#FFFFFF', delay: '0.2s', dur: '1.85s' },
+  { left: '12px', top: '-18px', size: 'w-2.5 h-2.5', color: '#FBBF24', delay: '0.55s', dur: '1.6s' },
+  { left: '68px', top: '98px', size: 'w-2.5 h-2.5', color: '#FDE047', delay: '0.9s', dur: '1.55s' },
+];
 
 const COIN_RAIN_PARTICLES = [
   { left: '12%', dx: '18px', delay: '0.05s', dur: '1.55s' },
@@ -321,9 +331,41 @@ export const RewardCelebrationModal: React.FC<RewardCelebrationModalProps> = ({
       onClick={handleBackdropClick}
       className="celeb-backdrop fixed inset-0 z-[9999] bg-black/82 backdrop-blur-sm flex items-center justify-center p-4"
     >
+      {event.mode === 'spin' && (
+        <>
+          {/* Halo de rayos atmosféricos suaves por detrás del modal en toda la pantalla */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed left-1/2 top-1/2 z-[5] -translate-x-1/2 -translate-y-1/2 h-[min(96vmin,680px)] w-[min(96vmin,680px)] rounded-full opacity-55 transform-gpu will-change-transform"
+            style={{
+              maskImage: 'radial-gradient(circle, black 22%, transparent 72%)',
+              WebkitMaskImage: 'radial-gradient(circle, black 22%, transparent 72%)',
+            }}
+          >
+            <div
+              className={`h-full w-full rounded-full transform-gpu will-change-transform ${
+                reducedMotion ? '' : 'animate-[spin_18s_linear_infinite]'
+              }`}
+              style={{
+                background:
+                  'repeating-conic-gradient(from 0deg, rgba(245, 197, 66, 0.24) 0deg 10deg, transparent 10deg 25deg)',
+              }}
+            />
+          </div>
+
+          {/* Explosión de confeti dorado, chispas y lluvia festiva por toda la pantalla */}
+          <RouletteConfettiCanvas
+            active
+            triggerKey={eventKey}
+            reducedMotion={reducedMotion}
+            accentType={event.prizeType}
+          />
+        </>
+      )}
+
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`celeb-card-pop relative w-full max-w-sm bg-gradient-to-b from-[#171B24] via-[#11141B] to-[#0B0D11] border rounded-3xl p-6 text-center overflow-hidden ${accentBorderClass}`}
+        className={`celeb-card-pop relative z-10 w-full max-w-sm bg-gradient-to-b from-[#171B24] via-[#11141B] to-[#0B0D11] border rounded-3xl p-6 text-center overflow-hidden transform-gpu will-change-transform ${accentBorderClass}`}
       >
         {/* Cerrar rápido */}
         <button
@@ -338,7 +380,7 @@ export const RewardCelebrationModal: React.FC<RewardCelebrationModalProps> = ({
         {/* ===================== MODO 1: RULETA GRATIS (spin) ===================== */}
         {event.mode === 'spin' && (
           <div className="relative space-y-4">
-            {/* Confeti / chispas ligeras */}
+            {/* Confeti / chispas internas ligeras */}
             {!reducedMotion && (
               <div
                 aria-hidden="true"
@@ -347,7 +389,7 @@ export const RewardCelebrationModal: React.FC<RewardCelebrationModalProps> = ({
                 {CONFETTI_PIECES.map((piece, idx) => (
                   <span
                     key={idx}
-                    className="celeb-confetti-dot absolute rounded-[2px]"
+                    className="celeb-confetti-dot absolute rounded-[2px] transform-gpu will-change-transform"
                     style={
                       {
                         left: piece.left,
@@ -367,7 +409,7 @@ export const RewardCelebrationModal: React.FC<RewardCelebrationModalProps> = ({
               </div>
             )}
 
-            <div className="relative z-10 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#E2A43B]/20 border border-[#E2A43B]/50 text-[10px] font-bold uppercase tracking-wider text-[#FDE68A]">
+            <div className="relative z-10 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E2A43B]/20 border border-[#E2A43B]/55 text-[10px] font-bold uppercase tracking-wider text-[#FDE68A] shadow-[0_0_16px_rgba(250,204,21,0.22)]">
               <Sparkles className="w-3 h-3 text-[#FACC15]" aria-hidden="true" />
               <span>
                 {event.isFounderTest
@@ -376,57 +418,106 @@ export const RewardCelebrationModal: React.FC<RewardCelebrationModalProps> = ({
               </span>
             </div>
 
-            <div className="relative mx-auto flex items-center justify-center w-24 h-24">
-              {/* Resplandor radial dorado centrado detrás del premio */}
+            <div className="relative mx-auto flex items-center justify-center w-24 h-24 my-2">
+              {/* Rayos dorados giratorios continuos (conic-gradient) detrás de la caja del premio */}
               <div
                 aria-hidden="true"
-                className="celeb-radial-glow pointer-events-none absolute left-1/2 top-1/2 z-0 w-64 h-64 rounded-full"
+                className="pointer-events-none absolute left-1/2 top-1/2 z-0 -translate-x-1/2 -translate-y-1/2 w-[380px] h-[380px] rounded-full transform-gpu will-change-transform"
                 style={{
-                  background:
-                    'radial-gradient(circle, rgba(250,204,21,0.38) 0%, rgba(226,164,59,0.16) 44%, transparent 74%)',
-                }}
-              />
-              {/* Rayos dorados giratorios (sunburst conic-gradient) detrás de la caja del premio */}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute left-1/2 top-1/2 z-0 -translate-x-1/2 -translate-y-1/2 w-[360px] h-[360px] rounded-full"
-                style={{
-                  maskImage: 'radial-gradient(circle, black 25%, transparent 70%)',
-                  WebkitMaskImage: 'radial-gradient(circle, black 25%, transparent 70%)',
+                  maskImage: 'radial-gradient(circle, black 30%, transparent 75%)',
+                  WebkitMaskImage: 'radial-gradient(circle, black 30%, transparent 75%)',
                 }}
               >
                 <div
-                  className={`w-full h-full rounded-full ${
-                    reducedMotion ? '' : 'animate-[spin_10s_linear_infinite]'
+                  className={`w-full h-full rounded-full transform-gpu will-change-transform ${
+                    reducedMotion ? '' : 'animate-[spin_12s_linear_infinite]'
                   }`}
                   style={{
                     background:
-                      'repeating-conic-gradient(from 0deg, rgba(245, 197, 66, 0.35) 0deg 10deg, transparent 10deg 25deg)',
+                      'repeating-conic-gradient(from 0deg, rgba(245, 197, 66, 0.45) 0deg 12deg, transparent 12deg 25deg)',
                   }}
                 />
               </div>
 
-              <div className="relative z-10 w-24 h-24 rounded-2xl bg-gradient-to-br from-[#2B2210] to-[#12161E] border-2 border-[#FACC15]/75 flex items-center justify-center shadow-[0_0_34px_rgba(250,204,21,0.42)]">
+              {/* Resplandor radial dorado centrado */}
+              <div
+                aria-hidden="true"
+                className="celeb-radial-glow pointer-events-none absolute left-1/2 top-1/2 z-0 w-72 h-72 rounded-full transform-gpu will-change-transform"
+                style={{
+                  background:
+                    'radial-gradient(circle, rgba(250,204,21,0.46) 0%, rgba(245,158,11,0.2) 42%, transparent 74%)',
+                }}
+              />
+
+              {/* Ondas de choque doradas expansivas al revelar el premio */}
+              {!reducedMotion && (
+                <>
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-1/2 top-1/2 z-0 h-28 w-28 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#FACC15]/75 animate-[ping_1.5s_ease-out_infinite] transform-gpu will-change-transform"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-1/2 top-1/2 z-0 h-28 w-28 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#FDE68A]/55 animate-[ping_1.5s_ease-out_0.55s_infinite] transform-gpu will-change-transform"
+                  />
+                </>
+              )}
+
+              {/* Aro de energía brillante y pulsante alrededor del recuadro del premio */}
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute -inset-2 z-0 rounded-[22px] border-2 border-[#FACC15]/75 bg-[#F59E0B]/10 shadow-[0_0_28px_rgba(250,204,21,0.55)] transform-gpu will-change-transform ${
+                  reducedMotion ? '' : 'animate-pulse'
+                }`}
+              />
+
+              {/* Micro-destellos de luz alrededor del recuadro */}
+              {!reducedMotion &&
+                PRIZE_MICRO_SPARKLES.map((sp, idx) => (
+                  <svg
+                    key={idx}
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                    className={`codlink-sparkle-twinkle pointer-events-none absolute z-20 ${sp.size}`}
+                    style={
+                      {
+                        left: sp.left,
+                        top: sp.top,
+                        color: sp.color,
+                        '--tw-delay': sp.delay,
+                        '--tw-dur': sp.dur,
+                      } as React.CSSProperties
+                    }
+                  >
+                    <path
+                      fill="currentColor"
+                      d="M12 0L14.6 9.4L24 12L14.6 14.6L12 24L9.4 14.6L0 12L9.4 9.4L12 0Z"
+                    />
+                  </svg>
+                ))}
+
+              <div className="relative z-10 w-24 h-24 rounded-2xl bg-gradient-to-br from-[#35270E] via-[#1C1812] to-[#0E1218] border-2 border-[#FDE047]/90 flex items-center justify-center shadow-[0_0_38px_rgba(250,204,21,0.52),inset_0_0_18px_rgba(250,204,21,0.18)] transform-gpu">
                 {event.gift ? (
                   <GiftArtwork gift={event.gift} size="xl" hideVipBadge />
                 ) : event.prizeType === 'lc' ? (
-                  <Coins className="w-11 h-11 text-[#FACC15]" aria-hidden="true" />
+                  <Coins className="w-11 h-11 text-[#FACC15] drop-shadow-[0_0_10px_rgba(250,204,21,0.65)]" aria-hidden="true" />
                 ) : (
-                  <Zap className="w-11 h-11 text-[#60A5FA]" aria-hidden="true" />
+                  <Zap className="w-11 h-11 text-[#60A5FA] drop-shadow-[0_0_10px_rgba(96,165,250,0.65)]" aria-hidden="true" />
                 )}
               </div>
             </div>
 
-            <div className="relative z-10 space-y-1.5">
-              <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-[#F9FAFB] leading-tight uppercase tracking-tight">
+            <div className="relative z-10 space-y-1.5 pt-1">
+              <h2 className="codlink-gold-headline font-display text-2xl sm:text-3xl font-extrabold leading-tight uppercase tracking-tight">
                 ¡Ganaste {event.prizeLabel}!
               </h2>
-              {typeof event.amount === 'number' && event.amount > 0 && (
-                <p className="font-mono-tabular text-lg font-extrabold text-[#FACC15]">
-                  +{animatedSpinCount.toLocaleString('es-ES')}{' '}
-                  {event.prizeType === 'lc' ? 'Link Coins' : 'XP'}
-                </p>
-              )}
+              <p className="font-mono-tabular text-sm sm:text-base font-extrabold text-[#FDE68A] drop-shadow-[0_0_10px_rgba(250,204,21,0.38)]">
+                {typeof event.amount === 'number' && event.amount > 0
+                  ? `✨ +${animatedSpinCount.toLocaleString('es-ES')} ${
+                      event.prizeType === 'lc' ? 'Link Coins' : 'XP'
+                    } ✨`
+                  : `✨ +1 ${event.prizeLabel} ✨`}
+              </p>
               {event.rankedUp && event.newRankName && (
                 <p className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-[11px] font-bold text-emerald-300">
                   <Crown className="w-3 h-3" aria-hidden="true" />
@@ -447,7 +538,7 @@ export const RewardCelebrationModal: React.FC<RewardCelebrationModalProps> = ({
                   event.onClaim?.();
                   onDismiss();
                 }}
-                className="w-full min-h-[46px] px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#E2A43B] via-[#FACC15] to-[#E2A43B] hover:brightness-105 text-[#0B0D10] text-sm font-extrabold cursor-pointer transition-all shadow-[0_6px_22px_rgba(226,164,59,0.34)]"
+                className="codlink-btn-shimmer w-full min-h-[48px] px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#D99126] via-[#FACC15] to-[#D99126] hover:brightness-105 active:scale-[0.985] text-[#0B0D10] text-sm font-extrabold uppercase tracking-wide cursor-pointer transition-all shadow-[0_8px_26px_rgba(245,158,11,0.45)] transform-gpu"
               >
                 {event.ctaLabel || (hasMoreQueued ? 'Reclamar y seguir' : 'Reclamar premio')}
               </button>
