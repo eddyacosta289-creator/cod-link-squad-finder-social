@@ -468,43 +468,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
 
   return (
     <div className="space-y-4 max-w-full overflow-x-hidden">
-      {/* Cabecera de Inicio con botón en vivo "Conectados" */}
-      <section className="bg-[#14171C] border border-[#232832] rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-xl sm:text-2xl font-bold text-[#F1F3F5] leading-tight">
-            Inicio · Feed Táctico
-          </h1>
-          <p className="text-xs text-[#9CA3AF]">
-            Actividad de escuadras, victorias y clases meta en tiempo real.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={onOpenConnectedPlayers}
-            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#16231C] hover:bg-[#1C2D24] border border-emerald-500/45 text-xs font-semibold text-[#F1F3F5] inline-flex items-center gap-2 transition-colors cursor-pointer shrink-0"
-          >
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.85)]" />
-            <span>Conectados</span>
-            <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/20 text-[#6EE7B7] font-mono-tabular font-bold text-[11px]">
-              {onlinePlayersCount}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenPlayerSearch}
-            aria-label="Buscar jugadores"
-            title="Buscar jugador por Gamer Tag o ID de COD Mobile"
-            className="w-[42px] h-[42px] rounded-full bg-[#181C23] hover:bg-[#212733] border border-[#2B313C] hover:border-[#E2A43B]/60 flex items-center justify-center text-[#E5E7EB] hover:text-[#E2A43B] transition-colors shrink-0 cursor-pointer"
-          >
-            <Search className="w-4 h-4" aria-hidden="true" />
-          </button>
-        </div>
-      </section>
-
-      {/* Operadores en línea — Comunidad conectada en tiempo real (deduplicada por user_id, sin datos privados) */}
+      {/* Tarjeta unificada de Inicio · Feed Táctico y Operadores en línea */}
       {(() => {
         const dedupedOnline = Array.from(
           new Map(
@@ -517,93 +481,117 @@ export const FeedView: React.FC<FeedViewProps> = ({
 
         return (
           <section
-            aria-label="Operadores en línea"
-            className="bg-[#14171C] border border-[#232832] rounded-2xl px-4 py-3 space-y-2.5"
+            aria-label="Inicio y operadores en línea"
+            className="bg-[#14171C] border border-[#232832] rounded-2xl px-4 py-3.5 space-y-3"
           >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span
-                  aria-hidden="true"
-                  className="relative flex h-2.5 w-2.5 shrink-0"
-                >
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]" />
-                </span>
-                <h2 className="text-xs sm:text-sm font-bold text-[#F1F3F5] truncate">
-                  Operadores en línea
-                </h2>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-[11px] font-bold font-mono-tabular text-[#6EE7B7] whitespace-nowrap shrink-0">
-                  {liveCount} {liveCount === 1 ? 'conectado' : 'conectados'}
-                </span>
+            {/* Fila superior única: título/subtítulo + indicador verde + lupa + Ver todos */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="min-w-0">
+                <h1 className="font-display text-xl sm:text-2xl font-bold text-[#F1F3F5] leading-tight">
+                  Inicio · Feed Táctico
+                </h1>
+                <p className="text-xs text-[#9CA3AF]">
+                  Actividad de escuadras, victorias y clases meta en tiempo real.
+                </p>
               </div>
 
-              <button
-                type="button"
-                onClick={onOpenConnectedPlayers}
-                className="text-[11px] font-semibold text-[#6EE7B7] hover:text-[#A7F3D0] whitespace-nowrap cursor-pointer transition-colors shrink-0"
-              >
-                Ver todos
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={onOpenConnectedPlayers}
+                  className="min-h-[36px] px-2.5 py-1 rounded-full bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/40 text-xs font-bold font-mono-tabular text-[#6EE7B7] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="relative flex h-2 w-2 shrink-0"
+                  >
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
+                  </span>
+                  <span>{liveCount} en línea</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onOpenPlayerSearch}
+                  aria-label="Buscar operadores"
+                  title="Buscar operador por Gamer Tag"
+                  className="w-[36px] h-[36px] rounded-full bg-[#181C23] hover:bg-[#212733] border border-[#2B313C] hover:border-[#E2A43B]/60 flex items-center justify-center text-[#E5E7EB] hover:text-[#E2A43B] transition-colors shrink-0 cursor-pointer"
+                >
+                  <Search className="w-4 h-4" aria-hidden="true" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onOpenConnectedPlayers}
+                  className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#181C23] hover:bg-[#212733] border border-[#2B313C] text-[11px] font-semibold text-[#6EE7B7] hover:text-[#A7F3D0] whitespace-nowrap cursor-pointer transition-colors shrink-0"
+                >
+                  Ver todos
+                </button>
+              </div>
             </div>
 
-            {dedupedOnline.length === 0 ? (
-              <p className="text-xs text-[#8B93A1] py-1">
-                Esperando operadores activos en tiempo real…
-              </p>
-            ) : (
-              <div className="flex items-start gap-3 overflow-x-auto pb-1 -mx-1 px-1 snap-x snap-mandatory [scrollbar-width:thin] [scrollbar-color:#263042_transparent]">
-                {dedupedOnline.map((op) => {
-                  const isSelf = op.id === profile.id;
-                  return (
-                    <button
-                      key={op.id}
-                      type="button"
-                      onClick={() => {
-                        if (isSelf) {
-                          onNavigate('refugio');
-                          return;
-                        }
-                        onVisitPlayer(op);
-                      }}
-                      title={
-                        isSelf
-                          ? `${op.gamerTag} (Tú)`
-                          : `Ver perfil de ${op.gamerTag}`
-                      }
-                      className="shrink-0 w-[68px] flex flex-col items-center gap-1.5 snap-start group cursor-pointer focus:outline-none"
-                    >
-                      <div className="relative">
-                        <OperatorAvatar
-                          src={op.avatarUrl}
-                          alt={op.gamerTag}
-                          isVip={op.isVip}
-                          vipExpiresAt={op.vipExpiresAt}
-                          isFounder={Boolean(op.isFounder)}
-                          founderFrameStyle={op.founderFrameStyle}
-                          gender={op.gender}
-                          size="lg"
-                          shape="hex"
-                          className="transition-transform duration-150 group-hover:scale-105"
-                        />
-                        <span
-                          aria-label="En línea"
-                          className="absolute bottom-0 right-0 z-30 w-3 h-3 rounded-full bg-emerald-400 ring-2 ring-[#14171C] shadow-[0_0_8px_rgba(52,211,153,0.9)]"
-                        />
-                      </div>
-                      <span
-                        className={`text-[11px] font-semibold leading-tight truncate max-w-full transition-colors ${
+            {/* Carrusel horizontal compacto integrado dentro de la misma tarjeta */}
+            <div className="pt-2.5 border-t border-[#232832]">
+              {dedupedOnline.length === 0 ? (
+                <p className="text-xs text-[#8B93A1] py-1">
+                  Esperando operadores activos en tiempo real…
+                </p>
+              ) : (
+                <div className="flex items-start gap-3 overflow-x-auto pb-1 -mx-1 px-1 snap-x snap-mandatory [scrollbar-width:thin] [scrollbar-color:#263042_transparent]">
+                  {dedupedOnline.map((op) => {
+                    const isSelf = op.id === profile.id;
+                    return (
+                      <button
+                        key={op.id}
+                        type="button"
+                        onClick={() => {
+                          if (isSelf) {
+                            onNavigate('refugio');
+                            return;
+                          }
+                          onVisitPlayer(op);
+                        }}
+                        title={
                           isSelf
-                            ? 'text-[#6EE7B7]'
-                            : 'text-[#E5E7EB] group-hover:text-[#E2A43B]'
-                        }`}
+                            ? `${op.gamerTag} (Tú)`
+                            : `Ver perfil de ${op.gamerTag}`
+                        }
+                        className="shrink-0 w-[68px] flex flex-col items-center gap-1.5 snap-start group cursor-pointer focus:outline-none"
                       >
-                        {isSelf ? 'Tú' : op.gamerTag}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+                        <div className="relative">
+                          <OperatorAvatar
+                            src={op.avatarUrl}
+                            alt={op.gamerTag}
+                            isVip={op.isVip}
+                            vipExpiresAt={op.vipExpiresAt}
+                            isFounder={Boolean(op.isFounder)}
+                            founderFrameStyle={op.founderFrameStyle}
+                            gender={op.gender}
+                            size="lg"
+                            shape="hex"
+                            className="transition-transform duration-150 group-hover:scale-105"
+                          />
+                          <span
+                            aria-label="En línea"
+                            className="absolute bottom-0 right-0 z-30 w-3 h-3 rounded-full bg-emerald-400 ring-2 ring-[#14171C] shadow-[0_0_8px_rgba(52,211,153,0.9)]"
+                          />
+                        </div>
+                        <span
+                          className={`text-[11px] font-semibold leading-tight truncate max-w-full transition-colors ${
+                            isSelf
+                              ? 'text-[#6EE7B7]'
+                              : 'text-[#E5E7EB] group-hover:text-[#E2A43B]'
+                          }`}
+                        >
+                          {isSelf ? 'Tú' : op.gamerTag}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </section>
         );
       })()}

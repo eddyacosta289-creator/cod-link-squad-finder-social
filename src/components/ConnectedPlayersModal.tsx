@@ -68,11 +68,24 @@ export const ConnectedPlayersModal: React.FC<ConnectedPlayersModalProps> = ({
     p.gamerTag.toLowerCase().includes(cleanQuery) ||
     p.role.toLowerCase().includes(cleanQuery);
 
-  const onlineIds = new Set(players.map((p) => p.id));
-  const filteredOnline = players.filter(matchesQuery);
-  const filteredRecent = recentPlayers
-    .filter((p) => !onlineIds.has(p.id))
-    .filter(matchesQuery);
+  const dedupedOnline = Array.from(
+    new Map(
+      players
+        .filter((p) => Boolean(p && p.id))
+        .map((p) => [p.id, p] as const)
+    ).values()
+  );
+  const onlineIds = new Set(dedupedOnline.map((p) => p.id));
+  const dedupedCommunity = Array.from(
+    new Map(
+      recentPlayers
+        .filter((p) => Boolean(p && p.id) && !onlineIds.has(p.id))
+        .map((p) => [p.id, p] as const)
+    ).values()
+  ).sort((a, b) => a.gamerTag.localeCompare(b.gamerTag, 'es'));
+
+  const filteredOnline = dedupedOnline.filter(matchesQuery);
+  const filteredRecent = dedupedCommunity.filter(matchesQuery);
 
   const renderPlayerCard = (player: OtherPlayerProfile, isLiveOnline: boolean) => {
     const rank = getRankById(player.equippedRankId);
@@ -116,12 +129,14 @@ export const ConnectedPlayersModal: React.FC<ConnectedPlayersModalProps> = ({
                 size="md"
                 shape="hex"
               />
-              {isLiveOnline && (
-                <span
-                  title="En línea"
-                  className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-400 ring-2 ring-[#0F1216] shadow-[0_0_8px_rgba(52,211,153,0.8)]"
-                />
-              )}
+              <span
+                title={isLiveOnline ? 'En línea' : 'Desconectado'}
+                className={`absolute -bottom-0.5 -right-0.5 z-30 w-3.5 h-3.5 rounded-full ring-2 ring-[#0F1216] ${
+                  isLiveOnline
+                    ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]'
+                    : 'bg-[#4B5563]'
+                }`}
+              />
             </button>
 
             <button
@@ -160,7 +175,7 @@ export const ConnectedPlayersModal: React.FC<ConnectedPlayersModalProps> = ({
                       : 'text-[#8B93A1]'
                   }
                 >
-                  {isLiveOnline ? 'En línea' : 'Registrado recientemente'}
+                  {isLiveOnline ? 'En línea' : 'Desconectado'}
                 </span>{' '}
                 · {player.role} · Rango {rank.order}: {rank.name}
               </p>
@@ -273,42 +288,40 @@ export const ConnectedPlayersModal: React.FC<ConnectedPlayersModalProps> = ({
               </div>
               <h2
                 id="connected-players-title"
-                className="mt-1 font-display text-2xl font-bold text-[#F1F3F5] flex items-center gap-2"
+                className="mt-1 font-display text-2xl font-bold text-[#F1F3F5] flex items-center gap-2 flex-wrap"
               >
-                <span>Conectados</span>
+                <span>Comunidad COD LINK</span>
                 <span className="px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-xs font-mono-tabular text-[#6EE7B7]">
-                  {players.length}
+                  {dedupedOnline.length} en línea
                 </span>
               </h2>
               <p className="mt-0.5 text-xs text-[#9CA3AF]">
-                Jugadores activos en este momento y miembros registrados recientemente.
+                Conectados ahora primero y luego todos los operadores registrados en la comunidad.
               </p>
             </div>
             <button
               type="button"
               onClick={onClose}
-              aria-label="Cerrar lista de conectados"
+              aria-label="Cerrar lista de comunidad"
               className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[#9CA3AF] hover:text-[#F1F3F5] hover:bg-[#1E232C] cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
-          {(players.length + recentPlayers.length > 3 || cleanQuery.length > 0) && (
-            <div className="mt-3 relative">
-              <Search
-                className="w-4 h-4 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                aria-hidden="true"
-              />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Filtrar por Gamer Tag o rol..."
-                className="w-full min-h-[40px] pl-9 pr-3 py-2 rounded-xl bg-[#0B0D10] border border-[#252B36] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
-              />
-            </div>
-          )}
+          <div className="mt-3 relative">
+            <Search
+              className="w-4 h-4 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Buscar por Gamer Tag o rol..."
+              className="w-full min-h-[40px] pl-9 pr-3 py-2 rounded-xl bg-[#0B0D10] border border-[#252B36] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
+            />
+          </div>
         </div>
 
         <div className="p-4 sm:p-5 overflow-y-auto space-y-5 flex-1">
@@ -341,7 +354,7 @@ export const ConnectedPlayersModal: React.FC<ConnectedPlayersModalProps> = ({
             <div className="space-y-3">
               <div className="flex items-center justify-between pt-1 border-t border-[#222731]">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-[#9CA3AF]">
-                  Registrados recientemente ({filteredRecent.length})
+                  Todos los registrados ({filteredRecent.length})
                 </h3>
               </div>
               <div className="space-y-3">

@@ -5067,13 +5067,29 @@ export default function App() {
     visibleOnlinePublicPlayers.map((p) => p.id)
   );
 
-  const visibleRecentRegisteredPlayers =
-    socialSnapshot.recentRegisteredPlayers.filter(
-      (p) =>
-        p.id !== profile?.id &&
-        !mutuallyBlockedIds.includes(p.id) &&
-        !onlinePublicIdsSet.has(p.id)
-    );
+  const visibleRecentRegisteredPlayers = Array.from(
+    new Map(
+      [
+        ...Object.values(socialSnapshot.playersById),
+        ...socialSnapshot.recentRegisteredPlayers,
+      ]
+        .filter(
+          (p) =>
+            Boolean(p && p.id) &&
+            p.id !== profile?.id &&
+            !mutuallyBlockedIds.includes(p.id) &&
+            !onlinePublicIdsSet.has(p.id) &&
+            p.privacy.contactMode !== 'privado'
+        )
+        .map((p) => [
+          p.id,
+          {
+            ...p,
+            codUid: p.privacy.showCodUidPublic ? p.codUid : '',
+          },
+        ] as const)
+    ).values()
+  ).sort((a, b) => a.gamerTag.localeCompare(b.gamerTag, 'es'));
 
   const onlineFriendMap = new Map<string, OtherPlayerProfile>();
   for (const f of socialSnapshot.onlineFriends) {
