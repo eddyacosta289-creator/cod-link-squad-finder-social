@@ -38,6 +38,10 @@ import {
 import { sendDirectMessageInSupabase } from './directMessagesService';
 import { sendNotificationToRecipientsInSupabase } from './tacticalSquadService';
 import { verifyCurrentSessionIsStrictFounder } from './walletService';
+import {
+  getGrantedBundleIdsFromSupabase,
+  markBundleGrantFlagsInSupabase,
+} from './historyVisibilityService';
 
 export interface BundleSpec {
   id: 'combo-lote-1' | 'combo-lote-2' | 'combo-lote-3';
@@ -726,9 +730,59 @@ export async function reconcileApprovedBundleVouchersForUser(
 
     const allApprovedIds = myApprovedBundles.map((r) => r.id);
     const ledger = getApprovedBundleBreakdownMap();
+    const serverGrants = await getGrantedBundleIdsFromSupabase(
+      cleanId,
+      allApprovedIds
+    );
+    const grantedWheelSet = new Set<string>([
+      ...local.reconciledWheelRequestIds,
+      ...serverGrants.grantedWheelReqIds,
+    ]);
+    const grantedVoucherSet = new Set<string>([
+      ...local.reconciledRequestIds,
+      ...serverGrants.grantedVoucherReqIds,
+    ]);
 
-    // Asegurar que los tickets de ruleta de cualquier lote aprobado se sumen 1 sola vez en la cuenta del comprador
-    const nextWheelReconciledIds = new Set(local.reconciledWheelRequestIds);
+    // Caso 1: Supabase ya tiene fila autoritativa en user_bundle_vouchers con todos los vales en 0.
+    // Se respeta SIEMPRE como consumido/canjeado para evitar que vales o tickets "revivan" al recargar o cambiar de dispositivo.
+    if (
+      remote.found &&
+      remote.tactical === 0 &&
+      remote.vip === 0 &&
+      remote.medals === 0
+    ) {
+      const newlyMarkedIds = allApprovedIds.filter(
+        (rid) => !grantedVoucherSet.has(rid) || !grantedWheelSet.has(rid)
+      );
+      if (newlyMarkedIds.length > 0) {
+        markBundleGrantFlagsInSupabase(cleanId, newlyMarkedIds, {
+          vouchersGranted: true,
+          ticketsGranted: true,
+        }).catch(() => {});
+      }
+      const mergedIds = Array.from(
+        new Set([...Array.from(grantedVoucherSet), ...allApprovedIds])
+      );
+      const mergedWheelIds = Array.from(
+        new Set([...Array.from(grantedWheelSet), ...allApprovedIds])
+      );
+      const synced = normalizeVouchers(cleanId, {
+        tactical_picks_remaining: 0,
+        vip_picks_remaining: 0,
+        medals_picks_remaining: 0,
+        vouchers_redeemed: true,
+        claimedLogIds: local.claimedLogIds,
+        reconciledRequestIds: mergedIds,
+        reconciledWheelRequestIds: mergedWheelIds,
+        updatedAt: remote.updatedAt || local.updatedAt,
+      });
+      saveUserBundleVouchers(synced);
+      return synced;
+    }
+
+    // Asegurar que los tickets de ruleta de cualquier lote aprobado se acrediten UNA SOLA VEZ en toda la vida del request_id
+    const nextWheelReconciledIds = new Set<string>(grantedWheelSet);
+    const newlyWheelGrantedIds: string[] = [];
     let wheelTicketsToCreditNow = 0;
     for (const req of myApprovedBundles) {
       const spec = resolveBundleSpecFromPurchaseRequest(req);
@@ -743,35 +797,15 @@ export async function reconcileApprovedBundleVouchersForUser(
       }
       wheelTicketsToCreditNow += spec.wheelTickets;
       nextWheelReconciledIds.add(req.id);
+      newlyWheelGrantedIds.push(req.id);
     }
 
-    // Caso 1: Supabase confirma explícitamente que los vales ya fueron canjeados (todos en 0 + true)
-    if (
-      remote.found &&
-      remote.tactical === 0 &&
-      remote.vip === 0 &&
-      remote.medals === 0 &&
-      remote.vouchersRedeemed === true
-    ) {
-      const mergedIds = Array.from(
-        new Set([...local.reconciledRequestIds, ...allApprovedIds])
-      );
-      const synced = normalizeVouchers(cleanId, {
-        tactical_picks_remaining: 0,
-        vip_picks_remaining: 0,
-        medals_picks_remaining: 0,
-        vouchers_redeemed: true,
-        claimedLogIds: local.claimedLogIds,
-        reconciledRequestIds: mergedIds,
-        reconciledWheelRequestIds: Array.from(nextWheelReconciledIds),
-        updatedAt: remote.updatedAt || local.updatedAt,
+    // Si hay tickets de ruleta de lotes aprobados sin acreditar aún en esta cuenta, acreditarlos UNA SOLA VEZ
+    // y guardar bandera persistente tickets_granted en Supabase para evitar que vuelvan a sumarse tras recargar o re-desplegar.
+    if (wheelTicketsToCreditNow > 0 && newlyWheelGrantedIds.length > 0) {
+      await markBundleGrantFlagsInSupabase(cleanId, newlyWheelGrantedIds, {
+        ticketsGranted: true,
       });
-      saveUserBundleVouchers(synced);
-      return synced;
-    }
-
-    // Si hay tickets de ruleta de lotes aprobados sin acreditar aún en esta cuenta, acreditarlos incrementalmente
-    if (wheelTicketsToCreditNow > 0) {
       await creditWheelTicketsForUser(cleanId, wheelTicketsToCreditNow);
     }
 
@@ -781,8 +815,16 @@ export async function reconcileApprovedBundleVouchersForUser(
       (remote.tactical > 0 || remote.vip > 0 || remote.medals > 0)
     ) {
       const mergedIds = Array.from(
-        new Set([...local.reconciledRequestIds, ...allApprovedIds])
+        new Set([...Array.from(grantedVoucherSet), ...allApprovedIds])
       );
+      const newlyMarkedVoucherIds = allApprovedIds.filter(
+        (rid) => !grantedVoucherSet.has(rid)
+      );
+      if (newlyMarkedVoucherIds.length > 0) {
+        markBundleGrantFlagsInSupabase(cleanId, newlyMarkedVoucherIds, {
+          vouchersGranted: true,
+        }).catch(() => {});
+      }
       const synced = normalizeVouchers(cleanId, {
         tactical_picks_remaining: remote.tactical,
         vip_picks_remaining: remote.vip,
@@ -800,7 +842,7 @@ export async function reconcileApprovedBundleVouchersForUser(
     // Caso 3: Hay lotes aprobados sin registrar/reconciliar todavía para este usuario
     const unreconciled = myApprovedBundles.filter(
       (req) =>
-        !local.reconciledRequestIds.includes(req.id) &&
+        !grantedVoucherSet.has(req.id) &&
         !hasGrantedRequestId(req.id)
     );
 
@@ -914,15 +956,20 @@ export async function reconcileApprovedBundleVouchersForUser(
       tactical_picks_remaining: nextTactical,
       vip_picks_remaining: nextVip,
       medals_picks_remaining: nextMedals,
-      vouchers_redeemed: false,
+      vouchers_redeemed: nextTactical === 0 && nextVip === 0 && nextMedals === 0,
       claimedLogIds: local.claimedLogIds,
       reconciledRequestIds: Array.from(
-        new Set([...local.reconciledRequestIds, ...newlyReconciled])
+        new Set([...Array.from(grantedVoucherSet), ...newlyReconciled])
       ),
       reconciledWheelRequestIds: Array.from(nextWheelReconciledIds),
       updatedAt: new Date().toISOString(),
     });
     saveUserBundleVouchers(reconciled);
+
+    // Persistir bandera idempotente vouchers_granted por request_id en Supabase
+    markBundleGrantFlagsInSupabase(cleanId, newlyReconciled, {
+      vouchersGranted: true,
+    }).catch(() => {});
 
     // Intento no bloqueante de persistir los saldos pendientes en Supabase si el usuario tiene permisos
     syncVouchersDeltaToSupabase({
@@ -930,7 +977,7 @@ export async function reconcileApprovedBundleVouchersForUser(
       tacticalDelta: addTactical,
       vipDelta: addVip,
       medalsDelta: addMedals,
-      forceNotRedeemed: true,
+      forceNotRedeemed: nextTactical > 0 || nextVip > 0 || nextMedals > 0,
     }).catch(() => {});
 
     return reconciled;
@@ -982,14 +1029,31 @@ export async function creditWheelTicketsForUser(
           )
         );
         const nextPaid = currentPaid + safeAdd;
-        const updates: Record<string, unknown>[] = [
-          { paid_tickets: nextPaid, updated_at: nowIso },
-          { extra_tickets: nextPaid, updated_at: nowIso },
-          { extra_spins: nextPaid, updated_at: nowIso },
-          { paid_tickets: nextPaid },
-          { extra_tickets: nextPaid },
-          { extra_spins: nextPaid },
-        ];
+        const detectedCol =
+          'paid_tickets' in row
+            ? 'paid_tickets'
+            : 'extra_tickets' in row
+            ? 'extra_tickets'
+            : 'extra_spins' in row
+            ? 'extra_spins'
+            : 'tickets' in row
+            ? 'tickets'
+            : null;
+        const orderedCols = Array.from(
+          new Set<string>([
+            ...(detectedCol ? [detectedCol] : []),
+            'paid_tickets',
+            'extra_tickets',
+            'extra_spins',
+            'tickets',
+          ])
+        );
+        const hasUpdatedAt = 'updated_at' in row;
+        const updates: Record<string, unknown>[] = [];
+        for (const col of orderedCols) {
+          if (hasUpdatedAt) updates.push({ [col]: nextPaid, updated_at: nowIso });
+          updates.push({ [col]: nextPaid });
+        }
         for (const payload of updates) {
           const upd = await supabase
             .from('wheel_user_spins')
@@ -1190,6 +1254,10 @@ export async function fulfillBundleExtrasForApprovedRequest(params: {
     });
 
     markGrantedRequestId(request.id);
+    await markBundleGrantFlagsInSupabase(request.userId, [request.id], {
+      vouchersGranted: true,
+      ticketsGranted: true,
+    }).catch(() => {});
 
     const nowIso = new Date().toISOString();
     appendBundleAuditEntry({

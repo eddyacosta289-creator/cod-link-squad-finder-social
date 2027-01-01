@@ -77,6 +77,13 @@ import {
   UserBundleVouchers,
 } from '../services/bundleFulfillmentService';
 import {
+  HISTORY_VISIBILITY_UPDATED_EVENT,
+  HiddenHistoryState,
+  getHiddenHistoryState,
+  hideHistoryItems,
+  hydrateHiddenHistoryFromSupabase,
+} from '../services/historyVisibilityService';
+import {
   GiftItem,
   LinkCoinBundleItem,
   LinkCoinPackage,
@@ -210,16 +217,33 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
   const [bundleVouchers, setBundleVouchers] = useState<UserBundleVouchers>(() =>
     getUserBundleVouchers(profile.id)
   );
+  const [hiddenHistory, setHiddenHistory] = useState<HiddenHistoryState>(() =>
+    getHiddenHistoryState(profile.id)
+  );
+  const [historyConfirmTarget, setHistoryConfirmTarget] = useState<{
+    category: 'walletTxIds' | 'purchaseRequestIds';
+    ids: string[];
+    title: string;
+    itemName: string;
+  } | null>(null);
+  const [hidingHistoryBusy, setHidingHistoryBusy] = useState(false);
+
   const hasPendingBundleVouchers = hasPendingUserBundleVouchers(bundleVouchers);
   const areAllBundleVouchersRedeemed =
     !hasPendingBundleVouchers && bundleVouchers.vouchers_redeemed === true;
 
   useEffect(() => {
     setBundleVouchers(getUserBundleVouchers(profile.id));
+    setHiddenHistory(getHiddenHistoryState(profile.id));
     let cancelled = false;
     reconcileApprovedBundleVouchersForUser(profile.id, purchaseRequests)
       .then((fresh) => {
         if (!cancelled) setBundleVouchers(fresh);
+      })
+      .catch(() => {});
+    hydrateHiddenHistoryFromSupabase(profile.id)
+      .then((fresh) => {
+        if (!cancelled) setHiddenHistory(fresh);
       })
       .catch(() => {});
 
@@ -231,12 +255,40 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
         setBundleVouchers(getUserBundleVouchers(profile.id));
       }
     };
+    const handleHistoryUpdated = (ev: Event) => {
+      const detail = (
+        ev as CustomEvent<{ userId?: string; state?: HiddenHistoryState }>
+      ).detail;
+      if (detail?.userId === profile.id && detail.state) {
+        setHiddenHistory(detail.state);
+      } else {
+        setHiddenHistory(getHiddenHistoryState(profile.id));
+      }
+    };
     window.addEventListener(BUNDLE_VOUCHERS_UPDATED_EVENT, handleUpdated);
+    window.addEventListener(
+      HISTORY_VISIBILITY_UPDATED_EVENT,
+      handleHistoryUpdated
+    );
     return () => {
       cancelled = true;
       window.removeEventListener(BUNDLE_VOUCHERS_UPDATED_EVENT, handleUpdated);
+      window.removeEventListener(
+        HISTORY_VISIBILITY_UPDATED_EVENT,
+        handleHistoryUpdated
+      );
     };
   }, [profile.id, purchaseRequests]);
+
+  const visibleWalletTransactions = useMemo(() => {
+    const hiddenSet = new Set(hiddenHistory.walletTxIds);
+    return walletTransactions.filter((tx) => !hiddenSet.has(tx.id));
+  }, [walletTransactions, hiddenHistory.walletTxIds]);
+
+  const visiblePurchaseRequests = useMemo(() => {
+    const hiddenSet = new Set(hiddenHistory.purchaseRequestIds);
+    return purchaseRequests.filter((req) => !hiddenSet.has(req.id));
+  }, [purchaseRequests, hiddenHistory.purchaseRequestIds]);
 
   const uploadedReceiptCacheRef = useRef<{ file: File; url: string } | null>(
     null
@@ -2128,22 +2180,45 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
         ) : (
           <div className="mt-5 space-y-5">
             <div className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-[#F1F3F5]">
-                  Movimientos del Monedero
-                </h3>
-                <span className="text-[11px] font-mono-tabular text-[#8B93A1]">
-                  {walletTransactions.length} registros
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <h3 className="text-sm font-semibold text-[#F1F3F5]">
+                    Movimientos del Monedero
+                  </h3>
+                  <span className="text-[11px] font-mono-tabular text-[#8B93A1]">
+                    {visibleWalletTransactions.length} registros
+                  </span>
+                </div>
+                {visibleWalletTransactions.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setHistoryConfirmTarget({
+                        category: 'walletTxIds',
+                        ids: visibleWalletTransactions.map((tx) => tx.id),
+                        title: 'Limpiar historial visible',
+                        itemName: `${visibleWalletTransactions.length} movimiento${
+                          visibleWalletTransactions.length === 1 ? '' : 's'
+                        } del Monedero`,
+                      })
+                    }
+                    className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#161A22] hover:bg-[#23181A] border border-[#2A313E] hover:border-[#EF4444]/45 text-[11px] font-semibold text-[#9CA3AF] hover:text-[#FCA5A5] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                  >
+                    <Trash2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    <span>Limpiar historial visible</span>
+                  </button>
+                )}
               </div>
 
-              {walletTransactions.length === 0 ? (
+              {visibleWalletTransactions.length === 0 ? (
                 <p className="text-xs text-[#8B93A1] p-3.5 rounded-xl bg-[#0F1216] border border-[#222731]">
-                  Aún no hay movimientos registrados en tu monedero. Cuando envíes o recibas Link Coins o regalos aparecerán aquí en tiempo real.
+                  {walletTransactions.length > 0
+                    ? 'No tienes movimientos visibles en tu historial. Tus saldos, medallas, regalos y auditoría siguen intactos.'
+                    : 'Aún no hay movimientos registrados en tu monedero. Cuando envíes o recibas Link Coins o regalos aparecerán aquí en tiempo real.'}
                 </p>
               ) : (
                 <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                  {walletTransactions.map((tx) => {
+                  {visibleWalletTransactions.map((tx) => {
                     const isFounderFreeGrant =
                       isFounderAccount &&
                       !tx.isIncoming &&
@@ -2156,7 +2231,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                     return (
                       <div
                         key={tx.id}
-                        className="p-3 rounded-xl bg-[#0F1216] border border-[#242A34] flex items-center justify-between gap-3"
+                        className="p-3 rounded-xl bg-[#0F1216] border border-[#242A34] flex items-center justify-between gap-2.5"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <span
@@ -2184,18 +2259,36 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                           </div>
                         </div>
 
-                        <span
-                          className={`text-xs font-bold font-mono-tabular whitespace-nowrap ${
-                            isIncoming
-                              ? 'text-[#6EE7B7]'
-                              : isOutgoing
-                              ? 'text-[#FBBF24]'
-                              : 'text-[#D1D5DB]'
-                          }`}
-                        >
-                          {isIncoming ? '+' : isOutgoing ? '-' : ''}
-                          {tx.amount.toLocaleString('es-ES')} LC
-                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span
+                            className={`text-xs font-bold font-mono-tabular whitespace-nowrap ${
+                              isIncoming
+                                ? 'text-[#6EE7B7]'
+                                : isOutgoing
+                                ? 'text-[#FBBF24]'
+                                : 'text-[#D1D5DB]'
+                            }`}
+                          >
+                            {isIncoming ? '+' : isOutgoing ? '-' : ''}
+                            {tx.amount.toLocaleString('es-ES')} LC
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setHistoryConfirmTarget({
+                                category: 'walletTxIds',
+                                ids: [tx.id],
+                                title: 'Eliminar del historial',
+                                itemName: tx.description,
+                              })
+                            }
+                            aria-label="Eliminar del historial"
+                            title="Eliminar del historial"
+                            className="w-7 h-7 rounded-lg bg-[#161A22] hover:bg-[#2A181B] border border-[#242A34] hover:border-[#EF4444]/45 text-[#6B7280] hover:text-[#FCA5A5] flex items-center justify-center cursor-pointer transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
                       </div>
                     );
                   })}
@@ -2203,18 +2296,37 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
               )}
             </div>
 
-            {purchaseRequests.length > 0 && (
+            {visiblePurchaseRequests.length > 0 && (
               <div className="pt-4 border-t border-[#222731] space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-[#F1F3F5]">
-                    Tus solicitudes de compra
-                  </h3>
-                  <span className="text-[11px] text-[#8B93A1]">
-                    PayPal / Binance
-                  </span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <h3 className="text-sm font-semibold text-[#F1F3F5]">
+                      Tus solicitudes de compra
+                    </h3>
+                    <span className="text-[11px] text-[#8B93A1]">
+                      PayPal / Binance
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setHistoryConfirmTarget({
+                        category: 'purchaseRequestIds',
+                        ids: visiblePurchaseRequests.map((r) => r.id),
+                        title: 'Limpiar historial visible',
+                        itemName: `${visiblePurchaseRequests.length} solicitud${
+                          visiblePurchaseRequests.length === 1 ? '' : 'es'
+                        } de compra`,
+                      })
+                    }
+                    className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#161A22] hover:bg-[#23181A] border border-[#2A313E] hover:border-[#EF4444]/45 text-[11px] font-semibold text-[#9CA3AF] hover:text-[#FCA5A5] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                  >
+                    <Trash2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    <span>Limpiar historial visible</span>
+                  </button>
                 </div>
                 <div className="space-y-2">
-                  {purchaseRequests.slice(0, 12).map((req) => {
+                  {visiblePurchaseRequests.slice(0, 12).map((req) => {
                     const badge = PURCHASE_STATUS_BADGE[req.status];
                     return (
                       <div
@@ -2250,11 +2362,29 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                             </p>
                           </div>
                         </div>
-                        <span
-                          className={`px-2 py-0.5 rounded-md border text-[11px] font-bold shrink-0 ${badge.className}`}
-                        >
-                          {badge.label}
-                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span
+                            className={`px-2 py-0.5 rounded-md border text-[11px] font-bold shrink-0 ${badge.className}`}
+                          >
+                            {badge.label}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setHistoryConfirmTarget({
+                                category: 'purchaseRequestIds',
+                                ids: [req.id],
+                                title: 'Eliminar del historial',
+                                itemName: `${req.packageName} (${badge.label})`,
+                              })
+                            }
+                            aria-label="Eliminar del historial"
+                            title="Eliminar del historial"
+                            className="w-7 h-7 rounded-lg bg-[#161A22] hover:bg-[#2A181B] border border-[#242A34] hover:border-[#EF4444]/45 text-[#6B7280] hover:text-[#FCA5A5] flex items-center justify-center cursor-pointer transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
                       </div>
                     );
                   })}
@@ -2515,6 +2645,39 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
         onConfirm={async () => {
           setConfirmCheckoutOpen(false);
           await handleConfirmPaymentSubmitted();
+        }}
+      />
+
+      <ActionConfirmModal
+        open={Boolean(historyConfirmTarget)}
+        title={historyConfirmTarget?.title || 'Eliminar del historial'}
+        itemName={historyConfirmTarget?.itemName || ''}
+        description="Solo se ocultará de tu historial visual en todos tus dispositivos."
+        costLabel="0 LC (sin cambios)"
+        isFreeFounder
+        warningText="No afecta tu saldo de Link Coins, medallas, regalos en vitrina, tickets de ruleta ni el historial real de auditoría del Fundador."
+        confirmLabel="Ocultar del historial"
+        cancelLabel="Cancelar"
+        busy={hidingHistoryBusy}
+        busyLabel="Ocultando..."
+        accent="amber"
+        onCancel={() => {
+          if (!hidingHistoryBusy) setHistoryConfirmTarget(null);
+        }}
+        onConfirm={async () => {
+          if (!historyConfirmTarget) return;
+          setHidingHistoryBusy(true);
+          try {
+            const next = await hideHistoryItems(
+              profile.id,
+              historyConfirmTarget.category,
+              historyConfirmTarget.ids
+            );
+            setHiddenHistory(next);
+            setHistoryConfirmTarget(null);
+          } finally {
+            setHidingHistoryBusy(false);
+          }
         }}
       />
     </div>

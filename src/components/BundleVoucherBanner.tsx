@@ -242,28 +242,60 @@ export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
                 </p>
                 <p className="mt-0.5 text-xs sm:text-sm font-semibold text-[#F1F3F5] leading-snug">
                   Tienes{' '}
-                  <span className="font-mono-tabular text-[#6EE7B7]">
-                    {vouchers.tactical_picks_remaining}
-                  </span>{' '}
-                  táctico{vouchers.tactical_picks_remaining === 1 ? '' : 's'},{' '}
-                  <span className="font-mono-tabular text-[#F5C451]">
-                    {vouchers.vip_picks_remaining}
-                  </span>{' '}
-                  VIP
-                  {pendingMedals > 0 ? (
-                    <>
-                      ,{' '}
-                      <span className="font-mono-tabular text-[#FDBA74]">
-                        {pendingMedals}
-                      </span>{' '}
-                      medalla{pendingMedals === 1 ? '' : 's'}
-                    </>
-                  ) : null}{' '}
-                  y{' '}
-                  <span className="font-mono-tabular text-[#67E8F9]">
-                    {wheelExtraTickets}
-                  </span>{' '}
-                  ticket{wheelExtraTickets === 1 ? '' : 's'} de ruleta pendientes.
+                  {(() => {
+                    const parts: React.ReactNode[] = [];
+                    if (vouchers.tactical_picks_remaining > 0) {
+                      parts.push(
+                        <span key="tac">
+                          <span className="font-mono-tabular text-[#6EE7B7]">
+                            {vouchers.tactical_picks_remaining}
+                          </span>{' '}
+                          táctico{vouchers.tactical_picks_remaining === 1 ? '' : 's'}
+                        </span>
+                      );
+                    }
+                    if (vouchers.vip_picks_remaining > 0) {
+                      parts.push(
+                        <span key="vip">
+                          <span className="font-mono-tabular text-[#F5C451]">
+                            {vouchers.vip_picks_remaining}
+                          </span>{' '}
+                          VIP
+                        </span>
+                      );
+                    }
+                    if (pendingMedals > 0) {
+                      parts.push(
+                        <span key="med">
+                          <span className="font-mono-tabular text-[#FDBA74]">
+                            {pendingMedals}
+                          </span>{' '}
+                          medalla{pendingMedals === 1 ? '' : 's'}
+                        </span>
+                      );
+                    }
+                    if (pendingCounts.wheelTickets > 0) {
+                      parts.push(
+                        <span key="wheel">
+                          <span className="font-mono-tabular text-[#67E8F9]">
+                            {pendingCounts.wheelTickets}
+                          </span>{' '}
+                          ticket{pendingCounts.wheelTickets === 1 ? '' : 's'} de ruleta
+                        </span>
+                      );
+                    }
+                    return parts.map((node, idx) => (
+                      <React.Fragment key={idx}>
+                        {idx > 0 && idx === parts.length - 1
+                          ? ' y '
+                          : idx > 0
+                          ? ', '
+                          : ''}
+                        {node}
+                      </React.Fragment>
+                    ));
+                  })()}{' '}
+                  pendientes.
                 </p>
                 {pendingMedals > 0 && (
                   <p className="mt-1 text-[11px] font-medium text-[#FDBA74] inline-flex items-center gap-1">

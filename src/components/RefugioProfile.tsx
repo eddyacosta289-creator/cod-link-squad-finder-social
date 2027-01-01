@@ -4204,6 +4204,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           totalCount={selectedGiftDetail.count}
           units={profile.receivedGiftUnits ?? []}
           ownerAvatarUrl={profile.avatarUrl}
+          ownerUserId={profile.id}
           onClose={() => setSelectedGiftDetail(null)}
         />
       )}

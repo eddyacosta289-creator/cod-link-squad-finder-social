@@ -452,6 +452,55 @@ function mapHistoryRow(row: Record<string, unknown>): WheelHistoryItem {
   };
 }
 
+type WheelPaidColumn = 'paid_tickets' | 'extra_tickets' | 'extra_spins' | 'tickets';
+type WheelFreeColumn = 'free_used' | 'free_spins_used';
+
+function detectPaidTicketColumn(
+  row?: Record<string, unknown> | null
+): WheelPaidColumn | null {
+  if (!row) return null;
+  if ('paid_tickets' in row) return 'paid_tickets';
+  if ('extra_tickets' in row) return 'extra_tickets';
+  if ('extra_spins' in row) return 'extra_spins';
+  if ('tickets' in row) return 'tickets';
+  return null;
+}
+
+function detectFreeUsedColumn(
+  row?: Record<string, unknown> | null
+): WheelFreeColumn | null {
+  if (!row) return null;
+  if ('free_used' in row) return 'free_used';
+  if ('free_spins_used' in row) return 'free_spins_used';
+  return null;
+}
+
+function buildWheelTicketUpdateCandidates(
+  existingRow: Record<string, unknown> | null,
+  nextPaid: number,
+  nowIso: string
+): Record<string, unknown>[] {
+  const detected = detectPaidTicketColumn(existingRow);
+  const orderedCols: WheelPaidColumn[] = Array.from(
+    new Set<WheelPaidColumn>([
+      ...(detected ? [detected] : []),
+      'paid_tickets',
+      'extra_tickets',
+      'extra_spins',
+      'tickets',
+    ])
+  );
+  const hasUpdatedAt = existingRow ? 'updated_at' in existingRow : true;
+  const candidates: Record<string, unknown>[] = [];
+  for (const col of orderedCols) {
+    if (hasUpdatedAt) {
+      candidates.push({ [col]: nextPaid, updated_at: nowIso });
+    }
+    candidates.push({ [col]: nextPaid });
+  }
+  return candidates;
+}
+
 function readCountersFromRow(
   row: Record<string, unknown>,
   cycleKey: string,
@@ -547,25 +596,20 @@ export async function fetchWheelStateAndPrizes(userId: string): Promise<{
     if (!spinsRes.error) {
       dbConnected = true;
       if (spinsRes.data) {
-        const parsed = readCountersFromRow(
-          spinsRes.data as Record<string, unknown>,
-          today
-        );
+        const rawRow = spinsRes.data as Record<string, unknown>;
+        const parsed = readCountersFromRow(rawRow, today);
         freeSpinsUsed = parsed.freeUsed;
         extraTickets = parsed.paidTickets;
 
         // Si había tickets pendientes acreditados de un lote aún sin subir a wheel_user_spins,
-        // los sumamos incrementalmente usando la sesión propia del usuario sin sobrescribir free_used.
+        // los sumamos incrementalmente una sola vez detectando la columna real (incluyendo extra_spins).
         if (pendingBundleTickets > 0) {
           const targetPaid = parsed.paidTickets + pendingBundleTickets;
-          const updates: Record<string, unknown>[] = [
-            { paid_tickets: targetPaid, updated_at: nowIso },
-            { extra_tickets: targetPaid, updated_at: nowIso },
-            { extra_spins: targetPaid, updated_at: nowIso },
-            { paid_tickets: targetPaid },
-            { extra_tickets: targetPaid },
-            { extra_spins: targetPaid },
-          ];
+          const updates = buildWheelTicketUpdateCandidates(
+            rawRow,
+            targetPaid,
+            nowIso
+          );
           let flushed = false;
           for (const payload of updates) {
             const upd = await supabase
@@ -578,15 +622,14 @@ export async function fetchWheelStateAndPrizes(userId: string): Promise<{
             }
             if (!isMissingTableOrRpcError(upd.error)) break;
           }
-          extraTickets = targetPaid;
-          if (flushed) pendingBundleTickets = 0;
+          if (flushed) {
+            extraTickets = targetPaid;
+            pendingBundleTickets = 0;
+          }
         }
-      } else if (pendingBundleTickets > 0 || localState.extraTickets > 0) {
-        // No existe fila aún en wheel_user_spins: no reiniciar EXTRA a 0, intentar crearla con la sesión propia
-        const seedPaid =
-          pendingBundleTickets > 0
-            ? Math.max(localState.extraTickets, pendingBundleTickets)
-            : localState.extraTickets;
+      } else if (pendingBundleTickets > 0) {
+        // Solo crear fila nueva desde tickets de lote explícitamente pendientes (no desde caché viejo)
+        const seedPaid = pendingBundleTickets;
         const inserts: Record<string, unknown>[] = [
           {
             user_id: userId,
@@ -621,6 +664,9 @@ export async function fetchWheelStateAndPrizes(userId: string): Promise<{
         }
         extraTickets = seedPaid;
         if (created) pendingBundleTickets = 0;
+      } else {
+        // No hay fila en Supabase ni tickets pendientes: confiar en 0 sin revivir valores antiguos locales
+        extraTickets = 0;
       }
     }
   } catch {
@@ -713,6 +759,8 @@ export async function buyWheelTickets(input: {
             ? clampPaidTickets(data.paid_tickets)
             : typeof data.extra_tickets === 'number'
             ? clampPaidTickets(data.extra_tickets)
+            : typeof data.extra_spins === 'number'
+            ? clampPaidTickets(data.extra_spins)
             : currentState.extraTickets + pack.tickets;
 
         // Nunca baja ni reinicia free_used al comprar tickets
@@ -730,7 +778,7 @@ export async function buyWheelTickets(input: {
           extraTickets: nextPaidTickets,
           source: 'supabase',
         };
-        writeLocalWheelState(userId, nextState);
+        writeLocalWheelState(userId, nextState, 0);
         return {
           ok: true,
           message: isFounder
@@ -764,21 +812,18 @@ export async function buyWheelTickets(input: {
         .maybeSingle();
 
       if (!existingRes.error && existingRes.data) {
-        const existingRow = readCountersFromRow(
-          existingRes.data as Record<string, unknown>,
-          today
-        );
+        const rawRow = existingRes.data as Record<string, unknown>;
+        const existingRow = readCountersFromRow(rawRow, today);
         // Preservar siempre el free_used real registrado en servidor
         nextFreeUsed = Math.max(preservedFreeUsed, existingRow.freeUsed);
         nextPaidTickets = existingRow.paidTickets + pack.tickets;
 
-        // Solo actualiza paid_tickets/extra_tickets — NO toca free_used ni spin_date
-        const updateCandidates: Record<string, unknown>[] = [
-          { paid_tickets: nextPaidTickets, updated_at: nowIso },
-          { extra_tickets: nextPaidTickets, updated_at: nowIso },
-          { paid_tickets: nextPaidTickets },
-          { extra_tickets: nextPaidTickets },
-        ];
+        // Solo actualiza la columna real (paid_tickets / extra_tickets / extra_spins / tickets)
+        const updateCandidates = buildWheelTicketUpdateCandidates(
+          rawRow,
+          nextPaidTickets,
+          nowIso
+        );
         for (const payload of updateCandidates) {
           const upd = await supabase
             .from('wheel_user_spins')
@@ -806,6 +851,13 @@ export async function buyWheelTickets(input: {
             extra_tickets: nextPaidTickets,
             updated_at: nowIso,
           },
+          {
+            user_id: userId,
+            spin_date: preservedSpinDate,
+            free_used: nextFreeUsed,
+            extra_spins: nextPaidTickets,
+            updated_at: nowIso,
+          },
         ];
         for (const payload of insertCandidates) {
           const ins = await supabase.from('wheel_user_spins').insert(payload);
@@ -828,7 +880,7 @@ export async function buyWheelTickets(input: {
     extraTickets: nextPaidTickets,
     source: usedDb ? 'supabase' : currentState.source,
   };
-  writeLocalWheelState(userId, nextState);
+  writeLocalWheelState(userId, nextState, usedDb ? 0 : undefined);
 
   return {
     ok: true,
@@ -967,6 +1019,8 @@ export async function spinTacticalWheel(input: {
             ? clampPaidTickets(data.paid_tickets)
             : typeof data.extra_tickets === 'number'
             ? clampPaidTickets(data.extra_tickets)
+            : typeof data.extra_spins === 'number'
+            ? clampPaidTickets(data.extra_spins)
             : spinSource === 'ticket'
             ? Math.max(0, paidTickets - 1)
             : paidTickets;
@@ -990,7 +1044,7 @@ export async function spinTacticalWheel(input: {
           history: [historyEntry, ...currentState.history].slice(0, 20),
           source: 'supabase',
         };
-        writeLocalWheelState(userId, nextState);
+        writeLocalWheelState(userId, nextState, 0);
         return {
           ok: true,
           message:
@@ -1033,36 +1087,135 @@ export async function spinTacticalWheel(input: {
   let historyId = `wh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   let usedDb = false;
 
+  let persistedPaidTickets = nextPaidTickets;
+  let persistedFreeUsed = nextFreeUsed;
+
   if (isSupabaseUuid(userId)) {
-    const spinPayloadCandidates: Record<string, unknown>[] = [
-      {
-        user_id: userId,
-        spin_date: today,
-        free_used: nextFreeUsed,
-        paid_tickets: nextPaidTickets,
-        updated_at: nowIso,
-      },
-      {
-        user_id: userId,
-        spin_date: today,
-        free_spins_used: nextFreeUsed,
-        extra_tickets: nextPaidTickets,
-        updated_at: nowIso,
-      },
-    ];
-    for (const payload of spinPayloadCandidates) {
-      try {
-        const upRes = await supabase
-          .from('wheel_user_spins')
-          .upsert(payload, { onConflict: 'user_id' });
-        if (!upRes.error) {
-          usedDb = true;
-          break;
+    try {
+      const existingRes = await supabase
+        .from('wheel_user_spins')
+        .select('*')
+        .eq('user_id', userId)
+        .maybeSingle();
+
+      if (!existingRes.error && existingRes.data) {
+        const rawRow = existingRes.data as Record<string, unknown>;
+        const existingCounters = readCountersFromRow(rawRow, today);
+        persistedFreeUsed =
+          spinSource === 'free'
+            ? Math.min(FREE_DAILY_WHEEL_SPINS, Math.max(existingCounters.freeUsed, freeUsed) + 1)
+            : Math.max(existingCounters.freeUsed, freeUsed);
+        persistedPaidTickets =
+          spinSource === 'ticket'
+            ? Math.max(0, existingCounters.paidTickets - 1)
+            : existingCounters.paidTickets;
+
+        const paidCol = detectPaidTicketColumn(rawRow);
+        const freeCol = detectFreeUsedColumn(rawRow);
+        const hasUpdatedAt = 'updated_at' in rawRow;
+        const hasSpinDate = 'spin_date' in rawRow;
+        const updateCandidates: Record<string, unknown>[] = [];
+
+        if (paidCol && freeCol) {
+          const detectedPayload: Record<string, unknown> = {
+            [freeCol]: persistedFreeUsed,
+            [paidCol]: persistedPaidTickets,
+          };
+          if (hasSpinDate) detectedPayload.spin_date = today;
+          if (hasUpdatedAt) detectedPayload.updated_at = nowIso;
+          updateCandidates.push(detectedPayload);
+        } else if (paidCol) {
+          const detectedOnlyPaid: Record<string, unknown> = {
+            [paidCol]: persistedPaidTickets,
+          };
+          if (hasUpdatedAt) detectedOnlyPaid.updated_at = nowIso;
+          updateCandidates.push(detectedOnlyPaid);
         }
-        if (!isMissingTableOrRpcError(upRes.error)) break;
-      } catch {
-        break;
+
+        updateCandidates.push(
+          {
+            spin_date: today,
+            free_used: persistedFreeUsed,
+            paid_tickets: persistedPaidTickets,
+            updated_at: nowIso,
+          },
+          {
+            spin_date: today,
+            free_spins_used: persistedFreeUsed,
+            extra_tickets: persistedPaidTickets,
+            updated_at: nowIso,
+          },
+          {
+            spin_date: today,
+            free_used: persistedFreeUsed,
+            extra_spins: persistedPaidTickets,
+            updated_at: nowIso,
+          },
+          {
+            free_used: persistedFreeUsed,
+            paid_tickets: persistedPaidTickets,
+          },
+          {
+            free_spins_used: persistedFreeUsed,
+            extra_tickets: persistedPaidTickets,
+          },
+          {
+            free_used: persistedFreeUsed,
+            extra_spins: persistedPaidTickets,
+          },
+          { paid_tickets: persistedPaidTickets },
+          { extra_tickets: persistedPaidTickets },
+          { extra_spins: persistedPaidTickets }
+        );
+
+        for (const payload of updateCandidates) {
+          const upd = await supabase
+            .from('wheel_user_spins')
+            .update(payload)
+            .eq('user_id', userId);
+          if (!upd.error) {
+            usedDb = true;
+            break;
+          }
+          if (!isMissingTableOrRpcError(upd.error)) break;
+        }
+      } else if (!existingRes.error && !existingRes.data) {
+        const spinPayloadCandidates: Record<string, unknown>[] = [
+          {
+            user_id: userId,
+            spin_date: today,
+            free_used: persistedFreeUsed,
+            paid_tickets: persistedPaidTickets,
+            updated_at: nowIso,
+          },
+          {
+            user_id: userId,
+            spin_date: today,
+            free_spins_used: persistedFreeUsed,
+            extra_tickets: persistedPaidTickets,
+            updated_at: nowIso,
+          },
+          {
+            user_id: userId,
+            spin_date: today,
+            free_used: persistedFreeUsed,
+            extra_spins: persistedPaidTickets,
+            updated_at: nowIso,
+          },
+        ];
+        for (const payload of spinPayloadCandidates) {
+          const upRes = await supabase
+            .from('wheel_user_spins')
+            .upsert(payload, { onConflict: 'user_id' });
+          if (!upRes.error) {
+            usedDb = true;
+            break;
+          }
+          if (!isMissingTableOrRpcError(upRes.error)) break;
+        }
       }
+    } catch {
+      // keep local fallback
     }
 
     try {
@@ -1103,12 +1256,12 @@ export async function spinTacticalWheel(input: {
 
   const nextState: WheelState = {
     spinDate: today,
-    freeSpinsUsed: nextFreeUsed,
-    extraTickets: nextPaidTickets,
+    freeSpinsUsed: persistedFreeUsed,
+    extraTickets: persistedPaidTickets,
     history: [historyEntry, ...currentState.history].slice(0, 20),
     source: usedDb ? 'supabase' : currentState.source,
   };
-  writeLocalWheelState(userId, nextState);
+  writeLocalWheelState(userId, nextState, 0);
 
   return {
     ok: true,

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Clock,
   Crown,
@@ -7,6 +7,7 @@ import {
   Lock,
   Send,
   Sparkles,
+  Trash2,
   Trophy,
   UserCheck,
   Users,
@@ -37,6 +38,14 @@ import {
   getGiftDescription,
   resolveCatalogGift,
 } from './ReceivedGiftDetailModal';
+import { ActionConfirmModal } from './ActionConfirmModal';
+import {
+  HISTORY_VISIBILITY_UPDATED_EVENT,
+  HiddenHistoryState,
+  getHiddenHistoryState,
+  hideHistoryItems,
+  hydrateHiddenHistoryFromSupabase,
+} from '../services/historyVisibilityService';
 
 const COMPLETE_GIFTS_CATALOG: GiftItem[] =
   getCompleteStorageGiftsCatalog(ALL_GIFTS_CATALOG);
@@ -101,6 +110,7 @@ interface GiftUnitsDetailModalProps {
   totalCount: number;
   units: UserGiftUnitRecord[];
   ownerAvatarUrl: string;
+  ownerUserId?: string;
   onClose: () => void;
 }
 
@@ -109,12 +119,54 @@ export const GiftUnitsDetailModal: React.FC<GiftUnitsDetailModalProps> = ({
   totalCount,
   units,
   ownerAvatarUrl,
+  ownerUserId,
   onClose,
 }) => {
+  const [hiddenHistory, setHiddenHistory] = useState<HiddenHistoryState>(() =>
+    getHiddenHistoryState(ownerUserId || '')
+  );
+  const [confirmHideIds, setConfirmHideIds] = useState<{
+    ids: string[];
+    title: string;
+    itemName: string;
+  } | null>(null);
+  const [hidingBusy, setHidingBusy] = useState(false);
+
+  useEffect(() => {
+    if (!ownerUserId) return;
+    setHiddenHistory(getHiddenHistoryState(ownerUserId));
+    let cancelled = false;
+    hydrateHiddenHistoryFromSupabase(ownerUserId)
+      .then((fresh) => {
+        if (!cancelled) setHiddenHistory(fresh);
+      })
+      .catch(() => {});
+    const onUpdated = (ev: Event) => {
+      const detail = (
+        ev as CustomEvent<{ userId?: string; state?: HiddenHistoryState }>
+      ).detail;
+      if (detail?.userId === ownerUserId && detail.state) {
+        setHiddenHistory(detail.state);
+      } else {
+        setHiddenHistory(getHiddenHistoryState(ownerUserId));
+      }
+    };
+    window.addEventListener(HISTORY_VISIBILITY_UPDATED_EVENT, onUpdated);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(HISTORY_VISIBILITY_UPDATED_EVENT, onUpdated);
+    };
+  }, [ownerUserId]);
+
   const matchingUnits = useMemo(
     () => units.filter((u) => u.giftId === gift.id),
     [units, gift.id]
   );
+
+  const visibleUnits = useMemo(() => {
+    const hiddenSet = new Set(hiddenHistory.receivedGiftIds);
+    return matchingUnits.filter((u) => !hiddenSet.has(u.id));
+  }, [matchingUnits, hiddenHistory.receivedGiftIds]);
 
   return (
     <div
@@ -195,55 +247,109 @@ export const GiftUnitsDetailModal: React.FC<GiftUnitsDetailModalProps> = ({
               Tienes <strong className="text-[#F1F3F5]">x{totalCount}</strong>{' '}
               unidades de este regalo en tu vitrina. Los nuevos regalos y compras propios mostrarán aquí cada remitente y fecha exacta.
             </div>
+          ) : visibleUnits.length === 0 ? (
+            <div className="p-3.5 rounded-xl bg-[#0F1216] border border-[#222731] text-xs text-[#9CA3AF]">
+              Ocultaste los registros visibles del historial de este regalo. Tu Vitrina sigue conservando intactas tus{' '}
+              <strong className="text-[#4ADE80]">
+                x{Math.max(totalCount, matchingUnits.length)}
+              </strong>{' '}
+              unidades.
+            </div>
           ) : (
-            matchingUnits.map((unit, index) => (
-              <div
-                key={unit.id}
-                className="p-3 rounded-xl bg-[#0F1216] border border-[#222731] flex items-center justify-between gap-3"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <OperatorAvatar
-                    src={
-                      unit.isSelfPurchase
-                        ? ownerAvatarUrl
-                        : unit.senderAvatar || ownerAvatarUrl
+            <div className="space-y-2">
+              {ownerUserId && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#9CA3AF]">
+                    Historial recibido ({visibleUnits.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setConfirmHideIds({
+                        ids: visibleUnits.map((u) => u.id),
+                        title: 'Limpiar historial visible',
+                        itemName: `${visibleUnits.length} registro${
+                          visibleUnits.length === 1 ? '' : 's'
+                        } de ${formatGiftDisplayName(gift.name)}`,
+                      })
                     }
-                    alt={unit.senderTag}
-                    size="xs"
-                  />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span
-                        className={`text-xs font-semibold truncate ${
-                          unit.isSelfPurchase
-                            ? 'text-[#4ADE80]'
-                            : 'text-[#F1F3F5]'
-                        }`}
-                      >
-                        {unit.isSelfPurchase ? 'Compra propia' : unit.senderTag}
-                      </span>
-                      <span className="px-1.5 py-0.5 rounded bg-[#181D26] border border-[#28303E] text-[10px] font-mono-tabular text-[#9CA3AF]">
-                        #{matchingUnits.length - index}
-                      </span>
+                    className="min-h-[28px] px-2.5 py-1 rounded-lg bg-[#161A22] hover:bg-[#23181A] border border-[#2A313E] hover:border-[#EF4444]/45 text-[10px] font-semibold text-[#9CA3AF] hover:text-[#FCA5A5] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                  >
+                    <Trash2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    <span>Limpiar historial visible</span>
+                  </button>
+                </div>
+              )}
+              {visibleUnits.map((unit, index) => (
+                <div
+                  key={unit.id}
+                  className="p-3 rounded-xl bg-[#0F1216] border border-[#222731] flex items-center justify-between gap-2.5"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <OperatorAvatar
+                      src={
+                        unit.isSelfPurchase
+                          ? ownerAvatarUrl
+                          : unit.senderAvatar || ownerAvatarUrl
+                      }
+                      alt={unit.senderTag}
+                      size="xs"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span
+                          className={`text-xs font-semibold truncate ${
+                            unit.isSelfPurchase
+                              ? 'text-[#4ADE80]'
+                              : 'text-[#F1F3F5]'
+                          }`}
+                        >
+                          {unit.isSelfPurchase ? 'Compra propia' : unit.senderTag}
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-[#181D26] border border-[#28303E] text-[10px] font-mono-tabular text-[#9CA3AF]">
+                          #{visibleUnits.length - index}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-[#8B93A1] flex items-center gap-1">
+                        <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <span>{unit.createdAtLabel}</span>
+                      </p>
                     </div>
-                    <p className="mt-0.5 text-[11px] text-[#8B93A1] flex items-center gap-1">
-                      <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
-                      <span>{unit.createdAtLabel}</span>
-                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      className={`text-[11px] font-mono-tabular font-semibold whitespace-nowrap shrink-0 ${
+                        unit.coinsSpent > 0 ? 'text-[#E2A43B]' : 'text-[#6EE7B7]'
+                      }`}
+                    >
+                      {unit.coinsSpent > 0
+                        ? `${unit.coinsSpent.toLocaleString('es-ES')} LC`
+                        : 'Gratis'}
+                    </span>
+                    {ownerUserId && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setConfirmHideIds({
+                            ids: [unit.id],
+                            title: 'Eliminar del historial',
+                            itemName: `${formatGiftDisplayName(gift.name)} · ${
+                              unit.isSelfPurchase ? 'Compra propia' : unit.senderTag
+                            }`,
+                          })
+                        }
+                        aria-label="Eliminar del historial"
+                        title="Eliminar del historial"
+                        className="w-7 h-7 rounded-lg bg-[#161A22] hover:bg-[#2A181B] border border-[#242A34] hover:border-[#EF4444]/45 text-[#6B7280] hover:text-[#FCA5A5] flex items-center justify-center cursor-pointer transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    )}
                   </div>
                 </div>
-
-                <span
-                  className={`text-[11px] font-mono-tabular font-semibold whitespace-nowrap shrink-0 ${
-                    unit.coinsSpent > 0 ? 'text-[#E2A43B]' : 'text-[#6EE7B7]'
-                  }`}
-                >
-                  {unit.coinsSpent > 0
-                    ? `${unit.coinsSpent.toLocaleString('es-ES')} LC`
-                    : 'Gratis'}
-                </span>
-              </div>
-            ))
+              ))}
+            </div>
           )}
         </div>
 
@@ -263,6 +369,39 @@ export const GiftUnitsDetailModal: React.FC<GiftUnitsDetailModalProps> = ({
           </button>
         </div>
       </div>
+
+      <ActionConfirmModal
+        open={Boolean(confirmHideIds && ownerUserId)}
+        title={confirmHideIds?.title || 'Eliminar del historial'}
+        itemName={confirmHideIds?.itemName || ''}
+        description="Solo se ocultará de tu historial visual en todos tus dispositivos."
+        costLabel="0 LC (sin cambios)"
+        isFreeFounder
+        warningText="No elimina el regalo de tu Vitrina ni afecta tu contador de exhibición, saldo de LC, medallas o la auditoría del Fundador."
+        confirmLabel="Ocultar del historial"
+        cancelLabel="Cancelar"
+        busy={hidingBusy}
+        busyLabel="Ocultando..."
+        accent="amber"
+        onCancel={() => {
+          if (!hidingBusy) setConfirmHideIds(null);
+        }}
+        onConfirm={async () => {
+          if (!confirmHideIds || !ownerUserId) return;
+          setHidingBusy(true);
+          try {
+            const next = await hideHistoryItems(
+              ownerUserId,
+              'receivedGiftIds',
+              confirmHideIds.ids
+            );
+            setHiddenHistory(next);
+            setConfirmHideIds(null);
+          } finally {
+            setHidingBusy(false);
+          }
+        }}
+      />
     </div>
   );
 };
@@ -759,6 +898,7 @@ export const VitrinaCompletaModal: React.FC<VitrinaCompletaModalProps> = ({
           totalCount={selectedDetailGift.count}
           units={profile.receivedGiftUnits ?? []}
           ownerAvatarUrl={profile.avatarUrl}
+          ownerUserId={profile.id}
           onClose={() => setSelectedDetailGift(null)}
         />
       )}
