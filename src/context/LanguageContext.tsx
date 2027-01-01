@@ -183,12 +183,46 @@ const TRANSLATIONS = {
       'No se pudo eliminar la cuenta en este momento. Inténtalo de nuevo más tarde.',
 
     // Safety & Privacy Policy Modal
-    policyEyebrow: 'Normativa Oficial · COD LINK',
-    policyTitle: 'Política de Seguridad y Privacidad + Normas y Tutoriales',
-    policyCloseAria: 'Cerrar Política de Seguridad y Privacidad',
+    privacySecurityMenu: 'Privacidad y Seguridad',
+    policyEyebrow: 'Normativa y Protección · COD LINK',
+    policyTitle: 'Política de Privacidad y Seguridad',
+    policySubtitle:
+      'Transparencia total sobre cómo protegemos tu cuenta, tu saldo privado y tus datos dentro de COD LINK.',
+    policyLastUpdated: 'Última actualización: Diciembre 2026',
+    policyCloseAria: 'Cerrar Política de Privacidad y Seguridad',
     policyZeroToleranceTitle: 'Tolerancia cero · Baneo inmediato',
     policyZeroToleranceBody:
       'Esta política aplica por igual a usuarios normales, miembros VIP y creadores verificados. Cualquier infracción grave conlleva la suspensión inmediata de la cuenta y el bloqueo de acceso al feed, chats, escuadras, Refugio, ruleta y compras.',
+    policyZeroPassTitle: '1. Cero contraseñas de juego e ID opcional',
+    policyZeroPassBody:
+      'COD LINK nunca solicita contraseñas, códigos de verificación ni acceso a cuentas externas de juego (Activision / Call of Duty). Tu ID de jugador es completamente opcional, privado y puedes registrarte solo con tu apodo/alias.',
+    policyFinanceTitle: '2. Privacidad financiera (Link Coins)',
+    policyFinanceBody:
+      'El saldo de Link Coins (LC) es estrictamente privado para cada usuario. Ningún otro jugador puede verlo en perfiles públicos, vitrinas, listas de escuadra ni chats privados.',
+    policyReceiptsTitle: '3. Comprobantes y compras seguras',
+    policyReceiptsBody:
+      'Las capturas de pago se suben a un almacenamiento privado con acceso restringido y revisión administrativa exclusiva del Director Fundador (Eddyboom28). Cada entrega de LC, lotes, vales, medallas y tickets queda registrada con fecha, estado y origen verificable.',
+    policyDataTitle: '4. Uso de datos y comunicaciones',
+    policyDataBody:
+      'Los datos básicos de tu perfil, mensajes privados, notas de voz y notificaciones se utilizan únicamente para el funcionamiento de la comunidad, soporte técnico y validación de entregas. Limpiar alertas de tu bandeja nunca borra tu historial real de chats, regalos ni medallas.',
+    policyRulesTitle: '5. Normas de la comunidad',
+    policyRulesB1Title: 'Cero fraude o spam:',
+    policyRulesB1Body:
+      'prohibido el spam, estafas, comprobantes falsos o enlaces sospechosos/maliciosos.',
+    policyRulesB2Title: 'Suplantación de identidad:',
+    policyRulesB2Body:
+      'prohibido hacerse pasar por el Director Fundador (Eddyboom28), moderadores, creadores oficiales u otros jugadores.',
+    policyRulesB3Title: 'Acoso y contenido prohibido:',
+    policyRulesB3Body:
+      'prohibidos los insultos reiterados, amenazas, doxxing, pornografía, contenido sexual explícito, violencia extrema o material ilegal.',
+    policyRulesB4Title: 'Integridad de eventos y medallas:',
+    policyRulesB4Body:
+      'prohibida la manipulación de eventos, resultados o medallas. Las medallas y regalos ya exhibidos en vitrina no son transferibles ni revendibles.',
+    policyRightsTitle: '6. Derechos del usuario y eliminación de cuenta',
+    policyRightsBody:
+      'En línea con lo aplicable de la Ley 1581 de 2012 de Habeas Data en Colombia, puedes solicitar consulta, actualización, corrección o eliminación total de tu cuenta y datos personales directamente desde la opción "Eliminar cuenta" en el menú/ajustes o escribiendo a "Soporte / Reclamos".',
+    policyRightsDeleteBtn: 'Ir a Eliminar cuenta',
+    policyRightsSupportBtn: 'Abrir Soporte / Reclamos',
     policyS1Title: '1. Conductas prohibidas (baneo inmediato)',
     policyS1B1Title: 'Acoso, amenazas u hostigamiento:',
     policyS1B1Body:
@@ -222,10 +256,14 @@ const TRANSLATIONS = {
     policyS4Body:
       'Puedes bloquear y reportar a cualquier usuario directamente desde su perfil o chat. El Director Fundador revisa los reportes y puede suspender cuentas o revocar beneficios VIP de inmediato para mantener una comunidad segura y competitiva.',
     policyFooterNotice:
-      'Al usar COD LINK aceptas respetar esta Política de Seguridad y Privacidad.',
+      'Al usar COD LINK aceptas respetar esta Política de Privacidad y Seguridad.',
     policyViewTutorials: 'Ver tutoriales',
     policyAcceptBtn: 'Entendido / Aceptar',
     policyUnderstoodBtn: 'Entendido',
+    faqPolicyCardTitle: 'Política de Privacidad y Seguridad',
+    faqPolicyCardBody:
+      'Consulta cómo protegemos tu cuenta de juego, tu saldo privado de LC, los comprobantes de pago y tus derechos de eliminación de datos (Ley 1581 de 2012).',
+    faqPolicyCardBtn: 'Leer política completa',
   },
   en: {
     // Navigation
@@ -396,12 +434,46 @@ const TRANSLATIONS = {
       'Could not delete the account right now. Please try again later.',
 
     // Safety & Privacy Policy Modal
-    policyEyebrow: 'Official Rules · COD LINK',
-    policyTitle: 'Safety & Privacy Policy + Rules & Tutorials',
-    policyCloseAria: 'Close Safety & Privacy Policy',
+    privacySecurityMenu: 'Privacy & Security',
+    policyEyebrow: 'Rules & Protection · COD LINK',
+    policyTitle: 'Privacy & Security Policy',
+    policySubtitle:
+      'Full transparency on how we protect your account, your private balance, and your data inside COD LINK.',
+    policyLastUpdated: 'Last updated: December 2026',
+    policyCloseAria: 'Close Privacy & Security Policy',
     policyZeroToleranceTitle: 'Zero tolerance · Immediate ban',
     policyZeroToleranceBody:
       'This policy applies equally to regular users, VIP members, and verified creators. Any serious violation results in immediate account suspension and loss of access to the feed, chats, squads, Shelter, wheel, and store.',
+    policyZeroPassTitle: '1. Zero game passwords & optional ID',
+    policyZeroPassBody:
+      'COD LINK never asks for passwords, verification codes, or access to external game accounts (Activision / Call of Duty). Your player ID is completely optional, private, and you can sign up with just your alias/nickname.',
+    policyFinanceTitle: '2. Financial privacy (Link Coins)',
+    policyFinanceBody:
+      'Your Link Coins (LC) balance is strictly private to you. No other player can view it in public profiles, showcases, squad rosters, or private chats.',
+    policyReceiptsTitle: '3. Receipts & secure purchases',
+    policyReceiptsBody:
+      'Payment receipts are uploaded to private, restricted storage for exclusive review by the Founding Director (Eddyboom28). Every delivery of LC, bundles, vouchers, medals, and tickets is logged with its date, status, and verifiable origin.',
+    policyDataTitle: '4. Data usage & communications',
+    policyDataBody:
+      'Basic profile details, private messages, voice notes, and notifications are used solely to operate the community, provide technical support, and verify deliveries. Clearing alerts from your inbox never deletes your actual chat, gift, or medal history.',
+    policyRulesTitle: '5. Community rules',
+    policyRulesB1Title: 'No fraud or spam:',
+    policyRulesB1Body:
+      'spam, scams, fake payment receipts, and suspicious/malicious links are strictly prohibited.',
+    policyRulesB2Title: 'Impersonation:',
+    policyRulesB2Body:
+      'pretending to be the Founding Director (Eddyboom28), moderators, official creators, or other players is prohibited.',
+    policyRulesB3Title: 'Harassment & prohibited content:',
+    policyRulesB3Body:
+      'repeated insults, threats, doxxing, pornography, explicit sexual content, extreme violence, or illegal material are prohibited.',
+    policyRulesB4Title: 'Event & medal integrity:',
+    policyRulesB4Body:
+      'manipulating events, results, or medals is prohibited. Medals and gifts displayed in your showcase cannot be transferred or resold.',
+    policyRightsTitle: '6. User rights & account deletion',
+    policyRightsBody:
+      'Aligned where applicable with Colombia Law 1581 of 2012 (Habeas Data), you may request access, correction, or complete deletion of your account and personal data directly via "Delete account" in the menu/settings or through "Support / Claims".',
+    policyRightsDeleteBtn: 'Go to Delete account',
+    policyRightsSupportBtn: 'Open Support / Claims',
     policyS1Title: '1. Prohibited conduct (immediate ban)',
     policyS1B1Title: 'Harassment, threats, or bullying:',
     policyS1B1Body:
@@ -435,10 +507,14 @@ const TRANSLATIONS = {
     policyS4Body:
       'You can block and report any user directly from their profile or chat. The Founding Director reviews reports and may suspend accounts or revoke VIP benefits immediately to keep the community safe and competitive.',
     policyFooterNotice:
-      'By using COD LINK you agree to follow this Safety & Privacy Policy.',
+      'By using COD LINK you agree to follow this Privacy & Security Policy.',
     policyViewTutorials: 'View tutorials',
     policyAcceptBtn: 'Understood / Accept',
     policyUnderstoodBtn: 'Understood',
+    faqPolicyCardTitle: 'Privacy & Security Policy',
+    faqPolicyCardBody:
+      'Learn how we protect your game account, private LC balance, payment receipts, and data deletion rights (Law 1581 of 2012).',
+    faqPolicyCardBtn: 'Read full policy',
   },
 } as const;
 

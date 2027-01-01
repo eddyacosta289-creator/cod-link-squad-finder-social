@@ -13,6 +13,7 @@ import {
   Menu,
   RefreshCw,
   Settings,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Video,
@@ -53,6 +54,7 @@ interface TopBarProps {
   onOpenWheel?: () => void;
   onOpenTutorial?: () => void;
   onOpenSupport?: () => void;
+  onOpenPrivacyPolicy?: () => void;
   onOpenSettings?: () => void;
   onRequestSignOut?: () => void;
   onRequestDeleteAccount?: () => void;
@@ -80,6 +82,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenWheel,
   onOpenTutorial,
   onOpenSupport,
+  onOpenPrivacyPolicy,
   onOpenSettings,
   onRequestSignOut,
   onRequestDeleteAccount,
@@ -272,6 +275,20 @@ export const TopBar: React.FC<TopBarProps> = ({
                 >
                   <LifeBuoy className="w-4 h-4 text-[#F5C451] shrink-0" aria-hidden="true" />
                   <span>Soporte / Reclamos</span>
+                </button>
+              )}
+
+              {onOpenPrivacyPolicy && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenPrivacyPolicy();
+                  }}
+                  className="w-full min-h-[40px] px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-[#A7F3D0] hover:bg-[#14231D] cursor-pointer"
+                >
+                  <ShieldCheck className="w-4 h-4 text-[#34D399] shrink-0" aria-hidden="true" />
+                  <span>{t('privacySecurityMenu')}</span>
                 </button>
               )}
 

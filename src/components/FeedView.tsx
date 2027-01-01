@@ -31,6 +31,7 @@ import {
   Video,
   X,
 } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext';
 import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
 import { MEDIA_ASSETS } from '../data/assetRegistry';
 import {
@@ -129,6 +130,7 @@ interface FeedViewProps {
     amount: number
   ) => Promise<{ ok: boolean; message: string }>;
   onOpenTutorial?: () => void;
+  onOpenPrivacyPolicy?: () => void;
   onOpenCreatorEvent?: (eventId?: string) => void;
   wheelFreeRemaining?: number;
   wheelExtraTickets?: number;
@@ -224,12 +226,14 @@ export const FeedView: React.FC<FeedViewProps> = ({
   onSendGiftDirect,
   onTransferLinkCoins,
   onOpenTutorial,
+  onOpenPrivacyPolicy,
   onOpenCreatorEvent,
   wheelFreeRemaining = 3,
   wheelExtraTickets = 0,
   onOpenWheel,
   onOpenMedalsCatalog,
 }) => {
+  const { t } = useLanguage();
   const { openPhotoViewer } = useProfilePhotoViewer();
   const [activeFilter, setActiveFilter] = useState<FeedCategory>('Todo');
   const [composerOpen, setComposerOpen] = useState(false);
@@ -1494,6 +1498,38 @@ export const FeedView: React.FC<FeedViewProps> = ({
                     >
                       <Crown className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Ver Suscripción VIP ($10/mes)</span>
+                    </button>
+                  </div>
+
+                  {/* Tarjeta corta hacia la Política de Privacidad y Seguridad */}
+                  <div className="mt-2.5 p-3 sm:p-3.5 rounded-xl bg-gradient-to-r from-[#0D1A15] via-[#11171D] to-[#1A160D] border border-emerald-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <ShieldCheck
+                        className="w-4 h-4 text-[#34D399] shrink-0 mt-0.5"
+                        aria-hidden="true"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-[#A7F3D0]">
+                          {t('faqPolicyCardTitle')}
+                        </p>
+                        <p className="text-[11px] text-[#CBD5E1] leading-snug">
+                          {t('faqPolicyCardBody')}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (onOpenPrivacyPolicy) {
+                          onOpenPrivacyPolicy();
+                        } else {
+                          setSafetyPolicyOpen(true);
+                        }
+                      }}
+                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/55 text-xs font-bold text-[#6EE7B7] inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap cursor-pointer transition-colors"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>{t('faqPolicyCardBtn')}</span>
                     </button>
                   </div>
                 </>

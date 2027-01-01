@@ -14,6 +14,7 @@ import {
   Phone,
   PhoneOff,
   Shield,
+  ShieldCheck,
   Users,
   Video,
   X,
@@ -50,6 +51,7 @@ import { PrivateChatModal } from './components/PrivateChatModal';
 import { PrivateMessagesView } from './components/PrivateMessagesView';
 import { RankEmblem } from './components/RankEmblem';
 import { RefugioProfile } from './components/RefugioProfile';
+import { SafetyPrivacyPolicyModal } from './components/SafetyPrivacyPolicyModal';
 import { SendGiftModal } from './components/SendGiftModal';
 import {
   TacticalWheelModal,
@@ -643,6 +645,7 @@ export default function App() {
   const [passwordRecoveryModalOpen, setPasswordRecoveryModalOpen] =
     useState(false);
   const [supportModalOpen, setSupportModalOpen] = useState(false);
+  const [privacyPolicyModalOpen, setPrivacyPolicyModalOpen] = useState(false);
   const [supportPrefill, setSupportPrefill] =
     useState<SupportTicketPrefill | null>(null);
   const [wheelModalOpen, setWheelModalOpen] = useState(false);
@@ -9058,6 +9061,7 @@ export default function App() {
           setSupportPrefill(null);
           setSupportModalOpen(true);
         }}
+        onOpenPrivacyPolicy={() => setPrivacyPolicyModalOpen(true)}
         onOpenSettings={handleOpenSettings}
         onRequestSignOut={() => setSignOutConfirmOpen(true)}
         onRequestDeleteAccount={() => setDeleteAccountConfirmOpen(true)}
@@ -9285,6 +9289,14 @@ export default function App() {
                 <BookOpen className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
                 <span>Ver tutorial de la app</span>
               </button>
+              <button
+                type="button"
+                onClick={() => setPrivacyPolicyModalOpen(true)}
+                className="mt-2 w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-[#0D1A15] hover:bg-[#13261F] border border-emerald-500/40 text-xs font-semibold text-[#A7F3D0] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-[#34D399]" aria-hidden="true" />
+                <span>Privacidad y Seguridad</span>
+              </button>
             </div>
 
             <nav
@@ -9484,6 +9496,7 @@ export default function App() {
                     onSendGiftDirect={handleSendGiftToPlayer}
                     onTransferLinkCoins={handleTransferLinkCoinsToPlayer}
                     onOpenTutorial={() => setTutorialModalOpen(true)}
+                    onOpenPrivacyPolicy={() => setPrivacyPolicyModalOpen(true)}
                     onOpenCreatorEvent={(eventId) => {
                       setFocusedCreatorEventId(eventId ?? null);
                       handleNavigate('creadores');
@@ -10394,6 +10407,17 @@ export default function App() {
           onNavigate={handleNavigate}
         />
       )}
+
+      <SafetyPrivacyPolicyModal
+        open={privacyPolicyModalOpen}
+        onOpenTutorial={() => setTutorialModalOpen(true)}
+        onOpenSupport={() => {
+          setSupportPrefill(null);
+          setSupportModalOpen(true);
+        }}
+        onRequestDeleteAccount={() => setDeleteAccountConfirmOpen(true)}
+        onClose={() => setPrivacyPolicyModalOpen(false)}
+      />
 
       {creatorTutorialOpen && (
         <CreatorTutorialModal
