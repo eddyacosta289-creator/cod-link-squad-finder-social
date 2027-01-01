@@ -50,7 +50,7 @@ export interface OnlinePresenceUser {
   user_id: string;
   username: string;
   avatar_url: string;
-  cod_uid: string;
+  cod_uid?: string;
   online_at?: string;
 }
 
@@ -1260,11 +1260,36 @@ export async function searchFounderGiftRecipients(
   }
 }
 
+let activePresenceChannel: ReturnType<typeof supabase.channel> | null = null;
+
+export async function untrackOnlineUsersPresence(): Promise<void> {
+  const ch = activePresenceChannel;
+  activePresenceChannel = null;
+  if (!ch) return;
+  try {
+    await ch.untrack();
+  } catch {
+    // ignore transient untrack error
+  }
+  try {
+    await supabase.removeChannel(ch);
+  } catch {
+    // ignore removal error
+  }
+}
+
 export function subscribeToOnlineUsersPresence(
   currentUser: OnlinePresenceUser,
   onPresenceSync: (usersById: Record<string, OnlinePresenceUser>) => void
 ): () => void {
   if (!currentUser.user_id) return () => {};
+
+  if (activePresenceChannel) {
+    const prev = activePresenceChannel;
+    activePresenceChannel = null;
+    prev.untrack().catch(() => {});
+    supabase.removeChannel(prev);
+  }
 
   const channel = supabase.channel('codlink-online-users', {
     config: {
@@ -1273,21 +1298,34 @@ export function subscribeToOnlineUsersPresence(
       },
     },
   });
+  activePresenceChannel = channel;
+
+  let disposed = false;
 
   const emitSync = () => {
+    if (disposed) return;
     const state = channel.presenceState<OnlinePresenceUser>();
     const byId: Record<string, OnlinePresenceUser> = {};
 
     for (const [presenceKey, entries] of Object.entries(state)) {
       if (!Array.isArray(entries) || entries.length === 0) continue;
-      const latest = entries[entries.length - 1];
+      // Pick the freshest entry when the same user has multiple tabs open
+      let latest = entries[entries.length - 1];
+      let latestTs = latest?.online_at ? Date.parse(latest.online_at) : 0;
+      for (const entry of entries) {
+        const ts = entry?.online_at ? Date.parse(entry.online_at) : 0;
+        if (Number.isFinite(ts) && ts >= (Number.isFinite(latestTs) ? latestTs : 0)) {
+          latest = entry;
+          latestTs = ts;
+        }
+      }
       const uid = (latest?.user_id || presenceKey || '').trim();
       if (!uid) continue;
+      // Public presence payload intentionally excludes email, lc_balance, and cod_uid
       byId[uid] = {
         user_id: uid,
         username: String(latest?.username || 'Operador'),
         avatar_url: String(latest?.avatar_url || ''),
-        cod_uid: String(latest?.cod_uid || ''),
         online_at: latest?.online_at,
       };
     }
@@ -1296,12 +1334,12 @@ export function subscribeToOnlineUsersPresence(
   };
 
   const trackSelf = async () => {
+    if (disposed) return;
     try {
       await channel.track({
         user_id: currentUser.user_id,
         username: currentUser.username,
         avatar_url: currentUser.avatar_url,
-        cod_uid: currentUser.cod_uid,
         online_at: new Date().toISOString(),
       });
       emitSync();
@@ -1310,12 +1348,20 @@ export function subscribeToOnlineUsersPresence(
     }
   };
 
+  const untrackSelfNow = () => {
+    try {
+      channel.untrack().catch(() => {});
+    } catch {
+      // ignore
+    }
+  };
+
   channel
     .on('presence', { event: 'sync' }, emitSync)
     .on('presence', { event: 'join' }, emitSync)
     .on('presence', { event: 'leave' }, emitSync)
     .subscribe(async (status) => {
-      if (status === 'SUBSCRIBED') {
+      if (status === 'SUBSCRIBED' && !disposed) {
         await trackSelf();
       }
     });
@@ -1328,6 +1374,9 @@ export function subscribeToOnlineUsersPresence(
   const handleOnline = () => {
     trackSelf();
   };
+  const handlePageExit = () => {
+    untrackSelfNow();
+  };
   const heartbeat = window.setInterval(() => {
     if (document.visibilityState === 'visible') {
       trackSelf();
@@ -1339,15 +1388,23 @@ export function subscribeToOnlineUsersPresence(
   }
   if (typeof window !== 'undefined') {
     window.addEventListener('online', handleOnline);
+    window.addEventListener('pagehide', handlePageExit);
+    window.addEventListener('beforeunload', handlePageExit);
   }
 
   return () => {
+    disposed = true;
     window.clearInterval(heartbeat);
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', handleVisibility);
     }
     if (typeof window !== 'undefined') {
       window.removeEventListener('online', handleOnline);
+      window.removeEventListener('pagehide', handlePageExit);
+      window.removeEventListener('beforeunload', handlePageExit);
+    }
+    if (activePresenceChannel === channel) {
+      activePresenceChannel = null;
     }
     channel.untrack().catch(() => {});
     supabase.removeChannel(channel);

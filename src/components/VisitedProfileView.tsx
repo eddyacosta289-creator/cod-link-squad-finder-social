@@ -49,6 +49,7 @@ import {
   PrivacyLevel,
   ReactionType,
   ShareChannel,
+  TacticalSquad,
   UserGiftRecord,
   UserProfile,
 } from '../types/codlink';
@@ -94,6 +95,12 @@ interface VisitedProfileViewProps {
   onRejectFriendRequest?: (playerId: string) => void;
   onOpenPrivateChat: (player: OtherPlayerProfile) => void;
   onOpenSendGift: (player: OtherPlayerProfile) => void;
+  tacticalSquads?: TacticalSquad[];
+  onInviteToSquad?: (
+    squad: TacticalSquad,
+    player: OtherPlayerProfile
+  ) => Promise<{ ok: boolean; message: string }>;
+  onOpenCreateSquad?: () => void;
   onOpenSendLinkCoins?: (player: OtherPlayerProfile) => void;
   onOpenFounderCoinTransfer?: (player: OtherPlayerProfile) => void;
   onOpenFounderGiftBundle?: (player: OtherPlayerProfile) => void;
@@ -183,6 +190,9 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
   onRejectFriendRequest,
   onOpenPrivateChat,
   onOpenSendGift,
+  tacticalSquads = [],
+  onInviteToSquad,
+  onOpenCreateSquad,
   onOpenSendLinkCoins,
   onOpenFounderCoinTransfer,
   onOpenFounderGiftBundle,
@@ -217,6 +227,12 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
   const [blockReason, setBlockReason] = useState('Acoso o lenguaje tóxico');
   const [blockingPlayer, setBlockingPlayer] = useState(false);
   const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [squadPickerOpen, setSquadPickerOpen] = useState(false);
+  const [invitingSquadId, setInvitingSquadId] = useState<string | null>(null);
+  const [squadInviteFeedback, setSquadInviteFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
   const [visitedTab, setVisitedTab] = useState<
     'resumen' | 'medallas' | 'regalos' | 'armas'
   >('resumen');
@@ -685,6 +701,20 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
                 <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>Mensaje privado</span>
               </button>
+
+              {(onInviteToSquad || onOpenCreateSquad) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSquadInviteFeedback(null);
+                    setSquadPickerOpen((prev) => !prev);
+                  }}
+                  className="h-9 px-2.5 py-1 rounded-lg bg-[#0E1E24] hover:bg-[#132B33] border border-[#00E5FF]/50 text-[#67E8F9] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Users className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Invitar a escuadra</span>
+                </button>
+              )}
             </>
           )}
 
@@ -696,6 +726,99 @@ export const VisitedProfileView: React.FC<VisitedProfileViewProps> = ({
             <Gift className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>Enviar regalo</span>
           </button>
+
+          {squadPickerOpen && !isContactPrivate && (
+            <div className="w-full mt-2 p-3 rounded-xl bg-[#0F131A] border border-[#00E5FF]/35 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-bold text-[#67E8F9] flex items-center gap-1.5">
+                  <Users className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Invitar a {player.gamerTag} a una escuadra</span>
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSquadPickerOpen(false)}
+                  className="text-[11px] text-[#9CA3AF] hover:text-[#F1F3F5] cursor-pointer"
+                >
+                  Cerrar
+                </button>
+              </div>
+              {tacticalSquads.length === 0 ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#9CA3AF]">
+                  <span>Aún no tienes una escuadra activa.</span>
+                  {onOpenCreateSquad && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSquadPickerOpen(false);
+                        onOpenCreateSquad();
+                      }}
+                      className="min-h-[32px] px-3 py-1 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] font-bold text-xs cursor-pointer"
+                    >
+                      Crear escuadra
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {tacticalSquads.map((squad) => {
+                    const alreadyIn = squad.members.some(
+                      (m) => m.id === player.id
+                    );
+                    const isFull = squad.members.length >= (squad.maxMembers || 5);
+                    const isSending = invitingSquadId === squad.id;
+                    return (
+                      <button
+                        key={squad.id}
+                        type="button"
+                        disabled={alreadyIn || isFull || isSending || !onInviteToSquad}
+                        onClick={async () => {
+                          if (!onInviteToSquad) return;
+                          setInvitingSquadId(squad.id);
+                          setSquadInviteFeedback(null);
+                          try {
+                            const res = await onInviteToSquad(squad, player);
+                            setSquadInviteFeedback(res);
+                          } finally {
+                            setInvitingSquadId(null);
+                          }
+                        }}
+                        className={`min-h-[34px] px-3 py-1 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                          alreadyIn
+                            ? 'bg-[#12261B] border-[#22C55E]/45 text-[#6EE7B7] cursor-default'
+                            : isFull
+                            ? 'bg-[#181C24] border-[#2B3341] text-[#6B7280] cursor-not-allowed'
+                            : 'bg-[#12222C] hover:bg-[#19303E] border-[#00E5FF]/45 text-[#E0F9FF] cursor-pointer'
+                        }`}
+                      >
+                        <Users className="w-3 h-3" aria-hidden="true" />
+                        <span>{squad.name}</span>
+                        <span className="text-[10px] opacity-80">
+                          {alreadyIn
+                            ? '· Ya unido'
+                            : isFull
+                            ? '· Llena'
+                            : isSending
+                            ? '· Enviando…'
+                            : `· ${squad.members.length}/${squad.maxMembers || 5}`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {squadInviteFeedback && (
+                <p
+                  className={`text-xs font-medium ${
+                    squadInviteFeedback.ok
+                      ? 'text-[#4ADE80]'
+                      : 'text-[#FCA5A5]'
+                  }`}
+                >
+                  {squadInviteFeedback.message}
+                </p>
+              )}
+            </div>
+          )}
 
           {(showFounderCoinBtn || Boolean(onOpenSendLinkCoins)) && (
             <button

@@ -188,6 +188,7 @@ import {
   subscribeToOnlineUsersPresence,
   subscribeToSocialPresence,
   unblockUserInSupabase,
+  untrackOnlineUsersPresence,
   updateOnlinePresence,
 } from './services/presenceService';
 import {
@@ -587,6 +588,7 @@ export default function App() {
   const [activeNav, setActiveNav] = useState<NavDestination>('feed');
   const [refugioInitialTab, setRefugioInitialTab] = useState<
     | 'social'
+    | 'amigos'
     | 'progresion'
     | 'monedero'
     | 'creador'
@@ -2761,7 +2763,6 @@ export default function App() {
               session.user.email?.split('@')[0] ||
               'Operador',
             avatar_url: currentProf?.avatarUrl || MEDIA_ASSETS.avatarGhost,
-            cod_uid: currentProf?.codUid || '',
           },
           (usersById) => {
             if (active) {
@@ -4973,7 +4974,10 @@ export default function App() {
   const onlinePublicMap = new Map<string, OtherPlayerProfile>();
   for (const p of socialSnapshot.onlinePublicPlayers) {
     if (!mutuallyBlockedIds.includes(p.id)) {
-      onlinePublicMap.set(p.id, p);
+      onlinePublicMap.set(p.id, {
+        ...p,
+        codUid: p.privacy.showCodUidPublic ? p.codUid : '',
+      });
     }
   }
   for (const pres of Object.values(realtimeOnlineUsers)) {
@@ -4983,7 +4987,7 @@ export default function App() {
       onlinePublicMap.set(uid, {
         id: profile.id,
         gamerTag: profile.gamerTag,
-        codUid: profile.codUid,
+        codUid: '',
         role: profile.role,
         statusText: profile.statusText,
         avatarUrl: profile.avatarUrl,
@@ -5016,6 +5020,7 @@ export default function App() {
       if (known.privacy.contactMode === 'privado') continue;
       onlinePublicMap.set(uid, {
         ...known,
+        codUid: known.privacy.showCodUidPublic ? known.codUid : '',
         isOnline: true,
         lastSeen: pres.online_at ?? known.lastSeen,
       });
@@ -5023,7 +5028,7 @@ export default function App() {
       onlinePublicMap.set(uid, {
         id: uid,
         gamerTag: pres.username || 'Operador',
-        codUid: pres.cod_uid || '',
+        codUid: '',
         role: 'Rusher',
         statusText: 'Conectado en COD LINK',
         avatarUrl: pres.avatar_url || MEDIA_ASSETS.avatarGhost,
@@ -8673,6 +8678,8 @@ export default function App() {
   };
 
   const handleResetSession = async () => {
+    setRealtimeOnlineUsers({});
+    await untrackOnlineUsersPresence().catch(() => {});
     await logoutSession();
     seenGiftLogIdsRef.current.clear();
     seenWalletTxIdsRef.current.clear();
@@ -9393,6 +9400,12 @@ export default function App() {
                 onOpenSendGift={(player) =>
                   setSendGiftModalState({ recipient: player })
                 }
+                tacticalSquads={tacticalSquads}
+                onInviteToSquad={handleInvitePlayerToSquad}
+                onOpenCreateSquad={() => {
+                  setCreateSquadError('');
+                  setCreateSquadOpen(true);
+                }}
                 onOpenSendLinkCoins={(player) =>
                   openEconomy('send', player, 'coins')
                 }
@@ -9469,6 +9482,7 @@ export default function App() {
                       );
                     })}
                     onlinePlayersCount={visibleOnlinePublicPlayers.length}
+                    onlinePlayers={visibleOnlinePublicPlayers}
                     moderationNotices={moderationFeed}
                     squadsCount={allTacticalSquads.length}
                     blockedIds={mutuallyBlockedIds}
@@ -9696,6 +9710,9 @@ export default function App() {
                     }}
                     initialSectionTab={refugioInitialTab}
                     onlineFriendsCount={visibleOnlineFriends.length}
+                    onlinePlayerIds={
+                      new Set(visibleOnlineFriends.map((f) => f.id))
+                    }
                     walletTransactions={walletTransactions}
                     incomingPendingPlayers={incomingPendingPlayers}
                     extraPlayersById={socialSnapshot.playersById}
@@ -9792,6 +9809,7 @@ export default function App() {
                       FREE_DAILY_WHEEL_SPINS - wheelState.freeSpinsUsed
                     )}
                     wheelExtraTickets={wheelState.extraTickets}
+                    onOpenPlayerSearch={() => setPlayerSearchOpen(true)}
                     onNavigate={handleNavigate}
                     hasAppUpdate={hasAppUpdate}
                     isUpdatingApp={isUpdatingApp}

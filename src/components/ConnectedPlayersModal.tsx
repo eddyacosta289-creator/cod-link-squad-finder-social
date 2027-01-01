@@ -66,8 +66,7 @@ export const ConnectedPlayersModal: React.FC<ConnectedPlayersModalProps> = ({
   const matchesQuery = (p: OtherPlayerProfile) =>
     !cleanQuery ||
     p.gamerTag.toLowerCase().includes(cleanQuery) ||
-    p.role.toLowerCase().includes(cleanQuery) ||
-    (p.codUid ?? '').toLowerCase().includes(cleanQuery);
+    p.role.toLowerCase().includes(cleanQuery);
 
   const onlineIds = new Set(players.map((p) => p.id));
   const filteredOnline = players.filter(matchesQuery);
@@ -115,6 +114,7 @@ export const ConnectedPlayersModal: React.FC<ConnectedPlayersModalProps> = ({
                 founderFrameStyle={player.founderFrameStyle}
                 gender={player.gender}
                 size="md"
+                shape="hex"
               />
               {isLiveOnline && (
                 <span
@@ -304,7 +304,7 @@ export const ConnectedPlayersModal: React.FC<ConnectedPlayersModalProps> = ({
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Filtrar por Gamer Tag, UID o rol..."
+                placeholder="Filtrar por Gamer Tag o rol..."
                 className="w-full min-h-[40px] pl-9 pr-3 py-2 rounded-xl bg-[#0B0D10] border border-[#252B36] text-xs text-[#F1F3F5] placeholder:text-[#6B7280] focus:outline-none focus:border-[#E2A43B]"
               />
             </div>

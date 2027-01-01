@@ -19,6 +19,7 @@ import {
 } from '../types/codlink';
 import {
   setCurrentSessionOffline,
+  untrackOnlineUsersPresence,
   updateOnlinePresence,
 } from './presenceService';
 import {
@@ -1464,7 +1465,10 @@ export async function changeAccountPassword(input: {
 
 export async function logoutSession(): Promise<void> {
   try {
-    await setCurrentSessionOffline();
+    await Promise.allSettled([
+      untrackOnlineUsersPresence(),
+      setCurrentSessionOffline(),
+    ]);
     await supabase.auth.signOut();
   } catch {
     // ignore signOut failure

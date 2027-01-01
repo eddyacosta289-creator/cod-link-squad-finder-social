@@ -117,6 +117,7 @@ import {
 interface RefugioProfileProps {
   profile: UserProfile;
   onlineFriendsCount: number;
+  onlinePlayerIds?: Set<string>;
   walletTransactions?: WalletTransactionRecord[];
   incomingPendingPlayers?: OtherPlayerProfile[];
   extraPlayersById?: Record<string, OtherPlayerProfile>;
@@ -180,6 +181,7 @@ interface RefugioProfileProps {
   onOpenWheel?: () => void;
   wheelFreeRemaining?: number;
   wheelExtraTickets?: number;
+  onOpenPlayerSearch?: () => void;
   onNavigate?: (dest: NavDestination) => void;
   hasAppUpdate?: boolean;
   isUpdatingApp?: boolean;
@@ -189,6 +191,7 @@ interface RefugioProfileProps {
   onRequestDeleteAccount?: () => void;
   initialSectionTab?:
     | 'social'
+    | 'amigos'
     | 'progresion'
     | 'monedero'
     | 'creador'
@@ -203,12 +206,20 @@ interface RefugioProfileProps {
 const ROLES: PlayerRole[] = ['Rusher', 'Sniper', 'IGL', 'Soporte', 'Flex'];
 
 type GiftTab = 'recibidos' | 'enviados' | 'catalogo' | 'vip';
-type RefugioSectionTab = 'resumen' | 'medallas' | 'regalos' | 'ajustes';
+type RefugioSectionTab =
+  | 'resumen'
+  | 'amigos'
+  | 'medallas'
+  | 'regalos'
+  | 'ajustes';
 
 function normalizeRefugioTab(
   tab?: RefugioProfileProps['initialSectionTab']
 ): RefugioSectionTab {
   switch (tab) {
+    case 'amigos':
+    case 'social':
+      return 'amigos';
     case 'medallas':
       return 'medallas';
     case 'regalos':
@@ -217,7 +228,6 @@ function normalizeRefugioTab(
     case 'ajustes':
       return 'ajustes';
     case 'armas':
-    case 'social':
     case 'monedero':
     case 'creador':
     case 'resumen':
@@ -255,6 +265,7 @@ const PRIVACY_LABEL = {
 export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   profile,
   onlineFriendsCount,
+  onlinePlayerIds,
   walletTransactions = [],
   incomingPendingPlayers = [],
   extraPlayersById = {},
@@ -292,6 +303,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   onOpenWheel,
   wheelFreeRemaining = 0,
   wheelExtraTickets = 0,
+  onOpenPlayerSearch,
   onNavigate,
   hasAppUpdate = false,
   isUpdatingApp = false,
@@ -828,9 +840,19 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
     new Set(profile.friendIds.filter((id) => !blockedSet.has(id)))
   );
   const acceptedFriendsCount = acceptedFriendIds.length;
+  const isFriendOnline = (friend: OtherPlayerProfile): boolean => {
+    if (onlinePlayerIds) return onlinePlayerIds.has(friend.id);
+    return Boolean(friend.isOnline);
+  };
   const friendsProfiles = acceptedFriendIds
     .map((id) => extraPlayersById[id])
-    .filter((p): p is OtherPlayerProfile => Boolean(p));
+    .filter((p): p is OtherPlayerProfile => Boolean(p))
+    .sort((a, b) => {
+      const aOnline = isFriendOnline(a) ? 1 : 0;
+      const bOnline = isFriendOnline(b) ? 1 : 0;
+      if (aOnline !== bOnline) return bOnline - aOnline;
+      return a.gamerTag.localeCompare(b.gamerTag, 'es');
+    });
 
   const myBlockedIds = Array.from(
     new Set(blockedByMeIds ?? profile.blockedIds ?? [])
@@ -1226,14 +1248,20 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
 
           <button
             type="button"
-            onClick={onOpenOnlineFriends}
+            onClick={() => switchSectionTab('amigos')}
             className="h-9 px-3 py-1.5 hud-bevel-btn bg-[#0E1E24] hover:bg-[#132931] border border-[#00E5FF]/45 text-xs font-semibold text-[#E0F9FF] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
             <Users className="w-3.5 h-3.5 text-[#00E5FF]" aria-hidden="true" />
             <span>Amigos</span>
             <span className="px-1.5 py-0.5 rounded-sm bg-[#00E5FF]/20 text-[#67E8F9] font-mono-tabular font-bold text-[10px]">
-              {onlineFriendsCount}
+              {acceptedFriendsCount}
             </span>
+            {onlineFriendsCount > 0 && (
+              <span
+                title={`${onlineFriendsCount} en línea`}
+                className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.85)]"
+              />
+            )}
           </button>
 
           {onOpenCreateSquad && (
@@ -1712,18 +1740,24 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
         </div>
       </section>
 
-      {/* 3 pestañas limpias en una sola fila móvil — Selector HUD biselado */}
+      {/* 4 pestañas limpias en una sola fila móvil — Selector HUD biselado */}
       <nav
         aria-label="Secciones del Refugio"
         className="sticky top-[54px] z-20 -mx-1 px-1 py-1.5 bg-[#0A0D12]/95 backdrop-blur-md"
       >
-        <div className="hud-panel hud-bevel-sm p-1 grid grid-cols-3 gap-1">
+        <div className="hud-panel hud-bevel-sm p-1 grid grid-cols-4 gap-1">
           {(
             [
               {
                 id: 'resumen',
                 label: t('tabSummary'),
                 icon: Shield,
+                badge: 0,
+              },
+              {
+                id: 'amigos',
+                label: t('tabFriends'),
+                icon: Users,
                 badge: incomingPendingPlayers.length,
               },
               {
@@ -1741,7 +1775,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                 badge: 0,
               },
             ] as {
-              id: 'resumen' | 'medallas' | 'regalos';
+              id: 'resumen' | 'amigos' | 'medallas' | 'regalos';
               label: string;
               icon: React.FC<{ className?: string }>;
               badge: number;
@@ -1754,7 +1788,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => switchSectionTab(tab.id)}
-                className={`min-h-[42px] px-2 py-1.5 hud-bevel-sm text-xs font-bold uppercase tracking-wide inline-flex items-center justify-center gap-1.5 whitespace-nowrap min-w-0 transition-all cursor-pointer ${
+                className={`min-h-[42px] px-1.5 py-1.5 hud-bevel-sm text-[11px] sm:text-xs font-bold uppercase tracking-wide inline-flex items-center justify-center gap-1 whitespace-nowrap min-w-0 transition-all cursor-pointer ${
                   active
                     ? 'bg-[#211A0E] border border-[#F5C451] text-[#F5C451] hud-brackets-gold shadow-[0_0_14px_rgba(245,196,81,0.18)]'
                     : 'bg-transparent border border-transparent text-[#8B96A9] hover:text-[#F1F3F5] hover:bg-[#18202E]'
@@ -2261,10 +2295,10 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
         </div>
       )}
 
-      {/* SUB-PESTAÑA: RESUMEN (Actividad reciente, escuadras, amistades) */}
+      {/* SUB-PESTAÑA: RESUMEN (Actividad reciente, escuadras) */}
       {sectionTab === 'resumen' && (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
+          <div className="grid grid-cols-1 gap-6 items-start">
       {/* Mis Escuadras Tácticas — Tactical HUD */}
       <section className="hud-panel hud-brackets-gold rounded-xl p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -2462,13 +2496,18 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
         )}
       </section>
 
-      {/* Amistades del Refugio (al lado de Escuadras en escritorio) */}
-      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+          </div>
+        </div>
+      )}
+
+      {/* SUB-PESTAÑA: AMIGOS (Exclusivamente amistades aceptadas/confirmadas en COD LINK) */}
+      {sectionTab === 'amigos' && (
+      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Users className="w-4 h-4 text-[#E2A43B]" aria-hidden="true" />
             <h2 className="font-display text-xl font-bold tracking-wide text-[#F1F3F5]">
-              Amistades en COD LINK
+              Mis Amigos en COD LINK
             </h2>
             <span className="px-2 py-0.5 rounded-lg bg-[#1A2029] border border-[#2C3442] text-xs font-mono-tabular font-semibold text-[#E2A43B]">
               {acceptedFriendsCount}{' '}
@@ -2490,8 +2529,12 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
           </div>
         </div>
 
+        <p className="text-xs text-[#9CA3AF]">
+          Aquí aparecen únicamente los operadores con amistad aceptada y confirmada contigo. Para ver a toda la comunidad en tiempo real, visita Inicio.
+        </p>
+
         {incomingPendingPlayers.length > 0 && (
-          <div className="mb-4 p-3.5 rounded-xl bg-[#161922] border border-[#E2A43B]/40 space-y-2.5">
+          <div className="p-3.5 rounded-xl bg-[#161922] border border-[#E2A43B]/40 space-y-2.5">
             <p className="text-xs font-semibold text-[#FBBF24] flex items-center gap-2">
               <span>Solicitudes de amistad recibidas</span>
               <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#FACC15] text-[#0B0D10] text-[10px] font-bold font-mono-tabular inline-flex items-center justify-center leading-none">
@@ -2530,6 +2573,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                         founderFrameStyle={reqPlayer.founderFrameStyle}
                         gender={reqPlayer.gender}
                         size="sm"
+                        shape="hex"
                       />
                     </button>
                     <button
@@ -2570,73 +2614,136 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
         )}
 
         {friendsProfiles.length === 0 ? (
-          <p className="text-xs text-[#8B93A1]">
-            Aún no tienes amigos agregados. Agrega operadores desde Conectados o el feed para verlos aquí.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {friendsProfiles.map((friend) => (
-              <div
-                key={friend.id}
-                className="p-3 rounded-xl bg-[#0F1216] border border-[#222731] flex items-center justify-between gap-3"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      openPhotoViewer({
-                        imageUrl: friend.avatarUrl,
-                        gamerTag: friend.gamerTag,
-                        role: friend.role,
-                        isVip: friend.isVip,
-                        isFounder: Boolean(friend.isFounder),
-                        isVerifiedCreator: Boolean(friend.isVerifiedCreator),
-                        gender: friend.gender,
-                      })
-                    }
-                    aria-label={`Ver foto de ${friend.gamerTag}`}
-                    className="shrink-0 rounded-xl cursor-zoom-in"
-                  >
-                    <OperatorAvatar
-                      src={friend.avatarUrl}
-                      alt={friend.gamerTag}
-                      isVip={friend.isVip}
-                      vipExpiresAt={friend.vipExpiresAt}
-                      isFounder={Boolean(friend.isFounder)}
-                      founderFrameStyle={friend.founderFrameStyle}
-                      gender={friend.gender}
-                      size="md"
-                    />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onVisitPlayer(friend)}
-                    className="min-w-0 text-left cursor-pointer group"
-                  >
-                    <p className="text-sm font-semibold text-[#F1F3F5] group-hover:text-[#E2A43B] truncate">
-                      {friend.gamerTag}
-                    </p>
-                    <p className="text-xs text-[#8B93A1] truncate">
-                      {friend.role}
-                    </p>
-                  </button>
-                </div>
-
+          <div className="py-8 px-4 rounded-2xl bg-[#0F1216] border border-[#222731] text-center space-y-3">
+            <div className="w-12 h-12 rounded-2xl bg-[#161B24] border border-[#283141] mx-auto flex items-center justify-center text-[#E2A43B]">
+              <Users className="w-6 h-6" aria-hidden="true" />
+            </div>
+            <div className="space-y-1 max-w-sm mx-auto">
+              <p className="text-sm font-bold text-[#F1F3F5]">
+                Aún no tienes amigos confirmados
+              </p>
+              <p className="text-xs text-[#9CA3AF] leading-relaxed">
+                Explora la comunidad en línea en Inicio o busca operadores por Gamer Tag para enviarles solicitud de amistad.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              {onNavigate && (
                 <button
                   type="button"
-                  onClick={() => onOpenPrivateChat(friend)}
-                  aria-label={`Mensaje privado a ${friend.gamerTag}`}
-                  className="min-w-[40px] min-h-[40px] rounded-xl bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-[#E2A43B] flex items-center justify-center shrink-0 cursor-pointer"
+                  onClick={() => onNavigate('feed')}
+                  className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
-                  <MessageCircle className="w-4 h-4" />
+                  <Users className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Ir a Inicio</span>
                 </button>
-              </div>
-            ))}
+              )}
+              {onOpenPlayerSearch && (
+                <button
+                  type="button"
+                  onClick={onOpenPlayerSearch}
+                  className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#181D26] hover:bg-[#222936] border border-[#2F3746] text-[#F1F3F5] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Search className="w-3.5 h-3.5 text-[#00E5FF]" aria-hidden="true" />
+                  <span>Buscar operadores</span>
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {friendsProfiles.map((friend) => {
+              const online = isFriendOnline(friend);
+              return (
+                <div
+                  key={friend.id}
+                  className="p-3 rounded-xl bg-[#0F1216] border border-[#222731] flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openPhotoViewer({
+                          imageUrl: friend.avatarUrl,
+                          gamerTag: friend.gamerTag,
+                          role: friend.role,
+                          isVip: friend.isVip,
+                          isFounder: Boolean(friend.isFounder),
+                          isVerifiedCreator: Boolean(friend.isVerifiedCreator),
+                          gender: friend.gender,
+                        })
+                      }
+                      aria-label={`Ver foto de ${friend.gamerTag}`}
+                      className="relative shrink-0 rounded-xl cursor-zoom-in"
+                    >
+                      <OperatorAvatar
+                        src={friend.avatarUrl}
+                        alt={friend.gamerTag}
+                        isVip={friend.isVip}
+                        vipExpiresAt={friend.vipExpiresAt}
+                        isFounder={Boolean(friend.isFounder)}
+                        founderFrameStyle={friend.founderFrameStyle}
+                        gender={friend.gender}
+                        size="md"
+                        shape="hex"
+                      />
+                      <span
+                        title={online ? 'En línea' : 'Desconectado'}
+                        className={`absolute -bottom-0.5 -right-0.5 z-30 w-3 h-3 rounded-full ring-2 ring-[#0F1216] ${
+                          online
+                            ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]'
+                            : 'bg-[#4B5563]'
+                        }`}
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onVisitPlayer(friend)}
+                      className="min-w-0 text-left cursor-pointer group"
+                    >
+                      <p className="text-sm font-semibold text-[#F1F3F5] group-hover:text-[#E2A43B] truncate">
+                        {friend.gamerTag}
+                      </p>
+                      <p className="text-xs truncate">
+                        <span
+                          className={
+                            online
+                              ? 'text-[#34D399] font-medium'
+                              : 'text-[#6B7280]'
+                          }
+                        >
+                          {online ? 'En línea' : 'Desconectado'}
+                        </span>
+                        <span className="text-[#8B93A1]"> · {friend.role}</span>
+                      </p>
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onVisitPlayer(friend)}
+                      aria-label={`Ver perfil de ${friend.gamerTag}`}
+                      title="Ver perfil"
+                      className="min-h-[38px] px-2.5 rounded-xl bg-[#161B23] hover:bg-[#202733] border border-[#2C3442] text-xs font-semibold text-[#D1D5DB] hover:text-[#F1F3F5] flex items-center justify-center cursor-pointer transition-colors"
+                    >
+                      Perfil
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenPrivateChat(friend)}
+                      aria-label={`Mensaje privado a ${friend.gamerTag}`}
+                      title="Chatear"
+                      className="min-w-[38px] min-h-[38px] rounded-xl bg-[#1A1F28] hover:bg-[#232A36] border border-[#2C3442] text-[#E2A43B] flex items-center justify-center cursor-pointer transition-colors"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </section>
-          </div>
-        </div>
       )}
 
       {/* Armas favoritas, clases y Muro de Victorias (integrado dentro de Resumen) */}

@@ -88,6 +88,7 @@ interface FeedViewProps {
   posts: FeedPost[];
   moderationNotices?: ModerationFeedRecord[];
   onlinePlayersCount: number;
+  onlinePlayers?: OtherPlayerProfile[];
   squadsCount?: number;
   blockedIds?: string[];
   incomingPendingIds?: string[];
@@ -205,6 +206,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
   posts,
   moderationNotices = [],
   onlinePlayersCount,
+  onlinePlayers = [],
   squadsCount = 0,
   blockedIds = [],
   incomingPendingIds = [],
@@ -501,6 +503,110 @@ export const FeedView: React.FC<FeedViewProps> = ({
           </button>
         </div>
       </section>
+
+      {/* Operadores en línea — Comunidad conectada en tiempo real (deduplicada por user_id, sin datos privados) */}
+      {(() => {
+        const dedupedOnline = Array.from(
+          new Map(
+            onlinePlayers
+              .filter((p) => Boolean(p && p.id))
+              .map((p) => [p.id, p] as const)
+          ).values()
+        );
+        const liveCount = Math.max(dedupedOnline.length, onlinePlayersCount);
+
+        return (
+          <section
+            aria-label="Operadores en línea"
+            className="bg-[#14171C] border border-[#232832] rounded-2xl px-4 py-3 space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  aria-hidden="true"
+                  className="relative flex h-2.5 w-2.5 shrink-0"
+                >
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]" />
+                </span>
+                <h2 className="text-xs sm:text-sm font-bold text-[#F1F3F5] truncate">
+                  Operadores en línea
+                </h2>
+                <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-[11px] font-bold font-mono-tabular text-[#6EE7B7] whitespace-nowrap shrink-0">
+                  {liveCount} {liveCount === 1 ? 'conectado' : 'conectados'}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={onOpenConnectedPlayers}
+                className="text-[11px] font-semibold text-[#6EE7B7] hover:text-[#A7F3D0] whitespace-nowrap cursor-pointer transition-colors shrink-0"
+              >
+                Ver todos
+              </button>
+            </div>
+
+            {dedupedOnline.length === 0 ? (
+              <p className="text-xs text-[#8B93A1] py-1">
+                Esperando operadores activos en tiempo real…
+              </p>
+            ) : (
+              <div className="flex items-start gap-3 overflow-x-auto pb-1 -mx-1 px-1 snap-x snap-mandatory [scrollbar-width:thin] [scrollbar-color:#263042_transparent]">
+                {dedupedOnline.map((op) => {
+                  const isSelf = op.id === profile.id;
+                  return (
+                    <button
+                      key={op.id}
+                      type="button"
+                      onClick={() => {
+                        if (isSelf) {
+                          onNavigate('refugio');
+                          return;
+                        }
+                        onVisitPlayer(op);
+                      }}
+                      title={
+                        isSelf
+                          ? `${op.gamerTag} (Tú)`
+                          : `Ver perfil de ${op.gamerTag}`
+                      }
+                      className="shrink-0 w-[68px] flex flex-col items-center gap-1.5 snap-start group cursor-pointer focus:outline-none"
+                    >
+                      <div className="relative">
+                        <OperatorAvatar
+                          src={op.avatarUrl}
+                          alt={op.gamerTag}
+                          isVip={op.isVip}
+                          vipExpiresAt={op.vipExpiresAt}
+                          isFounder={Boolean(op.isFounder)}
+                          founderFrameStyle={op.founderFrameStyle}
+                          gender={op.gender}
+                          size="lg"
+                          shape="hex"
+                          className="transition-transform duration-150 group-hover:scale-105"
+                        />
+                        <span
+                          aria-label="En línea"
+                          className="absolute bottom-0 right-0 z-30 w-3 h-3 rounded-full bg-emerald-400 ring-2 ring-[#14171C] shadow-[0_0_8px_rgba(52,211,153,0.9)]"
+                        />
+                      </div>
+                      <span
+                        className={`text-[11px] font-semibold leading-tight truncate max-w-full transition-colors ${
+                          isSelf
+                            ? 'text-[#6EE7B7]'
+                            : 'text-[#E5E7EB] group-hover:text-[#E2A43B]'
+                        }`}
+                      >
+                        {isSelf ? 'Tú' : op.gamerTag}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        );
+      })()}
 
       {/* Banner de primera vez: Política de Seguridad y Privacidad + Normas y Tutoriales */}
       {!policyAccepted && (
