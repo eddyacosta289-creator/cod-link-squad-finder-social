@@ -69,6 +69,7 @@ import {
   normalizeCodUidDigits,
   validateFounderReservation,
 } from '../services/sessionService';
+import { fetchUserMedalsPublic } from '../services/tacticalMedalsService';
 import { FounderScheduleNotice } from './FounderScheduleNotice';
 import {
   ArmeriaLoadout,
@@ -327,10 +328,41 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const photoPickerRef = useRef<HTMLDivElement | null>(null);
   const weaponsSectionRef = useRef<HTMLDivElement | null>(null);
+  const rankProgressSectionRef = useRef<HTMLElement | null>(null);
+  const [medalsCount, setMedalsCount] = useState<number>(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!profile.id) {
+      setMedalsCount(0);
+      return;
+    }
+    fetchUserMedalsPublic(profile.id)
+      .then((records) => {
+        if (cancelled) return;
+        setMedalsCount(Array.isArray(records) ? records.length : 0);
+      })
+      .catch(() => {
+        // Keep current count on transient failure
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [profile.id]);
 
   const switchSectionTab = (next: RefugioSectionTab) => {
     setSectionTab(next);
     scrollToTopInstant();
+  };
+
+  const scrollToRefugioTarget = (getEl: () => HTMLElement | null) => {
+    setSectionTab('resumen');
+    window.setTimeout(() => {
+      const target = getEl();
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 60);
   };
 
   useEffect(() => {
@@ -1640,12 +1672,22 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
 
         {!isFounder && <FounderScheduleNotice compact className="mt-3" />}
 
-        {/* Bloque de Telemetría Táctica (datos reales de cuenta y progreso) */}
+        {/* Bloque de Telemetría Táctica interactivo (atajos con contador y micro-indicador Ver →) */}
         <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          <div className="hud-grid-cyan hud-bevel-sm p-3 flex flex-col justify-between gap-1">
-            <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#67E8F9]">
-              Rango
-            </span>
+          <button
+            type="button"
+            onClick={() => scrollToRefugioTarget(() => rankProgressSectionRef.current)}
+            aria-label={`Ver progresión de rango nivel ${profile.rankLevel}`}
+            className="hud-grid-cyan hud-bevel-sm p-3 flex flex-col justify-between gap-1 text-left border border-[#00E5FF]/25 hover:border-[#00E5FF]/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]/70 active:scale-[0.98] transition-all cursor-pointer group"
+          >
+            <div className="flex items-center justify-between gap-1 w-full">
+              <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#67E8F9]">
+                Rango
+              </span>
+              <span className="text-[10px] font-semibold text-[#67E8F9]/75 group-hover:text-[#A5F3FC] transition-colors">
+                Ver →
+              </span>
+            </div>
             <div className="flex items-center gap-2 min-w-0">
               <RankEmblem rank={equippedRank} size="xs" />
               <p className="font-display text-base sm:text-lg font-bold text-[#F1F3F5] truncate leading-tight">
@@ -1653,130 +1695,194 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
               </p>
             </div>
             <span className="text-[10px] font-mono-tabular text-[#9CA3AF]">
-              Nivel {profile.rankLevel}
+              Nivel {profile.rankLevel} · {effectiveUnlockedRankIds.length}/{RANKS_CATALOG.length}
             </span>
-          </div>
+          </button>
 
-          <div className="hud-grid-cyan hud-bevel-sm p-3 flex flex-col justify-between gap-1">
-            <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#67E8F9]">
-              Victorias
-            </span>
+          <button
+            type="button"
+            onClick={() => scrollToRefugioTarget(() => weaponsSectionRef.current)}
+            aria-label={`Ver ${myVictories.length} victorias y MVP`}
+            className="hud-grid-cyan hud-bevel-sm p-3 flex flex-col justify-between gap-1 text-left border border-[#F5C451]/25 hover:border-[#F5C451]/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5C451]/70 active:scale-[0.98] transition-all cursor-pointer group"
+          >
+            <div className="flex items-center justify-between gap-1 w-full">
+              <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#67E8F9]">
+                Victorias
+              </span>
+              <span className="text-[10px] font-semibold text-[#F5C451]/80 group-hover:text-[#FDE68A] transition-colors">
+                Ver →
+              </span>
+            </div>
             <p className="font-mono-tabular text-xl sm:text-2xl font-extrabold text-[#F5C451] leading-none">
               {myVictories.length}
             </p>
             <span className="text-[10px] font-mono-tabular text-[#9CA3AF]">
               {myVictories.filter((v) => Boolean(v.victoryMeta?.isMvp)).length} MVP
             </span>
-          </div>
+          </button>
 
-          <div className="hud-grid-cyan hud-bevel-sm p-3 flex flex-col justify-between gap-1">
-            <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#67E8F9]">
-              Armamento
-            </span>
+          <button
+            type="button"
+            onClick={() => {
+              if (onOpenArmeria) {
+                onOpenArmeria();
+                return;
+              }
+              scrollToRefugioTarget(() => weaponsSectionRef.current);
+            }}
+            aria-label={`Ver ${myLoadouts.length} clases activas en Armería`}
+            className="hud-grid-cyan hud-bevel-sm p-3 flex flex-col justify-between gap-1 text-left border border-[#253247] hover:border-[#00E5FF]/65 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]/70 active:scale-[0.98] transition-all cursor-pointer group"
+          >
+            <div className="flex items-center justify-between gap-1 w-full">
+              <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#67E8F9]">
+                Armamento
+              </span>
+              <span className="text-[10px] font-semibold text-[#67E8F9]/75 group-hover:text-[#A5F3FC] transition-colors">
+                Ver →
+              </span>
+            </div>
             <p className="font-mono-tabular text-xl sm:text-2xl font-extrabold text-[#F1F3F5] leading-none">
               {myLoadouts.length}
             </p>
             <span className="text-[10px] text-[#9CA3AF]">
               {myLoadouts.length === 1 ? 'Clase activa' : 'Clases activas'}
             </span>
-          </div>
+          </button>
 
-          <div className="hud-grid-cyan hud-bevel-sm p-3 flex flex-col justify-between gap-1">
-            <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#67E8F9]">
-              Experiencia
-            </span>
+          <button
+            type="button"
+            onClick={() => scrollToRefugioTarget(() => rankProgressSectionRef.current)}
+            aria-label={`Ver desglose de ${profile.xp} XP y siguiente rango`}
+            className="hud-grid-cyan hud-bevel-sm p-3 flex flex-col justify-between gap-1 text-left border border-[#00E5FF]/25 hover:border-[#00E5FF]/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]/70 active:scale-[0.98] transition-all cursor-pointer group"
+          >
+            <div className="flex items-center justify-between gap-1 w-full">
+              <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#67E8F9]">
+                Experiencia
+              </span>
+              <span className="text-[10px] font-semibold text-[#67E8F9]/75 group-hover:text-[#A5F3FC] transition-colors">
+                Ver →
+              </span>
+            </div>
             <p className="font-mono-tabular text-lg sm:text-xl font-extrabold text-[#00E5FF] leading-none truncate">
-              {profile.xp.toLocaleString(lang === 'en' ? 'en-US' : 'es-ES')}
+              {profile.xp.toLocaleString(lang === 'en' ? 'en-US' : 'es-ES')} XP
             </p>
-            <span className="text-[10px] font-mono-tabular text-[#9CA3AF]">
-              {acceptedFriendsCount} {acceptedFriendsCount === 1 ? 'amigo' : 'amigos'}
+            <span className="text-[10px] font-mono-tabular text-[#9CA3AF] truncate">
+              {rankProgress.nextRank
+                ? `Faltan ${rankProgress.xpRemainingToNext.toLocaleString(lang === 'en' ? 'en-US' : 'es-ES')} XP`
+                : 'Rango máximo'}
             </span>
-          </div>
+          </button>
         </div>
 
-        {/* Accesos rápidos propios del Refugio (sin repetir barra inferior ni menú ≡) */}
-        <div className="mt-3 pt-3 border-t border-[#253247] grid grid-cols-2 gap-2">
+        {/* Accesos rápidos interactivos con contador (Ruleta / Tickets, Regalos y Medallas) */}
+        <div className="mt-3 pt-3 border-t border-[#253247] grid grid-cols-2 sm:grid-cols-3 gap-2">
           {onOpenWheel && (
             <button
               type="button"
               onClick={onOpenWheel}
-              className="min-h-[44px] px-3 py-2 hud-bevel-sm bg-gradient-to-r from-[#2A1E0A] to-[#131822] hover:brightness-110 border border-[#F5C451]/55 text-left flex items-center gap-2 cursor-pointer transition-all"
+              className="min-h-[48px] px-3 py-2 hud-bevel-sm bg-gradient-to-r from-[#2A1E0A] to-[#131822] hover:brightness-110 border border-[#F5C451]/55 hover:border-[#F5C451] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5C451]/70 active:scale-[0.98] text-left flex items-center justify-between gap-2 cursor-pointer transition-all group"
             >
-              <Sparkles className="w-4 h-4 text-[#F5C451] shrink-0" aria-hidden="true" />
-              <div className="min-w-0">
-                <p className="text-[11px] font-bold text-[#F5C451] truncate">
-                  Ruleta Gratis
-                </p>
-                <p className="text-[9.5px] text-[#E5C67A] font-mono-tabular truncate">
-                  {totalWheelTickets} tick. · 19:00
-                </p>
+              <div className="flex items-center gap-2 min-w-0">
+                <Sparkles className="w-4 h-4 text-[#F5C451] shrink-0" aria-hidden="true" />
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold text-[#F5C451] truncate">
+                    Ruleta / Tickets
+                  </p>
+                  <p className="text-[9.5px] text-[#E5C67A] font-mono-tabular truncate">
+                    {totalWheelTickets} {totalWheelTickets === 1 ? 'ticket' : 'tickets'} · 19:00
+                  </p>
+                </div>
               </div>
+              <span className="text-[10px] font-semibold text-[#F5C451]/80 group-hover:text-[#FDE68A] shrink-0">
+                Ver →
+              </span>
             </button>
           )}
 
           <button
             type="button"
-            onClick={() => {
-              setSectionTab('resumen');
-              window.requestAnimationFrame(() => {
-                weaponsSectionRef.current?.scrollIntoView({
-                  behavior: 'smooth',
-                  block: 'start',
-                });
-              });
-            }}
-            className="min-h-[44px] px-3 py-2 hud-bevel-sm bg-[#0D111A] hover:bg-[#161F2E] border border-[#253247] text-left flex items-center gap-2 cursor-pointer transition-colors"
+            onClick={() => switchSectionTab('regalos')}
+            className="min-h-[48px] px-3 py-2 hud-bevel-sm bg-[#0D111A] hover:bg-[#161F2E] border border-[#253247] hover:border-[#F5C451]/55 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5C451]/60 active:scale-[0.98] text-left flex items-center justify-between gap-2 cursor-pointer transition-all group"
           >
-            <Trophy className="w-4 h-4 text-[#F5C451] shrink-0" aria-hidden="true" />
-            <div className="min-w-0">
-              <p className="text-[11px] font-semibold text-[#F1F3F5] truncate">
-                Victorias y Armas
-              </p>
-              <p className="text-[9.5px] text-[#9CA3AF] truncate">
-                {myVictories.length} victorias · {myLoadouts.length} clases
-              </p>
+            <div className="flex items-center gap-2 min-w-0">
+              <Gift className="w-4 h-4 text-[#F5C451] shrink-0" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold text-[#F1F3F5] truncate">
+                  Regalos
+                </p>
+                <p className="text-[9.5px] text-[#9CA3AF] font-mono-tabular truncate">
+                  {totalReceivedCount} {totalReceivedCount === 1 ? 'recibido' : 'recibidos'}
+                </p>
+              </div>
             </div>
+            <span className="text-[10px] font-semibold text-[#9CA3AF] group-hover:text-[#F5C451] shrink-0">
+              Ver →
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => switchSectionTab('medallas')}
+            className="min-h-[48px] px-3 py-2 hud-bevel-sm bg-[#0D111A] hover:bg-[#161F2E] border border-[#253247] hover:border-[#00E5FF]/55 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]/60 active:scale-[0.98] text-left flex items-center justify-between gap-2 cursor-pointer transition-all group col-span-2 sm:col-span-1"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Award className="w-4 h-4 text-[#00E5FF] shrink-0" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold text-[#F1F3F5] truncate">
+                  Medallas
+                </p>
+                <p className="text-[9.5px] text-[#9CA3AF] font-mono-tabular truncate">
+                  {medalsCount} {medalsCount === 1 ? 'medalla' : 'medallas'}
+                </p>
+              </div>
+            </div>
+            <span className="text-[10px] font-semibold text-[#9CA3AF] group-hover:text-[#67E8F9] shrink-0">
+              Ver →
+            </span>
           </button>
         </div>
       </section>
 
-      {/* 4 pestañas limpias en una sola fila móvil — Selector HUD biselado */}
+      {/* 4 pestañas con etiquetas completas y contadores visibles (scroll horizontal suave en móvil, sin recortes) */}
       <nav
         aria-label="Secciones del Refugio"
         className="sticky top-[54px] z-20 -mx-1 px-1 py-1.5 bg-[#0A0D12]/95 backdrop-blur-md"
       >
-        <div className="hud-panel hud-bevel-sm p-1 grid grid-cols-4 gap-1">
+        <div className="hud-panel hud-bevel-sm p-1 flex items-center gap-1.5 overflow-x-auto snap-x snap-mandatory [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {(
             [
               {
                 id: 'resumen',
                 label: t('tabSummary'),
+                count: null,
                 icon: Shield,
                 badge: 0,
               },
               {
                 id: 'amigos',
                 label: t('tabFriends'),
+                count: acceptedFriendsCount,
                 icon: Users,
                 badge: incomingPendingPlayers.length,
               },
               {
                 id: 'medallas',
                 label: t('tabMedals'),
+                count: medalsCount,
                 icon: Award,
                 badge: 0,
               },
               {
                 id: 'regalos',
-                label: `${t('tabGifts')}${
-                  totalReceivedCount > 0 ? ` (${totalReceivedCount})` : ''
-                }`,
+                label: t('tabGifts'),
+                count: totalReceivedCount,
                 icon: Gift,
                 badge: 0,
               },
             ] as {
               id: 'resumen' | 'amigos' | 'medallas' | 'regalos';
               label: string;
+              count: number | null;
               icon: React.FC<{ className?: string }>;
               badge: number;
             }[]
@@ -1788,14 +1894,17 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => switchSectionTab(tab.id)}
-                className={`min-h-[42px] px-1.5 py-1.5 hud-bevel-sm text-[11px] sm:text-xs font-bold uppercase tracking-wide inline-flex items-center justify-center gap-1 whitespace-nowrap min-w-0 transition-all cursor-pointer ${
+                className={`min-h-[42px] px-3 py-1.5 hud-bevel-sm text-xs font-bold uppercase tracking-wide inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 sm:flex-1 snap-start transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5C451]/70 ${
                   active
                     ? 'bg-[#211A0E] border border-[#F5C451] text-[#F5C451] hud-brackets-gold shadow-[0_0_14px_rgba(245,196,81,0.18)]'
                     : 'bg-transparent border border-transparent text-[#8B96A9] hover:text-[#F1F3F5] hover:bg-[#18202E]'
                 }`}
               >
                 <TabIcon className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{tab.label}</span>
+                <span>
+                  {tab.label}
+                  {tab.count !== null ? ` (${tab.count})` : ''}
+                </span>
                 {tab.badge > 0 && (
                   <span className="min-w-[17px] h-[17px] px-1 rounded-full bg-[#F5C451] text-[#0A0D12] text-[10px] font-bold font-mono-tabular inline-flex items-center justify-center leading-none shrink-0">
                     {tab.badge}
@@ -3510,7 +3619,10 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
       {sectionTab === 'resumen' && (
         <div className="space-y-6">
       {/* VITRINA 1: PROGRESIÓN GRATUITA DE 12 RANGOS POR TAREAS (XP) */}
-      <section className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6 space-y-5">
+      <section
+        ref={rankProgressSectionRef}
+        className="bg-[#14171C] border border-[#232832] rounded-2xl p-5 sm:p-6 space-y-5 scroll-mt-28"
+      >
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
           <div>
             <div className="flex items-center gap-2">
