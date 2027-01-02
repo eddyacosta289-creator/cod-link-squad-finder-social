@@ -135,6 +135,7 @@ interface RefugioProfileProps {
   onOpenEconomy: (focus?: 'coins' | 'vip' | 'wallet' | 'send' | 'history') => void;
   onOpenPrivacy: () => void;
   onOpenOnlineFriends: () => void;
+  onOpenFriendRequests?: () => void;
   onOpenSendGiftFromShowcase: (
     giftId?: string,
     initialMode?: 'self' | 'other'
@@ -283,6 +284,7 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
   onOpenEconomy,
   onOpenPrivacy,
   onOpenOnlineFriends,
+  onOpenFriendRequests,
   onOpenSendGiftFromShowcase,
   onOpenFounderTransfer,
   onOpenFounderPanel,
@@ -1295,6 +1297,22 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
               />
             )}
           </button>
+
+          {incomingPendingPlayers.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                if (onOpenFriendRequests) {
+                  onOpenFriendRequests();
+                  return;
+                }
+                switchSectionTab('amigos');
+              }}
+              className="h-9 px-3 py-1.5 hud-bevel-btn bg-[#241D0F] hover:bg-[#312714] border border-[#FACC15]/60 text-xs font-bold text-[#FDE68A] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shadow-[0_0_14px_rgba(250,204,21,0.16)]"
+            >
+              <span>Solicitudes ({incomingPendingPlayers.length})</span>
+            </button>
+          )}
 
           {onOpenCreateSquad && (
             <button
@@ -2624,6 +2642,19 @@ export const RefugioProfile: React.FC<RefugioProfileProps> = ({
             </span>
           </div>
           <div className="flex items-center gap-2.5 flex-wrap">
+            {incomingPendingPlayers.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (onOpenFriendRequests) {
+                    onOpenFriendRequests();
+                  }
+                }}
+                className="min-h-[34px] px-3 py-1 rounded-lg bg-[#241D0F] hover:bg-[#312714] border border-[#FACC15]/60 text-xs font-bold text-[#FDE68A] inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <span>Solicitudes ({incomingPendingPlayers.length})</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onOpenOnlineFriends}

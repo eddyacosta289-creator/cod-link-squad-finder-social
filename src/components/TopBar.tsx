@@ -47,6 +47,7 @@ interface TopBarProps {
   isUpdatingApp?: boolean;
   onUpdateApp?: () => void;
   onNavigate: (dest: NavDestination) => void;
+  onOpenFriendRequests?: () => void;
   onOpenEconomy: (focus?: 'coins' | 'vip' | 'wallet' | 'send' | 'history') => void;
   onOpenNotifications: () => void;
   onOpenConnectedPlayers: () => void;
@@ -75,6 +76,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   isUpdatingApp = false,
   onUpdateApp,
   onNavigate,
+  onOpenFriendRequests,
   onOpenEconomy,
   onOpenNotifications,
   onOpenConnectedPlayers,
@@ -407,7 +409,17 @@ export const TopBar: React.FC<TopBarProps> = ({
               <button
                 key={item.id}
                 type="button"
-                onClick={() => onNavigate(item.id)}
+                onClick={() => {
+                  if (
+                    item.id === 'refugio' &&
+                    pendingFriendRequestsCount > 0 &&
+                    onOpenFriendRequests
+                  ) {
+                    onOpenFriendRequests();
+                    return;
+                  }
+                  onNavigate(item.id);
+                }}
                 className={`py-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 tracking-wide ${
                   isActive
                     ? 'border-[#F5C451] text-[#F5C451] font-semibold'

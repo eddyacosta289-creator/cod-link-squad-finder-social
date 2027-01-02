@@ -18,6 +18,7 @@ import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
 import { getRankById } from '../data/ranks';
 import { FOUNDER_BADGE_LABEL } from '../services/sessionService';
 import { OtherPlayerProfile } from '../types/codlink';
+import { useModalScrollReset } from '../utils/scroll';
 import { OperatorAvatar } from './OperatorAvatar';
 import { RankEmblem } from './RankEmblem';
 
@@ -59,6 +60,7 @@ export const ConnectedPlayersModal: React.FC<ConnectedPlayersModalProps> = ({
   onClose,
 }) => {
   const { openPhotoViewer } = useProfilePhotoViewer();
+  const scrollRef = useModalScrollReset<HTMLDivElement>(true);
   const [query, setQuery] = useState('');
   const [showBlocked, setShowBlocked] = useState(false);
 
@@ -275,7 +277,7 @@ export const ConnectedPlayersModal: React.FC<ConnectedPlayersModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="connected-players-title"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4"
+      className="fixed inset-0 z-[95] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4"
     >
       <div className="w-full sm:max-w-xl bg-[#14171C] border-t sm:border border-[#282E3A] rounded-t-3xl sm:rounded-2xl max-h-[90dvh] flex flex-col overflow-hidden">
         <div className="p-5 sm:p-6 pb-4 border-b border-[#222731]">
@@ -324,7 +326,10 @@ export const ConnectedPlayersModal: React.FC<ConnectedPlayersModalProps> = ({
           </div>
         </div>
 
-        <div className="p-4 sm:p-5 overflow-y-auto space-y-5 flex-1">
+        <div
+          ref={scrollRef}
+          className="p-4 sm:p-5 overflow-y-auto space-y-5 flex-1 pb-[max(1rem,env(safe-area-inset-bottom))]"
+        >
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-[#6EE7B7]">

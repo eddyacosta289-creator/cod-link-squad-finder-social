@@ -35,7 +35,11 @@ import { FeedView } from './components/FeedView';
 import { FounderCoinTransferModal } from './components/FounderCoinTransferModal';
 import { FounderGiftBundleModal } from './components/FounderGiftBundleModal';
 import { FounderPanelView } from './components/FounderPanelView';
-import { NotificationsModal } from './components/NotificationsModal';
+import { FriendRequestsModal } from './components/FriendRequestsModal';
+import {
+  NotificationPanelTab,
+  NotificationsModal,
+} from './components/NotificationsModal';
 import { OnboardingScreen } from './components/OnboardingScreen';
 import { OnlineFriendsModal } from './components/OnlineFriendsModal';
 import { OperatorAvatar } from './components/OperatorAvatar';
@@ -635,9 +639,12 @@ export default function App() {
   const [deleteAccountConfirmOpen, setDeleteAccountConfirmOpen] =
     useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationsInitialTab, setNotificationsInitialTab] =
+    useState<NotificationPanelTab>('todas');
   const [connectedPlayersOpen, setConnectedPlayersOpen] = useState(false);
   const [playerSearchOpen, setPlayerSearchOpen] = useState(false);
   const [onlineFriendsOpen, setOnlineFriendsOpen] = useState(false);
+  const [friendRequestsModalOpen, setFriendRequestsModalOpen] = useState(false);
   const [realtimeOnlineUsers, setRealtimeOnlineUsers] = useState<
     Record<string, OnlinePresenceUser>
   >({});
@@ -4080,6 +4087,17 @@ export default function App() {
     setRefugioInitialTab('ajustes');
     setActiveNav('refugio');
     scrollToTopInstant(mainRef.current);
+  };
+
+  const handleOpenFriendRequests = () => {
+    setNotificationsOpen(false);
+    setOnlineFriendsOpen(false);
+    setConnectedPlayersOpen(false);
+    setVisitedPlayer(null);
+    setRefugioInitialTab('amigos');
+    setActiveNav('refugio');
+    scrollToTopInstant(mainRef.current);
+    setFriendRequestsModalOpen(true);
   };
 
   const handleRequestSystemNotifications = async () => {
@@ -7791,8 +7809,9 @@ export default function App() {
     return res;
   };
 
-  const handleOpenNotifications = () => {
+  const handleOpenNotifications = (initialTab: NotificationPanelTab = 'todas') => {
     unlockTacticalAudio().catch(() => {});
+    setNotificationsInitialTab(initialTab);
     setNotificationsOpen(true);
   };
 
@@ -8658,6 +8677,10 @@ export default function App() {
   const handleOpenRefugioFromNotif = (notif: NotificationItem) => {
     handleMarkNotificationRead(notif.id);
     setNotificationsOpen(false);
+    if (notif.subtype === 'friend_request') {
+      handleOpenFriendRequests();
+      return;
+    }
     if (
       notif.subtype === 'vip_payment_report' &&
       isFounderAccount &&
@@ -9073,6 +9096,7 @@ export default function App() {
         isUpdatingApp={isUpdatingApp}
         onUpdateApp={handleUpdateApp}
         onNavigate={handleNavigate}
+        onOpenFriendRequests={handleOpenFriendRequests}
         onOpenEconomy={(focus) => openEconomy(focus)}
         onOpenNotifications={handleOpenNotifications}
         onOpenConnectedPlayers={() => {
@@ -9757,6 +9781,7 @@ export default function App() {
                       refreshSupabaseSocialNow().catch(() => {});
                       setOnlineFriendsOpen(true);
                     }}
+                    onOpenFriendRequests={handleOpenFriendRequests}
                     onOpenSendGiftFromShowcase={(giftId, initialMode) =>
                       setSendGiftModalState({
                         recipient: null,
@@ -10009,6 +10034,7 @@ export default function App() {
         pendingFriendRequestsCount={pendingFriendRequestsCount}
         pendingPurchaseRequestsCount={pendingPurchaseRequestsCount}
         onNavigate={handleNavigate}
+        onOpenFriendRequests={handleOpenFriendRequests}
       />
 
       {economyModalState.open && (
@@ -10333,6 +10359,7 @@ export default function App() {
       {notificationsOpen && (
         <NotificationsModal
           notifications={visibleNotifications}
+          initialTab={notificationsInitialTab}
           unreadMessagesCount={unreadPrivateMessagesCount}
           pendingRequestsCount={pendingFriendRequestsCount}
           receivedGifts={profile.receivedGifts}
@@ -10354,7 +10381,11 @@ export default function App() {
           onOpenFounderPanelFromNotif={handleOpenFounderPanelFromNotif}
           onOpenEconomyFromNotif={handleOpenEconomyFromNotif}
           onOpenCreatorZoneFromNotif={handleOpenCreatorZoneFromNotif}
-          onClose={() => setNotificationsOpen(false)}
+          onOpenFriendRequests={handleOpenFriendRequests}
+          onClose={() => {
+            setNotificationsOpen(false);
+            setNotificationsInitialTab('todas');
+          }}
         />
       )}
 
@@ -10411,6 +10442,24 @@ export default function App() {
           onUnblockPlayer={handleUnblockPlayer}
           onVisitPlayer={safeVisitPlayer}
           onClose={() => setOnlineFriendsOpen(false)}
+        />
+      )}
+
+      {friendRequestsModalOpen && (
+        <FriendRequestsModal
+          requests={incomingPendingPlayers}
+          busyPlayerId={socialBusyPlayerId}
+          onAcceptRequest={handleAcceptFriendRequest}
+          onRejectRequest={handleRemoveFriend}
+          onVisitPlayer={safeVisitPlayer}
+          onGoToFriends={() => {
+            setVisitedPlayer(null);
+            setRefugioInitialTab('amigos');
+            setActiveNav('refugio');
+            scrollToTopInstant(mainRef.current);
+          }}
+          onOpenPlayerSearch={() => setPlayerSearchOpen(true)}
+          onClose={() => setFriendRequestsModalOpen(false)}
         />
       )}
 

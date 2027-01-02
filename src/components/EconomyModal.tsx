@@ -63,6 +63,7 @@ import {
   isStrictFounderAccount,
   isVipActive,
 } from '../services/sessionService';
+import { useModalScrollReset } from '../utils/scroll';
 import { ActionConfirmModal } from './ActionConfirmModal';
 import {
   SendLcOrGiftResult,
@@ -196,6 +197,10 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
     return 'comprar';
   });
   const [checkout, setCheckout] = useState<PendingCheckout | null>(null);
+  const modalScrollRef = useModalScrollReset<HTMLDivElement>(
+    true,
+    checkout ? 'checkout' : activeTab
+  );
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('paypal');
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [copiedBinanceId, setCopiedBinanceId] = useState(false);
@@ -704,9 +709,12 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="economy-modal-title"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4"
+      className="fixed inset-0 z-[95] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4"
     >
-      <div className="w-full sm:max-w-lg bg-[#14171C] border-t sm:border border-[#282E3A] rounded-t-3xl sm:rounded-2xl max-h-[92dvh] overflow-y-auto p-5 sm:p-6">
+      <div
+        ref={modalScrollRef}
+        className="w-full sm:max-w-lg bg-[#14171C] border-t sm:border border-[#282E3A] rounded-t-3xl sm:rounded-2xl max-h-[92dvh] overflow-y-auto p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+      >
         <div className="w-10 h-1 bg-[#2E3543] rounded-full mx-auto mb-4 sm:hidden" />
 
         <div className="flex items-start justify-between gap-4">

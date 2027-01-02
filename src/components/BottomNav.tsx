@@ -16,6 +16,7 @@ interface BottomNavProps {
   pendingFriendRequestsCount?: number;
   pendingPurchaseRequestsCount?: number;
   onNavigate: (dest: NavDestination) => void;
+  onOpenFriendRequests?: () => void;
 }
 
 export const BottomNav: React.FC<BottomNavProps> = ({
@@ -25,6 +26,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   pendingFriendRequestsCount = 0,
   pendingPurchaseRequestsCount = 0,
   onNavigate,
+  onOpenFriendRequests,
 }) => {
   const { t } = useLanguage();
 
@@ -77,7 +79,17 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                   : tab.ariaLabel || tab.label
               }
               title={tab.ariaLabel || tab.label}
-              onClick={() => onNavigate(tab.id)}
+              onClick={() => {
+                if (
+                  tab.id === 'refugio' &&
+                  pendingFriendRequestsCount > 0 &&
+                  onOpenFriendRequests
+                ) {
+                  onOpenFriendRequests();
+                  return;
+                }
+                onNavigate(tab.id);
+              }}
               className={`relative min-w-0 w-full min-h-[46px] px-1 flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
                 active
                   ? 'text-[#F5C451] bg-gradient-to-b from-[#F5C451]/14 to-transparent hud-brackets-gold'

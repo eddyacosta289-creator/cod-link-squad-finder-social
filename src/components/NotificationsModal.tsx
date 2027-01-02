@@ -49,11 +49,13 @@ import {
   ReceivedGiftDetailModal,
   resolveCatalogGift,
 } from './ReceivedGiftDetailModal';
+import { useModalScrollReset } from '../utils/scroll';
 import { NotificationsListSkeleton } from './TacticalSkeletons';
 
 interface NotificationsModalProps {
   notifications: NotificationItem[];
   loading?: boolean;
+  initialTab?: NotificationPanelTab;
   unreadMessagesCount?: number;
   pendingRequestsCount?: number;
   receivedGifts?: UserGiftRecord[];
@@ -78,10 +80,11 @@ interface NotificationsModalProps {
   onOpenFounderPanelFromNotif?: (notif: NotificationItem) => void;
   onOpenEconomyFromNotif?: (notif: NotificationItem) => void;
   onOpenCreatorZoneFromNotif?: (notif: NotificationItem) => void;
+  onOpenFriendRequests?: () => void;
   onClose: () => void;
 }
 
-type NotificationPanelTab = 'todas' | 'no_leidas' | 'solicitudes';
+export type NotificationPanelTab = 'todas' | 'no_leidas' | 'solicitudes';
 
 const PANEL_TABS: {
   id: NotificationPanelTab;
@@ -144,6 +147,7 @@ function resolveDisplaySubtype(
 export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   notifications,
   loading = false,
+  initialTab = 'todas',
   unreadMessagesCount = 0,
   pendingRequestsCount = 0,
   receivedGifts = [],
@@ -163,10 +167,16 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   onOpenFounderPanelFromNotif,
   onOpenEconomyFromNotif,
   onOpenCreatorZoneFromNotif,
+  onOpenFriendRequests,
   onClose,
 }) => {
   const { enqueueCelebration } = useRewardCelebration();
-  const [activeTab, setActiveTab] = useState<NotificationPanelTab>('todas');
+  const [activeTab, setActiveTab] = useState<NotificationPanelTab>(initialTab);
+  const scrollRef = useModalScrollReset<HTMLDivElement>(true, activeTab);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
   const [audioState, setAudioState] = useState<TacticalAudioState>(() =>
     getTacticalAudioState()
   );
@@ -436,7 +446,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="notifications-modal-title"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4 max-w-full overflow-x-hidden"
+      className="fixed inset-0 z-[95] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4 max-w-full overflow-x-hidden"
     >
       <div className="w-full max-w-full sm:max-w-2xl bg-[#14171C] border-t sm:border border-[#282E3A] rounded-t-3xl sm:rounded-2xl max-h-[92dvh] flex flex-col overflow-hidden">
         <div className="p-4 sm:p-6 pb-3.5 border-b border-[#222731] max-w-full overflow-x-hidden">
@@ -594,7 +604,36 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
           </div>
         </div>
 
-        <div className="p-4 sm:p-6 overflow-y-auto overflow-x-hidden space-y-3 flex-1 max-w-full">
+        <div
+          ref={scrollRef}
+          className="p-4 sm:p-6 overflow-y-auto overflow-x-hidden space-y-3 flex-1 max-w-full pb-[max(1rem,env(safe-area-inset-bottom))]"
+        >
+          {activeTab === 'solicitudes' &&
+            solicitudesBadgeCount > 0 &&
+            onOpenFriendRequests && (
+              <div className="p-3 rounded-xl bg-[#1A160E] border border-[#E2A43B]/45 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#FDE68A] inline-flex items-center gap-1.5">
+                  <UserPlus className="w-3.5 h-3.5 text-[#E2A43B]" aria-hidden="true" />
+                  <span>
+                    {solicitudesBadgeCount}{' '}
+                    {solicitudesBadgeCount === 1
+                      ? 'solicitud de amistad pendiente'
+                      : 'solicitudes de amistad pendientes'}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenFriendRequests();
+                  }}
+                  className="min-h-[34px] px-3 py-1.5 rounded-lg bg-[#E2A43B] hover:bg-[#EBAC44] text-[#0B0D10] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <span>Vista rápida ({solicitudesBadgeCount})</span>
+                </button>
+              </div>
+            )}
+
           {deleteError && (
             <div
               role="alert"

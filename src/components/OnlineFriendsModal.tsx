@@ -16,6 +16,7 @@ import { useProfilePhotoViewer } from '../context/ProfilePhotoViewerContext';
 import { getRankById } from '../data/ranks';
 import { FOUNDER_BADGE_LABEL, isVipActive } from '../services/sessionService';
 import { OtherPlayerProfile } from '../types/codlink';
+import { useModalScrollReset } from '../utils/scroll';
 import { OperatorAvatar } from './OperatorAvatar';
 import { RankEmblem } from './RankEmblem';
 
@@ -51,6 +52,7 @@ export const OnlineFriendsModal: React.FC<OnlineFriendsModalProps> = ({
   onClose,
 }) => {
   const { openPhotoViewer } = useProfilePhotoViewer();
+  const scrollRef = useModalScrollReset<HTMLDivElement>(true);
   const [managingId, setManagingId] = useState<string | null>(null);
   const [showBlocked, setShowBlocked] = useState(false);
 
@@ -59,7 +61,7 @@ export const OnlineFriendsModal: React.FC<OnlineFriendsModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="online-friends-title"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4"
+      className="fixed inset-0 z-[95] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4"
     >
       <div className="w-full sm:max-w-xl bg-[#14171C] border-t sm:border border-[#282E3A] rounded-t-3xl sm:rounded-2xl max-h-[90dvh] flex flex-col overflow-hidden">
         <div className="p-5 sm:p-6 pb-4 border-b border-[#222731]">
@@ -94,7 +96,10 @@ export const OnlineFriendsModal: React.FC<OnlineFriendsModalProps> = ({
           </div>
         </div>
 
-        <div className="p-4 sm:p-5 overflow-y-auto space-y-3 flex-1">
+        <div
+          ref={scrollRef}
+          className="p-4 sm:p-5 overflow-y-auto space-y-3 flex-1 pb-[max(1rem,env(safe-area-inset-bottom))]"
+        >
           {incomingPendingPlayers.length > 0 && (
             <div className="p-3.5 rounded-2xl bg-[#161922] border border-[#E2A43B]/40 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
