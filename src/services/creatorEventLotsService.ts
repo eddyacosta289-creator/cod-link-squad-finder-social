@@ -10,7 +10,6 @@ import {
   addVouchersLocally,
   creditWheelTicketsForUser,
   getBundleSpecById,
-  grantBundleMedalsToUser,
   syncVouchersDeltaToSupabase,
 } from './bundleFulfillmentService';
 import { sendDirectMessageInSupabase } from './directMessagesService';
@@ -706,7 +705,7 @@ export async function deliverCreatorEventLotToWinner(params: {
         precio_creador: lotItem.creatorUsdPrice,
         coins_amount: spec.coins,
         wheel_tickets: spec.wheelTickets,
-        medals_granted: spec.medals,
+        medals_granted: 0,
         tactical_picks: spec.tacticalPicks,
         vip_picks: spec.vipPicks,
         estado: 'entregado',
@@ -737,7 +736,8 @@ export async function deliverCreatorEventLotToWinner(params: {
     saveCreatorEventLotBag(nextBag);
   }
 
-  // 3) Entregar componentes del lote al ganador
+  // 3) Entregar componentes del lote al ganador (medallas SIEMPRE como vales 0 LC, nunca auto-otorgadas)
+  const distId = `dist-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   let coinsCreditedOk = false;
   if (isFounder && params.founderCreditCoinsFn && isSupabaseUuid(winner.userId)) {
     const creditRes = await params.founderCreditCoinsFn({
@@ -757,7 +757,7 @@ export async function deliverCreatorEventLotToWinner(params: {
         tx_type: 'creator_event_lot',
         type: 'recharge',
         amount: spec.coins,
-        description: `Premio Evento "${eventTitle}" · ${lotItem.label} entregado por ${creatorProfile.gamerTag}`,
+        description: `Premio Evento "${eventTitle}" · ${lotItem.label} entregado por ${creatorProfile.gamerTag} [req:${distId}]`,
       });
       if (!txRes.error) coinsCreditedOk = true;
     } catch {
@@ -765,28 +765,30 @@ export async function deliverCreatorEventLotToWinner(params: {
     }
   }
 
-  await creditWheelTicketsForUser(winner.userId, spec.wheelTickets);
+  const isSameWinner = winner.userId === creatorProfile.id;
+  await creditWheelTicketsForUser(winner.userId, spec.wheelTickets, {
+    requestId: distId,
+    skipLocalPendingFallback: !isSameWinner,
+  });
 
-  let medalsGranted = 0;
-  if (isFounder && spec.medals > 0) {
-    medalsGranted = await grantBundleMedalsToUser({
-      founderProfile: creatorProfile,
-      targetUserId: winner.userId,
-      targetGamerTag: winner.gamerTag,
-      count: spec.medals,
-      eventLabel: `${lotItem.label} · Evento ${eventTitle}`,
+  const medalsGranted = 0;
+  const pendingMedals = Math.max(0, Math.floor(spec.medals));
+
+  if (isSameWinner) {
+    addVouchersLocally({
+      userId: winner.userId,
+      tacticalDelta: spec.tacticalPicks,
+      vipDelta: spec.vipPicks,
+      medalsDelta: pendingMedals,
+      requestId: distId,
     });
   }
-
-  addVouchersLocally({
-    userId: winner.userId,
-    tacticalDelta: spec.tacticalPicks,
-    vipDelta: spec.vipPicks,
-  });
   await syncVouchersDeltaToSupabase({
     userId: winner.userId,
     tacticalDelta: spec.tacticalPicks,
     vipDelta: spec.vipPicks,
+    medalsDelta: pendingMedals,
+    forceNotRedeemed: true,
   });
 
   const estado: CreatorEventLotDistribution['estado'] = coinsCreditedOk
@@ -795,7 +797,7 @@ export async function deliverCreatorEventLotToWinner(params: {
 
   const nowIso = new Date().toISOString();
   const distribution: CreatorEventLotDistribution = {
-    id: `dist-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    id: distId,
     event_id: eventId,
     event_title: eventTitle,
     creator_id: creatorProfile.id,
@@ -812,8 +814,8 @@ export async function deliverCreatorEventLotToWinner(params: {
     vip_picks: spec.vipPicks,
     estado,
     detail: coinsCreditedOk
-      ? 'Lote completo acreditado y notificado al ganador.'
-      : 'Tickets y vales tácticos/VIP emitidos; LC registrados para validación/acreditación de Fundador si la política RLS bloquea abono directo por creador.',
+      ? 'Lote completo acreditado (medallas entregadas como vales 0 LC para elegir en el Monedero).'
+      : 'Vales tácticos, VIP y medallas (0 LC) registrados; LC pendientes de validación/acreditación de Fundador si RLS bloquea abono directo.',
     created_at: nowIso,
   };
 
@@ -840,7 +842,7 @@ export async function deliverCreatorEventLotToWinner(params: {
     const prizeLine = `+${spec.coins.toLocaleString('es-ES')} LC, +${
       spec.wheelTickets
     } tickets de ruleta${
-      spec.medals > 0 ? `, ${medalsGranted || spec.medals} medallas` : ''
+      pendingMedals > 0 ? `, ${pendingMedals} vales de medallas (0 LC)` : ''
     }, ${spec.tacticalPicks} vales tácticos y ${spec.vipPicks} vales VIP`;
 
     sendNotificationToRecipientsInSupabase({
@@ -848,14 +850,14 @@ export async function deliverCreatorEventLotToWinner(params: {
       senderId: creatorProfile.id,
       type: 'gift',
       title: `⚡ ¡Ganaste un ${lotItem.label} en "${eventTitle}"!`,
-      message: `${creatorProfile.gamerTag} te entregó ${lotItem.label}: ${prizeLine}. Revisa tu Monedero o Vitrina para canjear tus vales pendientes.`,
+      message: `${creatorProfile.gamerTag} te entregó ${lotItem.label}: ${prizeLine}. Revisa tu Monedero para elegir tus regalos y medallas gratis (0 LC).`,
     }).catch(() => {});
 
     sendDirectMessageInSupabase({
       receiverId: winner.userId,
       currentUser: creatorProfile,
       playersById: params.playersById ?? {},
-      content: `⚡ [AVISO PRIORITARIO · PREMIO DE EVENTO]\n¡Felicidades! Ganaste el ${lotItem.label} en el evento "${eventTitle}" organizado por ${creatorProfile.gamerTag}.\n• ${prizeLine}\n\nAbre tu Monedero o Vitrina para canjear tus vales tácticos y VIP.`,
+      content: `⚡ [AVISO PRIORITARIO · PREMIO DE EVENTO]\n¡Felicidades! Ganaste el ${lotItem.label} en el evento "${eventTitle}" organizado por ${creatorProfile.gamerTag}.\n• ${prizeLine}\n\nAbre tu Monedero para elegir tus medallas gratis (0 LC) y canjear tus vales tácticos y VIP.`,
     }).catch(() => {});
   }
 

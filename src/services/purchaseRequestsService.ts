@@ -570,93 +570,128 @@ async function updatePurchaseStatusRow(
   return { ok: true };
 }
 
+const inFlightCoinCredits = new Set<string>();
+
 export async function creditLinkCoinsDirectAsFounder(params: {
   founderId: string;
   targetUserId: string;
   coinsAmount: number;
   packageName: string;
-}): Promise<{ ok: boolean; errorMessage?: string }> {
-  const { data: targetRow, error: readErr } = await supabase
-    .from('profiles')
-    .select('link_coins')
-    .eq('id', params.targetUserId)
-    .maybeSingle();
-
-  if (readErr || !targetRow) {
+  approvalKey?: string;
+}): Promise<{ ok: boolean; errorMessage?: string; alreadyCredited?: boolean }> {
+  const approvalKey = (params.approvalKey ?? '').trim();
+  const lockKey = approvalKey ? `${params.targetUserId}:${approvalKey}` : '';
+  if (lockKey && inFlightCoinCredits.has(lockKey)) {
     return {
-      ok: false,
-      errorMessage:
-        readErr?.message ||
-        'No se pudo encontrar el monedero del jugador en Supabase.',
+      ok: true,
+      alreadyCredited: true,
     };
   }
 
-  const currentCoins = Math.max(
-    0,
-    Math.floor(
-      Number((targetRow as { link_coins?: number | null }).link_coins ?? 0) || 0
-    )
-  );
-  const nextBalance = currentCoins + params.coinsAmount;
+  if (lockKey) inFlightCoinCredits.add(lockKey);
+  try {
+    // Guardia idempotente por request_id / approval_key contra wallet_transactions
+    if (approvalKey) {
+      try {
+        const existingTx = await supabase
+          .from('wallet_transactions')
+          .select('id')
+          .eq('user_id', params.targetUserId)
+          .ilike('description', `%[req:${approvalKey}]%`)
+          .limit(1);
+        if (!existingTx.error && Array.isArray(existingTx.data) && existingTx.data.length > 0) {
+          return { ok: true, alreadyCredited: true };
+        }
+      } catch {
+        // continuar con actualización normal si la consulta no está disponible
+      }
+    }
 
-  const { error: updateErr } = await supabase
-    .from('profiles')
-    .update({
-      link_coins: nextBalance,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', params.targetUserId);
+    const { data: targetRow, error: readErr } = await supabase
+      .from('profiles')
+      .select('link_coins')
+      .eq('id', params.targetUserId)
+      .maybeSingle();
 
-  if (updateErr) {
-    return {
-      ok: false,
-      errorMessage:
-        updateErr.message ||
-        'No se pudo acreditar el saldo de Link Coins al jugador.',
-    };
+    if (readErr || !targetRow) {
+      return {
+        ok: false,
+        errorMessage:
+          readErr?.message ||
+          'No se pudo encontrar el monedero del jugador en Supabase.',
+      };
+    }
+
+    const currentCoins = Math.max(
+      0,
+      Math.floor(
+        Number((targetRow as { link_coins?: number | null }).link_coins ?? 0) || 0
+      )
+    );
+    const nextBalance = currentCoins + params.coinsAmount;
+
+    const { error: updateErr } = await supabase
+      .from('profiles')
+      .update({
+        link_coins: nextBalance,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', params.targetUserId);
+
+    if (updateErr) {
+      return {
+        ok: false,
+        errorMessage:
+          updateErr.message ||
+          'No se pudo acreditar el saldo de Link Coins al jugador.',
+      };
+    }
+
+    // Registrar movimiento en wallet_transactions (no bloqueante si columna difiere)
+    const keyTag = approvalKey ? ` [req:${approvalKey}]` : '';
+    const txPayloads: Partial<SupabaseWalletTransactionRow>[] = [
+      {
+        user_id: params.targetUserId,
+        sender_id: params.founderId,
+        receiver_id: params.targetUserId,
+        recipient_id: params.targetUserId,
+        tx_type: 'recharge',
+        type: 'recharge',
+        amount: params.coinsAmount,
+        description: `Compra aprobada: ${params.packageName} (+${params.coinsAmount.toLocaleString(
+          'es-ES'
+        )} LC)${keyTag}`,
+      },
+      {
+        user_id: params.targetUserId,
+        sender_id: params.founderId,
+        receiver_id: params.targetUserId,
+        type: 'recharge',
+        amount: params.coinsAmount,
+        description: `Recarga aprobada: +${params.coinsAmount.toLocaleString(
+          'es-ES'
+        )} Link Coins${keyTag}`,
+      },
+      {
+        user_id: params.targetUserId,
+        type: 'recharge',
+        amount: params.coinsAmount,
+        description: `Recarga aprobada: +${params.coinsAmount.toLocaleString(
+          'es-ES'
+        )} Link Coins${keyTag}`,
+      },
+    ];
+
+    for (const tx of txPayloads) {
+      const txRes = await supabase.from('wallet_transactions').insert(tx);
+      if (!txRes.error) break;
+      if (!isMissingColumnError(txRes.error)) break;
+    }
+
+    return { ok: true };
+  } finally {
+    if (lockKey) inFlightCoinCredits.delete(lockKey);
   }
-
-  // Registrar movimiento en wallet_transactions (no bloqueante si columna difiere)
-  const txPayloads: Partial<SupabaseWalletTransactionRow>[] = [
-    {
-      user_id: params.targetUserId,
-      sender_id: params.founderId,
-      receiver_id: params.targetUserId,
-      recipient_id: params.targetUserId,
-      tx_type: 'recharge',
-      type: 'recharge',
-      amount: params.coinsAmount,
-      description: `Compra aprobada: ${params.packageName} (+${params.coinsAmount.toLocaleString(
-        'es-ES'
-      )} LC)`,
-    },
-    {
-      user_id: params.targetUserId,
-      sender_id: params.founderId,
-      receiver_id: params.targetUserId,
-      type: 'recharge',
-      amount: params.coinsAmount,
-      description: `Recarga aprobada: +${params.coinsAmount.toLocaleString(
-        'es-ES'
-      )} Link Coins`,
-    },
-    {
-      user_id: params.targetUserId,
-      type: 'recharge',
-      amount: params.coinsAmount,
-      description: `Recarga aprobada: +${params.coinsAmount.toLocaleString(
-        'es-ES'
-      )} Link Coins`,
-    },
-  ];
-
-  for (const tx of txPayloads) {
-    const txRes = await supabase.from('wallet_transactions').insert(tx);
-    if (!txRes.error) break;
-    if (!isMissingColumnError(txRes.error)) break;
-  }
-
-  return { ok: true };
 }
 
 export const PURCHASE_REQUEST_APPROVED_EVENT =
@@ -854,7 +889,38 @@ export async function approvePurchaseRequest(
         };
       }
     } catch {
-      // Respaldo a flujo RLS-protected si el RPC aún no está desplegado
+      // Antes de caer al respaldo RLS, verificar que el RPC no haya aprobado ya en DB
+      try {
+        const { data: checkRow } = await supabase
+          .from('purchase_requests')
+          .select('status')
+          .eq('id', request.id)
+          .maybeSingle();
+        if (
+          checkRow &&
+          String((checkRow as { status?: string }).status ?? '').toLowerCase() ===
+            'aprobado'
+        ) {
+          const { bundleNote } = await finalizeApprovedPurchaseExtras({
+            request,
+            founderId: founderCheck.userId,
+            currentUser,
+          });
+          return {
+            ok: true,
+            message:
+              (request.requestType === 'vip'
+                ? `Compra VIP aprobada para ${request.gamerTag}. Membresía activa por 30 días.`
+                : `Pago aprobado en DB: +${Math.max(
+                    0,
+                    Math.floor(request.coinsAmount)
+                  ).toLocaleString('es-ES')} LC para ${request.gamerTag}.`) +
+              bundleNote,
+          };
+        }
+      } catch {
+        // continuar al respaldo idempotente solo si no se confirmó aprobación
+      }
     }
 
     const updateRes = await updatePurchaseStatusRow(request.id, 'aprobado', true);
@@ -906,6 +972,7 @@ export async function approvePurchaseRequest(
       targetUserId: request.userId,
       coinsAmount: coinsToCredit,
       packageName: request.packageName,
+      approvalKey: request.id,
     });
 
     if (!creditRes.ok) {
@@ -928,9 +995,13 @@ export async function approvePurchaseRequest(
 
     return {
       ok: true,
-      message: `Pago aprobado: se acreditaron +${coinsToCredit.toLocaleString(
-        'es-ES'
-      )} LC a ${request.gamerTag}.${bundleNote}`,
+      message: creditRes.alreadyCredited
+        ? `Pago aprobado (ya acreditado previamente sin duplicar): +${coinsToCredit.toLocaleString(
+            'es-ES'
+          )} LC para ${request.gamerTag}.${bundleNote ? ` ${bundleNote.trim()}` : ''}`
+        : `Pago aprobado en DB: se acreditaron +${coinsToCredit.toLocaleString(
+            'es-ES'
+          )} LC a ${request.gamerTag}.${bundleNote ? ` ${bundleNote.trim()}` : ''}`,
     };
   } finally {
     inFlightPurchaseApprovals.delete(request.id);

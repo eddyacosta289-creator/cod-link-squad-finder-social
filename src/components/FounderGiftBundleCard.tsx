@@ -544,7 +544,7 @@ export const FounderGiftBundleCard: React.FC<FounderGiftBundleCardProps> = ({
                     </span>
                   </div>
                   <p className="text-[#9CA3AF] truncate">
-                    Motivo: <strong className="text-[#D1D5DB]">{entry.reasonLabel}</strong> · +{entry.coinsCredited.toLocaleString('es-ES')} LC, +{entry.wheelTicketsCredited} tickets{entry.medalsCredited > 0 ? `, +${entry.medalsCredited} medallas` : ''}, {entry.tacticalPicksGranted} Tác. / {entry.vipPicksGranted} VIP
+                    Motivo: <strong className="text-[#D1D5DB]">{entry.reasonLabel}</strong> · +{entry.coinsCredited.toLocaleString('es-ES')} LC, +{entry.wheelTicketsCredited} tickets{entry.medalVouchersGranted && entry.medalVouchersGranted > 0 ? `, +${entry.medalVouchersGranted} vales medalla (0 LC)` : entry.medalsCredited > 0 ? `, +${entry.medalsCredited} medallas` : ''}, {entry.tacticalPicksGranted} Tác. / {entry.vipPicksGranted} VIP
                   </p>
                 </div>
                 <span className="text-[10px] font-mono-tabular text-[#6B7280] shrink-0">
