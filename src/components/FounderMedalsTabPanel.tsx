@@ -13,9 +13,9 @@ import {
   getEffectiveMedalPriceLc,
 } from '../data/tacticalMedals';
 import {
-  readReceiptFileAsDataUrl,
+  BufferedReceiptFile,
+  materializePaymentReceiptInMemory,
   uploadPaymentReceiptMedia,
-  validatePaymentReceiptFile,
 } from '../services/mediaStorageService';
 import { createPurchaseRequestInSupabase } from '../services/purchaseRequestsService';
 import { isStrictFounderAccount } from '../services/sessionService';
@@ -86,14 +86,24 @@ export const MedalPurchaseRequestSection: React.FC<
     'binance_pay'
   );
   const [usdInput, setUsdInput] = useState('2.00');
-  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [receiptFile, setReceiptFile] = useState<BufferedReceiptFile | null>(null);
   const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
+  const receiptPreviewRef = useRef<string | null>(null);
+  receiptPreviewRef.current = receiptPreview;
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{
     ok: boolean;
     message: string;
   } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (receiptPreviewRef.current?.startsWith('blob:')) {
+        URL.revokeObjectURL(receiptPreviewRef.current);
+      }
+    };
+  }, []);
 
   const selectedMedal: TacticalMedal | undefined = useMemo(
     () =>
@@ -110,7 +120,7 @@ export const MedalPurchaseRequestSection: React.FC<
   );
 
   const clearReceipt = () => {
-    if (receiptPreview) {
+    if (receiptPreview?.startsWith('blob:')) {
       URL.revokeObjectURL(receiptPreview);
     }
     setReceiptFile(null);
@@ -123,13 +133,15 @@ export const MedalPurchaseRequestSection: React.FC<
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setFeedback(null);
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     try {
-      validatePaymentReceiptFile(file);
-      const dataUrl = await readReceiptFileAsDataUrl(file);
-      if (receiptPreview?.startsWith('blob:')) URL.revokeObjectURL(receiptPreview);
-      setReceiptFile(file);
-      setReceiptPreview(dataUrl);
+      const buffered = await materializePaymentReceiptInMemory(file);
+      if (receiptPreview?.startsWith('blob:')) {
+        URL.revokeObjectURL(receiptPreview);
+      }
+      setReceiptFile(buffered);
+      setReceiptPreview(buffered.previewDataUrl);
     } catch (err) {
       clearReceipt();
       setFeedback({
@@ -137,7 +149,7 @@ export const MedalPurchaseRequestSection: React.FC<
         message:
           err instanceof Error
             ? err.message
-            : 'Archivo de comprobante no válido (JPG, PNG, WEBP o GIF).',
+            : 'No se pudo leer la imagen en tu dispositivo. Vuelve a seleccionarla (JPG, PNG, WEBP o GIF).',
       });
     }
   };
@@ -191,12 +203,19 @@ export const MedalPurchaseRequestSection: React.FC<
       });
       await onRefreshPurchaseRequests?.();
     } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'No se pudo enviar el comprobante de la medalla.';
+      if (
+        message.toLowerCase().includes('expiró') ||
+        message.toLowerCase().includes('notreadableerror')
+      ) {
+        clearReceipt();
+      }
       setFeedback({
         ok: false,
-        message:
-          err instanceof Error
-            ? err.message
-            : 'No se pudo enviar el comprobante de la medalla.',
+        message,
       });
     } finally {
       setSubmitting(false);

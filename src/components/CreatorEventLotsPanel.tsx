@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -35,9 +35,9 @@ import {
   refreshCreatorEventLotBag,
 } from '../services/creatorEventLotsService';
 import {
-  readReceiptFileAsDataUrl,
+  BufferedReceiptFile,
+  materializePaymentReceiptInMemory,
   uploadPaymentReceiptMedia,
-  validatePaymentReceiptFile,
 } from '../services/mediaStorageService';
 import { createPurchaseRequestInSupabase } from '../services/purchaseRequestsService';
 import { isStrictFounderAccount } from '../services/sessionService';
@@ -93,8 +93,10 @@ export const CreatorEventLotsPanel: React.FC<CreatorEventLotsPanelProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<'paypal' | 'binance_pay'>(
     'paypal'
   );
-  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [receiptFile, setReceiptFile] = useState<BufferedReceiptFile | null>(null);
   const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
+  const receiptPreviewRef = useRef<string | null>(null);
+  receiptPreviewRef.current = receiptPreview;
   const [submittingBuy, setSubmittingBuy] = useState(false);
   const [buyFeedback, setBuyFeedback] = useState<{
     ok: boolean;
@@ -217,9 +219,11 @@ export const CreatorEventLotsPanel: React.FC<CreatorEventLotsPanelProps> = ({
 
   useEffect(() => {
     return () => {
-      if (receiptPreview) URL.revokeObjectURL(receiptPreview);
+      if (receiptPreviewRef.current?.startsWith('blob:')) {
+        URL.revokeObjectURL(receiptPreviewRef.current);
+      }
     };
-  }, [receiptPreview]);
+  }, []);
 
   if (!allowed) return null;
 
@@ -231,30 +235,37 @@ export const CreatorEventLotsPanel: React.FC<CreatorEventLotsPanelProps> = ({
   const currentLotStock = bag[selectedDrawLotId] ?? 0;
   const hasStockForSelected = isFounder || currentLotStock > 0;
 
+  const clearReceipt = () => {
+    if (receiptPreview?.startsWith('blob:')) {
+      URL.revokeObjectURL(receiptPreview);
+    }
+    setReceiptFile(null);
+    setReceiptPreview(null);
+  };
+
   const handleReceiptChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0] ?? null;
     e.target.value = '';
-    if (receiptPreview?.startsWith('blob:')) URL.revokeObjectURL(receiptPreview);
     setBuyFeedback(null);
     if (!file) {
-      setReceiptFile(null);
-      setReceiptPreview(null);
+      clearReceipt();
       return;
     }
     try {
-      validatePaymentReceiptFile(file);
-      const dataUrl = await readReceiptFileAsDataUrl(file);
-      setReceiptFile(file);
-      setReceiptPreview(dataUrl);
+      const buffered = await materializePaymentReceiptInMemory(file);
+      if (receiptPreview?.startsWith('blob:')) {
+        URL.revokeObjectURL(receiptPreview);
+      }
+      setReceiptFile(buffered);
+      setReceiptPreview(buffered.previewDataUrl);
     } catch (err) {
-      setReceiptFile(null);
-      setReceiptPreview(null);
+      clearReceipt();
       setBuyFeedback({
         ok: false,
         message:
           err instanceof Error
             ? err.message
-            : 'Comprobante inválido. Adjunta una imagen JPG, PNG o WEBP.',
+            : 'No se pudo leer el comprobante en tu dispositivo. Vuelve a seleccionar la imagen.',
       });
     }
   };
@@ -284,9 +295,7 @@ export const CreatorEventLotsPanel: React.FC<CreatorEventLotsPanelProps> = ({
         receiptUrl,
         playersById: extraPlayersById,
       });
-      if (receiptPreview) URL.revokeObjectURL(receiptPreview);
-      setReceiptFile(null);
-      setReceiptPreview(null);
+      clearReceipt();
       setSelectedBuyLot(null);
       setBuyFeedback({
         ok: true,
@@ -295,12 +304,19 @@ export const CreatorEventLotsPanel: React.FC<CreatorEventLotsPanelProps> = ({
         )} USD)! Cuando ${profile.isFounder ? 'se apruebe' : 'Eddyboom28 la apruebe'}, se sumará a tu Bolsa de Lotes de Eventos (no a tu inventario personal).`,
       });
     } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'No se pudo enviar tu comprobante. Inténtalo nuevamente.';
+      if (
+        message.toLowerCase().includes('expiró') ||
+        message.toLowerCase().includes('notreadableerror')
+      ) {
+        clearReceipt();
+      }
       setBuyFeedback({
         ok: false,
-        message:
-          err instanceof Error
-            ? err.message
-            : 'No se pudo enviar tu comprobante. Inténtalo nuevamente.',
+        message,
       });
     } finally {
       setSubmittingBuy(false);
@@ -563,7 +579,11 @@ export const CreatorEventLotsPanel: React.FC<CreatorEventLotsPanelProps> = ({
               </p>
               <button
                 type="button"
-                onClick={() => setSelectedBuyLot(null)}
+                onClick={() => {
+                  clearReceipt();
+                  setBuyFeedback(null);
+                  setSelectedBuyLot(null);
+                }}
                 className="text-xs text-[#9CA3AF] hover:text-[#F1F3F5] cursor-pointer"
               >
                 Cancelar
@@ -626,11 +646,7 @@ export const CreatorEventLotsPanel: React.FC<CreatorEventLotsPanelProps> = ({
                   />
                   <button
                     type="button"
-                    onClick={() => {
-                      URL.revokeObjectURL(receiptPreview);
-                      setReceiptFile(null);
-                      setReceiptPreview(null);
-                    }}
+                    onClick={clearReceipt}
                     className="text-xs text-[#FCA5A5] inline-flex items-center gap-1 cursor-pointer"
                   >
                     <XCircle className="w-3.5 h-3.5" />

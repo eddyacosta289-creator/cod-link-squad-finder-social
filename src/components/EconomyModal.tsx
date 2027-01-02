@@ -48,9 +48,9 @@ import {
   getCompleteStorageGiftsCatalog,
 } from '../services/giftStorageService';
 import {
-  readReceiptFileAsDataUrl,
+  BufferedReceiptFile,
+  materializePaymentReceiptInMemory,
   uploadPaymentReceiptMedia,
-  validatePaymentReceiptFile,
 } from '../services/mediaStorageService';
 import { searchPlayersInSupabase } from '../services/presenceService';
 import { PrivateReceiptImage } from './PrivateReceiptImage';
@@ -200,7 +200,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [copiedBinanceId, setCopiedBinanceId] = useState(false);
   const [qrZoomOpen, setQrZoomOpen] = useState(false);
-  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [receiptFile, setReceiptFile] = useState<BufferedReceiptFile | null>(null);
   const [receiptPreviewUrl, setReceiptPreviewUrl] = useState('');
   const [receiptPreviewZoom, setReceiptPreviewZoom] = useState<string | null>(
     null
@@ -288,9 +288,10 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
     return purchaseRequests.filter((req) => !hiddenSet.has(req.id));
   }, [purchaseRequests, hiddenHistory.purchaseRequestIds]);
 
-  const uploadedReceiptCacheRef = useRef<{ file: File; url: string } | null>(
-    null
-  );
+  const uploadedReceiptCacheRef = useRef<{
+    file: BufferedReceiptFile;
+    url: string;
+  } | null>(null);
   const previewUrlRef = useRef('');
   previewUrlRef.current = receiptPreviewUrl;
 
@@ -299,6 +300,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
       if (previewUrlRef.current.startsWith('blob:')) {
         URL.revokeObjectURL(previewUrlRef.current);
       }
+      uploadedReceiptCacheRef.current = null;
     };
   }, []);
 
@@ -492,19 +494,19 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
     if (!file || submitting) return;
     setSubmitError('');
     try {
-      validatePaymentReceiptFile(file);
-      const dataUrl = await readReceiptFileAsDataUrl(file);
+      const buffered = await materializePaymentReceiptInMemory(file);
       if (receiptPreviewUrl.startsWith('blob:')) {
         URL.revokeObjectURL(receiptPreviewUrl);
       }
-      setReceiptFile(file);
-      setReceiptPreviewUrl(dataUrl);
+      setReceiptFile(buffered);
+      setReceiptPreviewUrl(buffered.previewDataUrl);
       uploadedReceiptCacheRef.current = null;
     } catch (err) {
+      clearSelectedReceipt();
       setSubmitError(
         err instanceof Error
           ? err.message
-          : 'Archivo de comprobante inválido. Usa JPG, PNG, WEBP o GIF.'
+          : 'No se pudo leer la imagen en tu dispositivo. Vuelve a seleccionarla (JPG, PNG, WEBP o GIF).'
       );
     }
   };
@@ -585,11 +587,17 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
       clearSelectedReceipt();
       setCheckout(null);
     } catch (err) {
-      setSubmitError(
+      const message =
         err instanceof Error
           ? err.message
-          : 'No se pudo subir el comprobante o registrar la solicitud en Supabase.'
-      );
+          : 'No se pudo subir el comprobante o registrar la solicitud en Supabase.';
+      if (
+        message.toLowerCase().includes('expiró') ||
+        message.toLowerCase().includes('notreadableerror')
+      ) {
+        clearSelectedReceipt();
+      }
+      setSubmitError(message);
     } finally {
       setSubmitting(false);
     }

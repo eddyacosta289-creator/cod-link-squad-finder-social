@@ -1099,15 +1099,232 @@ export function validatePaymentReceiptFile(file: File): void {
   }
 }
 
+export interface BufferedReceiptFile {
+  /** Copia independiente en memoria (desligada del URI content:// de Android). */
+  blob: Blob;
+  /** Bytes crudos en memoria para compresión y reintentos binarios. */
+  bytes: Uint8Array<ArrayBuffer>;
+  /** Vista previa local segura generada desde la copia en memoria (dataURL). */
+  previewDataUrl: string;
+  /** Nombre original sanitizado para mostrar en la UI. */
+  name: string;
+  /** MIME resuelto de la imagen. */
+  mime: string;
+  /** Extensión de archivo resuelta. */
+  ext: string;
+  /** Tamaño exacto en bytes de la copia en memoria. */
+  size: number;
+}
+
+const EXPIRED_ANDROID_FILE_MESSAGE =
+  'No se pudo leer la imagen porque el permiso temporal del archivo expiró en tu dispositivo (error de galería Android / content://). Por favor, vuelve a seleccionar la captura.';
+
+function isNotReadableFileError(err: unknown): boolean {
+  const errObj = err as { name?: string; message?: string } | null;
+  const combined = [errObj?.name, errObj?.message, typeof err === 'string' ? err : '']
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+  return (
+    combined.includes('notreadableerror') ||
+    combined.includes('not readable') ||
+    combined.includes('permission') ||
+    combined.includes('could not be read') ||
+    combined.includes('content://') ||
+    combined.includes('file_read_error') ||
+    combined.includes('expired') ||
+    combined.includes('expirada')
+  );
+}
+
+function readBlobAsArrayBufferViaFileReader(blob: Blob): Promise<ArrayBuffer> {
+  return new Promise((resolve, reject) => {
+    if (typeof FileReader === 'undefined') {
+      reject(new Error('FileReader_unavailable'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (reader.result instanceof ArrayBuffer && reader.result.byteLength > 0) {
+        resolve(reader.result);
+      } else {
+        reject(new Error('empty_array_buffer'));
+      }
+    };
+    reader.onerror = () => reject(reader.error ?? new Error('file_read_error'));
+    reader.readAsArrayBuffer(blob);
+  });
+}
+
+function readBlobAsDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (typeof FileReader === 'undefined') {
+      reject(new Error('FileReader_unavailable'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string' && reader.result.length > 0) {
+        resolve(reader.result);
+      } else {
+        reject(new Error('empty_data_url'));
+      }
+    };
+    reader.onerror = () => reject(reader.error ?? new Error('file_read_error'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function dataUrlToBytes(dataUrl: string): Uint8Array<ArrayBuffer> {
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx === -1) {
+    throw new Error('invalid_data_url');
+  }
+  const base64 = dataUrl.slice(commaIdx + 1);
+  const binary = atob(base64);
+  const buffer = new ArrayBuffer(binary.length);
+  const view = new Uint8Array(buffer);
+  for (let i = 0; i < binary.length; i += 1) {
+    view[i] = binary.charCodeAt(i);
+  }
+  return view;
+}
+
+function bytesToDataUrl(bytes: Uint8Array, mime: string): string {
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  return `data:${mime};base64,${btoa(binary)}`;
+}
+
+function resolveReceiptMimeAndExt(file: { name: string; type: string }): {
+  mime: string;
+  ext: string;
+} {
+  const rawMime = normalizeMime(file.type);
+  if (IMAGE_MIME_EXT[rawMime]) {
+    return { mime: rawMime, ext: IMAGE_MIME_EXT[rawMime] };
+  }
+  const fileExt = (file.name || '').split('.').pop()?.trim().toLowerCase() ?? '';
+  const fromExt = IMAGE_EXT_MIME[fileExt];
+  if (fromExt) {
+    return { mime: fromExt.mime, ext: fromExt.ext };
+  }
+  if (rawMime.startsWith('image/')) {
+    return { mime: rawMime, ext: 'jpg' };
+  }
+  return { mime: 'image/jpeg', ext: 'jpg' };
+}
+
 export async function readReceiptFileAsDataUrl(file: File): Promise<string> {
+  const buffered = await materializePaymentReceiptInMemory(file);
+  return buffered.previewDataUrl;
+}
+
+/**
+ * Lee y materializa INMEDIATAMENTE el comprobante en memoria (ArrayBuffer -> Uint8Array -> Blob + dataURL)
+ * para evitar el error NotReadableError cuando Android revoca o expira la URI content:// original.
+ */
+export async function materializePaymentReceiptInMemory(
+  file: File
+): Promise<BufferedReceiptFile> {
   validatePaymentReceiptFile(file);
+  const { mime, ext } = resolveReceiptMimeAndExt(file);
+  const safeName = sanitizeStorageFileName(file.name, ext);
+
+  let bytes: Uint8Array<ArrayBuffer> | null = null;
+  let previewDataUrl = '';
+  let lastReadError: unknown = null;
+
+  // 1. Intento principal: await file.arrayBuffer()
   try {
-    return await readFileAsDataUrl(file);
-  } catch {
+    const buffer = await file.arrayBuffer();
+    if (buffer && buffer.byteLength > 0) {
+      bytes = new Uint8Array(buffer.slice(0));
+    }
+  } catch (err) {
+    lastReadError = err;
+  }
+
+  // 2. Fallback: FileReader.readAsArrayBuffer()
+  if (!bytes || bytes.byteLength <= 0) {
+    try {
+      const buffer = await readBlobAsArrayBufferViaFileReader(file);
+      if (buffer && buffer.byteLength > 0) {
+        bytes = new Uint8Array(buffer.slice(0));
+      }
+    } catch (err) {
+      lastReadError = err;
+    }
+  }
+
+  // 3. Fallback: FileReader.readAsDataURL() -> decodificar a bytes en memoria
+  if (!bytes || bytes.byteLength <= 0) {
+    try {
+      const rawDataUrl = await readBlobAsDataUrl(file);
+      const decoded = dataUrlToBytes(rawDataUrl);
+      if (decoded.byteLength > 0) {
+        bytes = decoded;
+        previewDataUrl = rawDataUrl;
+      }
+    } catch (err) {
+      lastReadError = err;
+    }
+  }
+
+  if (!bytes || bytes.byteLength <= 0) {
+    if (isNotReadableFileError(lastReadError)) {
+      throw new Error(EXPIRED_ANDROID_FILE_MESSAGE);
+    }
     throw new Error(
-      'No se pudo leer la vista previa de la captura en este dispositivo. Vuelve a elegir otra foto JPG, PNG o WEBP.'
+      'No se pudo copiar la imagen a memoria en este dispositivo. Vuelve a seleccionar otra captura JPG, PNG o WEBP.'
     );
   }
+
+  if (bytes.byteLength > 20 * 1024 * 1024) {
+    throw new Error(
+      'La imagen seleccionada es demasiado pesada (máx. 20 MB antes de comprimir).'
+    );
+  }
+
+  const memoryBlob = new Blob([bytes], { type: mime });
+
+  // Generar la vista previa EXCLUSIVAMENTE desde la copia en memoria (nunca desde el File original)
+  if (!previewDataUrl) {
+    try {
+      previewDataUrl = await readBlobAsDataUrl(memoryBlob);
+    } catch {
+      previewDataUrl = bytesToDataUrl(bytes, mime);
+    }
+  }
+
+  return {
+    blob: memoryBlob,
+    bytes,
+    previewDataUrl,
+    name: safeName,
+    mime,
+    ext,
+    size: bytes.byteLength,
+  };
+}
+
+function isBufferedReceiptFile(
+  input: File | BufferedReceiptFile
+): input is BufferedReceiptFile {
+  return (
+    typeof input === 'object' &&
+    input !== null &&
+    'bytes' in input &&
+    input.bytes instanceof Uint8Array &&
+    'blob' in input &&
+    input.blob instanceof Blob &&
+    'previewDataUrl' in input &&
+    typeof input.previewDataUrl === 'string'
+  );
 }
 
 const RECEIPT_UPLOAD_MAX_ATTEMPTS = 3; // 1 intento inicial + 2 reintentos automáticos
@@ -1143,7 +1360,7 @@ function isRetryableReceiptNetworkError(rawMessage?: string | null): boolean {
 }
 
 async function prepareReceiptImageForUpload(
-  file: File,
+  source: BufferedReceiptFile,
   options?: { maxWidth?: number; quality?: number }
 ): Promise<{
   blob: Blob;
@@ -1151,15 +1368,15 @@ async function prepareReceiptImageForUpload(
   mime: string;
   ext: string;
 }> {
-  validatePaymentReceiptFile(file);
-  const rawMime = normalizeMime(file.type);
-  const fileExt = file.name.split('.').pop()?.trim().toLowerCase() ?? '';
-  const isGif = rawMime === 'image/gif' || fileExt === 'gif';
-  if (isGif && file.size <= 1.2 * 1024 * 1024) {
-    const bytes = await readFileBytesSafely(file);
+  if (!source || !source.bytes || source.bytes.byteLength <= 0) {
+    throw new Error(EXPIRED_ANDROID_FILE_MESSAGE);
+  }
+
+  const isGif = source.mime === 'image/gif' || source.ext === 'gif';
+  if (isGif && source.bytes.byteLength <= 1.2 * 1024 * 1024) {
     return {
-      blob: new Blob([bytes], { type: 'image/gif' }),
-      bytes,
+      blob: new Blob([source.bytes], { type: 'image/gif' }),
+      bytes: source.bytes,
       mime: 'image/gif',
       ext: 'gif',
     };
@@ -1169,7 +1386,7 @@ async function prepareReceiptImageForUpload(
   const quality = options?.quality ?? RECEIPT_DEFAULT_QUALITY;
 
   // Comprimir siempre en cliente con Canvas → JPEG (calidad 0.75, ancho máx. 1280px)
-  // para que la subida en redes móviles lentas sea rápida y fiable.
+  // leyendo EXCLUSIVAMENTE desde la copia ya materializada en memoria.
   if (typeof document !== 'undefined' && typeof Image !== 'undefined') {
     let drawSource: HTMLImageElement | ImageBitmap | null = null;
     let srcW = 0;
@@ -1177,21 +1394,20 @@ async function prepareReceiptImageForUpload(
     let objectUrl: string | null = null;
     try {
       try {
-        const dataUrl = await readFileAsDataUrl(file);
-        const img = await loadImageElement(dataUrl);
+        const img = await loadImageElement(source.previewDataUrl);
         drawSource = img;
         srcW = img.naturalWidth || img.width;
         srcH = img.naturalHeight || img.height;
       } catch {
         try {
-          objectUrl = URL.createObjectURL(file);
+          objectUrl = URL.createObjectURL(source.blob);
           const img = await loadImageElement(objectUrl);
           drawSource = img;
           srcW = img.naturalWidth || img.width;
           srcH = img.naturalHeight || img.height;
         } catch {
           if (typeof createImageBitmap === 'function') {
-            const bitmap = await createImageBitmap(file);
+            const bitmap = await createImageBitmap(source.blob);
             drawSource = bitmap;
             srcW = bitmap.width;
             srcH = bitmap.height;
@@ -1240,7 +1456,7 @@ async function prepareReceiptImageForUpload(
         }
       }
     } catch {
-      // Fallback a lectura en memoria si el navegador no pudo decodificar en Canvas
+      // Fallback a los bytes ya materializados en memoria si Canvas no pudo decodificar
     } finally {
       if (objectUrl) URL.revokeObjectURL(objectUrl);
       if (drawSource && 'close' in drawSource && typeof drawSource.close === 'function') {
@@ -1249,13 +1465,15 @@ async function prepareReceiptImageForUpload(
     }
   }
 
-  const { mime, ext } = validateImageFile(file);
-  const bytes = await readFileBytesSafely(file);
+  if (source.bytes.byteLength > MAX_MEDIA_BYTES) {
+    throw new Error('La imagen debe pesar máximo 5 MB.');
+  }
+
   return {
-    blob: new Blob([bytes], { type: mime }),
-    bytes,
-    mime,
-    ext,
+    blob: new Blob([source.bytes], { type: source.mime }),
+    bytes: source.bytes,
+    mime: source.mime,
+    ext: source.ext,
   };
 }
 
@@ -1264,6 +1482,9 @@ function mapPrivateReceiptUploadError(rawMessage?: string | null): string {
   const lower = msg.toLowerCase();
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return 'Sin conexión a internet. Revisa tu red e intenta subir el comprobante de nuevo.';
+  }
+  if (isNotReadableFileError(msg)) {
+    return EXPIRED_ANDROID_FILE_MESSAGE;
   }
   if (isRetryableReceiptNetworkError(msg)) {
     return 'No se pudo subir el comprobante tras 2 reintentos automáticos por red inestable. Revisa tu conexión e inténtalo nuevamente (no se creó ninguna solicitud).';
@@ -1286,11 +1507,15 @@ function mapPrivateReceiptUploadError(rawMessage?: string | null): string {
   return mapStorageUploadError(msg, { bucket: PAYMENT_RECEIPTS_BUCKET });
 }
 
-export async function uploadPaymentReceiptMedia(file: File): Promise<string> {
+export async function uploadPaymentReceiptMedia(
+  input: BufferedReceiptFile | File
+): Promise<string> {
   const authUid = await requireAuthenticatedUserId();
-  validatePaymentReceiptFile(file);
+  const buffered = isBufferedReceiptFile(input)
+    ? input
+    : await materializePaymentReceiptInMemory(input);
 
-  let prepared = await prepareReceiptImageForUpload(file, {
+  let prepared = await prepareReceiptImageForUpload(buffered, {
     maxWidth: RECEIPT_DEFAULT_MAX_WIDTH,
     quality: RECEIPT_DEFAULT_QUALITY,
   });
@@ -1298,9 +1523,9 @@ export async function uploadPaymentReceiptMedia(file: File): Promise<string> {
 
   for (let attempt = 1; attempt <= RECEIPT_UPLOAD_MAX_ATTEMPTS; attempt += 1) {
     if (attempt === 3) {
-      // Último reintento automático con compresión adicional para conexiones móviles muy lentas
+      // Último reintento automático con compresión adicional usando la misma copia en memoria
       try {
-        prepared = await prepareReceiptImageForUpload(file, {
+        prepared = await prepareReceiptImageForUpload(buffered, {
           maxWidth: 1024,
           quality: 0.65,
         });
@@ -1331,14 +1556,15 @@ export async function uploadPaymentReceiptMedia(file: File): Promise<string> {
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err ?? '');
-      // Si ya fue mapeado como error definitivo (RLS, bucket no encontrado, archivo inválido), relanzar directo
+      // Si ya fue mapeado como error definitivo (RLS, bucket no encontrado, archivo inválido/expirado), relanzar directo
       if (
         msg.includes('Permisos insuficientes') ||
         msg.includes('bucket privado "payment-receipts" no existe') ||
         msg.includes('Formato de imagen no permitido') ||
         msg.includes('demasiado pesada') ||
         msg.includes('Sin conexión a internet') ||
-        msg.includes('No se pudo subir el comprobante tras 2 reintentos')
+        msg.includes('No se pudo subir el comprobante tras 2 reintentos') ||
+        msg.includes('expiró en tu dispositivo')
       ) {
         throw err;
       }
