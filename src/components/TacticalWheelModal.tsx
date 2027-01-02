@@ -391,7 +391,7 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
                       const end = start + sliceAngle;
                       const mid = start + sliceAngle / 2;
                       const labelPos = polarToCartesian(150, 150, 96, mid);
-                      const isEpicLc = prize.type === 'lc' && prize.value >= 500;
+                      const isEpicLc = prize.type === 'lc' && prize.value >= 200;
                       const isTactical = prize.type === 'tactical_gift';
 
                       return (
@@ -434,7 +434,7 @@ export const TacticalWheelModal: React.FC<TacticalWheelModalProps> = ({
                               y="11"
                               textAnchor="middle"
                               fill="#F9FAFB"
-                              fontSize={isTactical ? '11' : prize.value >= 1000 ? '12' : '13'}
+                              fontSize={isTactical ? '11' : '13'}
                               fontWeight="800"
                             >
                               {isTactical ? 'Táctico' : String(prize.value)}

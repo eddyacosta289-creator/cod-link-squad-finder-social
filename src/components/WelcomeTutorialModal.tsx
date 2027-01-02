@@ -170,7 +170,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
       {
         title: 'Premios directos a tu vitrina',
         detail:
-          'Si ganas un Regalo Táctico al azar, se guarda de forma real en tu vitrina y se ve en tu perfil incluso tras recargar la página. También puedes ganar premios de hasta 1000 Link Coins.',
+          'Si ganas un Regalo Táctico al azar, se guarda de forma real en tu vitrina y se ve en tu perfil incluso tras recargar la página. También puedes ganar premios de hasta 300 Link Coins.',
         icon: Award,
       },
       {

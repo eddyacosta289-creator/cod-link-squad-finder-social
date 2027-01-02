@@ -104,12 +104,13 @@ function pickRandomItem<T>(items: T[]): T | undefined {
 }
 
 /**
- * Estructura exacta de los 8 segmentos de la Ruleta Táctica:
- * - 2 segmentos: Link Coins altos (500 LC y 1000 LC · épicos/baja probabilidad)
+ * Estructura exacta de los 8 segmentos de la Ruleta Táctica (constante compartida):
+ * - 2 segmentos: Link Coins altos (200 LC y 300 LC · épicos/baja probabilidad)
  * - 2 segmentos: "Regalo Táctico al azar" (39 Regalos Tácticos reales)
  * - 2 segmentos: Link Coins (40 LC y 120 LC)
  * - 2 segmentos: XP Táctico (50 XP y 150 XP)
  * Los Regalos VIP son EXCLUSIVOS de la tienda/catálogo (nunca en la ruleta).
+ * Todos los pesos/probabilidades permanecen sin cambios.
  */
 export const DEFAULT_WHEEL_PRIZES: WheelPrize[] = [
   {
@@ -144,11 +145,11 @@ export const DEFAULT_WHEEL_PRIZES: WheelPrize[] = [
     accentColor: '#818CF8',
   },
   {
-    id: 'wp-lc-500',
-    label: '500 Link Coins',
-    shortLabel: '500 LC',
+    id: 'wp-lc-200',
+    label: '200 Link Coins',
+    shortLabel: '200 LC',
     type: 'lc',
-    value: 500,
+    value: 200,
     weight: 3,
     color: '#2E1F0C',
     accentColor: '#FBBF24',
@@ -185,11 +186,11 @@ export const DEFAULT_WHEEL_PRIZES: WheelPrize[] = [
     accentColor: '#A78BFA',
   },
   {
-    id: 'wp-lc-1000',
-    label: '1000 Link Coins',
-    shortLabel: '1000 LC',
+    id: 'wp-lc-300',
+    label: '300 Link Coins',
+    shortLabel: '300 LC',
     type: 'lc',
-    value: 1000,
+    value: 300,
     weight: 1,
     color: '#301A12',
     accentColor: '#F59E0B',
@@ -572,7 +573,7 @@ export async function fetchWheelStateAndPrizes(userId: string): Promise<{
     source: localSnap.source,
   };
   // Siempre garantiza la estructura exacta de 8 segmentos:
-  // 2 premios mayores LC (500 LC y 1000 LC), 2 Táctico al azar, 2 LC base (40 y 120), 2 XP.
+  // 2 premios mayores LC (200 LC y 300 LC), 2 Táctico al azar, 2 LC base (40 y 120), 2 XP.
   const prizes = DEFAULT_WHEEL_PRIZES;
 
   if (!isSupabaseUuid(userId)) {
@@ -900,7 +901,7 @@ export async function buyWheelTickets(input: {
  * Giro de la Ruleta Táctica:
  * - Consume primero los tiros gratis diarios mientras free_used < 3.
  * - Solo cuando estén en 0/3 gratis, consume paid_tickets (extraTickets).
- * - Los premios de LC incluyen 40 LC, 120 LC, 500 LC y 1000 LC (épicos).
+ * - Los premios de LC incluyen 40 LC, 120 LC, 200 LC y 300 LC (épicos).
  * - Los segmentos "Regalo Táctico al azar" eligen entre los 39 Tácticos reales.
  * - Los Regalos VIP son EXCLUSIVOS de la tienda/catálogo (nunca entregados por la ruleta).
  */
@@ -970,7 +971,13 @@ export async function spinTacticalWheel(input: {
           };
         }
 
-        const prizeId = String(data.prize_id ?? '');
+        const rawPrizeId = String(data.prize_id ?? '');
+        const prizeId =
+          rawPrizeId === 'wp-lc-500'
+            ? 'wp-lc-200'
+            : rawPrizeId === 'wp-lc-1000'
+            ? 'wp-lc-300'
+            : rawPrizeId;
         const rpcType = data.prize_type ? normalizePrizeType(data.prize_type) : undefined;
         const rpcWasLegacyVip =
           rpcType === 'vip_gift' || prizeId.startsWith('wp-vip');
