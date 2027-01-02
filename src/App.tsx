@@ -6619,6 +6619,7 @@ export default function App() {
     coinsAmount: number;
     usdAmount: number;
     paymentMethod: 'paypal' | 'binance_pay';
+    paymentMethodLabel?: string;
     receiptUrl: string;
   }): Promise<PurchaseRequestRecord> => {
     if (!profile) {
@@ -6646,7 +6647,8 @@ export default function App() {
       })
       .catch(() => {});
     const methodLabel =
-      input.paymentMethod === 'binance_pay' ? 'Binance Pay' : 'PayPal';
+      input.paymentMethodLabel?.trim() ||
+      (input.paymentMethod === 'binance_pay' ? 'Binance Pay' : 'PayPal');
     const requestTitle =
       input.requestType === 'vip'
         ? 'Solicitud de Suscripción VIP recibida'

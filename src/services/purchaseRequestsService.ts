@@ -238,6 +238,7 @@ export async function createPurchaseRequestInSupabase(input: {
   coinsAmount: number;
   usdAmount: number;
   paymentMethod: 'paypal' | 'binance_pay';
+  paymentMethodLabel?: string;
   receiptUrl: string;
   playersById?: Record<string, OtherPlayerProfile>;
 }): Promise<PurchaseRequestRecord> {
@@ -278,6 +279,17 @@ export async function createPurchaseRequestInSupabase(input: {
       ? matchedInputCombo.usdPrice
       : 0;
 
+  if (cleanUsd <= 0) {
+    throw new Error(
+      'Monto inválido ($0.00). Selecciona un paquete o lote válido antes de enviar tu solicitud.'
+    );
+  }
+  if (input.requestType === 'link_coins' && cleanCoins <= 0) {
+    throw new Error(
+      'No se pudo determinar la cantidad de Link Coins (0 LC). Vuelve a elegir el paquete o lote.'
+    );
+  }
+
   const payload = {
     user_id: authUid,
     username: input.currentUser.gamerTag,
@@ -317,7 +329,8 @@ export async function createPurchaseRequestInSupabase(input: {
   const founderId = await resolveFounderUserId(input.playersById);
   if (founderId && founderId !== authUid) {
     const methodLabel =
-      input.paymentMethod === 'binance_pay' ? 'Binance Pay' : 'PayPal';
+      input.paymentMethodLabel?.trim() ||
+      (input.paymentMethod === 'binance_pay' ? 'Binance Pay' : 'PayPal');
     const benefitLabel =
       input.requestType === 'vip'
         ? 'Suscripción VIP (30 días)'

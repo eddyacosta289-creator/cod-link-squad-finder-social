@@ -1099,8 +1099,21 @@ export function validatePaymentReceiptFile(file: File): void {
   }
 }
 
-const RECEIPT_UPLOAD_MAX_ATTEMPTS = 3;
-const RECEIPT_UPLOAD_BACKOFF_MS = [700, 1600];
+export async function readReceiptFileAsDataUrl(file: File): Promise<string> {
+  validatePaymentReceiptFile(file);
+  try {
+    return await readFileAsDataUrl(file);
+  } catch {
+    throw new Error(
+      'No se pudo leer la vista previa de la captura en este dispositivo. Vuelve a elegir otra foto JPG, PNG o WEBP.'
+    );
+  }
+}
+
+const RECEIPT_UPLOAD_MAX_ATTEMPTS = 3; // 1 intento inicial + 2 reintentos automáticos
+const RECEIPT_UPLOAD_BACKOFF_MS = [650, 1500];
+const RECEIPT_DEFAULT_MAX_WIDTH = 1280;
+const RECEIPT_DEFAULT_QUALITY = 0.75;
 
 function delayMs(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -1131,9 +1144,10 @@ function isRetryableReceiptNetworkError(rawMessage?: string | null): boolean {
 
 async function prepareReceiptImageForUpload(
   file: File,
-  options?: { maxDim?: number; quality?: number; forceCompress?: boolean }
+  options?: { maxWidth?: number; quality?: number }
 ): Promise<{
   blob: Blob;
+  bytes: Uint8Array<ArrayBuffer>;
   mime: string;
   ext: string;
 }> {
@@ -1141,43 +1155,52 @@ async function prepareReceiptImageForUpload(
   const rawMime = normalizeMime(file.type);
   const fileExt = file.name.split('.').pop()?.trim().toLowerCase() ?? '';
   const isGif = rawMime === 'image/gif' || fileExt === 'gif';
-  if (isGif && !options?.forceCompress && file.size <= MAX_MEDIA_BYTES) {
-    return { blob: file, mime: 'image/gif', ext: 'gif' };
+  if (isGif && file.size <= 1.2 * 1024 * 1024) {
+    const bytes = await readFileBytesSafely(file);
+    return {
+      blob: new Blob([bytes], { type: 'image/gif' }),
+      bytes,
+      mime: 'image/gif',
+      ext: 'gif',
+    };
   }
 
-  const maxDim = options?.maxDim ?? 1600;
-  const quality = options?.quality ?? 0.85;
+  const maxWidth = options?.maxWidth ?? RECEIPT_DEFAULT_MAX_WIDTH;
+  const quality = options?.quality ?? RECEIPT_DEFAULT_QUALITY;
 
-  // Optimiza capturas de galería Android/iOS (peso alto, resolución 4K o formato sin MIME estándar)
+  // Comprimir siempre en cliente con Canvas → JPEG (calidad 0.75, ancho máx. 1280px)
+  // para que la subida en redes móviles lentas sea rápida y fiable.
   if (typeof document !== 'undefined' && typeof Image !== 'undefined') {
-    const objectUrl = URL.createObjectURL(file);
+    let drawSource: HTMLImageElement | ImageBitmap | null = null;
+    let srcW = 0;
+    let srcH = 0;
+    let objectUrl: string | null = null;
     try {
-      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-        const el = new Image();
-        const timer = setTimeout(() => {
-          reject(new Error('decode_timeout'));
-        }, 8000);
-        el.onload = () => {
-          clearTimeout(timer);
-          resolve(el);
-        };
-        el.onerror = () => {
-          clearTimeout(timer);
-          reject(new Error('decode_failed'));
-        };
-        el.src = objectUrl;
-      });
-      const srcW = img.naturalWidth || img.width;
-      const srcH = img.naturalHeight || img.height;
-      const shouldCompress =
-        Boolean(options?.forceCompress) ||
-        file.size > 1.4 * 1024 * 1024 ||
-        srcW > maxDim ||
-        srcH > maxDim ||
-        !IMAGE_MIME_EXT[rawMime];
+      try {
+        const dataUrl = await readFileAsDataUrl(file);
+        const img = await loadImageElement(dataUrl);
+        drawSource = img;
+        srcW = img.naturalWidth || img.width;
+        srcH = img.naturalHeight || img.height;
+      } catch {
+        try {
+          objectUrl = URL.createObjectURL(file);
+          const img = await loadImageElement(objectUrl);
+          drawSource = img;
+          srcW = img.naturalWidth || img.width;
+          srcH = img.naturalHeight || img.height;
+        } catch {
+          if (typeof createImageBitmap === 'function') {
+            const bitmap = await createImageBitmap(file);
+            drawSource = bitmap;
+            srcW = bitmap.width;
+            srcH = bitmap.height;
+          }
+        }
+      }
 
-      if (shouldCompress && srcW > 0 && srcH > 0) {
-        const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
+      if (drawSource && srcW > 0 && srcH > 0) {
+        const scale = srcW > maxWidth ? maxWidth / srcW : 1;
         const targetW = Math.max(1, Math.round(srcW * scale));
         const targetH = Math.max(1, Math.round(srcH * scale));
         const canvas = document.createElement('canvas');
@@ -1185,31 +1208,55 @@ async function prepareReceiptImageForUpload(
         canvas.height = targetH;
         const ctx = canvas.getContext('2d');
         if (ctx) {
-          ctx.drawImage(img, 0, 0, targetW, targetH);
-          const compressed = await new Promise<Blob | null>((resolve) =>
-            canvas.toBlob((b) => resolve(b), 'image/jpeg', quality)
-          );
+          // Fondo blanco limpio para capturas PNG con transparencia
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, targetW, targetH);
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(drawSource, 0, 0, targetW, targetH);
+
+          const compressed = await encodeCanvasBlob(canvas, 'image/jpeg', quality);
           if (compressed && compressed.size > 0 && compressed.size <= MAX_MEDIA_BYTES) {
-            return { blob: compressed, mime: 'image/jpeg', ext: 'jpg' };
+            const bytes = new Uint8Array(await compressed.arrayBuffer());
+            return {
+              blob: new Blob([bytes], { type: 'image/jpeg' }),
+              bytes,
+              mime: 'image/jpeg',
+              ext: 'jpg',
+            };
           }
-          // Segunda pasada más liviana si sigue muy pesada
-          const smaller = await new Promise<Blob | null>((resolve) =>
-            canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.68)
-          );
+
+          // Segunda pasada más liviana si la captura sigue pesando demasiado
+          const smaller = await encodeCanvasBlob(canvas, 'image/jpeg', 0.6);
           if (smaller && smaller.size > 0 && smaller.size <= MAX_MEDIA_BYTES) {
-            return { blob: smaller, mime: 'image/jpeg', ext: 'jpg' };
+            const bytes = new Uint8Array(await smaller.arrayBuffer());
+            return {
+              blob: new Blob([bytes], { type: 'image/jpeg' }),
+              bytes,
+              mime: 'image/jpeg',
+              ext: 'jpg',
+            };
           }
         }
       }
     } catch {
-      // Fallback a validación estándar
+      // Fallback a lectura en memoria si el navegador no pudo decodificar en Canvas
     } finally {
-      URL.revokeObjectURL(objectUrl);
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      if (drawSource && 'close' in drawSource && typeof drawSource.close === 'function') {
+        drawSource.close();
+      }
     }
   }
 
   const { mime, ext } = validateImageFile(file);
-  return { blob: file, mime, ext };
+  const bytes = await readFileBytesSafely(file);
+  return {
+    blob: new Blob([bytes], { type: mime }),
+    bytes,
+    mime,
+    ext,
+  };
 }
 
 function mapPrivateReceiptUploadError(rawMessage?: string | null): string {
@@ -1219,7 +1266,7 @@ function mapPrivateReceiptUploadError(rawMessage?: string | null): string {
     return 'Sin conexión a internet. Revisa tu red e intenta subir el comprobante de nuevo.';
   }
   if (isRetryableReceiptNetworkError(msg)) {
-    return 'No se pudo completar la subida por red inestable (Failed to fetch). Se reintentó automáticamente; revisa tu señal o usa una captura más ligera e intenta de nuevo.';
+    return 'No se pudo subir el comprobante tras 2 reintentos automáticos por red inestable. Revisa tu conexión e inténtalo nuevamente (no se creó ninguna solicitud).';
   }
   if (!msg) {
     return 'No se pudo subir el comprobante al bucket privado payment-receipts.';
@@ -1236,7 +1283,7 @@ function mapPrivateReceiptUploadError(rawMessage?: string | null): string {
   ) {
     return 'Permisos insuficientes (RLS) para subir tu comprobante al bucket privado payment-receipts.';
   }
-  return mapStorageUploadError(msg);
+  return mapStorageUploadError(msg, { bucket: PAYMENT_RECEIPTS_BUCKET });
 }
 
 export async function uploadPaymentReceiptMedia(file: File): Promise<string> {
@@ -1244,30 +1291,30 @@ export async function uploadPaymentReceiptMedia(file: File): Promise<string> {
   validatePaymentReceiptFile(file);
 
   let prepared = await prepareReceiptImageForUpload(file, {
-    maxDim: 1600,
-    quality: 0.85,
+    maxWidth: RECEIPT_DEFAULT_MAX_WIDTH,
+    quality: RECEIPT_DEFAULT_QUALITY,
   });
   let lastErrorMessage = '';
 
   for (let attempt = 1; attempt <= RECEIPT_UPLOAD_MAX_ATTEMPTS; attempt += 1) {
-    if (attempt >= 2) {
-      // En reintentos, recomprimimos un poco más para mejorar éxito en redes móviles lentas
+    if (attempt === 3) {
+      // Último reintento automático con compresión adicional para conexiones móviles muy lentas
       try {
         prepared = await prepareReceiptImageForUpload(file, {
-          maxDim: 1280,
-          quality: 0.74,
-          forceCompress: true,
+          maxWidth: 1024,
+          quality: 0.65,
         });
       } catch {
-        // conservar versión ya preparada
+        // conservar versión ya comprimida
       }
     }
 
     const objectName = `${authUid}/${Date.now()}-${randomSuffix()}.${prepared.ext}`;
+    const body = attempt === 1 ? prepared.blob : prepared.bytes;
     try {
       const { error } = await supabase.storage
         .from(PAYMENT_RECEIPTS_BUCKET)
-        .upload(objectName, prepared.blob, {
+        .upload(objectName, body, {
           contentType: prepared.mime,
           upsert: false,
           cacheControl: '3600',
@@ -1284,13 +1331,14 @@ export async function uploadPaymentReceiptMedia(file: File): Promise<string> {
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err ?? '');
-      // Si ya fue mapeado como error definitivo (RLS, bucket no encontrado), relanzar directo
+      // Si ya fue mapeado como error definitivo (RLS, bucket no encontrado, archivo inválido), relanzar directo
       if (
         msg.includes('Permisos insuficientes') ||
         msg.includes('bucket privado "payment-receipts" no existe') ||
         msg.includes('Formato de imagen no permitido') ||
         msg.includes('demasiado pesada') ||
-        msg.includes('Sin conexión a internet')
+        msg.includes('Sin conexión a internet') ||
+        msg.includes('No se pudo subir el comprobante tras 2 reintentos')
       ) {
         throw err;
       }

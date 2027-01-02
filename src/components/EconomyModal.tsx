@@ -31,7 +31,6 @@ import {
 import { CODLINK_ASSETS, MEDIA_ASSETS } from '../data/assetRegistry';
 import { ALL_GIFTS_CATALOG } from '../data/gifts';
 import {
-  ASSISTED_RECHARGE_PRESETS,
   LINK_COIN_PACKAGES,
   OFFICIAL_BINANCE_PAY_ID,
   OFFICIAL_BINANCE_PAY_URL,
@@ -49,6 +48,7 @@ import {
   getCompleteStorageGiftsCatalog,
 } from '../services/giftStorageService';
 import {
+  readReceiptFileAsDataUrl,
   uploadPaymentReceiptMedia,
   validatePaymentReceiptFile,
 } from '../services/mediaStorageService';
@@ -120,6 +120,7 @@ interface EconomyModalProps {
     coinsAmount: number;
     usdAmount: number;
     paymentMethod: 'paypal' | 'binance_pay';
+    paymentMethodLabel?: string;
     receiptUrl: string;
   }) => Promise<PurchaseRequestRecord>;
   onWalletTransferCompleted?: (payload: {
@@ -147,7 +148,7 @@ type PendingCheckout =
   | { kind: 'coins'; pkg: LinkCoinPackage }
   | { kind: 'vip' };
 
-type PaymentMethod = 'paypal' | 'binance';
+type PaymentMethod = 'paypal' | 'binance' | 'transferencia';
 
 const PURCHASE_STATUS_BADGE: Record<
   PurchaseRequestStatus,
@@ -207,9 +208,6 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
   const [feedback, setFeedback] = useState('');
   const [submitError, setSubmitError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [assistedPresetId, setAssistedPresetId] = useState<string>(
-    ASSISTED_RECHARGE_PRESETS[0].id
-  );
   const [voucherOpenToken, setVoucherOpenToken] = useState(0);
   const [voucherOpenKind, setVoucherOpenKind] = useState<
     'tactical' | 'vip' | undefined
@@ -486,25 +484,27 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
     setCheckout({ kind: 'coins', pkg });
   };
 
-  const handleReceiptFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleReceiptFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file || submitting) return;
     setSubmitError('');
     try {
       validatePaymentReceiptFile(file);
+      const dataUrl = await readReceiptFileAsDataUrl(file);
       if (receiptPreviewUrl.startsWith('blob:')) {
         URL.revokeObjectURL(receiptPreviewUrl);
       }
-      const nextPreviewUrl = URL.createObjectURL(file);
       setReceiptFile(file);
-      setReceiptPreviewUrl(nextPreviewUrl);
+      setReceiptPreviewUrl(dataUrl);
       uploadedReceiptCacheRef.current = null;
     } catch (err) {
       setSubmitError(
         err instanceof Error
           ? err.message
-          : 'Archivo de comprobante inválido. Usa JPG, PNG, WEBP o GIF (máx. 5 MB).'
+          : 'Archivo de comprobante inválido. Usa JPG, PNG, WEBP o GIF.'
       );
     }
   };
@@ -518,12 +518,32 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
       return;
     }
 
+    const totalCoins =
+      checkout.kind === 'coins'
+        ? checkout.pkg.coins + checkout.pkg.bonusCoins
+        : 0;
+    const usdAmount =
+      checkout.kind === 'coins'
+        ? checkout.pkg.usdPrice
+        : VIP_SUBSCRIPTION_PRICE_USD;
+
+    if (usdAmount <= 0 || (checkout.kind === 'coins' && totalCoins <= 0)) {
+      setSubmitError(
+        'El paquete seleccionado no tiene un monto válido. Vuelve atrás y elige un paquete o lote.'
+      );
+      return;
+    }
+
     setSubmitError('');
     setSubmitting(true);
     const methodLabel =
-      paymentMethod === 'paypal' ? 'PayPal' : 'Binance Pay';
+      paymentMethod === 'binance'
+        ? 'Binance Pay'
+        : paymentMethod === 'transferencia'
+        ? 'Transferencia coordinada'
+        : 'PayPal';
     const purchaseMethod: 'paypal' | 'binance_pay' =
-      paymentMethod === 'paypal' ? 'paypal' : 'binance_pay';
+      paymentMethod === 'binance' ? 'binance_pay' : 'paypal';
 
     try {
       const uploadedReceiptUrl =
@@ -535,20 +555,12 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
         url: uploadedReceiptUrl,
       };
 
-      const totalCoins =
-        checkout.kind === 'coins'
-          ? checkout.pkg.coins + checkout.pkg.bonusCoins
-          : 0;
       const packageId =
         checkout.kind === 'coins' ? checkout.pkg.id : 'vip-monthly';
       const packageName =
         checkout.kind === 'coins'
           ? formatPackageSummaryLabel(checkout.pkg)
           : 'Suscripción VIP COD LINK (1 mes)';
-      const usdAmount =
-        checkout.kind === 'coins'
-          ? checkout.pkg.usdPrice
-          : VIP_SUBSCRIPTION_PRICE_USD;
 
       await onSubmitPurchaseRequest({
         requestType: checkout.kind === 'coins' ? 'link_coins' : 'vip',
@@ -557,6 +569,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
         coinsAmount: totalCoins,
         usdAmount,
         paymentMethod: purchaseMethod,
+        paymentMethodLabel: methodLabel,
         receiptUrl: uploadedReceiptUrl,
       });
 
@@ -948,12 +961,12 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                 )}
             </div>
 
-            {/* Selector de método de pago: PayPal o Binance Pay (QR) */}
-            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#0D1014] border border-[#222731]">
+            {/* Selector único de método de pago: PayPal / Binance Pay / Transferencia coordinada */}
+            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#0D1014] border border-[#222731]">
               <button
                 type="button"
                 onClick={() => setPaymentMethod('paypal')}
-                className={`min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+                className={`min-h-[42px] px-2 py-2 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1 ${
                   paymentMethod === 'paypal'
                     ? 'bg-[#0070BA] text-white'
                     : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
@@ -964,14 +977,25 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
               <button
                 type="button"
                 onClick={() => setPaymentMethod('binance')}
-                className={`min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+                className={`min-h-[42px] px-2 py-2 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1 ${
                   paymentMethod === 'binance'
                     ? 'bg-[#F0B90B] text-[#0B0D10]'
                     : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
                 }`}
               >
-                <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Binance Pay (QR)</span>
+                <QrCode className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">Binance Pay</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentMethod('transferencia')}
+                className={`min-h-[42px] px-2 py-2 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1 ${
+                  paymentMethod === 'transferencia'
+                    ? 'bg-[#0EA5E9] text-[#07111C]'
+                    : 'text-[#9CA3AF] hover:text-[#F1F3F5]'
+                }`}
+              >
+                <span className="truncate">Transferencia</span>
               </button>
             </div>
 
@@ -1035,7 +1059,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                   <strong className="text-[#F1F3F5]">Eddyboom28</strong>.
                 </p>
               </div>
-            ) : (
+            ) : paymentMethod === 'binance' ? (
               <div className="p-4 rounded-xl bg-[#15130D] border border-[#F0B90B]/40 space-y-3.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="px-2.5 py-1 rounded-lg bg-[#F0B90B]/20 border border-[#F0B90B]/45 text-xs font-bold text-[#FCD34D]">
@@ -1132,6 +1156,65 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                   ) e ID (<strong className="text-[#FBBF24]">{profile.codUid}</strong>) al Director Fundador (
                   <strong className="text-[#FBBF24]">Eddyboom28</strong>) para activar tu VIP o acreditar tus Link Coins.
                 </p>
+              </div>
+            ) : (
+              <div className="p-4 rounded-xl bg-[#0E1621] border border-[#38BDF8]/45 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="px-2.5 py-1 rounded-lg bg-[#0EA5E9]/20 border border-[#38BDF8]/45 text-xs font-bold text-[#7DD3FC]">
+                    Transferencia coordinada
+                  </span>
+                  <span className="text-xs font-mono-tabular font-semibold text-[#F5C451]">
+                    ${checkoutUsd.toFixed(2)} USD
+                  </span>
+                </div>
+                <p className="text-xs text-[#D1D5DB] leading-relaxed">
+                  Coordina tu transferencia regional o bancaria directamente con{' '}
+                  <strong className="text-[#F5C451]">Eddyboom28</strong> y adjunta aquí abajo la captura del comprobante por{' '}
+                  <strong className="text-[#F1F3F5]">${checkoutUsd.toFixed(2)} USD</strong>.
+                </p>
+                <div className="p-2.5 rounded-xl bg-[#0B0D10] border border-[#252B35] flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[10px] uppercase tracking-wider text-[#9CA3AF]">
+                      Referencia para tu comprobante
+                    </p>
+                    <p className="text-xs font-mono-tabular text-[#F1F3F5] truncate select-all">
+                      {profile.gamerTag} · {checkoutTitle}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard
+                        ?.writeText(`${profile.gamerTag} · ${checkoutTitle} · $${checkoutUsd.toFixed(2)} USD`)
+                        .catch(() => {});
+                      setCopiedEmail(true);
+                      setTimeout(() => setCopiedEmail(false), 2200);
+                    }}
+                    className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#1D2430] hover:bg-[#263040] border border-[#333D4E] text-[11px] font-semibold text-[#F1F3F5] inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                  >
+                    {copiedEmail ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-[#34D399]" />
+                        <span className="text-[#6EE7B7]">¡Copiado!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5 text-[#38BDF8]" />
+                        <span>Copiar</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+                {!isFounderAccount && onOpenFounderChat && (
+                  <button
+                    type="button"
+                    onClick={onOpenFounderChat}
+                    className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#0EA5E9] hover:bg-[#0284C7] text-[#07111C] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                    <span>Coordinar datos por chat con Eddyboom28</span>
+                  </button>
+                )}
               </div>
             )}
 
@@ -1268,10 +1351,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
                 <button
                   type="button"
                   disabled={submitting}
-                  onClick={() => {
-                    setSubmitError('');
-                    setConfirmCheckoutOpen(true);
-                  }}
+                  onClick={handleConfirmPaymentSubmitted}
                   className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#E2A43B] hover:bg-[#EBAC44] disabled:opacity-50 disabled:cursor-not-allowed text-[#0B0D10] text-xs sm:text-sm font-bold cursor-pointer transition-colors"
                 >
                   {submitting
@@ -1464,118 +1544,7 @@ export const EconomyModal: React.FC<EconomyModalProps> = ({
               </div>
             </div>
 
-            {/* 2. Opción: Recarga asistida / Comprobante */}
-            <div className="mt-5 p-4 rounded-xl bg-[#101620] border border-[#38BDF8]/40 space-y-3">
-              <div className="flex items-start justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-2">
-                  <ImagePlus
-                    className="w-4 h-4 text-[#38BDF8] shrink-0"
-                    aria-hidden="true"
-                  />
-                  <h3 className="text-sm font-bold text-[#F1F3F5]">
-                    Recarga asistida / Comprobante
-                  </h3>
-                </div>
-                <span className="px-2 py-0.5 rounded-md bg-[#38BDF8]/15 border border-[#38BDF8]/40 text-[10px] font-bold text-[#7DD3FC]">
-                  Revisión manual del Fundador
-                </span>
-              </div>
-
-              <p className="text-xs text-[#B4BCC8] leading-relaxed">
-                Ideal para pagos manuales o regionales (PayPal, Binance Pay o transferencia coordinada). Elige un monto de Link Coins o un Lote Promocional, adjunta tu comprobante y tu solicitud quedará <strong className="text-[#FDE68A]">pendiente</strong> para revisión de <strong className="text-[#F1F3F5]">Eddyboom28</strong>.
-              </p>
-
-              <div className="space-y-2.5">
-                <div className="space-y-1.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#7DD3FC]">
-                    Link Coins
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {ASSISTED_RECHARGE_PRESETS.map((preset) => {
-                      const selected = assistedPresetId === preset.id;
-                      const total = preset.coins + preset.bonusCoins;
-                      return (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          onClick={() => setAssistedPresetId(preset.id)}
-                          className={`min-h-[36px] px-2.5 py-1 rounded-lg border text-xs font-mono-tabular font-semibold cursor-pointer transition-colors ${
-                            selected
-                              ? 'bg-[#38BDF8]/20 border-[#38BDF8] text-[#E0F2FE]'
-                              : 'bg-[#0B0E14] border-[#252D3B] text-[#9CA3AF] hover:text-[#F1F3F5]'
-                          }`}
-                        >
-                          {total.toLocaleString('es-ES')} LC · ${preset.usdPrice.toFixed(2)} USD/USDT
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#F5C451]">
-                    Lotes Promocionales
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {PROMOTIONAL_COMBO_BUNDLES.map((combo) => {
-                      const selected = assistedPresetId === combo.id;
-                      return (
-                        <button
-                          key={combo.id}
-                          type="button"
-                          onClick={() => setAssistedPresetId(combo.id)}
-                          className={`min-h-[36px] px-2.5 py-1 rounded-lg border text-xs font-mono-tabular font-bold cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
-                            selected
-                              ? 'bg-[#F5C451]/20 border-[#F5C451] text-[#FDE68A]'
-                              : 'bg-[#0B0E14] border-[#3A3018] text-[#D4B46A] hover:text-[#FDE68A]'
-                          }`}
-                        >
-                          <Sparkles className="w-3 h-3 shrink-0" aria-hidden="true" />
-                          <span>
-                            {combo.label} · ${combo.usdPrice.toFixed(2)} USD/USDT
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {(() => {
-                  const assistedOptions = [
-                    ...ASSISTED_RECHARGE_PRESETS,
-                    ...PROMOTIONAL_COMBO_BUNDLES,
-                  ];
-                  const selectedAssisted =
-                    assistedOptions.find((p) => p.id === assistedPresetId) ??
-                    ASSISTED_RECHARGE_PRESETS[0];
-                  if (!selectedAssisted.isCombo) return null;
-                  return (
-                    <div className="p-2.5 rounded-lg bg-[#161209] border border-[#F5C451]/40 text-[11px] text-[#FDE68A] leading-snug">
-                      <span className="font-bold">Seleccionado: </span>
-                      {formatPackageSummaryLabel(selectedAssisted)} (${selectedAssisted.usdPrice.toFixed(2)} USD/USDT)
-                    </div>
-                  );
-                })()}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  const assistedOptions = [
-                    ...ASSISTED_RECHARGE_PRESETS,
-                    ...PROMOTIONAL_COMBO_BUNDLES,
-                  ];
-                  const chosen =
-                    assistedOptions.find((p) => p.id === assistedPresetId) ??
-                    ASSISTED_RECHARGE_PRESETS[0];
-                  openCheckoutForPackage(chosen);
-                }}
-                className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-[#0EA5E9]/20 hover:bg-[#0EA5E9]/30 border border-[#38BDF8]/55 text-[#E0F2FE] text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
-              >
-                <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Registrar solicitud con comprobante</span>
-              </button>
-            </div>
+            {/* Flujo unificado: al tocar cualquier paquete o lote se abre directamente el modal de pago con ese producto preseleccionado */}
 
             {/* 3B. Reglas de Regalos y Bonos */}
             <div className="mt-5 p-3.5 rounded-xl bg-[#0E131B] border border-[#243044] space-y-2">

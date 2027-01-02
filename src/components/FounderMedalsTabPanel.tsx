@@ -13,6 +13,7 @@ import {
   getEffectiveMedalPriceLc,
 } from '../data/tacticalMedals';
 import {
+  readReceiptFileAsDataUrl,
   uploadPaymentReceiptMedia,
   validatePaymentReceiptFile,
 } from '../services/mediaStorageService';
@@ -119,15 +120,16 @@ export const MedalPurchaseRequestSection: React.FC<
     }
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setFeedback(null);
     const file = e.target.files?.[0];
     if (!file) return;
     try {
       validatePaymentReceiptFile(file);
-      if (receiptPreview) URL.revokeObjectURL(receiptPreview);
+      const dataUrl = await readReceiptFileAsDataUrl(file);
+      if (receiptPreview?.startsWith('blob:')) URL.revokeObjectURL(receiptPreview);
       setReceiptFile(file);
-      setReceiptPreview(URL.createObjectURL(file));
+      setReceiptPreview(dataUrl);
     } catch (err) {
       clearReceipt();
       setFeedback({
@@ -135,7 +137,7 @@ export const MedalPurchaseRequestSection: React.FC<
         message:
           err instanceof Error
             ? err.message
-            : 'Archivo de comprobante no válido (JPG, PNG, WEBP o GIF, máx. 5 MB).',
+            : 'Archivo de comprobante no válido (JPG, PNG, WEBP o GIF).',
       });
     }
   };

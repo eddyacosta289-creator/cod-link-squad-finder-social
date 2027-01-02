@@ -35,6 +35,7 @@ import {
   refreshCreatorEventLotBag,
 } from '../services/creatorEventLotsService';
 import {
+  readReceiptFileAsDataUrl,
   uploadPaymentReceiptMedia,
   validatePaymentReceiptFile,
 } from '../services/mediaStorageService';
@@ -230,9 +231,10 @@ export const CreatorEventLotsPanel: React.FC<CreatorEventLotsPanelProps> = ({
   const currentLotStock = bag[selectedDrawLotId] ?? 0;
   const hasStockForSelected = isFounder || currentLotStock > 0;
 
-  const handleReceiptChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleReceiptChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0] ?? null;
-    if (receiptPreview) URL.revokeObjectURL(receiptPreview);
+    e.target.value = '';
+    if (receiptPreview?.startsWith('blob:')) URL.revokeObjectURL(receiptPreview);
     setBuyFeedback(null);
     if (!file) {
       setReceiptFile(null);
@@ -241,8 +243,9 @@ export const CreatorEventLotsPanel: React.FC<CreatorEventLotsPanelProps> = ({
     }
     try {
       validatePaymentReceiptFile(file);
+      const dataUrl = await readReceiptFileAsDataUrl(file);
       setReceiptFile(file);
-      setReceiptPreview(URL.createObjectURL(file));
+      setReceiptPreview(dataUrl);
     } catch (err) {
       setReceiptFile(null);
       setReceiptPreview(null);
