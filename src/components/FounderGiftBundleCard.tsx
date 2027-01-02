@@ -10,6 +10,7 @@ import {
   Search,
   Sparkles,
   Ticket,
+  Trash2,
 } from 'lucide-react';
 import {
   BUNDLE_AUDIT_UPDATED_EVENT,
@@ -17,6 +18,7 @@ import {
   BUNDLE_SPECS,
   BundleAuditEntry,
   BundleSpec,
+  deleteBundleAuditEntry,
   getBundleAuditLog,
   giftBundleAsFounder,
 } from '../services/bundleFulfillmentService';
@@ -70,6 +72,9 @@ export const FounderGiftBundleCard: React.FC<FounderGiftBundleCardProps> = ({
   const [auditEntries, setAuditEntries] = useState<BundleAuditEntry[]>(() =>
     getBundleAuditLog()
   );
+  const [confirmDeleteAuditId, setConfirmDeleteAuditId] = useState<
+    string | null
+  >(null);
 
   useEffect(() => {
     setSelectedRecipient(initialRecipient ?? null);
@@ -433,7 +438,7 @@ export const FounderGiftBundleCard: React.FC<FounderGiftBundleCardProps> = ({
                 {spec.medals > 0 && (
                   <p className="flex items-center gap-1.5">
                     <Award className="w-3 h-3 text-[#C4B5FD]" />
-                    <span>{spec.medals} medallas</span>
+                    <span>{spec.medals} vales de medalla (0 LC)</span>
                   </p>
                 )}
               </div>
@@ -502,27 +507,30 @@ export const FounderGiftBundleCard: React.FC<FounderGiftBundleCardProps> = ({
           : 'Selecciona un destinatario para regalar lote'}
       </button>
 
-      {/* Historial de auditoría de lotes entregados */}
+      {/* Historial de auditoría de lotes entregados (retención automática 7 días) */}
       <div className="pt-3 border-t border-[#2A3342] space-y-2">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs font-bold text-[#F1F3F5] flex items-center gap-1.5">
             <History className="w-3.5 h-3.5 text-[#F5C451]" aria-hidden="true" />
             <span>Auditoría de Lotes Entregados ({auditEntries.length})</span>
           </p>
+          <span className="px-2 py-0.5 rounded bg-[#161B23] border border-[#2A3342] text-[10px] font-semibold text-[#9CA3AF]">
+            Retención automática: 7 días
+          </span>
         </div>
 
         {auditEntries.length === 0 ? (
           <p className="text-[11px] text-[#8B93A1]">
-            Aún no hay entregas de lotes registradas en este historial.
+            Aún no hay entregas de lotes en los últimos 7 días.
           </p>
         ) : (
           <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
             {auditEntries.slice(0, 20).map((entry) => (
               <div
                 key={entry.id}
-                className="p-2.5 rounded-xl bg-[#0A0D12] border border-[#222A38] flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-[11px]"
+                className="p-2.5 rounded-xl bg-[#0A0D12] border border-[#222A38] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px]"
               >
-                <div className="min-w-0 space-y-0.5">
+                <div className="min-w-0 space-y-0.5 flex-1">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="font-bold text-[#F1F3F5]">
                       {entry.bundleLabel}
@@ -544,12 +552,45 @@ export const FounderGiftBundleCard: React.FC<FounderGiftBundleCardProps> = ({
                     </span>
                   </div>
                   <p className="text-[#9CA3AF] truncate">
-                    Motivo: <strong className="text-[#D1D5DB]">{entry.reasonLabel}</strong> · +{entry.coinsCredited.toLocaleString('es-ES')} LC, +{entry.wheelTicketsCredited} tickets{entry.medalVouchersGranted && entry.medalVouchersGranted > 0 ? `, +${entry.medalVouchersGranted} vales medalla (0 LC)` : entry.medalsCredited > 0 ? `, +${entry.medalsCredited} medallas` : ''}, {entry.tacticalPicksGranted} Tác. / {entry.vipPicksGranted} VIP
+                    Motivo: <strong className="text-[#D1D5DB]">{entry.reasonLabel}</strong> · +{entry.coinsCredited.toLocaleString('es-ES')} LC, +{entry.wheelTicketsCredited} tickets{entry.medalVouchersGranted && entry.medalVouchersGranted > 0 ? `, +${entry.medalVouchersGranted} vales medalla (0 LC)` : entry.medalsCredited > 0 ? `, +${entry.medalsCredited} vales medalla` : ''}, {entry.tacticalPicksGranted} Tác. / {entry.vipPicksGranted} VIP
                   </p>
                 </div>
-                <span className="text-[10px] font-mono-tabular text-[#6B7280] shrink-0">
-                  {entry.createdAtLabel}
-                </span>
+                <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                  <span className="text-[10px] font-mono-tabular text-[#6B7280]">
+                    {entry.createdAtLabel}
+                  </span>
+                  {confirmDeleteAuditId === entry.id ? (
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAuditEntries(deleteBundleAuditEntry(entry.id));
+                          setConfirmDeleteAuditId(null);
+                        }}
+                        className="px-2 py-0.5 rounded bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[10px] font-bold cursor-pointer"
+                      >
+                        Borrar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteAuditId(null)}
+                        className="px-1.5 py-0.5 rounded bg-[#1A2029] text-[#CBD5E1] text-[10px] cursor-pointer"
+                      >
+                        No
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteAuditId(entry.id)}
+                      aria-label={`Borrar registro de ${entry.gamerTag}`}
+                      title="Borrar registro de auditoría"
+                      className="min-w-[28px] min-h-[28px] rounded-lg bg-[#1A1113] hover:bg-[#2C1618] border border-[#EF4444]/35 text-[#F87171] inline-flex items-center justify-center cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
               </div>
             ))}
           </div>
@@ -569,7 +610,9 @@ export const FounderGiftBundleCard: React.FC<FounderGiftBundleCardProps> = ({
         }. Se acreditarán ${selectedSpec.coins.toLocaleString(
           'es-ES'
         )} LC, ${selectedSpec.wheelTickets} tickets${
-          selectedSpec.medals > 0 ? `, ${selectedSpec.medals} medallas` : ''
+          selectedSpec.medals > 0
+            ? `, ${selectedSpec.medals} vales de medallas (0 LC)`
+            : ''
         }, ${selectedSpec.tacticalPicks} vales tácticos y ${
           selectedSpec.vipPicks
         } vales VIP. No se descontará nada de la cuenta fundadora.`}

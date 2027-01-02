@@ -230,133 +230,121 @@ export const BundleVoucherBanner: React.FC<BundleVoucherBannerProps> = ({
             compact ? 'p-3 space-y-2' : 'p-4 space-y-3'
           }`}
         >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="flex items-start gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-lg bg-[#F5C451]/20 border border-[#F5C451]/55 flex items-center justify-center shrink-0">
-                <Ticket className="w-4 h-4 text-[#F5C451]" aria-hidden="true" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#F5C451] flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>{highlightLabel || 'Vales y tickets pendientes'}</span>
-                </p>
-                <p className="mt-0.5 text-xs sm:text-sm font-semibold text-[#F1F3F5] leading-snug">
-                  Tienes{' '}
-                  {(() => {
-                    const parts: React.ReactNode[] = [];
-                    if (vouchers.tactical_picks_remaining > 0) {
-                      parts.push(
-                        <span key="tac">
-                          <span className="font-mono-tabular text-[#6EE7B7]">
-                            {vouchers.tactical_picks_remaining}
-                          </span>{' '}
-                          táctico{vouchers.tactical_picks_remaining === 1 ? '' : 's'}
-                        </span>
-                      );
-                    }
-                    if (vouchers.vip_picks_remaining > 0) {
-                      parts.push(
-                        <span key="vip">
-                          <span className="font-mono-tabular text-[#F5C451]">
-                            {vouchers.vip_picks_remaining}
-                          </span>{' '}
-                          VIP
-                        </span>
-                      );
-                    }
-                    if (pendingMedals > 0) {
-                      parts.push(
-                        <span key="med">
-                          <span className="font-mono-tabular text-[#FDBA74]">
-                            {pendingMedals}
-                          </span>{' '}
-                          medalla{pendingMedals === 1 ? '' : 's'}
-                        </span>
-                      );
-                    }
-                    if (pendingCounts.wheelTickets > 0) {
-                      parts.push(
-                        <span key="wheel">
-                          <span className="font-mono-tabular text-[#67E8F9]">
-                            {pendingCounts.wheelTickets}
-                          </span>{' '}
-                          ticket{pendingCounts.wheelTickets === 1 ? '' : 's'} de ruleta
-                        </span>
-                      );
-                    }
-                    return parts.map((node, idx) => (
-                      <React.Fragment key={idx}>
-                        {idx > 0 && idx === parts.length - 1
-                          ? ' y '
-                          : idx > 0
-                          ? ', '
-                          : ''}
-                        {node}
-                      </React.Fragment>
-                    ));
-                  })()}{' '}
-                  pendientes.
-                </p>
-                {pendingMedals > 0 && (
-                  <p className="mt-1 text-[11px] font-medium text-[#FDBA74] inline-flex items-center gap-1">
-                    <Medal className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span>
-                      {pendingMedals} medalla{pendingMedals === 1 ? '' : 's'} de tu lote pendiente{pendingMedals === 1 ? '' : 's'} de asignación.
-                    </span>
+          <div className="space-y-2.5">
+            <div className="flex items-start justify-between gap-2.5">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-lg bg-[#F5C451]/20 border border-[#F5C451]/55 flex items-center justify-center shrink-0">
+                  <Ticket className="w-4 h-4 text-[#F5C451]" aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#F5C451] flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>{highlightLabel || 'Vales y tickets pendientes'}</span>
                   </p>
-                )}
+                  <p className="mt-0.5 text-[11px] text-[#CBD5E1] leading-snug">
+                    Desglose real disponible en tu Monedero (0 LC al canjear):
+                  </p>
+                </div>
               </div>
+              <span className="px-2 py-0.5 rounded-full bg-[#F5C451]/20 border border-[#F5C451]/55 text-[10px] font-extrabold font-mono-tabular text-[#FDE68A] shrink-0">
+                {pendingCounts.total} total
+              </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {vouchers.tactical_picks_remaining > 0 && (
-                <button
-                  type="button"
-                  onClick={() => openPicker('tactical')}
-                  className="min-h-[38px] px-3 py-1.5 hud-bevel-btn bg-[#13291E] hover:bg-[#1A3829] border border-emerald-500/60 text-[#6EE7B7] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                >
-                  <Gift className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>
-                    Elegir Tácticos ({vouchers.tactical_picks_remaining})
-                  </span>
-                </button>
-              )}
-              {vouchers.vip_picks_remaining > 0 && (
-                <button
-                  type="button"
-                  onClick={() => openPicker('vip')}
-                  className="min-h-[38px] px-3 py-1.5 hud-bevel-btn bg-[#F5C451] hover:bg-[#FFD166] text-[#0A0D12] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                >
-                  <Crown className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Elegir VIP ({vouchers.vip_picks_remaining})</span>
-                </button>
-              )}
-              {pendingMedals > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (onOpenMedals) {
-                      onOpenMedals();
-                    } else {
-                      setMedalPickerOpen(true);
-                    }
-                  }}
-                  className="min-h-[38px] px-3 py-1.5 hud-bevel-btn bg-[#2B1D0E] hover:bg-[#3A2713] border border-[#FDBA74]/55 text-[#FDBA74] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                >
-                  <Medal className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Medallas ({pendingMedals})</span>
-                </button>
-              )}
-              {hasExtraTickets && onOpenWheel && (
-                <button
-                  type="button"
-                  onClick={onOpenWheel}
-                  className="min-h-[38px] px-3 py-1.5 hud-bevel-btn bg-[#0B2230] hover:bg-[#103044] border border-[#00E5FF]/55 text-[#67E8F9] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                >
-                  <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Ruleta ({pendingCounts.wheelTickets})</span>
-                </button>
-              )}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <button
+                type="button"
+                disabled={!hasExtraTickets || !onOpenWheel}
+                onClick={() => onOpenWheel?.()}
+                className={`p-2.5 rounded-xl border text-left transition-colors ${
+                  hasExtraTickets
+                    ? 'bg-[#0B2230] border-[#00E5FF]/55 hover:bg-[#103044] cursor-pointer'
+                    : 'bg-[#0D1117] border-[#222834] opacity-60 cursor-default'
+                }`}
+              >
+                <div className="flex items-center gap-1 text-[10px] font-semibold text-[#67E8F9]">
+                  <Sparkles className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span className="truncate">Tickets ruleta</span>
+                </div>
+                <p className="mt-1 font-display text-lg font-bold font-mono-tabular text-[#F1F3F5] leading-none">
+                  {pendingCounts.wheelTickets}
+                </p>
+                <p className="mt-1 text-[9.5px] text-[#94A3B8]">
+                  {hasExtraTickets && onOpenWheel ? 'Usar →' : 'En Ruleta'}
+                </p>
+              </button>
+
+              <button
+                type="button"
+                disabled={vouchers.tactical_picks_remaining <= 0}
+                onClick={() => openPicker('tactical')}
+                className={`p-2.5 rounded-xl border text-left transition-colors ${
+                  vouchers.tactical_picks_remaining > 0
+                    ? 'bg-[#13291E] border-emerald-500/60 hover:bg-[#1A3829] cursor-pointer'
+                    : 'bg-[#0D1117] border-[#222834] opacity-60 cursor-default'
+                }`}
+              >
+                <div className="flex items-center gap-1 text-[10px] font-semibold text-[#6EE7B7]">
+                  <Gift className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span className="truncate">Vales tácticos</span>
+                </div>
+                <p className="mt-1 font-display text-lg font-bold font-mono-tabular text-[#F1F3F5] leading-none">
+                  {vouchers.tactical_picks_remaining}
+                </p>
+                <p className="mt-1 text-[9.5px] text-[#94A3B8]">
+                  {vouchers.tactical_picks_remaining > 0 ? 'Elegir →' : 'Canjeados'}
+                </p>
+              </button>
+
+              <button
+                type="button"
+                disabled={vouchers.vip_picks_remaining <= 0}
+                onClick={() => openPicker('vip')}
+                className={`p-2.5 rounded-xl border text-left transition-colors ${
+                  vouchers.vip_picks_remaining > 0
+                    ? 'bg-[#2A2010] border-[#F5C451]/70 hover:bg-[#382B14] cursor-pointer'
+                    : 'bg-[#0D1117] border-[#222834] opacity-60 cursor-default'
+                }`}
+              >
+                <div className="flex items-center gap-1 text-[10px] font-semibold text-[#FDE68A]">
+                  <Crown className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span className="truncate">Vales VIP</span>
+                </div>
+                <p className="mt-1 font-display text-lg font-bold font-mono-tabular text-[#F1F3F5] leading-none">
+                  {vouchers.vip_picks_remaining}
+                </p>
+                <p className="mt-1 text-[9.5px] text-[#94A3B8]">
+                  {vouchers.vip_picks_remaining > 0 ? 'Elegir →' : 'Canjeados'}
+                </p>
+              </button>
+
+              <button
+                type="button"
+                disabled={pendingMedals <= 0}
+                onClick={() => {
+                  if (onOpenMedals) {
+                    onOpenMedals();
+                  } else {
+                    setMedalPickerOpen(true);
+                  }
+                }}
+                className={`p-2.5 rounded-xl border text-left transition-colors ${
+                  pendingMedals > 0
+                    ? 'bg-[#2B1D0E] border-[#FDBA74]/60 hover:bg-[#3A2713] cursor-pointer'
+                    : 'bg-[#0D1117] border-[#222834] opacity-60 cursor-default'
+                }`}
+              >
+                <div className="flex items-center gap-1 text-[10px] font-semibold text-[#FDBA74]">
+                  <Medal className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span className="truncate">Medallas</span>
+                </div>
+                <p className="mt-1 font-display text-lg font-bold font-mono-tabular text-[#F1F3F5] leading-none">
+                  {pendingMedals}
+                </p>
+                <p className="mt-1 text-[9.5px] text-[#94A3B8]">
+                  {pendingMedals > 0 ? 'Canjear 0 LC →' : 'Sin vales'}
+                </p>
+              </button>
             </div>
           </div>
         </div>

@@ -60,9 +60,15 @@ import {
 } from '../services/giftStorageService';
 import { sendNotificationToRecipientsInSupabase } from '../services/tacticalSquadService';
 import {
+  cleanupExpiredFounderOperationalRecords,
   fetchFounderPurchaseRequestsSnapshot,
   subscribeToPurchaseRequests,
 } from '../services/purchaseRequestsService';
+import {
+  FOUNDER_RETENTION_DAYS,
+  isPurchaseRequestActiveInFounderPanel,
+  isWithinFounderRetention,
+} from '../utils/founderRetention';
 import {
   FounderVipSource,
   founderSetBan,
@@ -266,6 +272,7 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
   });
   const [testResetStep, setTestResetStep] = useState<0 | 1 | 2>(0);
   const [testResetFeedback, setTestResetFeedback] = useState('');
+  const [retentionBusy, setRetentionBusy] = useState(false);
 
   const [manualSearchQuery, setManualSearchQuery] = useState('');
   const [manualSearchResults, setManualSearchResults] = useState<
@@ -1396,8 +1403,14 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
           ? directRequests
           : purchaseRequests;
         const archivedSet = new Set(archivedTestIds);
-        const allFinanceRequests = rawFinanceRequests.filter(
+        const nonArchivedRequests = rawFinanceRequests.filter(
           (r) => !archivedSet.has(r.id)
+        );
+        const expiredResolvedCount = nonArchivedRequests.filter(
+          (r) => !isPurchaseRequestActiveInFounderPanel(r)
+        ).length;
+        const allFinanceRequests = nonArchivedRequests.filter((r) =>
+          isPurchaseRequestActiveInFounderPanel(r)
         );
         const testMatchRegex = /\b(test|prueba|sandbox|demo)\b|\[test\]/i;
         const candidateTestRequests = allFinanceRequests.filter(
@@ -1532,6 +1545,38 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                 </button>
                 <button
                   type="button"
+                  disabled={retentionBusy}
+                  onClick={async () => {
+                    if (retentionBusy) return;
+                    setRetentionBusy(true);
+                    setTestResetFeedback('');
+                    try {
+                      const res = await cleanupExpiredFounderOperationalRecords(
+                        profile
+                      );
+                      setTestResetFeedback(res.message);
+                      if (res.ok && res.deletedCount > 0) {
+                        await refreshPurchaseRequestsDirect(true);
+                        await loadMetrics({ manual: true });
+                      }
+                    } finally {
+                      setRetentionBusy(false);
+                    }
+                  }}
+                  title="Elimina solo registros operativos resueltos con más de 7 días y sus capturas huérfanas (no toca LC, vitrinas ni historial de jugadores)"
+                  className="min-h-[34px] px-3 py-1 rounded-lg bg-[#1F1418] hover:bg-[#2C1A20] border border-[#EF4444]/40 text-xs font-semibold text-[#FCA5A5] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55 transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {retentionBusy
+                      ? 'Limpiando +7d...'
+                      : expiredResolvedCount > 0
+                      ? `Limpiar +${FOUNDER_RETENTION_DAYS}d (${expiredResolvedCount})`
+                      : `Retención ${FOUNDER_RETENTION_DAYS}d`}
+                  </span>
+                </button>
+                <button
+                  type="button"
                   disabled={manualRefreshingMetrics || refreshingPurchases}
                   onClick={() => loadMetrics({ manual: true })}
                   className="min-h-[34px] px-3 py-1 rounded-lg bg-[#15241E] hover:bg-[#1B3128] border border-emerald-500/40 text-xs font-semibold text-[#6EE7B7] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55 transition-colors"
@@ -1545,6 +1590,15 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
                   <span>{manualRefreshingMetrics ? 'Sincronizando...' : 'Sincronizar'}</span>
                 </button>
               </div>
+            </div>
+
+            <div className="px-3 py-2 rounded-xl bg-[#0E1218] border border-[#252D3B] text-[11px] text-[#9CA3AF] flex flex-wrap items-center justify-between gap-2">
+              <span>
+                Retención automática activa: <strong className="text-[#E5E7EB]">últimos {FOUNDER_RETENTION_DAYS} días</strong> solo en Panel Fundador (las solicitudes pendientes siempre quedan visibles).
+              </span>
+              <span className="text-[10px] text-[#6EE7B7]">
+                No altera saldos LC, vitrinas ni historial de jugadores
+              </span>
             </div>
 
             {testResetFeedback && (
@@ -3993,14 +4047,16 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
 
           {!hasLoadedAuditOnce && auditEntries.length === 0 ? (
             <ReportsListSkeleton count={3} />
-          ) : auditEntries.length === 0 ? (
+          ) : auditEntries.filter((e) => isWithinFounderRetention(e.createdAt)).length === 0 ? (
             <div className="p-4 rounded-xl bg-[#0E1116] border border-[#222731] text-xs text-[#9CA3AF]">
-              Todavía no hay registros en{' '}
-              <span className="text-[#E5E7EB]">moderation_audit_log</span>.
+              Sin registros en{' '}
+              <span className="text-[#E5E7EB]">moderation_audit_log</span> en los últimos {FOUNDER_RETENTION_DAYS} días.
             </div>
           ) : (
             <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
-              {auditEntries.map((entry) => {
+              {auditEntries
+                .filter((entry) => isWithinFounderRetention(entry.createdAt))
+                .map((entry) => {
                 const lowerAction = entry.actionType.toLowerCase();
                 const isBan =
                   lowerAction.includes('ban') && !lowerAction.includes('unban');
@@ -4172,7 +4228,8 @@ export const FounderPanelView: React.FC<FounderPanelViewProps> = ({
           ? directRequests
           : purchaseRequests;
         const vipPurchaseReqs = allReqsForVip.filter(
-          (r) => r.requestType === 'vip'
+          (r) =>
+            r.requestType === 'vip' && isPurchaseRequestActiveInFounderPanel(r)
         );
         const vipPendingReqs = vipPurchaseReqs.filter(
           (r) => r.status === 'pendiente'

@@ -17,7 +17,11 @@ import {
   FOUNDER_GAMER_TAG,
   isFounderGamerTag,
 } from './sessionService';
-import { PRIVATE_RECEIPT_PREFIX } from './mediaStorageService';
+import {
+  PRIVATE_RECEIPT_PREFIX,
+  deleteMediaFromCodlinkBucket,
+} from './mediaStorageService';
+import { getFounderRetentionCutoffIso } from '../utils/founderRetention';
 import { sendNotificationToRecipientsInSupabase } from './tacticalSquadService';
 import {
   activatePaidVipViaRpc,
@@ -578,6 +582,7 @@ export async function creditLinkCoinsDirectAsFounder(params: {
   coinsAmount: number;
   packageName: string;
   approvalKey?: string;
+  skipTransactionLog?: boolean;
 }): Promise<{ ok: boolean; errorMessage?: string; alreadyCredited?: boolean }> {
   const approvalKey = (params.approvalKey ?? '').trim();
   const lockKey = approvalKey ? `${params.targetUserId}:${approvalKey}` : '';
@@ -647,45 +652,47 @@ export async function creditLinkCoinsDirectAsFounder(params: {
       };
     }
 
-    // Registrar movimiento en wallet_transactions (no bloqueante si columna difiere)
-    const keyTag = approvalKey ? ` [req:${approvalKey}]` : '';
-    const txPayloads: Partial<SupabaseWalletTransactionRow>[] = [
-      {
-        user_id: params.targetUserId,
-        sender_id: params.founderId,
-        receiver_id: params.targetUserId,
-        recipient_id: params.targetUserId,
-        tx_type: 'recharge',
-        type: 'recharge',
-        amount: params.coinsAmount,
-        description: `Compra aprobada: ${params.packageName} (+${params.coinsAmount.toLocaleString(
-          'es-ES'
-        )} LC)${keyTag}`,
-      },
-      {
-        user_id: params.targetUserId,
-        sender_id: params.founderId,
-        receiver_id: params.targetUserId,
-        type: 'recharge',
-        amount: params.coinsAmount,
-        description: `Recarga aprobada: +${params.coinsAmount.toLocaleString(
-          'es-ES'
-        )} Link Coins${keyTag}`,
-      },
-      {
-        user_id: params.targetUserId,
-        type: 'recharge',
-        amount: params.coinsAmount,
-        description: `Recarga aprobada: +${params.coinsAmount.toLocaleString(
-          'es-ES'
-        )} Link Coins${keyTag}`,
-      },
-    ];
+    // Registrar movimiento en wallet_transactions (omitido si el llamador escribe un asiento canónico único)
+    if (!params.skipTransactionLog) {
+      const keyTag = approvalKey ? ` [req:${approvalKey}]` : '';
+      const txPayloads: Partial<SupabaseWalletTransactionRow>[] = [
+        {
+          user_id: params.targetUserId,
+          sender_id: params.founderId,
+          receiver_id: params.targetUserId,
+          recipient_id: params.targetUserId,
+          tx_type: 'recharge',
+          type: 'recharge',
+          amount: params.coinsAmount,
+          description: `Compra aprobada: ${params.packageName} (+${params.coinsAmount.toLocaleString(
+            'es-ES'
+          )} LC)${keyTag}`,
+        },
+        {
+          user_id: params.targetUserId,
+          sender_id: params.founderId,
+          receiver_id: params.targetUserId,
+          type: 'recharge',
+          amount: params.coinsAmount,
+          description: `Recarga aprobada: +${params.coinsAmount.toLocaleString(
+            'es-ES'
+          )} Link Coins${keyTag}`,
+        },
+        {
+          user_id: params.targetUserId,
+          type: 'recharge',
+          amount: params.coinsAmount,
+          description: `Recarga aprobada: +${params.coinsAmount.toLocaleString(
+            'es-ES'
+          )} Link Coins${keyTag}`,
+        },
+      ];
 
-    for (const tx of txPayloads) {
-      const txRes = await supabase.from('wallet_transactions').insert(tx);
-      if (!txRes.error) break;
-      if (!isMissingColumnError(txRes.error)) break;
+      for (const tx of txPayloads) {
+        const txRes = await supabase.from('wallet_transactions').insert(tx);
+        if (!txRes.error) break;
+        if (!isMissingColumnError(txRes.error)) break;
+      }
     }
 
     return { ok: true };
@@ -1174,6 +1181,9 @@ export async function deletePurchaseRequestAsFounder(
           message: obj.error || obj.message || 'No se pudo eliminar la solicitud.',
         };
       }
+      if (request.receiptUrl) {
+        deleteMediaFromCodlinkBucket(request.receiptUrl).catch(() => {});
+      }
       return {
         ok: true,
         message: `Registro de solicitud de ${request.gamerTag} eliminado.`,
@@ -1205,8 +1215,157 @@ export async function deletePurchaseRequestAsFounder(
     };
   }
 
+  if (request.receiptUrl) {
+    deleteMediaFromCodlinkBucket(request.receiptUrl).catch(() => {});
+  }
+
   return {
     ok: true,
     message: `Registro de solicitud de ${request.gamerTag} eliminado.`,
   };
+}
+
+/**
+ * Limpieza de retención de 7 días EXCLUSIVA del Panel del Fundador:
+ * elimina únicamente registros operativos resueltos con > 7 días (purchase_requests
+ * aprobadas/canceladas + archivos huérfanos en payment-receipts, wheel_history,
+ * moderation_audit_log y notificaciones operativas ya leídas del fundador).
+ * NO borra ni altera lc_balance, vitrinas, medallas ni historial personal de jugadores.
+ */
+export async function cleanupExpiredFounderOperationalRecords(
+  currentUser?: UserProfile | null
+): Promise<{
+  ok: boolean;
+  message: string;
+  deletedCount: number;
+}> {
+  const founderCheck = await verifyCurrentSessionIsStrictFounder(currentUser);
+  if (!founderCheck.ok) {
+    return {
+      ok: false,
+      deletedCount: 0,
+      message:
+        founderCheck.errorMessage ||
+        'Acción disponible exclusivamente para el Director Fundador.',
+    };
+  }
+
+  // 1) Intentar RPC atómico en Supabase cuando esté desplegado
+  try {
+    const { data: rpcData, error: rpcErr } = await supabase.rpc(
+      'founder_cleanup_expired_operational_records'
+    );
+    if (!rpcErr) {
+      const obj = (rpcData ?? {}) as {
+        ok?: boolean;
+        error?: string;
+        deleted_purchase_requests?: number;
+        deleted_wheel_history?: number;
+        deleted_audit_log?: number;
+        deleted_founder_notifications?: number;
+        receipt_urls?: string[];
+      };
+      if (obj.ok === false) {
+        return {
+          ok: false,
+          deletedCount: 0,
+          message: obj.error || 'No se pudo ejecutar la limpieza de retención.',
+        };
+      }
+      const urls = Array.isArray(obj.receipt_urls) ? obj.receipt_urls : [];
+      for (const u of urls) {
+        if (u) {
+          deleteMediaFromCodlinkBucket(u).catch(() => {});
+        }
+      }
+      const reqCount = Math.max(0, Number(obj.deleted_purchase_requests ?? 0) || 0);
+      const wheelCount = Math.max(0, Number(obj.deleted_wheel_history ?? 0) || 0);
+      const auditCount = Math.max(0, Number(obj.deleted_audit_log ?? 0) || 0);
+      const notifCount = Math.max(0, Number(obj.deleted_founder_notifications ?? 0) || 0);
+      const total = reqCount + wheelCount + auditCount + notifCount;
+      return {
+        ok: true,
+        deletedCount: total,
+        message:
+          total > 0
+            ? `Limpieza 7d completada: ${reqCount} solicitudes resueltas, ${urls.length} capturas huérfanas, ${wheelCount} giros, ${auditCount} auditorías y ${notifCount} alertas expiradas.`
+            : 'No hay registros operativos resueltos con más de 7 días para limpiar.',
+      };
+    }
+    if (!isRpcMissingError(rpcErr)) {
+      return {
+        ok: false,
+        deletedCount: 0,
+        message: rpcErr.message || 'No se pudo limpiar registros expirados.',
+      };
+    }
+  } catch {
+    // Fallback RLS-protected para solicitudes resueltas > 7 días
+  }
+
+  const cutoffIso = getFounderRetentionCutoffIso();
+  try {
+    const expiredRes = await supabase
+      .from('purchase_requests')
+      .select('id, receipt_url, status, created_at')
+      .in('status', ['aprobado', 'cancelado'])
+      .lt('created_at', cutoffIso)
+      .limit(100);
+
+    if (expiredRes.error) {
+      return {
+        ok: false,
+        deletedCount: 0,
+        message:
+          expiredRes.error.message ||
+          'No se pudieron consultar registros expirados (>7 días).',
+      };
+    }
+
+    const rows = Array.isArray(expiredRes.data)
+      ? (expiredRes.data as { id: string; receipt_url?: string | null }[])
+      : [];
+
+    if (rows.length === 0) {
+      return {
+        ok: true,
+        deletedCount: 0,
+        message: 'No hay solicitudes resueltas con más de 7 días para limpiar.',
+      };
+    }
+
+    const ids = rows.map((r) => r.id).filter(Boolean);
+    const delRes = await supabase
+      .from('purchase_requests')
+      .delete()
+      .in('id', ids);
+
+    if (delRes.error) {
+      return {
+        ok: false,
+        deletedCount: 0,
+        message:
+          delRes.error.message ||
+          'No se pudieron eliminar las solicitudes expiradas.',
+      };
+    }
+
+    for (const r of rows) {
+      if (r.receipt_url) {
+        deleteMediaFromCodlinkBucket(r.receipt_url).catch(() => {});
+      }
+    }
+
+    return {
+      ok: true,
+      deletedCount: rows.length,
+      message: `Limpieza 7d completada: ${rows.length} solicitudes resueltas eliminadas junto a sus capturas expiradas.`,
+    };
+  } catch {
+    return {
+      ok: false,
+      deletedCount: 0,
+      message: 'Error de red al ejecutar la retención de 7 días.',
+    };
+  }
 }

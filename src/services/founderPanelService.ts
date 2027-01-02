@@ -13,6 +13,10 @@ import {
   UserProfile,
 } from '../types/codlink';
 import { ALL_GIFTS_CATALOG } from '../data/gifts';
+import {
+  getFounderRetentionCutoffIso,
+  isWithinFounderRetention,
+} from '../utils/founderRetention';
 import { getCompleteStorageGiftsCatalog } from './giftStorageService';
 import { verifyCurrentSessionIsStrictFounder } from './walletService';
 
@@ -102,6 +106,7 @@ export async function fetchFounderPanelMetrics(
       supabase
         .from('wheel_history')
         .select('*')
+        .gte('created_at', getFounderRetentionCutoffIso())
         .order('created_at', { ascending: false })
         .limit(50),
       supabase
@@ -188,8 +193,8 @@ export async function fetchFounderPanelMetrics(
       }
     );
 
-    const wheelActivity: FounderWheelActivityRecord[] = rawWheelHistory.map(
-      (row, idx) => {
+    const wheelActivity: FounderWheelActivityRecord[] = rawWheelHistory
+      .map((row, idx) => {
         const userId = String(row.user_id ?? '');
         const meta = profileMap.get(userId);
         return {
@@ -204,8 +209,8 @@ export async function fetchFounderPanelMetrics(
           source: normalizeWheelSpinSource(row.source ?? row.spin_source),
           createdAt: String(row.created_at ?? new Date().toISOString()),
         };
-      }
-    );
+      })
+      .filter((entry) => isWithinFounderRetention(entry.createdAt));
 
     const catalog = getCompleteStorageGiftsCatalog(ALL_GIFTS_CATALOG);
     let tacticalGiftsSentCount = 0;
@@ -266,11 +271,14 @@ export async function fetchFounderPanelMetrics(
             }
           }
         }
-        if (localEntries.length > 0) {
-          localEntries.sort(
+        const recentLocalEntries = localEntries.filter((entry) =>
+          isWithinFounderRetention(entry.createdAt)
+        );
+        if (recentLocalEntries.length > 0) {
+          recentLocalEntries.sort(
             (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
           );
-          finalWheelActivity = localEntries.slice(0, 50);
+          finalWheelActivity = recentLocalEntries.slice(0, 50);
           wheelUsedFallback = true;
         }
       } catch {

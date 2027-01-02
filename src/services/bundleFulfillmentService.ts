@@ -41,6 +41,7 @@ import {
   getGrantedBundleIdsFromSupabase,
   markBundleGrantFlagsInSupabase,
 } from './historyVisibilityService';
+import { isWithinFounderRetention } from '../utils/founderRetention';
 
 export interface BundleSpec {
   id: 'combo-lote-1' | 'combo-lote-2' | 'combo-lote-3';
@@ -131,6 +132,7 @@ const inFlightRedemptions = new Set<string>();
 const inFlightMedalRedemptions = new Set<string>();
 const inFlightBundleApprovals = new Set<string>();
 const inFlightWheelCredits = new Set<string>();
+const inFlightFounderGifts = new Set<string>();
 
 function getBundleQty(
   pkg: LinkCoinPackage,
@@ -363,9 +365,28 @@ function saveUserBundleVouchers(vouchers: UserBundleVouchers): void {
 export function getBundleAuditLog(): BundleAuditEntry[] {
   const rows = readJsonStorage<BundleAuditEntry[]>(LOCAL_AUDIT_KEY, []);
   if (!Array.isArray(rows)) return [];
-  return rows
-    .filter((item) => item && typeof item.id === 'string')
+  const filtered = rows
+    .filter(
+      (item) =>
+        item &&
+        typeof item.id === 'string' &&
+        isWithinFounderRetention(item.createdAt)
+    )
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  if (filtered.length !== rows.length) {
+    writeJsonStorage(LOCAL_AUDIT_KEY, filtered);
+  }
+  return filtered;
+}
+
+export function deleteBundleAuditEntry(entryId: string): BundleAuditEntry[] {
+  const cleanId = String(entryId ?? '').trim();
+  const current = getBundleAuditLog();
+  if (!cleanId) return current;
+  const next = current.filter((item) => item.id !== cleanId);
+  writeJsonStorage(LOCAL_AUDIT_KEY, next);
+  dispatchSafeEvent(BUNDLE_AUDIT_UPDATED_EVENT, next);
+  return next;
 }
 
 function appendBundleAuditEntry(entry: BundleAuditEntry): void {
@@ -1530,7 +1551,8 @@ export async function giftBundleAsFounder(params: {
     coinsAmount: number;
     packageName: string;
     approvalKey?: string;
-  }) => Promise<{ ok: boolean; errorMessage?: string }>;
+    skipTransactionLog?: boolean;
+  }) => Promise<{ ok: boolean; errorMessage?: string; alreadyCredited?: boolean }>;
 }): Promise<{ ok: boolean; message: string; auditEntry?: BundleAuditEntry }> {
   const { founderProfile, recipient, bundleId, creditCoinsFn } = params;
   const cleanReason =
@@ -1569,135 +1591,244 @@ export async function giftBundleAsFounder(params: {
     };
   }
 
-  // 1) Acreditar Link Coins fijos SIN descontar saldo al fundador (idempotente por giftKey)
-  const giftKey = `gift-${recipient.id}-${spec.id}-${Date.now()}`;
-  if (isSupabaseUuid(recipient.id) && spec.coins > 0) {
-    const creditRes = await creditCoinsFn({
-      founderId: sessionCheck.userId,
-      targetUserId: recipient.id,
-      coinsAmount: spec.coins,
-      packageName: `${spec.label} (Regalo Fundador · ${cleanReason})`,
-      approvalKey: giftKey,
-    });
-    if (!creditRes.ok) {
-      return {
-        ok: false,
-        message:
-          creditRes.errorMessage ||
-          'No se pudieron acreditar los Link Coins del lote al destinatario.',
-      };
-    }
+  const giftLockKey = `${recipient.id}:${spec.id}`;
+  if (inFlightFounderGifts.has(giftLockKey)) {
+    return {
+      ok: false,
+      message: `Ya hay una entrega de ${spec.label} en curso para ${recipient.gamerTag}. Espera un momento.`,
+    };
   }
 
-  // 2-4) Acreditar tickets de ruleta, vales de medallas (0 LC) y vales tácticos/VIP sin auto-otorgar medallas
-  const fulfillment = await applyBundleBreakdownShared({
-    founderProfile,
-    targetUserId: recipient.id,
-    targetGamerTag: recipient.gamerTag,
-    spec,
-    eventLabel: `${spec.label} · ${cleanReason}`,
-    breakdownKey: giftKey,
-  });
+  inFlightFounderGifts.add(giftLockKey);
+  try {
+    const giftKey = `gift-${recipient.id}-${spec.id}-${Date.now()}`;
+    const pendingMedals = Math.max(0, Math.floor(spec.medals));
+    let usedAtomicRpc = false;
+    let wheelTicketsSyncedRemote = false;
+    let vouchersSyncedRemote = false;
+    let alreadyCredited = false;
 
-  // 5) Auditoría en wallet_transactions (no bloqueante) y registro local de lotes
-  const nowIso = new Date().toISOString();
-  const auditEntry: BundleAuditEntry = {
-    id: `audit-gift-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    userId: recipient.id,
-    gamerTag: recipient.gamerTag,
-    bundleId: spec.id,
-    bundleLabel: spec.label,
-    source: 'founder_gift',
-    reasonLabel: cleanReason,
-    coinsCredited: spec.coins,
-    wheelTicketsCredited: fulfillment.wheelTicketsSyncedRemote
-      ? spec.wheelTickets
-      : 0,
-    medalsCredited: 0,
-    medalVouchersGranted: fulfillment.pendingMedals,
-    tacticalPicksGranted: spec.tacticalPicks,
-    vipPicksGranted: spec.vipPicks,
-    actorId: sessionCheck.userId,
-    actorTag: founderProfile.gamerTag,
-    createdAt: nowIso,
-    createdAtLabel: formatAuditDate(nowIso),
-  };
-  appendBundleAuditEntry(auditEntry);
-
-  if (isSupabaseUuid(recipient.id)) {
-    const txDescription = `Regalo Fundador · ${spec.label} (${cleanReason}) · +${spec.coins.toLocaleString(
-      'es-ES'
-    )} LC, +${spec.wheelTickets} tickets${
-      fulfillment.pendingMedals > 0
-        ? `, +${fulfillment.pendingMedals} vales de medallas (0 LC)`
-        : ''
-    }, ${spec.tacticalPicks} vales tácticos, ${spec.vipPicks} vales VIP · 0 LC descontados al fundador`;
-    const txCandidates: Partial<SupabaseWalletTransactionRow>[] = [
-      {
-        user_id: recipient.id,
-        sender_id: sessionCheck.userId,
-        receiver_id: recipient.id,
-        recipient_id: recipient.id,
-        tx_type: 'founder_bundle_gift',
-        type: 'recharge',
-        amount: spec.coins,
-        description: txDescription,
-      },
-      {
-        user_id: recipient.id,
-        type: 'recharge',
-        amount: spec.coins,
-        description: txDescription,
-      },
-    ];
-    for (const payload of txCandidates) {
+    // 1) Preferir RPC atómico SECURITY DEFINER (LC + tickets + vales tácticos/VIP/medalla 0 LC en 1 sola transacción)
+    if (isSupabaseUuid(recipient.id)) {
       try {
-        const res = await supabase.from('wallet_transactions').insert(payload);
-        if (!res.error) break;
-        if (!isMissingSchemaOrTableError(res.error)) break;
+        const { data: rpcData, error: rpcErr } = await supabase.rpc(
+          'founder_grant_bundle_rewards',
+          {
+            p_target_user_id: recipient.id,
+            p_bundle_id: spec.id,
+            p_bundle_label: spec.label,
+            p_coins: spec.coins,
+            p_wheel_tickets: spec.wheelTickets,
+            p_tactical_vouchers: spec.tacticalPicks,
+            p_vip_vouchers: spec.vipPicks,
+            p_medal_vouchers: pendingMedals,
+            p_reason: cleanReason,
+            p_grant_key: giftKey,
+          }
+        );
+        if (!rpcErr) {
+          const obj = (rpcData ?? {}) as {
+            ok?: boolean;
+            error?: string;
+            already_granted?: boolean;
+            vouchers_synced?: boolean;
+            wheel_synced?: boolean;
+          };
+          if (obj.ok === false) {
+            return {
+              ok: false,
+              message:
+                obj.error ||
+                'No se pudieron acreditar los beneficios del lote en Supabase.',
+            };
+          }
+          usedAtomicRpc = true;
+          alreadyCredited = Boolean(obj.already_granted);
+          vouchersSyncedRemote = obj.vouchers_synced !== false;
+          wheelTicketsSyncedRemote =
+            spec.wheelTickets <= 0 || obj.wheel_synced !== false;
+
+          // Si el fundador se regaló a sí mismo, refrescar caché local desde DB
+          if (recipient.id === sessionCheck.userId) {
+            await refreshUserBundleVouchersFromSupabase(recipient.id).catch(() => {});
+          }
+        } else if (!isMissingSchemaOrTableError(rpcErr)) {
+          return {
+            ok: false,
+            message:
+              rpcErr.message ||
+              'Error al entregar el lote en Supabase. Intenta nuevamente.',
+          };
+        }
       } catch {
-        break;
+        // Fallback abajo si el RPC aún no está desplegado
       }
     }
+
+    if (!usedAtomicRpc) {
+      // A) Acreditar Link Coins fijos SIN descontar saldo al fundador y SIN duplicar asiento en wallet_transactions
+      if (isSupabaseUuid(recipient.id) && spec.coins > 0) {
+        const creditRes = await creditCoinsFn({
+          founderId: sessionCheck.userId,
+          targetUserId: recipient.id,
+          coinsAmount: spec.coins,
+          packageName: `${spec.label} (Regalo Fundador · ${cleanReason})`,
+          approvalKey: giftKey,
+          skipTransactionLog: true,
+        });
+        if (!creditRes.ok) {
+          return {
+            ok: false,
+            message:
+              creditRes.errorMessage ||
+              'No se pudieron acreditar los Link Coins del lote al destinatario.',
+          };
+        }
+        alreadyCredited = Boolean(creditRes.alreadyCredited);
+      }
+
+      // B) Acreditar tickets de ruleta, vales tácticos, vales VIP y vales de medallas (0 LC, NUNCA auto-otorgadas)
+      const fulfillment = await applyBundleBreakdownShared({
+        founderProfile,
+        targetUserId: recipient.id,
+        targetGamerTag: recipient.gamerTag,
+        spec,
+        eventLabel: `${spec.label} · ${cleanReason}`,
+        breakdownKey: giftKey,
+      });
+      wheelTicketsSyncedRemote = fulfillment.wheelTicketsSyncedRemote;
+      vouchersSyncedRemote = fulfillment.vouchersSyncedRemote;
+
+      // C) Único asiento contable canónico en wallet_transactions con marca idempotente [req:giftKey]
+      if (!alreadyCredited && isSupabaseUuid(recipient.id)) {
+        const txDescription = `Regalo Fundador · ${spec.label} (${cleanReason}) · +${spec.coins.toLocaleString(
+          'es-ES'
+        )} LC, +${spec.wheelTickets} tickets${
+          pendingMedals > 0
+            ? `, +${pendingMedals} vales de medallas (0 LC)`
+            : ''
+        }, ${spec.tacticalPicks} vales tácticos, ${spec.vipPicks} vales VIP · 0 LC descontados al fundador [req:${giftKey}]`;
+        const txCandidates: Partial<SupabaseWalletTransactionRow>[] = [
+          {
+            user_id: recipient.id,
+            sender_id: sessionCheck.userId,
+            receiver_id: recipient.id,
+            recipient_id: recipient.id,
+            tx_type: 'founder_bundle_gift',
+            type: 'recharge',
+            amount: spec.coins,
+            description: txDescription,
+          },
+          {
+            user_id: recipient.id,
+            type: 'recharge',
+            amount: spec.coins,
+            description: txDescription,
+          },
+        ];
+        for (const payload of txCandidates) {
+          try {
+            const res = await supabase.from('wallet_transactions').insert(payload);
+            if (!res.error) break;
+            if (!isMissingSchemaOrTableError(res.error)) break;
+          } catch {
+            break;
+          }
+        }
+      }
+    }
+
+    if (alreadyCredited) {
+      return {
+        ok: true,
+        message: `Este envío de ${spec.label} a ${recipient.gamerTag} ya estaba acreditado previamente sin duplicar.`,
+      };
+    }
+
+    // Marcar banderas idempotentes en caché local del destinatario si es el mismo usuario
+    if (
+      recipient.id === sessionCheck.userId &&
+      (vouchersSyncedRemote || wheelTicketsSyncedRemote)
+    ) {
+      await markBundleGrantFlagsInSupabase(recipient.id, [giftKey], {
+        vouchersGranted: vouchersSyncedRemote,
+        ticketsGranted: wheelTicketsSyncedRemote,
+      }).catch(() => {});
+    }
+
+    const nowIso = new Date().toISOString();
+    const auditEntry: BundleAuditEntry = {
+      id: `audit-${giftKey}`,
+      userId: recipient.id,
+      gamerTag: recipient.gamerTag,
+      bundleId: spec.id,
+      bundleLabel: spec.label,
+      source: 'founder_gift',
+      reasonLabel: cleanReason,
+      coinsCredited: spec.coins,
+      wheelTicketsCredited: wheelTicketsSyncedRemote ? spec.wheelTickets : 0,
+      medalsCredited: 0,
+      medalVouchersGranted: vouchersSyncedRemote ? pendingMedals : 0,
+      tacticalPicksGranted: spec.tacticalPicks,
+      vipPicksGranted: spec.vipPicks,
+      actorId: sessionCheck.userId,
+      actorTag: founderProfile.gamerTag,
+      createdAt: nowIso,
+      createdAtLabel: formatAuditDate(nowIso),
+      requestId: giftKey,
+    };
+    appendBundleAuditEntry(auditEntry);
+
+    // Notificar al destinatario (campanita + mensaje privado prioritario)
+    const wheelNote = wheelTicketsSyncedRemote
+      ? `+${spec.wheelTickets} tickets de ruleta`
+      : `+${spec.wheelTickets} tickets (pendientes de sincronizar en DB)`;
+    const voucherNote = vouchersSyncedRemote
+      ? `${spec.tacticalPicks} vales tácticos y ${spec.vipPicks} vales VIP`
+      : `${spec.tacticalPicks} vales tácticos y ${spec.vipPicks} vales VIP (pendientes de sincronizar en DB)`;
+    const medalNote =
+      pendingMedals > 0
+        ? vouchersSyncedRemote
+          ? `, +${pendingMedals} vales de medallas gratis (0 LC)`
+          : `, +${pendingMedals} vales de medallas (0 LC · pendientes de sincronizar)`
+        : '';
+
+    if (recipient.id !== sessionCheck.userId && isSupabaseUuid(recipient.id)) {
+      const giftSummary = `Motivo: ${cleanReason}. Recibiste +${spec.coins.toLocaleString(
+        'es-ES'
+      )} LC, ${wheelNote}${medalNote}, ${voucherNote}. Abre tu Monedero para ver tu desglose y canjear.`;
+
+      sendNotificationToRecipientsInSupabase({
+        recipientIds: [recipient.id],
+        senderId: sessionCheck.userId,
+        type: 'gift',
+        title: `⚡ ¡${FOUNDER_GAMER_TAG} te regaló el ${spec.label}!`,
+        message: giftSummary,
+      }).catch(() => {});
+
+      sendDirectMessageInSupabase({
+        receiverId: recipient.id,
+        currentUser: founderProfile,
+        playersById: { [recipient.id]: recipient },
+        content: `⚡ [AVISO PRIORITARIO · ${spec.label.toUpperCase()} RECIBIDO]\n${FOUNDER_GAMER_TAG} te envió el ${spec.label} (${cleanReason}).\n${giftSummary}`,
+      }).catch(() => {});
+    }
+
+    const syncWarning =
+      !vouchersSyncedRemote || !wheelTicketsSyncedRemote
+        ? ' ⚠️ Nota: revisa que la migración SQL de `founder_grant_bundle_rewards` / `user_bundle_vouchers` / `wheel_user_spins` esté aplicada en Supabase para acreditar tickets/vales en la cuenta remota del receptor.'
+        : '';
+
+    return {
+      ok: true,
+      auditEntry,
+      message: `${spec.label} entregado a ${recipient.gamerTag} (${cleanReason}): +${spec.coins.toLocaleString(
+        'es-ES'
+      )} LC, ${wheelNote}${medalNote}, ${voucherNote}. Sin descuento para la cuenta fundadora.${syncWarning}`,
+    };
+  } finally {
+    inFlightFounderGifts.delete(giftLockKey);
   }
-
-  // 6) Notificar al destinatario (campanita + mensaje privado prioritario)
-  if (recipient.id !== sessionCheck.userId && isSupabaseUuid(recipient.id)) {
-    const giftSummary = `Motivo: ${cleanReason}. Recibiste +${spec.coins.toLocaleString(
-      'es-ES'
-    )} LC, +${spec.wheelTickets} tickets de ruleta${
-      fulfillment.pendingMedals > 0
-        ? `, ${fulfillment.pendingMedals} vales de medallas gratis (0 LC)`
-        : ''
-    }, ${spec.tacticalPicks} vales tácticos y ${spec.vipPicks} vales VIP. Abre tu Monedero para elegir tus regalos y medallas.`;
-
-    sendNotificationToRecipientsInSupabase({
-      recipientIds: [recipient.id],
-      senderId: sessionCheck.userId,
-      type: 'gift',
-      title: `⚡ ¡${FOUNDER_GAMER_TAG} te regaló el ${spec.label}!`,
-      message: giftSummary,
-    }).catch(() => {});
-
-    sendDirectMessageInSupabase({
-      receiverId: recipient.id,
-      currentUser: founderProfile,
-      playersById: { [recipient.id]: recipient },
-      content: `⚡ [AVISO PRIORITARIO · ${spec.label.toUpperCase()} RECIBIDO]\n${FOUNDER_GAMER_TAG} te envió el ${spec.label} (${cleanReason}).\n${giftSummary}`,
-    }).catch(() => {});
-  }
-
-  return {
-    ok: true,
-    auditEntry,
-    message: `${spec.label} entregado a ${recipient.gamerTag} (${cleanReason}): +${spec.coins.toLocaleString(
-      'es-ES'
-    )} LC, +${spec.wheelTickets} tickets${
-      fulfillment.pendingMedals > 0
-        ? `, ${fulfillment.pendingMedals} vales de medallas (0 LC)`
-        : ''
-    }, ${spec.tacticalPicks} vales tácticos y ${spec.vipPicks} vales VIP. Sin descuento para la cuenta fundadora.`,
-  };
 }
 
 export function getEligibleVoucherGifts(kind: 'tactical' | 'vip'): GiftItem[] {
